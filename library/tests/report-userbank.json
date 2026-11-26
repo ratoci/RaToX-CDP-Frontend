@@ -1,0 +1,237 @@
+{
+ "page": "Userbank",
+ "date": "2026-11-26T23:30:08.577Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 Hz, default settings",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "userbank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t1"
+   ],
+   "tables": {
+    "/bank.txt": "220 1\n440 0.5\n660 0.3\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 2 MIDI, dB levels, comment line, double filtering",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "userbank",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "2",
+    "-t0.5",
+    "-d"
+   ],
+   "tables": {
+    "/bank.txt": "; chord\n57 0dB\n64 -6dB\n69.5 -12dB\n"
+   },
+   "status": "Rendered · 2.5 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.5
+  },
+  {
+   "name": "Q breakpoints",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "userbank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "/q.txt",
+    "1",
+    "-t1"
+   ],
+   "tables": {
+    "/bank.txt": "300 1\n900 1\n",
+    "/q.txt": "0 5\n0.5 200\n2 200\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "stereo source, tail 0",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "userbank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t0"
+   ],
+   "tables": {
+    "/bank.txt": "500 1\n"
+   },
+   "status": "Rendered · 2.97215 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.972154195011338
+  },
+  {
+   "name": "pitch above nyquist rejected",
+   "problem": "Filter band 1: pitch 0.1 Hz to 22050 Hz.",
+   "errors": []
+  },
+  {
+   "name": "level below 0.001 rejected",
+   "problem": "Filter band 1: level 0.001 to 10000 (−60 to +80 dB).",
+   "errors": []
+  },
+  {
+   "name": "MIDI above 127 rejected",
+   "problem": "Filter band 1: pitch −76.23 to 127 MIDI.",
+   "errors": []
+  },
+  {
+   "name": "response, single filtering",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "userbank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t0"
+   ],
+   "tables": {
+    "/bank.txt": "300 1\n1000 0.5\n3000 0.25\n"
+   },
+   "status": "Rendered · 14.07306 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 14.073061224489797,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -20.57,
+     "predictedDb": -20.57
+    },
+    {
+     "f": 200,
+     "measuredDb": -17.86,
+     "predictedDb": -17.85
+    },
+    {
+     "f": 300,
+     "measuredDb": 0.04,
+     "predictedDb": 0.01
+    },
+    {
+     "f": 500,
+     "measuredDb": -34.91,
+     "predictedDb": -34.9
+    },
+    {
+     "f": 1000,
+     "measuredDb": -6.06,
+     "predictedDb": -6.01
+    },
+    {
+     "f": 1500,
+     "measuredDb": -44.58,
+     "predictedDb": -44.58
+    },
+    {
+     "f": 3000,
+     "measuredDb": -12.03,
+     "predictedDb": -12.04
+    },
+    {
+     "f": 6000,
+     "measuredDb": -45.59,
+     "predictedDb": -45.59
+    },
+    {
+     "f": 12000,
+     "measuredDb": -57.59,
+     "predictedDb": -57.59
+    }
+   ],
+   "responseMaxErrorDb": 0.05
+  },
+  {
+   "name": "response, double filtering, Q 5",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "userbank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "5",
+    "1",
+    "-t0",
+    "-d"
+   ],
+   "tables": {
+    "/bank.txt": "400 1\n2500 2\n"
+   },
+   "status": "Rendered · 12.41032 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.41031746031746,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -18.32,
+     "predictedDb": -18.32
+    },
+    {
+     "f": 400,
+     "measuredDb": -0.74,
+     "predictedDb": -0.74
+    },
+    {
+     "f": 800,
+     "measuredDb": -20.1,
+     "predictedDb": -20.1
+    },
+    {
+     "f": 1600,
+     "measuredDb": -13.56,
+     "predictedDb": -13.56
+    },
+    {
+     "f": 2500,
+     "measuredDb": 5.99,
+     "predictedDb": 6
+    },
+    {
+     "f": 5000,
+     "measuredDb": -40.56,
+     "predictedDb": -40.56
+    },
+    {
+     "f": 10000,
+     "measuredDb": -66.17,
+     "predictedDb": -66.17
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  }
+ ]
+}

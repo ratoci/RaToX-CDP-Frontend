@@ -2035,6 +2035,213 @@ CDP.modules.pulseDiagram = function (ctx, opts) {
   return {mount, update};
 };
 
+// ---------------------------------------------------------------- MODULE: Filter-bank table + Filter response plot (FILTER USERBANK)
+// Rows of filter pitch and level, written as the CDP filter-bank datafile: one "pitch level" pair per line,
+// pitch in Hz or MIDI (by mode), level as gain (0.001–10000) or dB ("-6dB"); comment lines start with ';'.
+// CDP accepts comments only on lines of their own. The plot shows the bands on a logarithmic frequency
+// axis over the source's average spectrum, with the magnitude response of the bank computed from the same
+// two-pole resonators as CDP's filtering() and get_coeffs2() (filters0.c, ap_filter.c).
+// opts: {file, midiModes ([2]), q (curve id), gain (field id), double (switch id), label, init (rows)}
+CDP.modules.filterBank = function (ctx, opts) {
+  const MIDI_LO = 69 + 12 * Math.log2(.1 / 440);   // unchecked_hztomidi(FLT_MINFRQ): −76.2395
+  const midi = (m = ctx.mode) => (opts.midiModes || [2]).includes(m);
+  const toHz = m => 440 * 2 ** ((m - 69) / 12), toMidi = f => 69 + 12 * Math.log2(f / 440);
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const noteName = m => { const r = Math.round(m), c = Math.round((m - r) * 100); return NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : ''); };
+  const clean = v => Number(v.toFixed(6));
+  let rows = (opts.init || [[220, 1], [440, .5], [660, .3]]).map(([p, a]) => ({p, a, db: false}));
+  let selected = 0, lastMode = null, drag = null, spectrum = null, spectrumOf = null;
+  const bands = () => rows.filter(r => r.comment === undefined);
+  const gainOf = r => r.db ? 10 ** (r.a / 20) : r.a;
+  const hzOf = r => midi() ? toHz(r.p) : r.p;
+  const nyquist = () => ctx.rate / 2;
+  const pitchRange = () => midi() ? [MIDI_LO, 127] : [.1, nyquist()];
+  function rowProblem(r) {
+    const [lo, hi] = pitchRange(), g = gainOf(r);
+    if (!Number.isFinite(r.p) || r.p < lo || r.p > hi) return 'pitch ' + (midi() ? '−76.23 to 127 MIDI' : '0.1 Hz to ' + fmt(hi, 6) + ' Hz');
+    if (!Number.isFinite(r.a) || g < .001 - 1e-12 || g > 10000 + 1e-9) return 'level 0.001 to 10000 (−60 to +80 dB)';
+    return '';
+  }
+  function problem() {
+    const b = bands(); if (!b.length) return 'Enter at least one filter band.';
+    for (const [i, r] of b.entries()) { const issue = rowProblem(r); if (issue) return 'Filter band ' + (i + 1) + ': ' + issue + '.'; }
+    return '';
+  }
+  function text() {
+    return rows.map(r => r.comment !== undefined ? ';' + r.comment.replace(/^;/, '') : clean(r.p) + ' ' + (r.db ? clean(r.a) + 'dB' : clean(r.a))).join('\n') + '\n';
+  }
+  function argument(tables) { tables[opts.file] = text(); return opts.file; }
+  function parse(src) {
+    const out = [];
+    for (const raw of src.split(/\r?\n/)) {
+      const line = raw.trim(); if (!line) continue;
+      if (line.startsWith(';')) { out.push({comment: line.slice(1)}); continue; }
+      const w = line.split(/\s+/);
+      if (w.length !== 2) throw Error('Each line needs one pitch and one level: “' + line + '”.');
+      const p = Number(w[0]), db = /d[bB]$|D[bB]$/.test(w[1]), a = Number(db ? w[1].slice(0, -2) : w[1]);
+      if (!Number.isFinite(p) || !Number.isFinite(a)) throw Error('Cannot read “' + line + '”.');
+      out.push({p, a, db});
+    }
+    if (!out.some(r => r.comment === undefined)) throw Error('The file holds no filter bands.');
+    return out;
+  }
+  // Magnitude response of the bank at frequency f: CDP sums amp/g × 1/(1 − a z⁻¹ − b z⁻²) per band
+  // (squared with double filtering) and multiplies by the gain.
+  function response(f, q, gain, dbl) {
+    const sr = ctx.rate, w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+    let re = 0, im = 0;
+    for (const r of bands()) {
+      const hz = hzOf(r); if (!(hz > 0 && hz < sr / 2)) continue;
+      const ww = 2 * Math.PI * hz / sr, rr = Math.exp(-ww / (2 * q)), a = 2 * rr * Math.cos(ww), b = -rr * rr;
+      const g = 1 / ((1 + b) * Math.sin(ww)); let ampl = gainOf(r) / g; if (dbl) ampl /= g;
+      let dr = 1 - a * c1 - b * c2, di = a * s1 + b * s2;   // 1 − a e^{−jw} − b e^{−2jw}
+      if (dbl) [dr, di] = [dr * dr - di * di, 2 * dr * di];
+      const m = dr * dr + di * di; re += ampl * dr / m; im -= ampl * di / m;
+    }
+    return Math.hypot(re, im) * gain;
+  }
+  function settings() {
+    const q = ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20;
+    return {q, gain: ctx.state[opts.gain] ?? 1, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0};
+  }
+  // Average source spectrum (4096-point Hann FFT over up to 48 frames), for orientation only.
+  function sourceSpectrum() {
+    const s = ctx.source; if (!s) return null; if (spectrumOf === s) return spectrum;
+    const N = 4096, re = new Float64Array(N), im = new Float64Array(N), acc = new Float64Array(N / 2), x = s.samples;
+    const frames = Math.max(1, Math.min(48, Math.floor(x.length / N)));
+    for (let k = 0; k < frames; k++) {
+      const start = Math.floor(k * Math.max(0, x.length - N) / Math.max(1, frames - 1));
+      for (let i = 0, j = 0; i < N; i++) {
+        re[j] = (x[start + i] || 0) * (.5 - .5 * Math.cos(2 * Math.PI * i / (N - 1))); im[j] = 0;
+        let bit = N >> 1; while (bit && (j & bit)) { j ^= bit; bit >>= 1; } j ^= bit;
+      }
+      for (let len = 2; len <= N; len *= 2) {
+        const th = -2 * Math.PI / len, sr = Math.cos(th), si = Math.sin(th);
+        for (let st = 0; st < N; st += len) { let wr = 1, wi = 0; for (let j = st; j < st + len / 2; j++) { const k2 = j + len / 2, tr = wr * re[k2] - wi * im[k2], ti = wr * im[k2] + wi * re[k2]; re[k2] = re[j] - tr; im[k2] = im[j] - ti; re[j] += tr; im[j] += ti; const t = wr * sr - wi * si; wi = wi * sr + wr * si; wr = t; } }
+      }
+      for (let i = 0; i < N / 2; i++) acc[i] += Math.hypot(re[i], im[i]) * 4 / N / frames;
+    }
+    spectrumOf = s; spectrum = acc; return acc;
+  }
+  // ---- plot geometry: x = log frequency, y = dB
+  const F_LO = 20, DB_TOP = 30, DB_BOTTOM = -70;
+  const xOf = (f, w) => Math.log(f / F_LO) / Math.log(nyquist() / F_LO) * w;
+  const fOf = (x, w) => F_LO * (nyquist() / F_LO) ** clamp(x / w, 0, 1);
+  const yOf = (db, h) => (DB_TOP - db) / (DB_TOP - DB_BOTTOM) * h;
+  const dbOf = (y, h) => DB_TOP - y / h * (DB_TOP - DB_BOTTOM);
+  function draw() {
+    const box = surface('bankPlot'); if (!box) return; const {ctx: c, w, h} = box;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
+    for (let f = 100; f < nyquist(); f *= 10) for (const k of [1, 2, 5]) { const x = xOf(f * k / 1, w); if (f * k >= nyquist()) continue; line(c, x, 0, x, h, k === 1 ? '#3c5a5c' : '#26403f'); if (k === 1 || k === 5 && f < 10000) { c.fillStyle = '#7f9b95'; c.fillText(f * k >= 1000 ? f * k / 1000 + ' k' : String(f * k), x + 2, h - 3); } }
+    for (let db = DB_TOP - 10; db > DB_BOTTOM; db -= 10) { const y = yOf(db, h); line(c, 0, y, w, y, db === 0 ? '#6f8d86' : '#26403f'); c.fillStyle = '#7f9b95'; c.fillText(db + ' dB', 2, y - 2); }
+    const spec = sourceSpectrum();
+    if (spec) {
+      c.beginPath(); c.strokeStyle = '#5d7f62'; c.lineWidth = 1;
+      for (let x = 0; x <= w; x++) { const k = Math.min(spec.length - 1, Math.round(fOf(x, w) / ctx.rate * 4096)), y = yOf(20 * Math.log10(spec[k] + 1e-9), h); x ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+    }
+    const s = settings(), [lo, hi] = pitchRange();
+    if (!problem()) {
+      c.beginPath(); c.strokeStyle = '#ffb178'; c.lineWidth = 1.6;
+      for (let x = 0; x <= w; x++) { const y = yOf(20 * Math.log10(response(fOf(x, w), s.q, s.gain, s.dbl) + 1e-12), h); x ? c.lineTo(x, clamp(y, -2, h + 2)) : c.moveTo(x, clamp(y, -2, h + 2)); }
+      c.stroke();
+    }
+    for (const [i, r] of rows.entries()) {
+      if (r.comment !== undefined || !Number.isFinite(r.p)) continue;
+      const hz = hzOf(r), x = xOf(clamp(hz, F_LO, nyquist()), w), y = yOf(20 * Math.log10(Math.max(gainOf(r), 1e-6)), h), on = i === selected, bad = !!rowProblem(r);
+      line(c, x, h, x, y, bad ? '#e07a6a' : on ? '#d8ffff' : '#9cc5d6', on ? 2.5 : 1.5);
+      c.fillStyle = bad ? '#e07a6a' : on ? '#d8ffff' : '#9cc5d6'; c.beginPath(); c.arc(x, y, on ? 5 : 3.5, 0, 7); c.fill();
+    }
+    $('bankPlotInfo').textContent = 'Orange: response of the bank at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + ', gain ' + fmt(s.gain, 5) + (s.dbl ? ', double filtering' : '') + '), from the CDP filter equations. Green: average source spectrum. Blue: bands at their levels; 0 dB = gain 1.' + (lo > hi ? '' : '');
+  }
+  function renderTable() {
+    const body = $('bankRows'); body.replaceChildren();
+    const unit = midi() ? 'MIDI' : 'Hz';
+    $('bankPitchHead').textContent = 'Pitch (' + unit + ')';
+    $('bankOtherHead').textContent = midi() ? 'Hz' : 'Note';
+    let n = 0;
+    for (const [i, r] of rows.entries()) {
+      const tr = el('tr', {class: i === selected ? 'on' : ''}); tr.onclick = e => { if (e.target.closest('button')) return; if (selected !== i) { selected = i; renderTable(); draw(); } };
+      if (r.comment !== undefined) {
+        const t = el('input', {type: 'text', value: r.comment, 'aria-label': 'Comment'}); t.oninput = () => { r.comment = t.value.replace(/[\r\n]/g, ' '); changed(false); };
+        const td = el('td', {colspan: 4}); td.append('; ', t); tr.append(el('td', {text: ''}), td);
+      } else {
+        n++;
+        const p = el('input', {type: 'number', step: 'any', value: clean(r.p), 'aria-label': 'Pitch ' + n}); p.oninput = () => { r.p = p.valueAsNumber; changed(false); other.textContent = otherText(r); };
+        const a = el('input', {type: 'number', step: 'any', value: clean(r.a), 'aria-label': 'Level ' + n}); a.oninput = () => { r.a = a.valueAsNumber; changed(false); };
+        const u = el('select', {'aria-label': 'Level unit ' + n}); u.add(new Option('gain', 'g')); u.add(new Option('dB', 'db')); u.value = r.db ? 'db' : 'g';
+        u.onchange = () => { const g = gainOf(r); r.db = u.value === 'db'; r.a = clean(r.db ? 20 * Math.log10(g) : g); a.value = r.a; changed(false); };
+        const other = el('td', {class: 'mono', text: otherText(r)});
+        const pc = el('td'); pc.append(p); const ac = el('td'); ac.append(a, ' ', u);
+        tr.append(el('td', {text: String(n), class: 'mono'}), pc, other, ac);
+      }
+      const del = el('button', {text: 'Remove', title: 'Remove this line'}); del.onclick = () => { rows.splice(i, 1); selected = Math.min(selected, rows.length - 1); changed(true); };
+      const dc = el('td'); dc.append(del); tr.append(dc); body.append(tr);
+    }
+    $('bankCount').textContent = n + (n === 1 ? ' band' : ' bands');
+  }
+  function otherText(r) {
+    if (!Number.isFinite(r.p)) return '';
+    if (midi()) return fmt(toHz(r.p), 6) + ' Hz';
+    return r.p > 0 ? noteName(toMidi(r.p)) : '';
+  }
+  function changed(table) { if (table) renderTable(); draw(); ctx.markChanged(); ctx.update(); }
+  // Mode change: keep each band's frequency by converting between Hz and MIDI.
+  function render() {
+    if (lastMode !== null && midi(lastMode) !== midi()) for (const r of bands()) if (Number.isFinite(r.p) && (!midi() || r.p > 0)) r.p = clean(midi() ? toMidi(r.p) : toHz(r.p));
+    lastMode = ctx.mode; renderTable(); draw();
+  }
+  function plotPoint(e) { const b = $('bankPlot').getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
+  function setFromPlot(r, pt) {
+    let f = fOf(pt.x, pt.w), p = midi() ? toMidi(f) : f;
+    if ($('bankSnap').checked) { const m = Math.round(toMidi(f)); p = midi() ? m : toHz(m); }
+    r.p = clean(p);
+    const db = clamp(dbOf(pt.y, pt.h), -60, 80); r.a = clean(r.db ? db : 10 ** (db / 20));
+  }
+  function mount(holder) {
+    holder.append(el('div', {class: 'filterbank', html:
+      '<h3>' + (opts.label || 'Filter bands (datafile)') + '</h3>' +
+      '<canvas id="bankPlot" class="canvas bankplot" tabindex="0" aria-label="Filter bands and response"></canvas>' +
+      '<div class="subtle" id="bankPlotInfo"></div>' +
+      '<div class="controls"><span id="bankCount" class="mono"></span><button id="bankAdd">Add band</button><button id="bankComment">Add comment</button><button id="bankSort">Sort by pitch</button>' +
+      '<label><input type="checkbox" id="bankSnap"> Snap to semitones</label>' +
+      '<label class="button">Load bank<input id="bankIn" type="file" accept=".txt,text/plain"></label><button id="bankOut">Save bank</button><span class="subtle" role="status" id="bankMsg"></span></div>' +
+      '<p class="subtle">Click a band in the plot to select it; drag to change its pitch (horizontal) and level (vertical). Shift-click adds a band. Levels are gains (0.001–10000) or dB (−60 to +80 dB). Lines starting with ; are comments, kept in the file.</p>' +
+      '<table class="banktable"><thead><tr><th>#</th><th id="bankPitchHead">Pitch</th><th id="bankOtherHead"></th><th>Level</th><th></th></tr></thead><tbody id="bankRows"></tbody></table>'}));
+    $('bankAdd').onclick = () => {
+      const b = bands(), last = b.at(-1), f = last ? Math.min(hzOf(last) * 1.5, nyquist() * .9) : 440;
+      rows.splice(selected + 1, 0, {p: clean(midi() ? toMidi(f) : f), a: last?.db ? 0 : 1, db: !!last?.db}); selected++; changed(true);
+    };
+    $('bankComment').onclick = () => { rows.splice(selected + 1, 0, {comment: ' '}); selected++; changed(true); };
+    $('bankSort').onclick = () => { const keep = rows[selected]; rows = [...rows.filter(r => r.comment !== undefined), ...bands().sort((a, b) => a.p - b.p)]; selected = Math.max(0, rows.indexOf(keep)); changed(true); };
+    $('bankOut').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob([text()], {type: 'text/plain'})), download: 'filterbank.txt'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    $('bankIn').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { rows = parse(await f.text()); selected = 0; $('bankMsg').textContent = f.name + ' · pitches read as ' + (midi() ? 'MIDI (mode 2)' : 'Hz (mode 1)'); changed(true); }
+      catch (err) { $('bankMsg').textContent = err.message; }
+    };
+    const plot = $('bankPlot');
+    plot.onpointerdown = e => {
+      const pt = plotPoint(e);
+      if (e.shiftKey) { const r = {p: 0, a: 1, db: false}; setFromPlot(r, pt); rows.splice(selected + 1, 0, r); selected++; changed(true); drag = r; plot.setPointerCapture(e.pointerId); return; }
+      let best = -1, dist = 14;
+      for (const [i, r] of rows.entries()) { if (r.comment !== undefined || !Number.isFinite(r.p)) continue; const d = Math.abs(xOf(clamp(hzOf(r), F_LO, nyquist()), pt.w) - pt.x); if (d < dist) { dist = d; best = i; } }
+      if (best < 0) return; selected = best; drag = rows[best]; plot.setPointerCapture(e.pointerId); renderTable(); draw();
+    };
+    plot.onpointermove = e => { if (!drag) return; setFromPlot(drag, plotPoint(e)); draw(); ctx.markChanged(); ctx.update(); };
+    plot.onpointerup = plot.onpointercancel = () => { if (drag) { drag = null; renderTable(); } };
+    new ResizeObserver(draw).observe(plot);
+  }
+  function save() { return {filterBank: rows.map(r => r.comment !== undefined ? {comment: r.comment} : {pitch: r.p, level: r.a, unit: r.db ? 'dB' : 'gain'})}; }
+  function restore(p) {
+    const list = p.filterBank;
+    if (!Array.isArray(list) || !list.length || list.some(r => !(typeof r.comment === 'string' || Number.isFinite(r.pitch) && Number.isFinite(r.level) && ['dB', 'gain'].includes(r.unit)))) throw Error('Invalid filter-bank table in preset.');
+    rows = list.map(r => typeof r.comment === 'string' ? {comment: r.comment} : {p: r.pitch, a: r.level, db: r.unit === 'dB'});
+    selected = 0; lastMode = p.mode;
+  }
+  return {mount, render, problem, argument, save, restore, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
+    get text() { return text(); }, response, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
+};
 // ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
 // Event-score processes (SEQUENCE2) do not use parameter fields or curves. The editor places events
 // on an output-time × MIDI-pitch plane; each event names a bank slot, a gain and an optional length limit.

@@ -1,0 +1,113 @@
+// Render test for pages that have no original single-file editor (the FILTER pages).
+// Usage: node tests/render.js <Page> [--out report.json] [--only <regex>]
+// For each scenario in tests/render/<page>.js:
+//   1. open the library page, load the WAV and apply the scenario through CDP.page.restore,
+//   2. compare the validation message with the expected one (error scenarios stop here),
+//   3. compare the CDP argument list and table files with the expected ones, if the scenario gives them,
+//   4. render in the page, run the same command directly in cdp-wasm 0.7.0 under Node, and compare
+//      the fmt and data chunks byte for byte,
+//   5. optional `response`: render white noise and compare the measured magnitude response with the
+//      page's computed response (module.response) at the listed frequencies.
+const {chromium} = require('playwright');
+const fs = require('fs'), path = require('path');
+const ROOT = path.resolve(__dirname, '..', '..');
+const page = process.argv[2];
+const outIdx = process.argv.indexOf('--out'), onlyIdx = process.argv.indexOf('--only');
+const only = onlyIdx > 0 ? new RegExp(process.argv[onlyIdx + 1]) : null;
+const scenarios = require(path.join(__dirname, 'render', page.toLowerCase() + '.js'));
+
+function serve(ctx) {
+  return ctx.route('http://localhost:8765/**', route => {
+    const u = new URL(route.request().url()), file = path.join(ROOT, 'library', u.pathname.slice(1));
+    if (!fs.existsSync(file)) return route.fulfill({status: 404, body: 'missing ' + file});
+    route.fulfill({body: fs.readFileSync(file), contentType: file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'text/javascript'});
+  });
+}
+function chunks(bytes) {
+  const b = Buffer.from(bytes), out = {};
+  for (let p = 12; p + 8 <= b.length;) { const id = b.toString('latin1', p, p + 4), size = b.readUInt32LE(p + 4); out[id.trim()] = b.subarray(p + 8, p + 8 + size); p += 8 + size + (size & 1); }
+  return out;
+}
+function noiseWav(seconds, rate = 44100) {
+  const n = Math.round(seconds * rate), data = Buffer.alloc(n * 4); let s = 12345;
+  for (let i = 0; i < n; i++) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; data.writeFloatLE(((s / 4294967296) - .5) * .2, i * 4); }
+  const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(3, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(32, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+// Average magnitude spectrum (Hann, N points) of mono float samples, by direct DFT at given frequencies.
+function magnitudes(x, rate, freqs, N = 32768) {
+  const frames = Math.floor((x.length - N) / (N / 2));
+  return freqs.map(f => {
+    let acc = 0; const w = 2 * Math.PI * f / rate;
+    for (let k = 0; k < frames; k++) { let re = 0, im = 0; const o = k * N / 2; for (let i = 0; i < N; i++) { const v = x[o + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / (N - 1))); re += v * Math.cos(w * i); im -= v * Math.sin(w * i); } acc += re * re + im * im; }
+    return Math.sqrt(acc / frames);
+  });
+}
+function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.length)); }
+
+(async () => {
+  const {CDP} = await import(path.join(ROOT, 'node_modules', 'cdp-wasm', 'src', 'index.js'));
+  const cdp = new CDP();
+  const browser = await chromium.launch(), report = [];
+  let failures = 0;
+  for (const sc of scenarios.list) {
+    if (only && !only.test(sc.name)) continue;
+    const ctx = await browser.newContext(); await serve(ctx);
+    const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
+    await pg.goto('http://localhost:8765/' + page + '.html'); await pg.waitForTimeout(300);
+    const wavBytes = sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
+    const wavPath = path.join(require('os').tmpdir(), 'render-src.wav'); fs.writeFileSync(wavPath, wavBytes);
+    await pg.setInputFiles('#file', wavPath); await pg.waitForTimeout(500);
+    const applied = await pg.evaluate(sc => {
+      const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
+      for (const [id, a] of Object.entries(sc.automation || {})) Object.assign(p.automation.parameters[id], a);
+      Object.assign(p, sc.preset || {});
+      try { CDP.page.restore(p); } catch (e) { return {error: e.message}; }
+      return {problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()};
+    }, sc);
+    const row = {name: sc.name, problem: applied.problem ?? applied.error, errors};
+    const fail = msg => { row.fail = (row.fail ? row.fail + '; ' : '') + msg; };
+    if (applied.error) fail('preset: ' + applied.error);
+    else if ((sc.problem || '') !== applied.problem) fail('validation “' + applied.problem + '”, expected “' + (sc.problem || '') + '”');
+    if (!row.fail && !sc.problem) {
+      const {argv, tables} = applied.command; row.argv = argv; row.tables = tables;
+      if (sc.argv && JSON.stringify(sc.argv) !== JSON.stringify(argv)) fail('argv ' + JSON.stringify(argv));
+      for (const [k, v] of Object.entries(sc.tables || {})) if (tables[k] !== v) fail('table ' + k + ' ' + JSON.stringify(tables[k]));
+      await pg.click('#render');
+      await pg.waitForFunction(() => /^Rendered|^Render failed/.test(document.getElementById('status').textContent), null, {timeout: 120000});
+      const status = await pg.textContent('#status'); row.status = status;
+      if (!status.startsWith('Rendered')) fail(status);
+      else {
+        const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
+        const inputs = {'/in.wav': new Uint8Array(wavBytes)}; for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
+        const outName = argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
+        const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+        if (!r.outputs[outPath]) fail('node run failed: ' + (r.stderr + r.stdout).slice(-200));
+        else {
+          const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
+          row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
+          if (!row.identical) fail('page render differs from direct cdp-wasm run');
+          row.seconds = a.data.length / 4 / new DataView(a.fmt.buffer, a.fmt.byteOffset).getUint16(2, true) / new DataView(a.fmt.buffer, a.fmt.byteOffset).getUint32(4, true);
+          if (sc.response) {
+            const rate = 44100, input = floats(wavBytes), output = floats(pageOut).subarray(0, input.length);
+            const inM = magnitudes(input, rate, sc.response), outM = magnitudes(output, rate, sc.response);
+            const predicted = await pg.evaluate(fs => fs.map(f => CDP.page.module('filterBank').responseAt(f)), sc.response);
+            row.response = sc.response.map((f, i) => ({f, measuredDb: +(20 * Math.log10(outM[i] / inM[i])).toFixed(2), predictedDb: +(20 * Math.log10(predicted[i])).toFixed(2)}));
+            const worst = Math.max(...row.response.map(x => Math.abs(x.measuredDb - x.predictedDb)));
+            row.responseMaxErrorDb = +worst.toFixed(2);
+            if (worst > (sc.toleranceDb ?? .25)) fail('response differs by ' + worst.toFixed(2) + ' dB');
+          }
+        }
+      }
+    }
+    if (errors.length) fail('page errors: ' + errors.join(' | '));
+    if (row.fail) failures++;
+    console.log((row.fail ? 'FAIL ' : 'ok   ') + sc.name + (row.fail ? ' · ' + row.fail : row.problem ? ' · “' + row.problem + '”' : ' · ' + (row.seconds ? row.seconds.toFixed(3) + ' s' : '') + (row.responseMaxErrorDb !== undefined ? ' · response within ' + row.responseMaxErrorDb + ' dB' : '')));
+    report.push(row); await ctx.close();
+  }
+  await browser.close();
+  if (outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify({page, date: new Date().toISOString(), failures, scenarios: report}, null, 1));
+  console.log(failures ? failures + ' failed' : 'all passed');
+  process.exit(failures ? 1 : 0);
+})();

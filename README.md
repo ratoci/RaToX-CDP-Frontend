@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 36 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3) and four RTX pages that work around engine faults or extend a process. Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
+There are 37 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), four RTX pages that work around engine faults or extend a process, and the first FILTER-group page, Userbank (FILTER USERBANK). Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
@@ -21,12 +21,16 @@ library/                 the application
     legal.js             licence notices shown in the page footer
   defs/<key>.js          one definition per process: parameters, ranges, argv order, modes, hooks
   tests/equiv.js         equivalence test: original editor against the library page
+  tests/render.js        render test for pages with no original editor (FILTER): page render
+                         against a direct cdp-wasm run, computed response against a noise render
+  tests/render/          render-test scenarios per page
   tests/scenarios/       test cases per page
   tests/wav/             test sounds
   tests/report-*.json    last test report per page
   tools/build-single.py  builds library/single/ (self-contained copies; not committed)
   tools/doc-lint.js      checks labels and notes on every page, writes DOC-LINT.md
   tools/extract.py       one-off: extracted the shared assets from the original pages
+  tools/manual-filter.py writes cdp-lib/manual/<key>.js for FILTER pages from the CDP manual (cgrofilt.htm)
   PILOTS.md              migration record and accepted differences
   DOC-LINT.md            latest doc-lint output
 reference/originals/     the original single-file editors (test reference, do not edit)
@@ -115,6 +119,14 @@ done
 ```
 
 Pass the page name as the page file is spelled (`PulserMulti`); the scenario file is the lower-case form (`pulsermulti.js`).
+
+Pages without an original single-file editor (the FILTER pages) use the render test instead:
+
+```
+node library/tests/render.js Userbank --out library/tests/report-userbank.json
+```
+
+For each scenario in `library/tests/render/<page>.js` it loads the scenario into the page through its preset, checks the validation message, the argument list and table files, renders in the page and runs the same command directly in cdp-wasm 0.7.0 under Node (`npm install` provides it), and compares the audio byte for byte. Scenarios with `response` render white noise and compare the measured magnitude response with the page's computed one.
 
 Documentation lint: `node library/tools/doc-lint.js`.
 
