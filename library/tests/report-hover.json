@@ -1,0 +1,329 @@
+{
+ "page": "Hover",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav 20 1 0 0 2 8",
+   "argvNew": "hover /in.wav -f/out.wav 20 1 0 0 2 8",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "c28ffe6ebcebee743b556e4bd80a1513c3738ce42e6ba8c2ff95965033d65e1a",
+    "new": "c28ffe6ebcebee743b556e4bd80a1513c3738ce42e6ba8c2ff95965033d65e1a",
+    "bytes": 1416286
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fixed values, splice 4, 3 s",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav 12 0.7 0.2 0.1 4 3",
+   "argvNew": "hover /in.wav -f/out.wav 12 0.7 0.2 0.1 4 3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "6e395416170698565cec21c08c0a4c32afdd84c4cf69ca3e02317162330a10cd",
+    "new": "6e395416170698565cec21c08c0a4c32afdd84c4cf69ca3e02317162330a10cd",
+    "bytes": 533534
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "location and frequency curves",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav /frq.txt /loc.txt 0 /locrand.txt 1.5 5",
+   "argvNew": "hover /in.wav -f/out.wav /frq.txt /loc.txt 0 /locrand.txt 1.5 5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "633f5480ab87f95ddd3673aecf37cadbc384a99769700ca9b98ba864daae5797",
+    "new": "633f5480ab87f95ddd3673aecf37cadbc384a99769700ca9b98ba864daae5797",
+    "bytes": 885690
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "exponential frequency ramp, adaptive",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav /frq.txt 1 0 0 2 4",
+   "argvNew": "hover /in.wav -f/out.wav /frq.txt 1 0 0 2 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "0675ca8a61213ab882db07f79ba722c9d98d170163e9d1ce741d6cd8e4dad162",
+    "new": "0675ca8a61213ab882db07f79ba722c9d98d170163e9d1ce741d6cd8e4dad162",
+    "bytes": 707842
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "logarithmic location, grid sampling",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav 20 /loc.txt 0 0 2 4",
+   "argvNew": "hover /in.wav -f/out.wav 20 /loc.txt 0 0 2 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ffbbdd97d07eef1efd09733576115b59a00fa24317c4e239a3a557bf58db8e9c",
+    "new": "ffbbdd97d07eef1efd09733576115b59a00fa24317c4e239a3a557bf58db8e9c",
+    "bytes": 713442
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "splice above limit (error)",
+   "oldProblem": "Splice exceeds the available range or is invalid. Edit it or use the maximum.",
+   "newProblem": "Splice exceeds the available range or is invalid. Edit it or use the maximum.",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav 100 1 0 0 40 8",
+   "argvNew": "hover /in.wav -f/out.wav 100 1 0 0 40 8",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "location outside source (error)",
+   "oldProblem": "Source location exceeds the source’s CDP range. Adjust the active value or points.",
+   "newProblem": "Source location (loc, 0–source duration) must be between 0 and 2 s.",
+   "roundTrip": "ok",
+   "argvOld": "hover /in.wav -f/out.wav 20 50 0 0 2 8",
+   "argvNew": "hover /in.wav -f/out.wav 20 50 0 0 2 8",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": false,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "Hover",
+      "label": "Preset"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "loadPreset",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Load preset"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "sourceView",
+     "old": {
+      "value": "wave"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "file",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Load WAV"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "sourceSeek",
+     "old": {
+      "min": "0",
+      "max": "1",
+      "value": "0"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "layout",
+     "old": {
+      "value": "all",
+      "label": "Graphs All curves togetherMain / variationLocation / frequency families"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "dur",
+     "old": {
+      "min": ".00001",
+      "max": "",
+      "value": "8",
+      "label": "Duration"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "unit",
+     "old": {
+      "value": "s"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "bpm",
+     "old": {
+      "min": "1",
+      "max": "",
+      "value": "60",
+      "label": "♩ BPM"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "grid",
+     "old": {
+      "value": "0.5",
+      "label": "Grid 10 ms50 ms100 ms250 ms0.5 s1 s5 s"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "snap",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": false,
+      "label": "Snap"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "sampling",
+     "old": {
+      "value": "grid",
+      "label": "Ramp sampling Grid divisionsAdaptive"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "locmode",
+     "old": {
+      "value": "fixed"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "locval",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "1"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "locdist",
+     "old": {
+      "value": "linear",
+      "label": "Scale LinearExponentialLogarithmic"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "loclo",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "0",
+      "label": "Y min"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "lochi",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "2",
+      "label": "Y max"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "splice",
+     "old": {
+      "min": "0",
+      "max": "100",
+      "value": "2",
+      "label": "Splice (ms)"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "lane:loc",
+     "old": {
+      "label": "Source location mode",
+      "value": "fixed"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "f-splice",
+     "old": "absent",
+     "new": {
+      "min": "0",
+      "max": "100",
+      "value": "2",
+      "label": "Splice (splice, 0–100 ms)"
+     }
+    },
+    {
+     "control": "lane:frq",
+     "old": "absent",
+     "new": {
+      "label": "Frequency (frq, 0.5 / source duration to half the sample rate) mode",
+      "value": "fixed"
+     }
+    },
+    {
+     "control": "lane:frqrand",
+     "old": "absent",
+     "new": {
+      "label": "Frequency variation (frqrand, 0–1) mode",
+      "value": "fixed"
+     }
+    },
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Target output (dur, 0–32767 s)",
+      "value": "8"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,312 @@
+{
+ "page": "Loop",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 1 /in.wav -f/out.wav 0 200 100 -w15 -s0",
+   "argvNew": "loop 1 /in.wav -f/out.wav 0 200 100 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "5402e51110c1eba3b0272162c24ccc8adfcf57346cde56572ddc08271c49174c",
+    "new": "5402e51110c1eba3b0272162c24ccc8adfcf57346cde56572ddc08271c49174c",
+    "bytes": 672450
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 2 /in.wav -f/out.wav 2 0 200 -l100 -w15 -s0",
+   "argvNew": "loop 2 /in.wav -f/out.wav 2 0 200 -l100 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d0abb06750772e3fddb8b61998c91aefcb27cd65b5884f687f95bd88db0b3ed8",
+    "new": "d0abb06750772e3fddb8b61998c91aefcb27cd65b5884f687f95bd88db0b3ed8",
+    "bytes": 354930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 3 /in.wav -f/out.wav 4 0 200 -l100 -w15 -s0",
+   "argvNew": "loop 3 /in.wav -f/out.wav 4 0 200 -l100 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ccdf9e0cdbef7ec8958bd2096983771754fac8b9eb0b1a07f035b274c64de2bc",
+    "new": "ccdf9e0cdbef7ec8958bd2096983771754fac8b9eb0b1a07f035b274c64de2bc",
+    "bytes": 143250
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 scatter, prefix, start 0.4",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 1 /in.wav -f/out.wav 0.4 120 35 -w10 -s12 -b",
+   "argvNew": "loop 1 /in.wav -f/out.wav 0.4 120 35 -w10 -s12 -b",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "151aa785c0db31d2d6134f0601320830b24f72206f083dc109abb927fd8ccd78",
+    "new": "151aa785c0db31d2d6134f0601320830b24f72206f083dc109abb927fd8ccd78",
+    "bytes": 961746
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 dur 5.5, step 0",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 2 /in.wav -f/out.wav 5.5 0 300 -l0 -w15 -s0",
+   "argvNew": "loop 2 /in.wav -f/out.wav 5.5 0 300 -l0 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "8a87eb4b4de0498fce4c42327c93f26e4a78df750adabdeb7e72745b36790eb3",
+    "new": "8a87eb4b4de0498fce4c42327c93f26e4a78df750adabdeb7e72745b36790eb3",
+    "bytes": 972330
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 count 9, -l 20",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 3 /in.wav -f/out.wav 9 0 90 -l20 -w15 -s0",
+   "argvNew": "loop 3 /in.wav -f/out.wav 9 0 90 -l20 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "277092e0abef175b8e1cbe3935cfdc5ea7b14b9bc1f7e320a7188f73a70c7288",
+    "new": "277092e0abef175b8e1cbe3935cfdc5ea7b14b9bc1f7e320a7188f73a70c7288",
+    "bytes": 145014
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 step below one frame (error)",
+   "oldProblem": "Advance mode needs a step of at least one sample frame.",
+   "newProblem": "Advance mode needs a step of at least one sample frame.",
+   "roundTrip": "ok",
+   "argvOld": "loop 1 /in.wav -f/out.wav 0 200 0.01 -w15 -s0",
+   "argvNew": "loop 1 /in.wav -f/out.wav 0 200 0.01 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 span too short for splice (error)",
+   "oldProblem": "Loop length must exceed twice the splice.",
+   "newProblem": "Loop length must exceed twice the splice.",
+   "roundTrip": "ok",
+   "argvOld": "loop 2 /in.wav -f/out.wav 2 0 20 -l100 -w15 -s0",
+   "argvNew": "loop 2 /in.wav -f/out.wav 2 0 20 -l100 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "loop 2 /in.wav -f/out.wav 4 1.1 200 -l100 -w15 -s0",
+   "argvNew": "loop 2 /in.wav -f/out.wav 4 1.1 200 -l100 -w15 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "abb32b6e163a86d68b0944bde7259ff51aec20444107682bd5a74602f343dfa8",
+    "new": "abb32b6e163a86d68b0944bde7259ff51aec20444107682bd5a74602f343dfa8",
+    "bytes": 919418
+   },
+   "renderSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-start",
+     "field": "label",
+     "old": "Source start (s)",
+     "new": "Source start (start, 0 s to source duration − 30 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-span",
+     "field": "label",
+     "old": "Loop length (ms)",
+     "new": "Loop length (len, one sample frame to source duration − 30 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-step",
+     "field": "label",
+     "old": "Step (ms)",
+     "new": "Step (step, 0 ms to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-splice",
+     "field": "label",
+     "old": "Splice (ms)",
+     "new": "Splice (-w splen, 1–5000 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-scatter",
+     "field": "label",
+     "old": "Step scatter (ms)",
+     "new": "Step scatter (-s scat, 0 ms to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-prefix",
+     "field": "label",
+     "old": "Include source before loop start",
+     "new": "Include source before loop start (-b, off/on)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "f-start",
+     "field": "label",
+     "old": "Source start (s)",
+     "new": "Source start (start, 0 s to source duration − 30 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-span",
+     "field": "label",
+     "old": "Loop length (ms)",
+     "new": "Loop length (len, one sample frame to source duration − 30 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-step",
+     "field": "label",
+     "old": "Step (ms)",
+     "new": "Step (-l step, 0 ms to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-length",
+     "field": "label",
+     "old": "Target output (s)",
+     "new": "Target output (dur, 0.000002–32767 s)",
+     "intended": true
+    },
+    {
+     "control": "f-splice",
+     "field": "label",
+     "old": "Splice (ms)",
+     "new": "Splice (-w splen, 1–5000 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-scatter",
+     "field": "label",
+     "old": "Step scatter (ms)",
+     "new": "Step scatter (-s scat, 0 ms to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-prefix",
+     "field": "label",
+     "old": "Include source before loop start",
+     "new": "Include source before loop start (-b, off/on)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "3",
+   "diffs": [
+    {
+     "control": "f-start",
+     "field": "label",
+     "old": "Source start (s)",
+     "new": "Source start (start, 0 s to source duration − 30 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-span",
+     "field": "label",
+     "old": "Loop length (ms)",
+     "new": "Loop length (len, one sample frame to source duration − 30 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-step",
+     "field": "label",
+     "old": "Step (ms)",
+     "new": "Step (-l step, 0 ms to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-count",
+     "field": "label",
+     "old": "Loop count",
+     "new": "Loop count (cnt, 1–32767)",
+     "intended": true
+    },
+    {
+     "control": "f-splice",
+     "field": "label",
+     "old": "Splice (ms)",
+     "new": "Splice (-w splen, 1–5000 ms)",
+     "intended": true
+    },
+    {
+     "control": "f-scatter",
+     "field": "label",
+     "old": "Step scatter (ms)",
+     "new": "Step scatter (-s scat, 0 ms to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-prefix",
+     "field": "label",
+     "old": "Include source before loop start",
+     "new": "Include source before loop start (-b, off/on)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

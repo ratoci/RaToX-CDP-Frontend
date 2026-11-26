@@ -1,0 +1,132 @@
+# CDP Frontend
+
+Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
+
+There are 36 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3) and four RTX pages that work around engine faults or extend a process. Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
+
+Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
+
+## Layout
+
+```
+library/                 the application
+  <Name>.html            thin pages, one per transformation (about 600 bytes each)
+  cdp-lib/
+    cdp-lib.js           shared editor library: page shell, interface modules, curve editor,
+                         score editor, presets, worker that runs CDP
+    cdp-lib.css          shared stylesheet
+    engines/core.js      CDP WebAssembly core (Emscripten glue + cdp-core.wasm, base64)
+    engines/<mod>.js     CDP side modules (extend, modify, envspeak …), base64
+    manual/<key>.js      the CDP manual page shown in each editor
+    legal.js             licence notices shown in the page footer
+  defs/<key>.js          one definition per process: parameters, ranges, argv order, modes, hooks
+  tests/equiv.js         equivalence test: original editor against the library page
+  tests/scenarios/       test cases per page
+  tests/wav/             test sounds
+  tests/report-*.json    last test report per page
+  tools/build-single.py  builds library/single/ (self-contained copies; not committed)
+  tools/doc-lint.js      checks labels and notes on every page, writes DOC-LINT.md
+  tools/extract.py       one-off: extracted the shared assets from the original pages
+  PILOTS.md              migration record and accepted differences
+  DOC-LINT.md            latest doc-lint output
+reference/originals/     the original single-file editors (test reference, do not edit)
+docs/                    interface module catalogue and map, EXTEND audit, process topology
+archive/                 superseded working files kept for the record
+```
+
+## Architecture
+
+A thin page contains only script tags:
+
+```
+cdp-lib.css → engines/core.js → engines/<side module>.js → manual/<key>.js → legal.js
+           → cdp-lib.js → defs/<key>.js
+```
+
+The definition calls `CDP.process(def)` (or `CDP.score(def)` for the score editors). The library builds the page from the definition: header with the CDP command name, source section, process fields, curve lanes, Common settings, presets, manual, render section and log. On Render, `cdp-lib.js` writes the input WAVs and any breakpoint or table files into the WebAssembly file system, runs the CDP program with the generated argument list in a Worker, and returns the output WAV.
+
+A definition is mostly data. Example (`defs/bounce.js`, shortened):
+
+```js
+CDP.process({
+  key: 'bounce', program: 'bounce', argv0: 'bounce', title: 'BOUNCE', processId: 'cdp.bounce.bounce',
+  manual: 'bounce', engine: ['bounce'], output: '-f',
+  params: [
+    {id: 'count', native: 'count', type: 'integer', desc: 'Bounces', range: [1, 100], init: 8},
+    {id: 'gap', native: 'startgap', type: 'number', desc: 'Initial gap', unit: 's', range: [.04, 10], init: 1},
+    {id: 'trim', flag: '-e', type: 'switch', desc: 'Trim from the start'}
+  ],
+  argv: ['count', 'gap', 'trim']
+});
+```
+
+The library's features available to definitions (modes, curve domains, modules, custom worker jobs, second timelines, preset converters) are listed in `library/PILOTS.md` under "Library additions".
+
+Engine faults: a faithful page documents CDP's behaviour in its Engine notes and, where needed, adapts to a fault in a separate layer (`defs/envspeak-faults.js`). The RTX page (`RTXEnvSpeak.html`, `defs/envspeak-rtx.js`) holds the workaround. See AGENTS.md.
+
+## Opening the pages
+
+Serve the `library/` folder from a local web server and open a page in Chrome, Firefox or Safari:
+
+```
+python3 -m http.server 8000 --directory library
+# then open http://localhost:8000/Loop.html
+```
+
+Opening a thin page directly from disk (`file://`) can fail, because the render Worker is blocked there. The self-contained copies in `library/single/` open from disk. Build them with:
+
+```
+python3 library/tools/build-single.py            # all pages
+python3 library/tools/build-single.py Loop Sorter  # selected pages
+```
+
+The build only moves the stylesheet and scripts inline; it does not change them. A rebuild of the current sources reproduces the previous `single/` files byte for byte.
+
+Pages do not work inside sandboxed file previews that block Workers (for example the Claude app's file preview).
+
+## Testing
+
+Requirements: Node 18 or later, and Playwright with Chromium.
+
+```
+npm install
+npx playwright install chromium
+```
+
+Run the equivalence test for one page:
+
+```
+node library/tests/equiv.js Bounce --render
+node library/tests/equiv.js Bounce --render --out library/tests/report-bounce.json
+node library/tests/equiv.js Loop --only "scatter"      # run matching scenarios only
+```
+
+For each scenario in `library/tests/scenarios/<page>.js` the test opens the original editor (`reference/originals/<Page>.html`) and the library page in headless Chromium, applies the scenario to the original through its own preset functions, loads that preset into the library page, and compares the CDP argument list, the breakpoint and table files, the validation message, the visible controls per mode and, with `--render`, the rendered audio (fmt and data chunks and PEAK values). Lines marked `DIFF` are differences; the accepted ones are listed in `library/PILOTS.md`. A few scenarios use unseeded randomness in CDP (EXTEND LOOP `-s`, SCRUB); for those only the command is compared.
+
+Options: `EQUIV_NEWPAGE=single/Loop` tests a single-file build in place of the thin page; `EQUIV_ORIG=<folder>` uses another folder of originals.
+
+All pages (about 15 seconds per page with `--render`, longer for the large pages):
+
+```
+for f in library/*.html; do
+  p=$(basename "$f" .html); k=$(echo "$p" | tr A-Z a-z)
+  [ -f "library/tests/scenarios/$k.js" ] && node library/tests/equiv.js "$p" --render --out "library/tests/report-$k.json"
+done
+```
+
+Pass the page name as the page file is spelled (`PulserMulti`); the scenario file is the lower-case form (`pulsermulti.js`).
+
+Documentation lint: `node library/tools/doc-lint.js`.
+
+## Adding a transformation
+
+1. **Engine.** Check whether the CDP program is already in a side module in `library/cdp-lib/engines/` (`extend.js` covers most EXTEND processes). A new side module is the base64 of the compiled `.wasm`, assigned as `CDP_ENGINE['<mod>.wasm']="…"`, in the same form as the existing files.
+2. **Manual.** Add `library/cdp-lib/manual/<key>.js` with `CDP_MANUAL['<key>']="…"`: the HTML of the process's page in the CDP Release 8 documentation.
+3. **Definition.** Write `library/defs/<key>.js`. Take the argument order, flags, ranges and modes from the CDP usage text, and check them against the engine (render the limits; the manual is not always right). Follow the label and layout rules in AGENTS.md.
+4. **Page.** Copy a thin page (for example `library/Bounce.html`), change the title, the side module, the manual and the definition script.
+5. **Interface modules.** If the page needs a new reusable editor, add it to `cdp-lib.js` and register it in `docs/CDP-interface-modules.md` and `docs/Interface-module-map.md`/`.html`.
+6. **Checks.** Run `doc-lint.js`. `equiv.js` needs an original editor to compare with, so it does not cover a new page; check the generated commands and renders by hand (or against native CDP) and record the checks in `library/PILOTS.md`.
+
+## Licences
+
+The CDP programs (compiled to WebAssembly in `library/cdp-lib/engines/`) are licensed under the GNU LGPL 2.1 or later. The JavaScript glue around them comes from an MIT-licensed CDP WebAssembly package; its notices are in `library/cdp-lib/legal.js` and are shown in every page footer. This repository is private.

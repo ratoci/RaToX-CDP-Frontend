@@ -1,0 +1,171 @@
+{
+ "page": "Madrid",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "madrid 1 /in0.wav /in1.wav /out.wav 4 8 3 0.5 0.2 0 -s256",
+   "argvNew": "madrid 1 /in0.wav /in1.wav /out.wav 4 8 3 0.5 0.2 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9083ae8bd1a058fbf51ed6e963caa452848dc5bc4984b974c22c46a3404efc13",
+    "new": "9083ae8bd1a058fbf51ed6e963caa452848dc5bc4984b974c22c46a3404efc13",
+    "bytes": 2542344
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 random permutation, line array",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "madrid 1 /in0.wav /in1.wav /out.wav 4 4 5 0.5 0.2 0 -s12 -l -r",
+   "argvNew": "madrid 1 /in0.wav /in1.wav /out.wav 4 4 5 0.5 0.2 0 -s12 -l -r",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "27bfa53c76e0a4444b2812e863d4bab01cbe66c2dcf0648e25da4e3fab378ff8",
+    "new": "27bfa53c76e0a4444b2812e863d4bab01cbe66c2dcf0648e25da4e3fab378ff8",
+    "bytes": 1342792
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 with replacement, empty steps",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "madrid 1 /in0.wav /in1.wav /out.wav 3 8 3 /deletion.txt 0.15 0.4 -s256 -e -R",
+   "argvNew": "madrid 1 /in0.wav /in1.wav /out.wav 3 8 3 /deletion.txt 0.15 0.4 -s256 -e -R",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4fb5193b900a1e91a870485b787677f73db00162ea1cc4bd3fd57b9a0ec01ee4",
+    "new": "4fb5193b900a1e91a870485b787677f73db00162ea1cc4bd3fd57b9a0ec01ee4",
+    "bytes": 2080568
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 sequence 1 2 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 4 8 3 0.5 0.2 0 -s256",
+   "argvNew": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 4 8 3 0.5 0.2 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "f1b82845b46dcb849276537ce6f62b26f980619409d95662d96aced8039e88fd",
+    "new": "f1b82845b46dcb849276537ce6f62b26f980619409d95662d96aced8039e88fd",
+    "bytes": 2683464
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 sequence, curves",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 5 6 3 0.5 /step.txt 0 -s256",
+   "argvNew": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 5 6 3 0.5 /step.txt 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "91b31022ceb9b6e498015c48c033c2b2a3754f3d159bdf4b8de7512ce1903c79",
+    "new": "91b31022ceb9b6e498015c48c033c2b2a3754f3d159bdf4b8de7512ce1903c79",
+    "bytes": 2496392
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 order choice ignored",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 4 8 3 0.5 0.2 0 -s256",
+   "argvNew": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 4 8 3 0.5 0.2 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9083ae8bd1a058fbf51ed6e963caa452848dc5bc4984b974c22c46a3404efc13",
+    "new": "9083ae8bd1a058fbf51ed6e963caa452848dc5bc4984b974c22c46a3404efc13",
+    "bytes": 2542344
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 slot out of range (error)",
+   "oldProblem": "Load at least two sources and enter valid source slot numbers.",
+   "newProblem": "Load at least two sources and enter valid source slot numbers.",
+   "roundTrip": "ok",
+   "argvOld": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 4 8 3 0.5 0.2 0 -s256",
+   "argvNew": "madrid 2 /in0.wav /in1.wav /out.wav /sequence.txt 4 8 3 0.5 0.2 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "duration shorter than first source (error)",
+   "oldProblem": "Duration must reach the end of the first source.",
+   "newProblem": "Duration must reach the end of the first source.",
+   "roundTrip": "ok",
+   "argvOld": "madrid 1 /in0.wav /in1.wav /out.wav 1 8 3 0.5 0.2 0 -s256",
+   "argvNew": "madrid 1 /in0.wav /in1.wav /out.wav 1 8 3 0.5 0.2 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "step below one frame (error)",
+   "oldProblem": "Step must advance by at least one sample frame.",
+   "newProblem": "Step must advance by at least one sample frame.",
+   "roundTrip": "ok",
+   "argvOld": "madrid 1 /in0.wav /in1.wav /out.wav 4 8 3 0.5 0 0 -s256",
+   "argvNew": "madrid 1 /in0.wav /in1.wav /out.wav 4 8 3 0.5 0 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "streams out of range (error)",
+   "oldProblem": "Spatial streams (strmcnt, 2–64) requires a whole number between 2 and 64.",
+   "newProblem": "Spatial streams (strmcnt, 2–64) requires a whole number between 2 and 64.",
+   "roundTrip": "ok",
+   "argvOld": "madrid 1 /in0.wav /in1.wav /out.wav 4 8 70 0.5 0.2 0 -s256",
+   "argvNew": "madrid 1 /in0.wav /in1.wav /out.wav 4 8 70 0.5 0.2 0 -s256",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  }
+ ]
+}

@@ -1,0 +1,177 @@
+<title>Interface Module Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a reference sheet. Module list grouped by role, then a reverse index by transformation. Tokens follow the editors' sage/ink palette. */
+:root {
+  --bg: #f3f4ef; --panel: #e9ece2; --fg: #172d31; --muted: #50605c; --line: #cfd5c8;
+  --accent: #315e91; --warm: #ad502a; --chip: #dde3d6; --new: #7a5b16; --newbg: #f5e8bf;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141c1d; --panel: #1c2628; --fg: #e3e9e4; --muted: #9db0aa; --line: #2f3d3e;
+  --accent: #86aede; --warm: #e08a62; --chip: #253234; --new: #f0cf73; --newbg: #3a3218; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #141c1d; --panel: #1c2628; --fg: #e3e9e4; --muted: #9db0aa; --line: #2f3d3e;
+  --accent: #86aede; --warm: #e08a62; --chip: #253234; --new: #f0cf73; --newbg: #3a3218; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--sans); }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 26px; font-weight: 600; margin: 0 0 6px; text-wrap: balance; }
+h2 { font-size: 18px; font-weight: 600; margin: 36px 0 8px; text-wrap: balance; }
+h3 { font: 500 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 8px; }
+p { max-width: 70ch; margin: 6px 0; }
+.lead { color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 13px; }
+.tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0 4px; }
+.tools input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); min-width: 0; width: 22em; max-width: 100%; }
+.tools input:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.count { color: var(--muted); font-size: 13px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
+th { font: 500 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+td.name { width: 15em; font-weight: 600; }
+td.name small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.badge { display: inline-block; font: 500 11px var(--mono); color: var(--new); background: var(--newbg); padding: 1px 6px; border-radius: 3px; margin-left: 6px; vertical-align: 1px; }
+.uses { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 13px var(--sans); background: var(--chip); color: var(--fg); border: 0; border-radius: 3px; padding: 2px 8px; cursor: pointer; }
+.chip i { font-style: normal; color: var(--muted); }
+.chip.rtx { box-shadow: inset 0 0 0 1px var(--warm); }
+.chip.hit { background: var(--accent); color: var(--bg); }
+.chip.hit i { color: var(--bg); }
+.shell { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 24px; margin: 8px 0; }
+.shell div { min-width: 0; border-top: 1px solid var(--line); padding-top: 6px; }
+.shell b { display: block; }
+.shell span { color: var(--muted); font-size: 14px; }
+.index { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0 28px; }
+.index div { min-width: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.index b { display: block; margin-bottom: 3px; }
+.index b em { font-style: normal; font: 500 11px var(--mono); color: var(--warm); margin-left: 6px; }
+.index span { font-size: 14px; color: var(--muted); }
+.legend { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; }
+.legend .chip { cursor: default; }
+tr[hidden] { display: none; }
+footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) { td.name { width: auto; } thead { display: none; } tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); } td { display: block; border: 0; padding: 2px 0; } }
+</style>
+
+<div class="wrap">
+  <h1>Interface module map</h1>
+  <p class="lead">Each interface module (parameter editor) from the Named modules table in <code>CDP-interface-modules.md</code>, with the CDP transformations that use it. Built from <code>library/defs/*.js</code> and <code>library/cdp-lib/cdp-lib.js</code> on 26 November 2026. Modules marked <span class="badge">new</span> were named in this revision.</p>
+
+  <h2>On every page</h2>
+  <p>The page shell supplies these to all 36 transformations.</p>
+  <div class="shell">
+    <div><b>Process paths</b><span>CDP and Soundshaper menu paths in the header.</span></div>
+    <div><b>CDP help</b><span>Original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.</span></div>
+    <div><b>Source player</b><span>Waveform, spectrogram, transport. Bank pages show it for the inspected slot; Shifter mode 2 has a source per stream instead.</span></div>
+    <div><b>Result player</b><span>Rendered audio, duration, waveform, WAV download.</span></div>
+    <div><b>Process preset</b><span>Version 1 preset format.</span></div>
+    <div><b>Render record</b><span>Command line, auxiliary tables, engine messages. RTX Ceracu pages record their own renderer's settings instead of a CDP command.</span></div>
+  </div>
+
+  <h2>Modules and the transformations that use them</h2>
+  <div class="tools">
+    <label for="q" class="count">Filter</label>
+    <input id="q" type="search" placeholder="Module or transformation, e.g. Rotor or curve" autocomplete="off">
+    <span class="count" id="shown"></span>
+  </div>
+  <div class="legend"><span><button class="chip" tabindex="-1">Name <i>· note</i></button> CDP transformation</span><span><button class="chip rtx" tabindex="-1">RTX name</button> RTX page (modified)</span><span>Click a transformation to highlight it everywhere.</span></div>
+  <div class="scroll"><table id="map"><thead><tr><th>Module</th><th>Used by</th></tr></thead><tbody></tbody></table></div>
+
+  <h2>By transformation</h2>
+  <p>The same data read the other way. Shell modules are left out.</p>
+  <div class="index" id="index"></div>
+
+  <h2>Notes on the mapping</h2>
+  <p><b>Segment boundaries</b> covers every sorted list of source times edited on the waveform. The gestures differ by page: EnvSpeak (detected boundaries or a cut list; click adds, drag moves, Shift-click removes), Doublets (click adds, Shift-click removes), Motor and Stutter (Source cuts: click to hear an element, double-click to split, drag a cut), Shrink mode 6 (peak positions; click adds or selects, drag moves). Sorter only displays the predicted cuts. The table row in the reference still describes the EnvSpeak version.</p>
+  <p><b>Source interval</b> with one handle (Baktobak join, Shrink mode 4 centre) uses the same marker code as the two-handle pages.</p>
+  <p><b>Choice</b> includes the mode selector on every page with more than one mode.</p>
+  <p><b>Derived readout</b> lists pages with a readout line or a computed display. Event prediction is listed separately.</p>
+  <p><b>Type 1 curve</b> entries give the clock: output time unless marked <i>source clock</i>. Repeater accepts a value or time/value pairs typed into a field, with no graph.</p>
+
+  <footer>Source files: <code>/mnt/project-files/library/defs/</code>, <code>/mnt/project-files/library/cdp-lib/cdp-lib.js</code>. Reference: <code>/mnt/project-files/CDP-interface-modules.md</code>, Named modules.</footer>
+</div>
+
+<script>
+const RTX = new Set(['RTX Ceracu', 'RTX Ceracu 2', 'RTX EnvSpeak', 'RTX IterlineF']);
+const M = [
+  ['Parameter controls'],
+  ['Fixed number', '', 0, ['Baktobak','Bounce','Ceracu','Drunk','EnvSpeak','Freeze','Hover','Iterate','Iterline','IterlineF','Loop','Motor','Pulser','PulserMulti','RTX Ceracu','RTX Ceracu 2','RTX EnvSpeak','RTX IterlineF','Rotor','SFEcho','Scramble','Scrub','Sequence','Shifter','Shrink','Sorter','Stutter','Tesselate','ZigZag']],
+  ['Integer', '', 0, ['Bounce','Ceracu','Doublets','Drunk','EnvSpeak','Freeze','Iterate','Iterline','IterlineF','Loop','Madrid','Motor','Pulser','PulserMulti','RTX Ceracu','RTX Ceracu 2','RTX EnvSpeak','RTX IterlineF','Rotor','Scramble','Shifter','Sorter','Stutter','ZigZag']],
+  ['Choice', 'mode selector or option list', 0, [['Drunk','modes'],['EnvSpeak','25 modes'],['Freeze','modes'],['Iterate','modes'],['Iterline','modes'],['IterlineF','modes'],['Loop','modes'],['Madrid','modes, order'],['Motor','9 modes'],['Pulser','modes'],['PulserMulti','modes'],['RTX Ceracu','layout'],['RTX Ceracu 2','layout'],['RTX EnvSpeak','25 modes'],['RTX IterlineF','modes'],['Repeater','modes'],['Rotor','modes'],['Scramble','modes'],['Shifter','modes, subdiv, order'],['Shrink','6 modes'],['Sorter','modes, opch, pch'],['Tesselate','routing type'],['ZigZag','modes']]],
+  ['Boolean', '', 0, ['Bounce','Ceracu','Doublets','EnvSpeak','Hover2','Iterate','Iterline','IterlineF','Loop','Madrid','Motor','PulserMulti','RTX EnvSpeak','RTX IterlineF','Rotor','Scramble','Scrub','Shifter','Shrink','Sorter','Stutter']],
+  ['Ordered list', '', 0, [['Ceracu','cycle counts'],['Madrid','source sequence, mode 2'],['ZigZag','route, mode 2']]],
+  ['Curves'],
+  ['Type 1 curve · numeric', 'fixed value or breakpoints', 0, [['DVDWind','source clock'],['Doublets','segdur, source clock'],['Drunk'],['EnvSpeak','source clock'],['Freeze'],['Hover','frqrand, locrand'],['Hover2','frqrand, locrand'],['Iterate'],['Iterline'],['IterlineF'],['Madrid'],['Motor'],['Pulser'],['PulserMulti'],['RTX EnvSpeak','source clock'],['RTX IterlineF'],['Repeater','typed, no graph'],['Repetitions','level, source clock'],['Rotor'],['SFEcho'],['Sorter','esiz on source clock, opch on output clock'],['Stutter']]],
+  ['Type 2 curve · source point', '', 0, [['Drunk','loc'],['Hover','loc'],['Hover2','loc']]],
+  ['Type 3 curve · source span', '', 0, [['Drunk','ambitus around loc'],['Hover','frq as read width'],['Hover2','frq as read width']]],
+  ['Monophonic roll', 'option of a Type 1 pitch lane', 1, [['Iterline','pitch, st'],['IterlineF','pitch, st'],['RTX IterlineF','pitch, st'],['Pulser','pitch, MIDI'],['PulserMulti','pitch, MIDI'],['Rotor','minp and maxp, MIDI']]],
+  ['Per-segment curve reading', '', 0, ['EnvSpeak','RTX EnvSpeak']],
+  ['Event envelope', 'curve on the event clock', 1, [['Rotor','env']]],
+  ['Output timeline', '', 0, ['Drunk','Freeze','Hover','Hover2','Iterate','Iterline','IterlineF','Madrid','Motor','Pulser','PulserMulti','RTX IterlineF','Repetitions','Rotor','SFEcho','Sequence','Sequence2',['Sorter','second timeline for opch'],'Stutter',['ZigZag','mode 2']]],
+  ['Source editors'],
+  ['Source interval', '', 0, [['Baktobak','join, one handle'],['Freeze','start, end'],['Loop','start, span end'],['Scrub','early, late'],['Shrink','centre, mode 4, one handle'],['ZigZag','start, end, mode 1']]],
+  ['Source regions', '', 0, ['Repeater']],
+  ['Source kept regions', '', 0, ['DVDWind']],
+  ['Marker sequence', '', 0, [['ZigZag','mode 2']]],
+  ['Segment boundaries', 'sorted source times on the waveform', 0, [['EnvSpeak','detected or cut list'],['RTX EnvSpeak','detected or cut list'],['Doublets','segment starts'],['Motor','source cuts, modes 2, 5, 8'],['Stutter','source cuts'],['Shrink','peak positions, mode 6'],['Sorter','predicted cuts, display only']]],
+  ['Wave-table cycle', '', 1, [['Rotor','infile']]],
+  ['Events, banks and streams'],
+  ['Output events', '', 0, ['Repetitions',['Sequence','pitch and gain'],['Sequence2','slot, pitch, gain']]],
+  ['Duration handle', 'within Output events', 0, [['Sequence','read-only'],'Sequence2']],
+  ['Ordered source bank', '', 0, ['Madrid',['Motor','modes 3, 6, 9'],'PulserMulti','Sequence2','Tesselate']],
+  ['Transposition set', '25 semitone slots', 1, [['IterlineF','25 WAVs'],['RTX IterlineF','generated from one WAV']]],
+  ['Repetition stream table', '', 0, ['RTX Ceracu','RTX Ceracu 2']],
+  ['Seeded event lanes', '', 0, ['RTX Ceracu','RTX Ceracu 2']],
+  ['Focus stream table', 'with beat map and placement view', 1, [['Shifter','cycles']]],
+  ['Speaker sets', 'spacedata', 1, [['Pulser','mode 3'],['PulserMulti','mode 3']]],
+  ['Cycle phase editor', '', 0, ['Tesselate']],
+  ['Files, readouts and layers'],
+  ['File or auxiliary table', 'data file written or imported as text', 0, [['Ceracu','counts'],['Doublets','segdur from markers'],['EnvSpeak','cut list'],['RTX EnvSpeak','cut list'],['Madrid','seqfile'],['Motor','cuts'],['Pulser','spacedata'],['PulserMulti','spacedata'],['Repeater','datafile'],['Repetitions','timesfile'],['Rotor','env'],['Sequence','score'],['Sequence2','score'],['Shifter','cycles'],['Shrink','peaktimes'],['Stutter','cuts'],['Tesselate','datafile'],['ZigZag','timefile']]],
+  ['Event prediction', '', 1, [['Rotor','predicted events'],['Shifter','beat map, placement']]],
+  ['Derived readout', '', 0, ['Baktobak','Bounce','Ceracu',['DVDWind','clip count'],'Freeze',['Hover','splice limit'],'Iterate','Loop',['Motor','pulse diagram'],['Rotor','table length'],'Scrub',['ZigZag','travel time']]],
+  ['Result file set', 'several output files', 1, [['Shrink','modes 5–6, full mix, ZIP'],['EnvSpeak','modes 10, 22'],['RTX EnvSpeak','modes 10, 22']]],
+  ['Engine-fault layer', '', 0, [['EnvSpeak','ENVSPEAK-001, -002']]]
+];
+const tbody = document.querySelector('#map tbody'), index = {}, rows = [];
+let group = '';
+for (const m of M) {
+  if (m.length === 1) { group = m[0]; const tr = document.createElement('tr'); tr.className = 'grp'; tr.innerHTML = '<td colspan="2"><h3>' + group + '</h3></td>'; tbody.append(tr); rows.push({tr, group: true, g: group}); continue; }
+  const [name, sub, isNew, uses] = m, tr = document.createElement('tr');
+  const td1 = document.createElement('td'); td1.className = 'name'; td1.innerHTML = name + (isNew ? '<span class="badge">new</span>' : '') + (sub ? '<small>' + sub + '</small>' : '');
+  const td2 = document.createElement('td'), box = document.createElement('div'); box.className = 'uses';
+  const list = uses.map(u => Array.isArray(u) ? u : [u]).sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [t, note] of list) {
+    const b = document.createElement('button'); b.className = 'chip' + (RTX.has(t) ? ' rtx' : ''); b.dataset.t = t;
+    b.innerHTML = t + (note ? ' <i>· ' + note + '</i>' : ''); box.append(b);
+    (index[t] ||= []).push(name + (note ? ' (' + note + ')' : ''));
+  }
+  td2.append(box); tr.append(td1, td2); tbody.append(tr);
+  rows.push({tr, g: group, text: (name + ' ' + sub + ' ' + list.flat().join(' ')).toLowerCase()});
+}
+const idx = document.getElementById('index');
+for (const t of Object.keys(index).sort((a, b) => a.replace('RTX ', '').localeCompare(b.replace('RTX ', '')))) {
+  const d = document.createElement('div'); d.dataset.t = t;
+  d.innerHTML = '<b>' + t + (RTX.has(t) ? '<em>RTX</em>' : '') + '</b><span>' + index[t].join(' · ') + '</span>';
+  idx.append(d);
+}
+const q = document.getElementById('q'), shown = document.getElementById('shown');
+function filter() {
+  const s = q.value.trim().toLowerCase(); let n = 0;
+  const visible = new Set();
+  for (const r of rows) if (!r.group) { const ok = !s || r.text.includes(s); r.tr.hidden = !ok; if (ok) { n++; visible.add(r.g); } }
+  for (const r of rows) if (r.group) r.tr.hidden = !visible.has(r.g);
+  for (const d of idx.children) d.hidden = !!s && !(d.dataset.t + ' ' + d.textContent).toLowerCase().includes(s);
+  shown.textContent = n + ' of ' + rows.filter(r => !r.group).length + ' modules';
+}
+q.addEventListener('input', filter);
+let hit = '';
+document.addEventListener('click', e => {
+  const b = e.target.closest('.chip[data-t]'); if (!b) return;
+  hit = hit === b.dataset.t ? '' : b.dataset.t;
+  for (const c of document.querySelectorAll('.chip[data-t]')) c.classList.toggle('hit', c.dataset.t === hit);
+});
+filter();
+</script>

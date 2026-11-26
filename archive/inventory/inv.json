@@ -1,0 +1,554 @@
+[
+ {
+  "page": "Baktobak",
+  "shell": "A",
+  "curve": "-",
+  "wasm": "core,extend",
+  "feats": [
+   "manual"
+  ],
+  "nfunc": 29,
+  "js": 12
+ },
+ {
+  "page": "Bounce",
+  "shell": "A",
+  "curve": "-",
+  "wasm": "bounce,core",
+  "feats": [
+   "manual"
+  ],
+  "nfunc": 29,
+  "js": 12
+ },
+ {
+  "page": "Ceracu",
+  "shell": "B",
+  "curve": "-",
+  "wasm": "ceracu,core",
+  "feats": [
+   "cuts",
+   "manual"
+  ],
+  "nfunc": 31,
+  "js": 16
+ },
+ {
+  "page": "DVDWind",
+  "shell": "B",
+  "curve": "bce:264b62",
+  "wasm": "core,dvdwind",
+  "feats": [
+   "groups",
+   "cuts",
+   "kept",
+   "bpm",
+   "sampling",
+   "manual"
+  ],
+  "nfunc": 60,
+  "js": 56
+ },
+ {
+  "page": "Doublets",
+  "shell": "B",
+  "curve": "bce:264b62",
+  "wasm": "core,extend",
+  "feats": [
+   "groups",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual"
+  ],
+  "nfunc": 57,
+  "js": 55
+ },
+ {
+  "page": "Drunk",
+  "shell": "C",
+  "curve": "bce:7d6cb2",
+  "wasm": "core,extend",
+  "feats": [
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 61,
+  "js": 61
+ },
+ {
+  "page": "EnvSpeak",
+  "shell": "D trioSpecs",
+  "curve": "bce:05433f",
+  "wasm": "core,envspeak",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "segments",
+   "faults",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 90,
+  "js": 83
+ },
+ {
+  "page": "Freeze",
+  "shell": "A",
+  "curve": "bce:96646b",
+  "wasm": "core,extend",
+  "feats": [
+   "groups",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 58,
+  "js": 50
+ },
+ {
+  "page": "Hover",
+  "shell": "own",
+  "curve": "legacy",
+  "wasm": "core,hover",
+  "feats": [
+   "groups",
+   "bpm",
+   "sampling",
+   "manual"
+  ],
+  "nfunc": 52,
+  "js": 28
+ },
+ {
+  "page": "Hover2",
+  "shell": "B",
+  "curve": "bce:264b62",
+  "wasm": "core,hover2",
+  "feats": [
+   "groups",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual"
+  ],
+  "nfunc": 57,
+  "js": 55
+ },
+ {
+  "page": "Iterate",
+  "shell": "B",
+  "curve": "bce:264b62",
+  "wasm": "core,extend,mchiter",
+  "feats": [
+   "groups",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 57,
+  "js": 55
+ },
+ {
+  "page": "Iterline",
+  "shell": "D trioSpecs",
+  "curve": "bce:d86083",
+  "wasm": "core,iterline",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 68,
+  "js": 70
+ },
+ {
+  "page": "IterlineF",
+  "shell": "D trioSpecs",
+  "curve": "bce:d86083",
+  "wasm": "core,iterlinef",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 76,
+  "js": 73
+ },
+ {
+  "page": "Loop",
+  "shell": "A",
+  "curve": "-",
+  "wasm": "core,extend",
+  "feats": [
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 29,
+  "js": 12
+ },
+ {
+  "page": "Madrid",
+  "shell": "D trioSpecs",
+  "curve": "bce:f4a475",
+  "wasm": "core,madrid",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 68,
+  "js": 71
+ },
+ {
+  "page": "Motor",
+  "shell": "D trioSpecs",
+  "curve": "bce:c29fd3",
+  "wasm": "core,motor",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 76,
+  "js": 78
+ },
+ {
+  "page": "Pulser",
+  "shell": "C+pulserSpec",
+  "curve": "bce:9ef83a",
+  "wasm": "core,pulser",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 70,
+  "js": 75
+ },
+ {
+  "page": "PulserMulti",
+  "shell": "C+pulserSpec",
+  "curve": "bce:9ef83a",
+  "wasm": "core,pulser",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 70,
+  "js": 75
+ },
+ {
+  "page": "RTXCeracu",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "",
+  "feats": [
+   "events",
+   "manual"
+  ],
+  "nfunc": 27,
+  "js": 13
+ },
+ {
+  "page": "RTXCeracu2",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "",
+  "feats": [
+   "events",
+   "manual"
+  ],
+  "nfunc": 28,
+  "js": 15
+ },
+ {
+  "page": "RTXEnvSpeak",
+  "shell": "D trioSpecs",
+  "curve": "bce:05433f",
+  "wasm": "core,envspeak",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "segments",
+   "faults",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 93,
+  "js": 85
+ },
+ {
+  "page": "RTXIterlineF",
+  "shell": "D trioSpecs",
+  "curve": "bce:d86083",
+  "wasm": "core,iterlinef,modify",
+  "feats": [
+   "roll",
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 77,
+  "js": 74
+ },
+ {
+  "page": "Repeater",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,repeater",
+  "feats": [
+   "score",
+   "regions",
+   "manual",
+   "mode"
+  ],
+  "nfunc": 27,
+  "js": 11
+ },
+ {
+  "page": "Repetitions",
+  "shell": "own",
+  "curve": "legacy",
+  "wasm": "core,extend",
+  "feats": [
+   "events",
+   "bpm",
+   "manual"
+  ],
+  "nfunc": 54,
+  "js": 21
+ },
+ {
+  "page": "Rotor",
+  "shell": "own",
+  "curve": "bce:a404d1",
+  "wasm": "core,rotor",
+  "feats": [
+   "roll",
+   "groups",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 88,
+  "js": 79
+ },
+ {
+  "page": "SFEcho",
+  "shell": "A",
+  "curve": "bce:96646b",
+  "wasm": "core,sfecho",
+  "feats": [
+   "groups",
+   "bpm",
+   "sampling",
+   "manual"
+  ],
+  "nfunc": 58,
+  "js": 50
+ },
+ {
+  "page": "Scramble",
+  "shell": "A",
+  "curve": "-",
+  "wasm": "core,extend",
+  "feats": [
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 29,
+  "js": 12
+ },
+ {
+  "page": "Scrub",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,modify",
+  "feats": [
+   "manual"
+  ],
+  "nfunc": 27,
+  "js": 11
+ },
+ {
+  "page": "Sequence",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,extend",
+  "feats": [
+   "events",
+   "score",
+   "bpm",
+   "manual"
+  ],
+  "nfunc": 41,
+  "js": 16
+ },
+ {
+  "page": "Sequence2",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,extend",
+  "feats": [
+   "bank",
+   "events",
+   "score",
+   "bpm",
+   "manual"
+  ],
+  "nfunc": 58,
+  "js": 24
+ },
+ {
+  "page": "Shifter",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,shifter",
+  "feats": [
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 42,
+  "js": 27
+ },
+ {
+  "page": "Shrink",
+  "shell": "C",
+  "curve": "-",
+  "wasm": "core,shrink",
+  "feats": [
+   "bank",
+   "cuts",
+   "manual",
+   "path",
+   "mode",
+   "multiOut"
+  ],
+  "nfunc": 38,
+  "js": 22
+ },
+ {
+  "page": "Sorter",
+  "shell": "own",
+  "curve": "bce:700a2a",
+  "wasm": "core,sorter",
+  "feats": [
+   "roll",
+   "groups",
+   "manual",
+   "path",
+   "mode"
+  ],
+  "nfunc": 74,
+  "js": 75
+ },
+ {
+  "page": "Stutter",
+  "shell": "C",
+  "curve": "bce:81ddbb",
+  "wasm": "core,stutter",
+  "feats": [
+   "groups",
+   "bank",
+   "cuts",
+   "bpm",
+   "sampling",
+   "manual"
+  ],
+  "nfunc": 69,
+  "js": 63
+ },
+ {
+  "page": "Tesselate",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,tesselate",
+  "feats": [
+   "bank",
+   "manual"
+  ],
+  "nfunc": 31,
+  "js": 13
+ },
+ {
+  "page": "ZigZag",
+  "shell": "own",
+  "curve": "-",
+  "wasm": "core,extend",
+  "feats": [
+   "route",
+   "bpm",
+   "manual",
+   "mode"
+  ],
+  "nfunc": 31,
+  "js": 15
+ }
+]

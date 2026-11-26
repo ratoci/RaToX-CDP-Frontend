@@ -1,0 +1,99 @@
+{
+ "page": "SFEcho",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "echo /in.wav -f/out.wav 2.5 0.5 6 -r0 -c-96",
+   "argvNew": "echo /in.wav -f/out.wav 2.5 0.5 6 -r0 -c-96",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d8d2ff11b4150d0bd26db9dcab2e087ef8d8f28baa05d804e20b1e7f11cc39de",
+    "new": "d8d2ff11b4150d0bd26db9dcab2e087ef8d8f28baa05d804e20b1e7f11cc39de",
+    "bytes": 795930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "curves and rand",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "echo /in.wav -f/out.wav /spacing.txt /atten.txt 12 -r0.4 -c-60",
+   "argvNew": "echo /in.wav -f/out.wav /spacing.txt /atten.txt 12 -r0.4 -c-60",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "93cd52c934f9cfbec6ce895f73d9e2f562a7eb504e03b487eea490929b2eaade",
+    "new": "93cd52c934f9cfbec6ce895f73d9e2f562a7eb504e03b487eea490929b2eaade",
+    "bytes": 1597490
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "echo /in.wav -f/out.wav 3.125 0.5 7.5 -r0 -c-96",
+   "argvNew": "echo /in.wav -f/out.wav 3.125 0.5 7.5 -r0 -c-96",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "df5b5edffc03bc38ca8c9048842e35f8aa75539f5bbc532a8f15d1621af31ea9",
+    "new": "df5b5edffc03bc38ca8c9048842e35f8aa75539f5bbc532a8f15d1621af31ea9",
+    "bytes": 1986642
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "ceiling below twice the source (error)",
+   "oldProblem": "Set the output ceiling between 4 and 3602 s.",
+   "newProblem": "Set the output ceiling between 4 and 3602 s.",
+   "roundTrip": "ok",
+   "argvOld": "echo /in.wav -f/out.wav 2.5 0.5 1 -r0 -c-96",
+   "argvNew": "echo /in.wav -f/out.wav 2.5 0.5 1 -r0 -c-96",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-cutoff",
+     "field": "label",
+     "old": "Cutoff (dB)",
+     "new": "Cutoff (-c cutoff, −96 to −6 dB)",
+     "intended": true
+    },
+    {
+     "control": "lane:spacing",
+     "field": "label",
+     "old": "Onset spacing mode",
+     "new": "Onset spacing (delay, source duration to 3600 s) mode",
+     "intended": true
+    },
+    {
+     "control": "duration",
+     "field": "label",
+     "old": "Output ceiling",
+     "new": "Output ceiling (totaldur, 2 × source to source + 3600 s)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

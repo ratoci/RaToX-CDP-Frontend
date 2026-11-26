@@ -1,0 +1,215 @@
+{
+ "page": "Shifter",
+ "scenarios": [
+  {
+   "name": "defaults (11 12 13, 2 ch)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 2 16 2 2 1",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 2 16 2 2 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "565921151a2d97f6d42d249d8337019771416d4a4a5cc67af5582e2e8655cbad",
+    "new": "565921151a2d97f6d42d249d8337019771416d4a4a5cc67af5582e2e8655cbad",
+    "bytes": 6308434
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "short output, 4 streams, 4 ch",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 1.5 6 4 16 2 2 1",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 1.5 6 4 16 2 2 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "677f02e47cd30b0817b9b87cd5e6f85dbee46add99c203e00314fde7b11fa4aa",
+    "new": "677f02e47cd30b0817b9b87cd5e6f85dbee46add99c203e00314fde7b11fa4aa",
+    "bytes": 5457962
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "zigzag, subdiv 12, transit 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 1 7 2 12 2 1 2.5 -z",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 1 7 2 12 2 1 2.5 -z",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1fb189c6b75738dac786a0ab6a3a3ea69a6d28bc9ee320e44d8015eaef604440",
+    "new": "1fb189c6b75738dac786a0ab6a3a3ea69a6d28bc9ee320e44d8015eaef604440",
+    "bytes": 3150202
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "zigzag, transit 0, boost 2.5 (CDP writes NaN)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 1 7 2 12 2 0 2.5 -z",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 1 7 2 12 2 0 2.5 -z",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "Render failed · Non-finite sample in WAV. | ",
+    "new": "Render failed · Non-finite sample in WAV. | ",
+    "note": "both pages fail with the same message"
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "linear 6 ch, -l, boost 0",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 0.75 5 6 16 2 2 0 -l",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 0.75 5 6 16 2 2 0 -l",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "62d8f338fb9d88534319060893dd383130e6d7cfc512d6fa3822fb4e7e271020",
+    "new": "62d8f338fb9d88534319060893dd383130e6d7cfc512d6fa3822fb4e7e271020",
+    "bytes": 7381858
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "random order (-r)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 1 5 2 16 2 2 1 -r",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 1 5 2 16 2 2 1 -r",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "fcdfe70ab55b958367ef7b3045b923df5eeb139b261041bd48c8469370dbbbfa",
+    "new": "fcdfe70ab55b958367ef7b3045b923df5eeb139b261041bd48c8469370dbbbfa",
+    "bytes": 2449690
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2, built-in taps",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shifter 2 /in1.wav /in2.wav /in3.wav /out.wav /cycles.txt 1 5 2 16 2 2 1",
+   "argvNew": "shifter 2 /in1.wav /in2.wav /in3.wav /out.wav /cycles.txt 1 5 2 16 2 2 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "299037ca7af78656ea76703daed99eb8a11b92d3ac1118127fac4cd07f5249a2",
+    "new": "299037ca7af78656ea76703daed99eb8a11b92d3ac1118127fac4cd07f5249a2",
+    "bytes": 1967258
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 without stream sources (error)",
+   "oldProblem": "Mode 2 needs a source for every stream.",
+   "newProblem": "Mode 2 needs a source for every stream.",
+   "roundTrip": "Cannot read properties of null (reading 'bytes')",
+   "argvOld": "(command error) Cannot read properties of null (reading 'bytes')",
+   "argvNew": "(command error) Cannot read properties of null (reading 'bytes')",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "cycdur above dur (error)",
+   "oldProblem": "cycdur is longer than dur. CDP stops with “Cycle duration is less than output duration” (the message is reversed).",
+   "newProblem": "cycdur is longer than dur. CDP stops with “Cycle duration is less than output duration” (the message is reversed).",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 4 3 2 16 2 2 1",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 4 3 2 16 2 2 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "linger + transit 0 (error)",
+   "oldProblem": "linger + transit must be at least 1.",
+   "newProblem": "linger + transit must be at least 1.",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 2 16 0 0 1",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 2 16 0 0 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "repeated counts (error)",
+   "oldProblem": "Two streams have the same count. CDP rejects repeated counts.",
+   "newProblem": "Two streams have the same count. CDP rejects repeated counts.",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 2 16 2 2 1",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 2 16 2 2 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "ochans out of range (error)",
+   "oldProblem": "Output channels (ochans, 1–16) requires a whole number between 1 and 16.",
+   "newProblem": "Output channels (ochans, 1–16) requires a whole number between 1 and 16.",
+   "roundTrip": "ok",
+   "argvOld": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 17 16 2 2 1",
+   "argvNew": "shifter 1 /in.wav -f/out.wav /cycles.txt 2 16 17 16 2 2 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-order",
+     "field": "value",
+     "old": "forward",
+     "new": "0"
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "f-order",
+     "field": "value",
+     "old": "forward",
+     "new": "0"
+    }
+   ]
+  }
+ ]
+}

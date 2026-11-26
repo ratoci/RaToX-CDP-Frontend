@@ -1,0 +1,116 @@
+{
+ "page": "DVDWind",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "dvdwind /in.wav -f/out.wav 2 100",
+   "argvNew": "dvdwind /in.wav -f/out.wav 2 100",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "020199709efb15c132fe2d8618cccbf96d168974e22a31558c4afabe7a173473",
+    "new": "020199709efb15c132fe2d8618cccbf96d168974e22a31558c4afabe7a173473",
+    "bytes": 170574
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fixed 3x, 80 ms",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "dvdwind /in.wav -f/out.wav 3 80",
+   "argvNew": "dvdwind /in.wav -f/out.wav 3 80",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a261a686cea30090a7473095c5531f4d4807008d8e23f313595edf12945c08b2",
+    "new": "a261a686cea30090a7473095c5531f4d4807008d8e23f313595edf12945c08b2",
+    "bytes": 122066
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "ratio and clip curves",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "dvdwind /in.wav -f/out.wav /ratio.txt /clip.txt",
+   "argvNew": "dvdwind /in.wav -f/out.wav /ratio.txt /clip.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "568ad85f21dbda5e55ae294a954f0ec5d22d96d14acb4c451d559f8f5642c081",
+    "new": "568ad85f21dbda5e55ae294a954f0ec5d22d96d14acb4c451d559f8f5642c081",
+    "bytes": 120974
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "dvdwind /in.wav -f/out.wav 2.5 100",
+   "argvNew": "dvdwind /in.wav -f/out.wav 2.5 100",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9fd1722e792055efca3d94fdda90408f595e11ee1bb2784b2005b3f6f156ce03",
+    "new": "9fd1722e792055efca3d94fdda90408f595e11ee1bb2784b2005b3f6f156ce03",
+    "bytes": 339026
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "clip out of range (error)",
+   "oldProblem": "Clip length must be between 10 and 2000 ms.",
+   "newProblem": "Clip length (clipsize, 10–2000 ms) must be between 10 and 2000 ms.",
+   "roundTrip": "ok",
+   "argvOld": "dvdwind /in.wav -f/out.wav 2 5",
+   "argvNew": "dvdwind /in.wav -f/out.wav 2 5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": false,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "DVDWind",
+     "new": "DVDWIND"
+    },
+    {
+     "control": "layout",
+     "field": "label",
+     "old": "Graphs All curves togetherSeparate lanes",
+     "new": "Graphs All curves superimposedSeparate lanes",
+     "intended": true
+    },
+    {
+     "control": "lane:ratio",
+     "field": "label",
+     "old": "Contraction mode",
+     "new": "Contraction (contraction, 1–3600 ×) mode",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

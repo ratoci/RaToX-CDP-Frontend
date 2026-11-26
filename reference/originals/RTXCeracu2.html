@@ -1,0 +1,567 @@
+<!doctype html>
+<!-- RTX Ceracu 2 · source and result transports, stream rules, seeded event lanes and offline worker. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RTX Ceracu 2 · RTX Processes</title>
+<!-- MODULE: theme and layout; CSS tokens cover only part of the palette -->
+<style>
+:root{color-scheme:light;--ink:#172d31;--paper:#f4f3eb;--line:#c8cdc4;--green:#416957;--orange:#ad4b2e;--blue:#356981}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 "Helvetica Neue",Arial,sans-serif}main{max-width:1100px;margin:auto;padding:26px clamp(15px,4vw,52px) 64px}header{border-bottom:2px solid var(--ink);display:flex;align-items:baseline;gap:20px;padding:8px 0 11px}h1{font:500 clamp(48px,8vw,82px)/1 Georgia,serif;letter-spacing:-.065em;margin:0}header span,.mono,output,code,.axis{font:12px/1.4 ui-monospace,monospace}header span{letter-spacing:.1em}.head,.controls,.lanehead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.head{justify-content:space-between}h2{font:normal 27px Georgia,serif;margin:0}.section{margin-top:25px}.controls{margin:12px 0}.help{margin:12px 0;font-size:14px;max-width:85ch}.help p{margin:8px 0}summary{cursor:pointer}.canvas{display:block;width:100%;touch-action:none}.wave{height:112px;background:#172e31}.axis{display:flex;justify-content:space-between;color:#526561;margin:4px 0}.ruler{height:30px}.lane{height:98px}.lanehead{justify-content:space-between;padding:9px 0 5px}.lanehead strong{font-size:14px}.lanehead small{font:11px ui-monospace,monospace;color:#62726b}.track{border-top:1px solid var(--line)}button,.button,select,input{font:inherit;color:inherit}button,.button,select,input[type=number]{border:1px solid #9ea99d;border-radius:4px;background:#fffef7;padding:5px 8px}button,.button,select{cursor:pointer}.primary{background:var(--ink);color:white;border-color:var(--ink)}button:disabled{opacity:.45;cursor:default}.button{position:relative;overflow:hidden}.button input{opacity:0;position:absolute;inset:0;width:100%;cursor:pointer}.button:focus-within{outline:2px solid var(--blue)}input[type=number]{width:83px;font:13px ui-monospace,monospace}label{font-size:13px}button,.button{font-weight:550;font-size:13px}audio{height:32px;width:min(100%,330px)}.subtle,#details{font-size:13px;color:#53655d}.msg{color:var(--orange)}#limit{font:12px ui-monospace,monospace}.bottom{border-top:2px solid var(--ink);padding-top:16px}.mini{height:64px}.canvas:focus-visible{outline:2px solid var(--blue)}[hidden]{display:none!important}#random{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}#render{padding:8px 18px}.timing{border-block:1px solid var(--line);padding:9px 0}.timing label{display:inline-flex;align-items:center;gap:5px}a{color:var(--blue)}@media(max-width:600px){main{padding-top:12px}.lane{height:115px}.head{gap:6px}header{gap:12px}.timing{gap:6px}}
+.axes{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.axes span{font:11px ui-monospace,monospace}.axes input[type=number]{width:78px}.axes button{font-size:12px}.help blockquote{margin:8px 0 8px 16px}.help h2{margin-top:15px}main{padding-top:12px}.section{margin-top:10px}header{padding:3px 0}h1{font-size:40px}.controls,.axes{margin:4px 0}.wave{height:84px}.lane{height:138px}.lanehead{padding:2px 0}.timing{padding:4px 0}.tabs{display:flex;align-items:center;flex-wrap:wrap;gap:3px}.tabs button{border:0;border-bottom:3px solid var(--trace);border-radius:0;background:transparent;color:var(--ink)}.tabs button[aria-pressed=true]{font-weight:700;background:#dbe2d5}.graph{margin:4px 0 6px}.track{border:0}.lanehead>div{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.help[open]{margin:auto;max-height:76vh;width:min(700px,92vw);padding:18px}dialog::backdrop{background:#172d3155}.head:has(#sourceView){justify-content:flex-start}#sourceView{margin-left:auto}.bottom{padding-top:6px}.ruler{height:22px}dialog{border:1px solid var(--ink);background:var(--paper);color:var(--ink)}.axes input[type=number]{width:72px}.sourceplot{position:relative;overflow:hidden;background:#172e31}.sourceplot #source{height:120px}#sourceSeek{box-sizing:border-box;display:block;appearance:none;border:0;border-radius:0;background:#294347;height:16px;width:calc(100% + 12px);margin:0 -6px;padding:0;cursor:ew-resize;touch-action:none}#sourceSeek::-webkit-slider-thumb{appearance:none;width:12px;height:13px;background:#d8ffff;clip-path:polygon(0 0,100% 0,50% 100%)}#sourceSeek::-moz-range-thumb{width:12px;height:13px;border:0;border-radius:0;background:#d8ffff;clip-path:polygon(0 0,100% 0,50% 100%)}#sourceSeek:disabled{visibility:hidden}#sourceSeek:focus-visible{outline:1px solid #d8ffff;outline-offset:-2px}#playline{position:absolute;pointer-events:none;top:15px;bottom:0;width:1px;background:#d8ffff}#renderLog pre{white-space:pre-wrap;overflow:auto;max-height:14em;background:#e8ebe4;padding:6px}footer{font-size:11px;margin-top:10px}.process-paths{font:12px/1.5 system-ui,sans-serif;letter-spacing:normal;text-transform:none;color:inherit;min-width:0}.process-paths b{display:inline-block;min-width:7em;font-weight:650}header:has(.process-paths){flex-wrap:wrap;gap:4px 20px}[hidden]{display:none!important}.help img{max-width:100%;height:auto}.process-intro{margin:.4rem 0 .7rem;color:var(--ink)}#fields{gap:9px 18px;margin:.6rem 0}#readout{min-height:1em}#fields label{white-space:normal}#fields label input[type=number]{width:6em}</style><style>table{border-collapse:collapse;width:100%}th,td{padding:4px 6px;text-align:left;border-bottom:1px solid var(--line)}th{font-size:12px}td input[type=number]{width:5.5em}.scroll{overflow:auto}#lanes{width:100%;display:block;background:#172e31;border-radius:3px;cursor:crosshair}#event{font:12px ui-monospace,monospace}#rows tr td:first-child{font-family:monospace}.section{margin-top:19px}</style></head><body><main>
+<header><h1>RTX Ceracu 2</h1><div class="process-paths"><b>RTX Processes</b><div>Time domain › Cyclic repetition</div></div></header><div class="controls"><label>Preset <input id="presetName" size="18" maxlength="100" value="RTX Ceracu 2"></label> <button id="savePreset">Save preset</button><label class="button">Load preset<input type="file" id="loadPreset" accept=".json" aria-label="Load preset"></label><button onclick="document.getElementById('manual').showModal()">Process notes</button> <span id="presetmsg" role="status" class="subtle"></span></div>
+<dialog id="manual" class="help"><button onclick="this.parentElement.close()">Close</button><h2>RTX Ceracu 2</h2><p>Each count sets the number of attacks in one shared cycle. Ring and Line place streams from slowest to fastest. Random chooses a single output speaker for each attack using the seed. Repeated choices are possible. The clock rounds up to a common multiple of the counts in source frames.</p><p>The rate curve spans the complete sequence of cycles. Final rate is relative to the starting tempo. Warp shapes the transition in attack spacing. At randomisation 1 an interior attack can move up to halfway towards its preceding or following grid onset. Each cycle starts together. These controls affect attack times only.</p><p>Clear all empties the stream table. Add at least two streams to render. Each line shows the attacks for one count. Select an attack and enable Show selected duration to see where its voice ends.</p><p>Each attack draws a pitch in semitones and a cutoff in octaves. Equal bounds give a fixed value. Lower pitches lengthen each voice. The 12 dB/octave Butterworth filter follows resampling and runs for the sounding length of that voice. Change the seed for a new take.</p><p>The final voices play to their ends. WAV export retains the source sample rate and writes 32-bit float. The mix is attenuated only when the peak exceeds 0.99. Maximum take size is 8192 attacks and 32 million interleaved samples.</p></dialog><section class="section"><div class="head"><h2>Source</h2><select id="sourceView" aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select><label class="button">Load WAV<input type="file" id="file" accept=".wav,.wave,audio/wav" aria-label="Load source WAV"></label></div>
+<div class="axis"><span id="filename">Load a mono WAV to begin</span><span id="srcinfo"></span></div>
+<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div><div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div><audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div></section>
+<section class="section"><div class="head"><h2>Cycle clock</h2></div><div id="clock" class="controls timing">
+<label>Fastest interval (s) <input id="fast" type="number" value="0.6" step="any" min="0" title="0 uses source duration"></label>
+<label>Cycles <input id="cycles" type="number" value="1" min="1"></label>
+<label>Output channels <input id="channels" type="number" value="2" min="1" max="16"></label>
+<label>Speakers <select id="layout"><option value="ring">Ring</option><option value="linear">Line</option><option value="random">Random</option></select></label>
+<label>Seed <input id="seed" type="number" value="17"></label><button id="reroll">New seed</button></div></section>
+<section class="section"><div class="head"><h2>Attack timing</h2></div>
+<div id="timing" class="controls timing">
+<label>Onset randomisation <input id="jitter" type="number" min="0" max="1" step="any" value="0"></label>
+<label>Final rate (×) <input id="rateRatio" type="number" min="0.1" max="10" step="any" value="1"></label>
+<label>Curve warp <input id="warp" type="number" min="0.1" max="10" step="any" value="1"></label></div>
+<div class="subtle">Final rate 2 doubles the attack rate, 0.5 halves it. Warp below 1 brings the change forward, above 1 delays it. Randomisation keeps cycle downbeats together.</div>
+<svg viewBox="0 0 600 54" preserveAspectRatio="none" style="display:block;width:100%;height:54px;margin-top:6px;background:#172e31" role="img" aria-label="Relative attack spacing across the score"><path id="curvePath" fill="none" stroke="#9dcbb7" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+<div class="axis"><span>Initial spacing ×1</span><span id="finalSpacing"></span></div></section>
+<section class="section"><div class="head"><h2>Repetition streams</h2><div class="controls"><button id="clearRows">Clear all</button><button id="add">Add stream</button></div></div>
+<div class="scroll"><table><thead><tr><th>Stream</th><th>Count</th><th>Pitch min (st)</th><th>Pitch max (st)</th><th>Filter</th><th>Min Hz</th><th>Max Hz</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section class="section"><div class="head"><h2>Output events</h2><label><input type="checkbox" id="showLength"> Show selected duration</label><span id="summary" class="subtle"></span></div>
+<div class="axis"><span>0 s</span><span id="end"></span></div><canvas id="lanes" aria-label="Repetition lanes, click an attack to inspect" tabindex="0"></canvas>
+<div class="controls"><button id="prev" aria-label="Previous event">‹</button><button id="next" aria-label="Next event">›</button><output id="event"></output></div><div role="alert" class="msg" id="validation"></div></section>
+<section class="section bottom"><div class="head"><h2>Render &amp; audition</h2><div class="controls"><button id="render" class="primary" disabled>Render RTX Ceracu 2</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div><div id="status" class="subtle" role="status">Load a source to render.</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio></section>
+<script type="text/plain" id="engineCode">// Times and lengths are integer frames throughout the schedule.
+const processId = 'rtx.ceracu2';
+
+function between(value, min, max, integer = false) {
+  return Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value));
+}
+function validate(s) {
+  if (!s || !between(s.fast, 0, 3600) || !between(s.cycles, 1, 1024, true) ||
+      !between(s.channels, 1, 16, true) || !between(s.seed, 0, 4294967295, true) ||
+      !['linear','ring','random'].includes(s.layout)) throw Error('Check the clock, channels, layout and seed.');
+  if (!between(s.jitter,0,1) || !between(s.rateRatio,.1,10) || !between(s.warp,.1,10))
+    throw Error('Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.');
+  if (Array.isArray(s.rows) && s.rows.length < 2) throw Error('Add at least two repetition streams with different counts to render.');
+  if (!Array.isArray(s.rows) || s.rows.length > 32)
+    throw Error('Choose between 2 and 32 streams.');
+  const counts = new Set();
+  for (const r of s.rows) {
+    if (!r || !between(r.count, 1, 8192, true) || counts.has(r.count))
+      throw Error('Each count must be a distinct integer from 1 to 8192.');
+    counts.add(r.count);
+    if (!between(r.lo,-48,48) || !between(r.hi,r.lo,48)) throw Error('Order pitch bounds within ±48 semitones.');
+    if (!['off','LP','HP'].includes(r.filter) || !between(r.low,1,96000) || !between(r.high,r.low,96000))
+      throw Error('Order cutoff bounds between 1 and 96000 Hz.');
+  }
+  if (s.cycles * [...counts].reduce((a,b)=>a+b,0) > 8192) throw Error('This editor supports 8192 attacks per take.');
+}
+function gcd(a,b) { while (b) [a,b] = [b,a%b]; return a; }
+// Counter-based draws keep voices and pitch/filter streams independent.
+function draw(seed, count, index, salt) {
+  let x = seed ^ Math.imul(count,0x9e3779b1) ^ Math.imul(index+1,0x85ebca77) ^ salt;
+  x = Math.imul(x ^ x>>>16,0x21f0aaad);
+  x = Math.imul(x ^ x>>>15,0x735a2d97);
+  return ((x ^ x>>>15)>>>0) / 4294967296;
+}
+function schedule(s, frames, hz) {
+  validate(s);
+  if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isInteger(hz) || hz < 1) throw Error('Invalid source format.');
+  const rows = [...s.rows].sort((a,b)=>a.count-b.count);
+  let multiple = 1;
+  for (const r of rows) {
+    multiple = multiple/gcd(multiple,r.count)*r.count;
+    if (multiple > 32000000) throw Error('These counts require too long a common cycle.');
+    if (r.filter !== 'off' && r.high >= hz/2) throw Error('Active cutoffs must be below '+hz/2+' Hz for this source.');
+  }
+  const fastest = s.fast === 0 ? frames : Math.max(1,Math.round(s.fast*hz));
+  const cycle = multiple*Math.ceil(fastest*rows.at(-1).count/multiple);
+  const total = cycle*s.cycles;
+  // Integrate the local interval multiplier over the unwarped score clock.
+  function clock(frame) {
+    if (s.rateRatio===1) return frame;
+    return frame*(1+(1/s.rateRatio-1)*(frame/total)**s.warp/(s.warp+1));
+  }
+  const boundaries = Array.from({length:s.cycles+1},(_,i)=>Math.round(clock(i*cycle)));
+  let end = boundaries.at(-1);
+  const events = [];
+  for (const [lane,r] of rows.entries()) {
+    const pos = s.channels===1 ? 0 : (s.channels===2 || s.layout==='linear' ?
+      (s.channels-1)*lane/(rows.length-1) : s.channels*lane/rows.length);
+    const left = Math.floor(pos), frac = pos-left, norm = Math.hypot(1-frac,frac);
+    for (let i=0;i<r.count*s.cycles;i++) {
+      const st = r.lo+(r.hi-r.lo)*draw(s.seed,r.count,i,0x243f6a88);
+      const speed = 2**(st/12), length = Math.ceil(frames/speed);
+      const step=cycle/r.count, nominal=i*step;
+      let time=clock(nominal);
+      if(s.jitter && i%r.count!==0){
+        const offset=(draw(s.seed,r.count,i,0x6b8b4567)-.5)*s.jitter;
+        const gap=offset<0 ? time-clock(nominal-step) : clock(nominal+step)-time;
+        time+=offset*gap;
+      }
+      const start=Math.round(time);
+      const cutoff = r.filter==='off' ? null : r.low*(r.high/r.low)**draw(s.seed,r.count,i,0x13198a2e);
+      const speaker = s.layout === 'random' ? Math.floor(draw(s.seed,r.count,i,0xa4093822)*s.channels) : null;
+      events.push({lane,count:r.count,index:i,start,length,st,speed,cutoff,filter:r.filter,
+        left:speaker ?? left,right:((speaker ?? left)+1)%s.channels,
+        g1:speaker===null?(1-frac)/norm:1,g2:speaker===null?frac/norm:0});
+      end = Math.max(end,start+length);
+    }
+  }
+  if (end*s.channels > 32000000) throw Error('Take exceeds 32 million output samples. Shorten the cycle, source or channel count.');
+  return {cycle,boundaries,end,events};
+}
+
+// Blackman-windowed sinc, widened in source samples on upward transpositions.
+const radius = 16, resolution = 2048;
+const kernel = Float64Array.from({length:radius*resolution+1},(_,i)=>{
+  const x=i/resolution, a=Math.PI*x;
+  return (i ? Math.sin(a)/a : 1)*(.42+.5*Math.cos(a/radius)+.08*Math.cos(2*a/radius));
+});
+function interpolate(input, pos, scale) {
+  const span=radius/scale, first=Math.max(0,Math.ceil(pos-span)), last=Math.min(input.length-1,Math.floor(pos+span));
+  let sample=0;
+  for(let k=first;k<=last;k++) sample+=input[k]*kernel[Math.min(radius*resolution,Math.round(Math.abs(pos-k)*scale*resolution))];
+  return sample*scale;
+}
+function biquad(type,cutoff,hz) {
+  const angle=2*Math.PI*cutoff/hz, c=Math.cos(angle), alpha=Math.sin(angle)/Math.SQRT2;
+  const b0=(type==='LP' ? 1-c : 1+c)/(2*(1+alpha));
+  return [b0,(type==='LP'?2:-2)*b0,-2*c/(1+alpha),(1-alpha)/(1+alpha)];
+}
+function render(s,input,hz,progress=()=>{}) {
+  const plan=schedule(s,input.length,hz), out=new Float32Array(plan.end*s.channels);
+  for(const [i,e] of plan.events.entries()) {
+    let z1=0,z2=0;
+    const coeff=e.cutoff===null?null:biquad(e.filter,e.cutoff,hz);
+    const scale=Math.min(1,1/e.speed);
+    for(let j=0;j<e.length;j++) {
+      let sample=e.speed===1 ? input[j] : interpolate(input,j*e.speed,scale);
+      if(coeff) {
+        const [b0,b1,a1,a2]=coeff, y=b0*sample+z1;
+        z1=b1*sample-a1*y+z2; z2=b0*sample-a2*y; sample=y;
+      }
+      const p=(e.start+j)*s.channels;
+      out[p+e.left]+=sample*e.g1;
+      if(e.g2) out[p+e.right]+=sample*e.g2;
+    }
+    if(i%8===0) progress(i+1,plan.events.length);
+  }
+  let peak=0;
+  for(const value of out) peak=Math.max(peak,Math.abs(value));
+  if(!Number.isFinite(peak)) throw Error('Output exceeded floating-point range.');
+  const gain=peak>.99?.99/peak:1;
+  const buffer=new ArrayBuffer(44+out.byteLength), v=new DataView(buffer);
+  function tag(p,name){for(let i=0;i<4;i++)v.setUint8(p+i,name.charCodeAt(i));}
+  tag(0,'RIFF');v.setUint32(4,buffer.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,3,true);v.setUint16(22,s.channels,true);
+  v.setUint32(24,hz,true);v.setUint32(28,hz*s.channels*4,true);v.setUint16(32,s.channels*4,true);v.setUint16(34,32,true);
+  tag(36,'data');v.setUint32(40,out.byteLength,true);
+  for(let i=0;i<out.length;i++)v.setFloat32(44+i*4,out[i]*gain,true);
+  return {buffer,gain};
+}
+</script>
+<script>// Times and lengths are integer frames throughout the schedule.
+const processId = 'rtx.ceracu2';
+
+function between(value, min, max, integer = false) {
+  return Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value));
+}
+function validate(s) {
+  if (!s || !between(s.fast, 0, 3600) || !between(s.cycles, 1, 1024, true) ||
+      !between(s.channels, 1, 16, true) || !between(s.seed, 0, 4294967295, true) ||
+      !['linear','ring','random'].includes(s.layout)) throw Error('Check the clock, channels, layout and seed.');
+  if (!between(s.jitter,0,1) || !between(s.rateRatio,.1,10) || !between(s.warp,.1,10))
+    throw Error('Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.');
+  if (Array.isArray(s.rows) && s.rows.length < 2) throw Error('Add at least two repetition streams with different counts to render.');
+  if (!Array.isArray(s.rows) || s.rows.length > 32)
+    throw Error('Choose between 2 and 32 streams.');
+  const counts = new Set();
+  for (const r of s.rows) {
+    if (!r || !between(r.count, 1, 8192, true) || counts.has(r.count))
+      throw Error('Each count must be a distinct integer from 1 to 8192.');
+    counts.add(r.count);
+    if (!between(r.lo,-48,48) || !between(r.hi,r.lo,48)) throw Error('Order pitch bounds within ±48 semitones.');
+    if (!['off','LP','HP'].includes(r.filter) || !between(r.low,1,96000) || !between(r.high,r.low,96000))
+      throw Error('Order cutoff bounds between 1 and 96000 Hz.');
+  }
+  if (s.cycles * [...counts].reduce((a,b)=>a+b,0) > 8192) throw Error('This editor supports 8192 attacks per take.');
+}
+function gcd(a,b) { while (b) [a,b] = [b,a%b]; return a; }
+// Counter-based draws keep voices and pitch/filter streams independent.
+function draw(seed, count, index, salt) {
+  let x = seed ^ Math.imul(count,0x9e3779b1) ^ Math.imul(index+1,0x85ebca77) ^ salt;
+  x = Math.imul(x ^ x>>>16,0x21f0aaad);
+  x = Math.imul(x ^ x>>>15,0x735a2d97);
+  return ((x ^ x>>>15)>>>0) / 4294967296;
+}
+function schedule(s, frames, hz) {
+  validate(s);
+  if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isInteger(hz) || hz < 1) throw Error('Invalid source format.');
+  const rows = [...s.rows].sort((a,b)=>a.count-b.count);
+  let multiple = 1;
+  for (const r of rows) {
+    multiple = multiple/gcd(multiple,r.count)*r.count;
+    if (multiple > 32000000) throw Error('These counts require too long a common cycle.');
+    if (r.filter !== 'off' && r.high >= hz/2) throw Error('Active cutoffs must be below '+hz/2+' Hz for this source.');
+  }
+  const fastest = s.fast === 0 ? frames : Math.max(1,Math.round(s.fast*hz));
+  const cycle = multiple*Math.ceil(fastest*rows.at(-1).count/multiple);
+  const total = cycle*s.cycles;
+  // Integrate the local interval multiplier over the unwarped score clock.
+  function clock(frame) {
+    if (s.rateRatio===1) return frame;
+    return frame*(1+(1/s.rateRatio-1)*(frame/total)**s.warp/(s.warp+1));
+  }
+  const boundaries = Array.from({length:s.cycles+1},(_,i)=>Math.round(clock(i*cycle)));
+  let end = boundaries.at(-1);
+  const events = [];
+  for (const [lane,r] of rows.entries()) {
+    const pos = s.channels===1 ? 0 : (s.channels===2 || s.layout==='linear' ?
+      (s.channels-1)*lane/(rows.length-1) : s.channels*lane/rows.length);
+    const left = Math.floor(pos), frac = pos-left, norm = Math.hypot(1-frac,frac);
+    for (let i=0;i<r.count*s.cycles;i++) {
+      const st = r.lo+(r.hi-r.lo)*draw(s.seed,r.count,i,0x243f6a88);
+      const speed = 2**(st/12), length = Math.ceil(frames/speed);
+      const step=cycle/r.count, nominal=i*step;
+      let time=clock(nominal);
+      if(s.jitter && i%r.count!==0){
+        const offset=(draw(s.seed,r.count,i,0x6b8b4567)-.5)*s.jitter;
+        const gap=offset<0 ? time-clock(nominal-step) : clock(nominal+step)-time;
+        time+=offset*gap;
+      }
+      const start=Math.round(time);
+      const cutoff = r.filter==='off' ? null : r.low*(r.high/r.low)**draw(s.seed,r.count,i,0x13198a2e);
+      const speaker = s.layout === 'random' ? Math.floor(draw(s.seed,r.count,i,0xa4093822)*s.channels) : null;
+      events.push({lane,count:r.count,index:i,start,length,st,speed,cutoff,filter:r.filter,
+        left:speaker ?? left,right:((speaker ?? left)+1)%s.channels,
+        g1:speaker===null?(1-frac)/norm:1,g2:speaker===null?frac/norm:0});
+      end = Math.max(end,start+length);
+    }
+  }
+  if (end*s.channels > 32000000) throw Error('Take exceeds 32 million output samples. Shorten the cycle, source or channel count.');
+  return {cycle,boundaries,end,events};
+}
+
+// Blackman-windowed sinc, widened in source samples on upward transpositions.
+const radius = 16, resolution = 2048;
+const kernel = Float64Array.from({length:radius*resolution+1},(_,i)=>{
+  const x=i/resolution, a=Math.PI*x;
+  return (i ? Math.sin(a)/a : 1)*(.42+.5*Math.cos(a/radius)+.08*Math.cos(2*a/radius));
+});
+function interpolate(input, pos, scale) {
+  const span=radius/scale, first=Math.max(0,Math.ceil(pos-span)), last=Math.min(input.length-1,Math.floor(pos+span));
+  let sample=0;
+  for(let k=first;k<=last;k++) sample+=input[k]*kernel[Math.min(radius*resolution,Math.round(Math.abs(pos-k)*scale*resolution))];
+  return sample*scale;
+}
+function biquad(type,cutoff,hz) {
+  const angle=2*Math.PI*cutoff/hz, c=Math.cos(angle), alpha=Math.sin(angle)/Math.SQRT2;
+  const b0=(type==='LP' ? 1-c : 1+c)/(2*(1+alpha));
+  return [b0,(type==='LP'?2:-2)*b0,-2*c/(1+alpha),(1-alpha)/(1+alpha)];
+}
+function render(s,input,hz,progress=()=>{}) {
+  const plan=schedule(s,input.length,hz), out=new Float32Array(plan.end*s.channels);
+  for(const [i,e] of plan.events.entries()) {
+    let z1=0,z2=0;
+    const coeff=e.cutoff===null?null:biquad(e.filter,e.cutoff,hz);
+    const scale=Math.min(1,1/e.speed);
+    for(let j=0;j<e.length;j++) {
+      let sample=e.speed===1 ? input[j] : interpolate(input,j*e.speed,scale);
+      if(coeff) {
+        const [b0,b1,a1,a2]=coeff, y=b0*sample+z1;
+        z1=b1*sample-a1*y+z2; z2=b0*sample-a2*y; sample=y;
+      }
+      const p=(e.start+j)*s.channels;
+      out[p+e.left]+=sample*e.g1;
+      if(e.g2) out[p+e.right]+=sample*e.g2;
+    }
+    if(i%8===0) progress(i+1,plan.events.length);
+  }
+  let peak=0;
+  for(const value of out) peak=Math.max(peak,Math.abs(value));
+  if(!Number.isFinite(peak)) throw Error('Output exceeded floating-point range.');
+  const gain=peak>.99?.99/peak:1;
+  const buffer=new ArrayBuffer(44+out.byteLength), v=new DataView(buffer);
+  function tag(p,name){for(let i=0;i<4;i++)v.setUint8(p+i,name.charCodeAt(i));}
+  tag(0,'RIFF');v.setUint32(4,buffer.byteLength-8,true);tag(8,'WAVE');tag(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,3,true);v.setUint16(22,s.channels,true);
+  v.setUint32(24,hz,true);v.setUint32(28,hz*s.channels*4,true);v.setUint16(32,s.channels*4,true);v.setUint16(34,32,true);
+  tag(36,'data');v.setUint32(40,out.byteLength,true);
+  for(let i=0;i<out.length;i++)v.setFloat32(44+i*4,out[i]*gain,true);
+  return {buffer,gain};
+}
+
+const $=id=>document.getElementById(id), audio=$('sourceAudio');
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+const seconds=v=>Number(v.toFixed(4))+' s';
+let source=null,result=null,plan=null,selected=0,worker=null,loadId=0,presetId=0,reference=null;
+const neutral=count=>({count,lo:0,hi:0,filter:'off',low:100,high:3000});
+let rows=[neutral(3),{...neutral(4),lo:-.3,hi:.3,filter:'LP',low:1200,high:6000},
+  {...neutral(5),lo:-12,hi:-5,filter:'HP',high:900}];
+function parseWave(bytes,rendered=false){
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const tag=i=>String.fromCharCode(...bytes.subarray(i,i+4));
+  if(bytes.length<44||tag(0)!=='RIFF'||tag(8)!=='WAVE')throw Error('Choose a little-endian PCM or float WAV.');
+  let type,channels,rate,stride,bits,data,length;
+  for(let p=12;p+8<=bytes.length;){
+    const size=v.getUint32(p+4,true),b=p+8;
+    if(b+size>bytes.length)throw Error('The WAV ends inside a chunk.');
+    if(tag(p)==='fmt '&&size>=16){
+      type=v.getUint16(b,true);channels=v.getUint16(b+2,true);rate=v.getUint32(b+4,true);
+      stride=v.getUint16(b+12,true);bits=v.getUint16(b+14,true);
+      if(type===65534&&size>=40)type=v.getUint16(b+24,true);
+    }
+    if(tag(p)==='data'){data=b;length=size;}
+    p=b+size+(size%2);
+  }
+  if(rendered&&length===0)throw Error('CDP returned a WAV with zero audio frames.');
+  if(!channels||!rate||!length||stride!==channels*bits/8||length%stride||!(type===1&&[8,16,24,32].includes(bits)||type===3&&bits===32))throw Error('Choose PCM (8–32 bit) or float32 WAV audio.');
+  const frames=length/stride,samples=new Float32Array(frames),columns=Math.min(1800,frames);
+  const low=new Float32Array(columns),high=new Float32Array(columns);
+  for(let i=0;i<frames;i++){
+    const bin=Math.floor(i*columns/frames);
+    for(let c=0;c<channels;c++){
+      const p=data+i*stride+c*bits/8;
+      let value;
+      if(type===3)value=v.getFloat32(p,true);
+      else if(bits===8)value=(bytes[p]-128)/128;
+      else if(bits===16)value=v.getInt16(p,true)/32768;
+      else if(bits===24)value=((bytes[p]<<8|bytes[p+1]<<16|bytes[p+2]<<24)>>8)/8388608;
+      else value=v.getInt32(p,true)/2147483648;
+      if(!Number.isFinite(value))throw Error('Non-finite sample in WAV.');
+      if(c===0)samples[i]=value;
+      low[bin]=Math.min(low[bin],value);high[bin]=Math.max(high[bin],value);
+    }
+  }
+  return {bytes,samples,low,high,rate,channels,d:frames/rate};
+}
+function blobURL(parts,type){return URL.createObjectURL(new Blob(parts,{type}));}
+function download(name,content,type){
+  const link=document.createElement('a');link.href=blobURL([content],type);link.download=name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
+function surface(id){
+  const canvas=$(id),w=canvas.clientWidth,h=canvas.clientHeight;
+  const scale=Math.min(devicePixelRatio||1,2);
+  if(!w||!h)return null;
+  if(canvas.width!==Math.round(w*scale)||canvas.height!==Math.round(h*scale)){canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);}
+  const ctx=canvas.getContext('2d');ctx.setTransform(scale,0,0,scale,0,0);ctx.clearRect(0,0,w,h);
+  return {ctx,w,h};
+}
+function line(ctx,x,y,xx,yy,ink,width=1){
+  ctx.strokeStyle=ink;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke();
+}
+function waveform(s,a){
+  const {ctx,w,h}=s;ctx.beginPath();ctx.strokeStyle=s.ctx.canvas.id==='result'?'#a4d2d1':'#c1d4b5';ctx.lineWidth=1;
+  for(let x=0;x<w;x++){
+    let first=Math.floor(x*a.low.length/w),end=Math.max(first+1,Math.floor((x+1)*a.low.length/w));
+    let lo=0,hi=0;for(let i=first;i<end;i++){lo=Math.min(lo,a.low[i]);hi=Math.max(hi,a.high[i]);}
+    ctx.moveTo(x,h*(.5-.46*clamp(hi,-1,1)));ctx.lineTo(x,h*(.5-.46*clamp(lo,-1,1))+.6);
+  }
+  ctx.stroke();
+}
+function play(){if(!source||$('manual').open)return;if(audio.paused){$('outAudio').pause();audio.play().catch(err=>$('status').textContent=err.message);}else audio.pause();}
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&(e.target===$('sourceSeek')||!e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))){e.preventDefault();play();}});
+let anim=0;
+function cursor(){if(!source)return;const t=audio.currentTime||0;$('playline').style.left=clamp(t/source.d*100,0,100)+'%';$('sourceSeek').value=t;$('playread').textContent=seconds(t);}
+function tick(){cursor();if(!audio.paused)anim=requestAnimationFrame(tick);}
+audio.onplay=()=>{$('outAudio').pause();cancelAnimationFrame(anim);tick();};
+audio.onpause=()=>{cancelAnimationFrame(anim);cursor();};audio.onseeked=cursor;
+$('sourceSeek').oninput=()=>{let t=Number($('sourceSeek').value);audio.currentTime=t;$('playline').style.left=clamp(t/source.d*100,0,100)+'%';$('playread').textContent=seconds(t);};
+$('outAudio').onplay=()=>audio.pause();
+// Source overview: one Hann-windowed FFT per horizontal column, logarithmic frequency bins.
+function spectralImage(a){
+ if(a.spectral)return a.spectral;
+ const canvas=document.createElement('canvas'),w=512,h=128,N=1024;canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext('2d'),im=ctx.createImageData(w,h),re=new Float64Array(N),imPart=new Float64Array(N);
+ const win=Float64Array.from({length:N},(_,i)=>.5-.5*Math.cos(i*2*Math.PI/(N-1)));
+ for(let x=0;x<w;x++){
+  const first=Math.round(x/(w-1)*(a.samples.length-1))-N/2;
+  for(let i=0,j=0;i<N;i++){
+   re[j]=(a.samples[first+i]||0)*win[i];imPart[j]=0;
+   let bit=N>>1;while(bit&&(j&bit)){j^=bit;bit>>=1;}j^=bit;
+  }
+  for(let len=2;len<=N;len*=2){
+   const theta=-2*Math.PI/len,stepR=Math.cos(theta),stepI=Math.sin(theta);
+   for(let start=0;start<N;start+=len){let wr=1,wi=0;
+    for(let j=start;j<start+len/2;j++){
+     const k=j+len/2,rr=wr*re[k]-wi*imPart[k],ii=wr*imPart[k]+wi*re[k];
+     re[k]=re[j]-rr;imPart[k]=imPart[j]-ii;re[j]+=rr;imPart[j]+=ii;
+     const r=wr*stepR-wi*stepI;wi=wi*stepR+wr*stepI;wr=r;
+    }
+   }
+  }
+  for(let y=0;y<h;y++){
+   const k=Math.round((N/2)**(1-y/(h-1))),amp=Math.hypot(re[k],imPart[k])*4/N;
+   const v=clamp((20*Math.log10(amp+1e-10)+80)/80,0,1),i=4*(x+y*w);
+   im.data[i]=18+225*v;im.data[i+1]=38+166*v;im.data[i+2]=42+78*v;im.data[i+3]=255;
+  }
+ }
+ ctx.putImageData(im,0,0);a.spectral=canvas;return canvas;
+}
+
+
+
+function settings(){
+  return {rows,jitter:$('jitter').valueAsNumber,rateRatio:$('rateRatio').valueAsNumber,warp:$('warp').valueAsNumber,fast:$('fast').valueAsNumber,cycles:$('cycles').valueAsNumber,channels:$('channels').valueAsNumber,
+    layout:$('layout').value,seed:$('seed').valueAsNumber};
+}
+function fields(){
+  $('rows').replaceChildren();
+  rows.forEach((r,i)=>{
+    const tr=$('rows').insertRow();
+    tr.insertCell().textContent=String(i+1).padStart(2,'0');
+    const inputs={};
+    for(const [key,label] of Object.entries({count:'Count',lo:'Pitch minimum',hi:'Pitch maximum',filter:'Filter',low:'Cutoff minimum',high:'Cutoff maximum'})){
+      const input=document.createElement(key==='filter'?'select':'input');
+      if(key==='filter') for(const [value,label] of [['off','Off'],['LP','Low-pass'],['HP','High-pass']]) input.add(new Option(label,value));
+      else {input.type='number';input.step=key==='count'?'1':'any';}
+      input.value=r[key]; input.setAttribute('aria-label','Stream '+(i+1)+' '+label);
+      inputs[key]=input;
+      input.oninput=()=>{
+        r[key]=key==='filter'?input.value:input.valueAsNumber;
+        if(key==='filter') inputs.low.disabled=inputs.high.disabled=r.filter==='off';
+        changed();
+      };
+      tr.insertCell().append(input);
+    }
+    inputs.low.disabled=inputs.high.disabled=r.filter==='off';
+    const remove=document.createElement('button');remove.textContent='Remove';
+    remove.onclick=()=>{rows.splice(i,1);fields();changed();};tr.insertCell().append(remove);
+  });
+  $('add').disabled=rows.length>=32;$('clearRows').disabled=!rows.length;
+}
+function stop(){worker?.terminate();worker=null;$('cancel').hidden=true;}
+function status(msg){$('status').textContent=msg+(result?' · Player and download hold the previous take.':'');}
+function changed(){
+  stop();plan=null;drawTiming();
+  let error='';
+  try {const s=settings();validate(s);if(source)plan=schedule(s,source.samples.length,source.rate);}
+  catch(err){error=err.message;}
+  $('validation').textContent=error;$('render').disabled=!plan;$('savePreset').disabled=!!error;
+  status(error?'Check the stream and clock settings.':source?'Ready to render.':'Load a mono WAV.');selected=Math.min(selected,(plan?.events.length||1)-1);drawLanes();
+}
+function drawTiming(){
+  const {rateRatio,warp}=settings();
+  const path=$('curvePath'), label=$('finalSpacing');
+  if(!(rateRatio>=.1 && rateRatio<=10 && warp>=.1 && warp<=10)){
+    path.removeAttribute('d');label.textContent='';return;
+  }
+  const final=1/rateRatio, high=Math.max(1,final), low=Math.min(1,final);
+  const coords=Array.from({length:151},(_,i)=>{
+    const x=i/150, spacing=1+(final-1)*x**warp;
+    const y=high===low?27:46-38*(spacing-low)/(high-low);
+    return (i?'L':'M')+(x*600)+' '+y;
+  });
+  path.setAttribute('d',coords.join(' '));label.textContent='Final spacing ×'+Number(final.toFixed(3));
+}
+function drawLanes(){
+  const canvas=$('lanes'), n=rows.length;
+  canvas.style.height=(n*35+12)+'px';
+  const box=surface('lanes');if(!box)return;
+  const {ctx,w,h}=box, margin=53, width=w-margin-6;
+  $('end').textContent=plan?seconds(plan.end/source.rate):'';
+  $('summary').textContent=plan?plan.events.length+' attacks · clock '+seconds(plan.boundaries.at(-1)/source.rate):(source?'':'Load a source to preview attacks');
+  const sorted=[...rows].sort((a,b)=>a.count-b.count);
+  sorted.forEach((r,i)=>{
+    const y=6+i*35;ctx.fillStyle='#c1d4b5';ctx.font='12px monospace';ctx.fillText('×'+(Number.isFinite(r.count)?r.count:'?'),6,y+20);
+    line(ctx,margin,y+31,w-6,y+31,'#3f5555');
+  });
+  $('prev').disabled=!plan||selected===0;$('next').disabled=!plan||selected===plan.events.length-1;
+  if(!plan){$('event').textContent='';return;}
+  const span=$('showLength').checked?plan.end:plan.boundaries.at(-1);
+  $('end').textContent=seconds(span/source.rate);
+  const toX=t=>margin+t/span*width;
+  for(const t of plan.boundaries)line(ctx,toX(t),2,toX(t),h-3,'#879d91');
+  function bar(e,active){
+    const x=toX(e.start), y=12+e.lane*35;
+    ctx.fillStyle=active?'#ffd080':['#9dcbb7','#7cbcc3','#bdabc8'][e.lane%3];
+    ctx.fillRect(x,y,active?3:2,14);
+    if(active && $('showLength').checked)ctx.fillRect(x,y+15,Math.max(1,toX(e.start+e.length)-x),3);
+  }
+  plan.events.forEach(e=>bar(e,false));
+  const e=plan.events[selected];bar(e,true);
+  $('event').textContent='Count '+e.count+' · attack '+(e.index+1)+' · '+seconds(e.start/source.rate)+' · '+e.st.toFixed(2)+' st · '+(e.cutoff?e.filter+' '+e.cutoff.toFixed(0)+' Hz':'filter off')+' · length '+seconds(e.length/source.rate)+' · speaker '+(e.left+1)+(e.g2?' / '+(e.right+1):'');
+}
+function selectEvent(delta){if(plan){selected=clamp(selected+delta,0,plan.events.length-1);drawLanes();}}
+$('showLength').onchange=drawLanes;
+$('prev').onclick=()=>selectEvent(-1);$('next').onclick=()=>selectEvent(1);
+$('lanes').onkeydown=e=>{if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();selectEvent(e.key==='ArrowRight'?1:-1);}};
+$('lanes').onclick=e=>{
+  if(!plan)return;const rect=e.target.getBoundingClientRect(), y=e.clientY-rect.top, lane=clamp(Math.floor((y-6)/35),0,rows.length-1);
+  const span=$('showLength').checked?plan.end:plan.boundaries.at(-1);
+  const t=(e.clientX-rect.left-53)/(rect.width-59)*span;
+  let best=Infinity;
+  plan.events.forEach((v,i)=>{if(v.lane!==lane)return;
+    const distance=Math.abs(v.start-t);
+    if(distance<=best){best=distance;selected=i;}
+  });drawLanes();
+};
+function drawAudio(){
+  if(source){const box=surface('source');if(box){if($('sourceView').value==='spectrum')box.ctx.drawImage(spectralImage(source),0,0,box.w,box.h);else waveform(box,source);}}
+  if(result){const box=surface('result');if(box)waveform(box,result);}
+}
+$('sourceView').onchange=drawAudio;
+$('timing').oninput=changed;
+$('clock').oninput=changed;
+$('clearRows').onclick=()=>{rows=[];selected=0;fields();changed();};
+$('add').onclick=()=>{let n=1;while(rows.some(r=>r.count===n))n++;rows.push(neutral(n));fields();changed();};
+$('reroll').onclick=()=>{$('seed').value=crypto.getRandomValues(new Uint32Array(1))[0];changed();};
+function setPlayer(el,bytes){const previous=el.getAttribute('src');el.pause();el.src=blobURL([bytes],'audio/wav');el.hidden=false;if(previous)URL.revokeObjectURL(previous);}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;e.target.value='';const id=++loadId;
+  try{const bytes=new Uint8Array(await f.arrayBuffer());if(id!==loadId)return;
+    const next=parseWave(bytes);if(next.channels!==1)throw Error('Choose a mono WAV.');
+    source=next;reference={name:f.name,rate:next.rate,seconds:next.d};
+    setPlayer(audio,bytes);$('sourceSeek').disabled=false;$('sourceSeek').max=next.d;$('sourceSeek').value=0;
+    $('playline').hidden=false;cursor();$('filename').textContent=f.name;$('srcinfo').textContent=next.rate+' Hz · mono';
+    $('sourceend').textContent=seconds(next.d);$('filemsg').textContent='';changed();drawAudio();
+  }catch(err){if(id===loadId)$('filemsg').textContent=err.message;}
+};
+$('savePreset').onclick=()=>{
+  const name=$('presetName').value.trim()||'RTX Ceracu 2';
+  download(name+'.rtxceracu2.json',JSON.stringify({process:processId,version:1,name,reference,parameters:settings()},null,2),'application/json');
+};
+$('loadPreset').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;e.target.value='';const id=++presetId;
+  try{const p=JSON.parse(await f.text());if(id!==presetId)return;
+    if(p.process==='rtx.ceracu' && p.version===1) {
+      p.process=processId;p.parameters={...p.parameters,jitter:0,rateRatio:1,warp:1};
+    }
+    if(p.process!==processId||p.version!==1||typeof p.name!=='string')throw Error('Choose an RTX Ceracu 2 v1 preset.');
+    validate(p.parameters);rows=p.parameters.rows;
+    for(const k of ['fast','cycles','channels','layout','seed','jitter','rateRatio','warp'])$(k).value=p.parameters[k];
+    $('presetName').value=p.name;if(!source)reference=p.reference??null;
+    $('presetmsg').textContent='Loaded '+f.name+(p.reference?.name?' · original source '+p.reference.name:'');
+    fields();changed();
+  }catch(err){if(id===presetId)$('presetmsg').textContent=err.message;}
+};
+const workerURL=blobURL([$('engineCode').textContent,
+  'onmessage=({data})=>{try{const {buffer,gain}=render(data.settings,data.input,data.hz,(done,total)=>postMessage({done,total}));postMessage({buffer,gain},[buffer]);}catch(e){postMessage({error:e.message});}};'],'text/javascript');
+$('render').onclick=()=>{
+  if(!plan||worker)return;
+  try{
+    const job=new Worker(workerURL);worker=job;$('cancel').hidden=false;$('render').disabled=true;status('Rendering…');
+    const finish=()=>{stop();$('render').disabled=!plan;};
+    job.onmessage=({data})=>{
+      if(worker!==job)return;
+      if(data.done){status('Rendering '+data.done+' / '+data.total);return;}
+      finish();
+      try{if(data.error)throw Error(data.error);
+        const bytes=new Uint8Array(data.buffer), next=parseWave(bytes,true);
+        setPlayer($('outAudio'),bytes);result=next;
+        $('download').disabled=false;$('download').dataset.name=reference.name.replace(/\.wave?$/i,'')+'-rtxceracu2.wav';
+        $('resultend').textContent=seconds(next.d);$('status').textContent='Rendered · '+seconds(next.d)+' · '+next.channels+' ch · '+next.rate+' Hz · gain '+(20*Math.log10(data.gain)).toFixed(2)+' dB';drawAudio();
+      }catch(err){status('Render failed · '+err.message);}
+    };
+    job.onerror=e=>{if(worker===job){finish();status('Render failed · '+e.message);}};
+    job.postMessage({settings:settings(),input:source.samples,hz:source.rate});
+  }catch(err){stop();$('render').disabled=!plan;status(err.message);}
+};
+$('cancel').onclick=()=>{stop();$('render').disabled=!plan;status('Render cancelled.');};
+$('download').onclick=()=>{const a=document.createElement('a');a.href=$('outAudio').src;a.download=$('download').dataset.name;a.click();};
+$('result').onclick=e=>{if(result)$('outAudio').currentTime=clamp(e.offsetX/e.target.clientWidth,0,1)*result.d;};
+fields();changed();
+new ResizeObserver(()=>{drawLanes();drawAudio();}).observe($('source'));
+</script>
+</main></body></html>

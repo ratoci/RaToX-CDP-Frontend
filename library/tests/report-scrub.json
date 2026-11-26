@@ -1,0 +1,287 @@
+{
+ "page": "Scrub",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 2 -h48 -l-48 -s0 -e2",
+   "argvNew": "radical 3 /in.wav -f/out.wav 2 -h48 -l-48 -s0 -e2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "7a5be00162b965ddda0da33b806bb7a089073cf6f782750f9419c1514314b8c0",
+    "new": "7a5be00162b965ddda0da33b806bb7a089073cf6f782750f9419c1514314b8c0",
+    "bytes": 308630
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "turns 0.3–1.4, ±12 st, 6 s",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 6 -h12 -l-12 -s0.3 -e1.4",
+   "argvNew": "radical 3 /in.wav -f/out.wav 6 -h12 -l-12 -s0.3 -e1.4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "fbd0827003a94d6da8d4afbf607b0a1ccff33c5e1cd370b15f1ae3e4b73fdcf5",
+    "new": "fbd0827003a94d6da8d4afbf607b0a1ccff33c5e1cd370b15f1ae3e4b73fdcf5",
+    "bytes": 1262126
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "single forward stroke, low −24",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 9 -h5 -l-24 -s0 -e2 -f",
+   "argvNew": "radical 3 /in.wav -f/out.wav 9 -h5 -l-24 -s0 -e2 -f",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "10c4475d93698fbeb4a265b24ec62b564925b61192d8ff33f98f0532c36afe50",
+    "new": "915f9776d7bb4f27687efcb73bfee104ff50a1d2edf695c35b2ccdad200b00de",
+    "bytes": 362022,
+    "note": "original differs from itself between runs (unseeded random); compared by command only"
+   },
+   "renderSame": null,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 3 -h48 -l-48 -s0.5 -e1",
+   "argvNew": "radical 3 /in.wav -f/out.wav 3 -h48 -l-48 -s0.5 -e1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "766e83654e2663eb8963b262f70b0f1536de2028d0e56f3635cf06cbcd8a55e9",
+    "new": "766e83654e2663eb8963b262f70b0f1536de2028d0e56f3635cf06cbcd8a55e9",
+    "bytes": 1115994
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "early after late (error)",
+   "oldProblem": "Place the early boundary at or before the late boundary.",
+   "newProblem": "Place the early boundary at or before the late boundary.",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 2 -h48 -l-48 -s1.2 -e0.8",
+   "argvNew": "radical 3 /in.wav -f/out.wav 2 -h48 -l-48 -s1.2 -e0.8",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "pitch limits reversed (error)",
+   "oldProblem": "Set ordered pitch limits between −96 and +96 semitones.",
+   "newProblem": "Set ordered pitch limits between −96 and +96 semitones.",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 2 -h-10 -l10 -s0 -e2",
+   "argvNew": "radical 3 /in.wav -f/out.wav 2 -h-10 -l10 -s0 -e2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "duration too short (error)",
+   "oldProblem": "Enter an output duration between 0.00002268 and 32767 seconds.",
+   "newProblem": "Enter an output duration between 0.00002268 and 32767 seconds.",
+   "roundTrip": "ok",
+   "argvOld": "radical 3 /in.wav -f/out.wav 0 -h48 -l-48 -s0 -e2",
+   "argvNew": "radical 3 /in.wav -f/out.wav 0 -h48 -l-48 -s0 -e2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "Scrub",
+      "label": "Preset"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "loadPreset",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Load preset"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "sourceView",
+     "old": {
+      "value": "wave"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "file",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Load WAV"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "sourceSeek",
+     "old": {
+      "min": "0",
+      "max": "2",
+      "value": "0"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "early",
+     "old": {
+      "min": "0",
+      "max": "1.9999773242630385",
+      "value": "0",
+      "label": "Early turn before (s)"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "late",
+     "old": {
+      "min": "0.000022675736961451248",
+      "max": "2",
+      "value": "2",
+      "label": "Late turn after (s)"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "duration",
+     "old": {
+      "min": "0.000022675736961451248",
+      "max": "32767",
+      "value": "2",
+      "label": "Minimum output (s)"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "forward",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": false,
+      "label": "Single forward stroke"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "low",
+     "old": {
+      "min": "-96",
+      "max": "96",
+      "value": "-48",
+      "label": "Low (semitones)"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "high",
+     "old": {
+      "min": "-96",
+      "max": "96",
+      "value": "48",
+      "label": "High (semitones)"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "f-high",
+     "old": "absent",
+     "new": {
+      "min": "-96",
+      "max": "96",
+      "value": "48",
+      "label": "High (-h up, −96 to +96 semitones)"
+     }
+    },
+    {
+     "control": "f-low",
+     "old": "absent",
+     "new": {
+      "min": "-96",
+      "max": "96",
+      "value": "-48",
+      "label": "Low (-l down, −96 to +96 semitones)"
+     }
+    },
+    {
+     "control": "f-early",
+     "old": "absent",
+     "new": {
+      "min": "0",
+      "max": "2",
+      "value": "0",
+      "label": "Early turn boundary (-s start, 0–source duration)"
+     }
+    },
+    {
+     "control": "f-late",
+     "old": "absent",
+     "new": {
+      "min": "0",
+      "max": "2",
+      "value": "2",
+      "label": "Late turn boundary (-e end, 0–source duration)"
+     }
+    },
+    {
+     "control": "f-forward",
+     "old": "absent",
+     "new": {
+      "min": "",
+      "max": "",
+      "value": false,
+      "label": "Single forward stroke (-f, off/on)"
+     }
+    },
+    {
+     "control": "f-duration",
+     "old": "absent",
+     "new": {
+      "min": "0",
+      "max": "32767",
+      "value": "2",
+      "label": "Minimum output (dur, 0–32767 s)"
+     }
+    }
+   ]
+  }
+ ]
+}

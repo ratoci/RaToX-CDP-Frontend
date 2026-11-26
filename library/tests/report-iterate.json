@@ -1,0 +1,249 @@
+{
+ "page": "Iterate",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults, seed 3",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterate 1 /in.wav -f/out.wav 4 -d1 -r0 -p0 -a0 -f0 -g0 -s3",
+   "argvNew": "iterate 1 /in.wav -f/out.wav 4 -d1 -r0 -p0 -a0 -f0 -g0 -s3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a4168d66999b5229e9adf0d5830f16292cc1f716e58a4625fffc64175b639923",
+    "new": "a4168d66999b5229e9adf0d5830f16292cc1f716e58a4625fffc64175b639923",
+    "bytes": 884130
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 count 6, seed 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterate 2 /in.wav -f/out.wav 6 -d1 -r0 -p0 -a0 -f0 -g0 -s2",
+   "argvNew": "iterate 2 /in.wav -f/out.wav 6 -d1 -r0 -p0 -a0 -f0 -g0 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "7d1d6bbaa8797fceb584e379130ca3e3de99c76083f4a5a4af5301091222bc56",
+    "new": "7d1d6bbaa8797fceb584e379130ca3e3de99c76083f4a5a4af5301091222bc56",
+    "bytes": 1413330
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 curves, gain",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterate 1 /in.wav -f/out.wav 6 -d/spacing.txt -r0.3 -p2 -a0.2 -f0.4 -g0.6 -s5",
+   "argvNew": "iterate 1 /in.wav -f/out.wav 6 -d/spacing.txt -r0.3 -p2 -a0.2 -f0.4 -g0.6 -s5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "50afab81acd804097bb40077343e77fc8b887259853a5498cda5abce91d4b129",
+    "new": "50afab81acd804097bb40077343e77fc8b887259853a5498cda5abce91d4b129",
+    "bytes": 1403882
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "flat fade curve written as a number",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterate 1 /in.wav -f/out.wav 4 -d1 -r0 -p0 -a0 -f0.3 -g0 -s1",
+   "argvNew": "iterate 1 /in.wav -f/out.wav 4 -d1 -r0 -p0 -a0 -f0.3 -g0 -s1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "be4ed196adee92d3fbce0c57ed2d4d36609577ebb31cd39cc20b2cb18003eddf",
+    "new": "be4ed196adee92d3fbce0c57ed2d4d36609577ebb31cd39cc20b2cb18003eddf",
+    "bytes": 884130
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "MCHITER 6 channels",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iter 1 /in.wav -f/out.wav 6 4 -d1 -r0 -p0 -a0 -f0 -g0 -s4",
+   "argvNew": "iter 1 /in.wav -f/out.wav 6 4 -d1 -r0 -p0 -a0 -f0 -g0 -s4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "02abe34585fb18e0e8f31fb6595afa42f3cd4f62b692a46bb60dad2eeed54d85",
+    "new": "02abe34585fb18e0e8f31fb6595afa42f3cd4f62b692a46bb60dad2eeed54d85",
+    "bytes": 5294170
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "MCHITER mode 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iter 2 /in.wav -f/out.wav 4 5 -d1 -r0 -p0 -a0 -f0 -g0 -s8",
+   "argvNew": "iter 2 /in.wav -f/out.wav 4 5 -d1 -r0 -p0 -a0 -f0 -g0 -s8",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "be2b6a2885d30d06fa167053895718bea36d1d61b6dc93ec8e95118cd8f73804",
+    "new": "be2b6a2885d30d06fa167053895718bea36d1d61b6dc93ec8e95118cd8f73804",
+    "bytes": 4941354
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "MCHITER stereo source (error)",
+   "oldProblem": "MCHITER requires a mono source.",
+   "newProblem": "MCHITER requires a mono source.",
+   "roundTrip": "ok",
+   "argvOld": "iter 1 /in.wav -f/out.wav 8 5 -d1.25 -r0 -p0 -a0 -f0 -g0 -s0",
+   "argvNew": "iter 1 /in.wav -f/out.wav 8 5 -d1.25 -r0 -p0 -a0 -f0 -g0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterate 1 /in.wav -f/out.wav 5 -d1.25 -r0 -p0 -a0 -f0 -g0 -s6",
+   "argvNew": "iterate 1 /in.wav -f/out.wav 5 -d1.25 -r0 -p0 -a0 -f0 -g0 -s6",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "956160b09cf08c4744b41829e00be2b4a7f8f6385f3cc2f7e01e65b0c5e2191f",
+    "new": "956160b09cf08c4744b41829e00be2b4a7f8f6385f3cc2f7e01e65b0c5e2191f",
+    "bytes": 2207138
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "duration below source (error)",
+   "oldProblem": "Target duration must be at least the source duration.",
+   "newProblem": "Target duration must be at least the source duration.",
+   "roundTrip": "ok",
+   "argvOld": "iterate 1 /in.wav -f/out.wav 1 -d1 -r0 -p0 -a0 -f0 -g0 -s0",
+   "argvNew": "iterate 1 /in.wav -f/out.wav 1 -d1 -r0 -p0 -a0 -f0 -g0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "delay below one frame (error)",
+   "oldProblem": "Delay must advance by at least one sample frame.",
+   "newProblem": "Delay must advance by at least one sample frame.",
+   "roundTrip": "ok",
+   "argvOld": "iterate 1 /in.wav -f/out.wav 4 -d0.000002 -r0 -p0 -a0 -f0 -g0 -s0",
+   "argvNew": "iterate 1 /in.wav -f/out.wav 4 -d0.000002 -r0 -p0 -a0 -f0 -g0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-multi",
+     "field": "label",
+     "old": "Scatter repeats across output channels (MCHITER)",
+     "new": "Scatter repeats across output channels (MCHITER) (, off/on)",
+     "intended": true
+    },
+    {
+     "control": "f-gain",
+     "field": "label",
+     "old": "Gain (0 = automatic)",
+     "new": "Gain (-g gain, 0–1, 0 = automatic)",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed (0 = fresh draw)",
+     "new": "Random seed (-s seed, 0–32767, 0 = fresh draw)",
+     "intended": true
+    },
+    {
+     "control": "lane:spacing",
+     "field": "label",
+     "old": "Delay mode",
+     "new": "Delay (-d delay, 0.000002–100 s) mode",
+     "intended": true
+    },
+    {
+     "control": "duration",
+     "field": "label",
+     "old": "Target output",
+     "new": "Target output (outduration, at least the source duration)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "f-multi",
+     "field": "label",
+     "old": "Scatter repeats across output channels (MCHITER)",
+     "new": "Scatter repeats across output channels (MCHITER) (, off/on)",
+     "intended": true
+    },
+    {
+     "control": "f-count",
+     "field": "label",
+     "old": "Repetitions",
+     "new": "Repetitions (count, 1–32767)",
+     "intended": true
+    },
+    {
+     "control": "f-gain",
+     "field": "label",
+     "old": "Gain (0 = automatic)",
+     "new": "Gain (-g gain, 0–1, 0 = automatic)",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed (0 = fresh draw)",
+     "new": "Random seed (-s seed, 0–32767, 0 = fresh draw)",
+     "intended": true
+    },
+    {
+     "control": "lane:spacing",
+     "field": "label",
+     "old": "Delay mode",
+     "new": "Delay (-d delay, 0.000002–100 s) mode",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

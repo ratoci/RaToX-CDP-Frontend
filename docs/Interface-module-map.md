@@ -1,0 +1,126 @@
+# Interface module map
+
+Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. Built from `library/defs/*.js` and `library/cdp-lib/cdp-lib.js` on 26 November 2026. *(new)* marks modules named in this revision. RTX pages are modified pages.
+
+## On every page
+
+The page shell supplies these to all 36 transformations.
+
+- **Process paths**: CDP and Soundshaper menu paths in the header.
+- **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
+- **Source player**: waveform, spectrogram, transport. Bank pages show it for the inspected slot; Shifter mode 2 has a source per stream instead.
+- **Result player**: rendered audio, duration, waveform, WAV download.
+- **Process preset**: version 1 preset format.
+- **Render record**: command line, auxiliary tables, engine messages. RTX Ceracu pages record their own renderer's settings instead of a CDP command.
+
+## Modules and the transformations that use them
+
+### Parameter controls
+
+| Module | Used by |
+|---|---|
+| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag |
+| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag |
+| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes) |
+| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter |
+| **Ordered list** | Ceracu (cycle counts), Madrid (source sequence, mode 2), ZigZag (route, mode 2) |
+
+### Curves
+
+| Module | Used by |
+|---|---|
+| **Type 1 curve · numeric**<br>fixed value or breakpoints | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter |
+| **Type 2 curve · source point** | Drunk (loc), Hover (loc), Hover2 (loc) |
+| **Type 3 curve · source span** | Drunk (ambitus around loc), Hover (frq as read width), Hover2 (frq as read width) |
+| **Monophonic roll** *(new)*<br>option of a Type 1 pitch lane | Iterline (pitch, st), IterlineF (pitch, st), Pulser (pitch, MIDI), PulserMulti (pitch, MIDI), Rotor (minp and maxp, MIDI), RTX IterlineF (pitch, st) |
+| **Per-segment curve reading** | EnvSpeak, RTX EnvSpeak |
+| **Event envelope** *(new)*<br>curve on the event clock | Rotor (env) |
+| **Output timeline** | Drunk, Freeze, Hover, Hover2, Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repetitions, Rotor, RTX IterlineF, Sequence, Sequence2, SFEcho, Sorter (second timeline for opch), Stutter, ZigZag (mode 2) |
+
+### Source editors
+
+| Module | Used by |
+|---|---|
+| **Source interval** | Baktobak (join, one handle), Freeze (start, end), Loop (start, span end), Scrub (early, late), Shrink (centre, mode 4, one handle), ZigZag (start, end, mode 1) |
+| **Source regions** | Repeater |
+| **Source kept regions** | DVDWind |
+| **Marker sequence** | ZigZag (mode 2) |
+| **Segment boundaries**<br>sorted source times on the waveform | Doublets (segment starts), EnvSpeak (detected or cut list), Motor (source cuts, modes 2, 5, 8), RTX EnvSpeak (detected or cut list), Shrink (peak positions, mode 6), Sorter (predicted cuts, display only), Stutter (source cuts) |
+| **Wave-table cycle** *(new)* | Rotor (infile) |
+
+### Events, banks and streams
+
+| Module | Used by |
+|---|---|
+| **Output events** | Repetitions, Sequence (pitch and gain), Sequence2 (slot, pitch, gain) |
+| **Duration handle**<br>within Output events | Sequence (read-only), Sequence2 |
+| **Ordered source bank** | Madrid, Motor (modes 3, 6, 9), PulserMulti, Sequence2, Tesselate |
+| **Transposition set** *(new)*<br>25 semitone slots | IterlineF (25 WAVs), RTX IterlineF (generated from one WAV) |
+| **Repetition stream table** | RTX Ceracu, RTX Ceracu 2 |
+| **Seeded event lanes** | RTX Ceracu, RTX Ceracu 2 |
+| **Focus stream table** *(new)*<br>with beat map and placement view | Shifter (cycles) |
+| **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
+| **Cycle phase editor** | Tesselate |
+
+### Files, readouts and layers
+
+| Module | Used by |
+|---|---|
+| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile) |
+| **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
+| **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time) |
+| **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP) |
+| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002) |
+
+## By transformation
+
+Shell modules are left out.
+
+| Transformation | Modules |
+|---|---|
+| **Baktobak** | Fixed number · Source interval (join, one handle) · Derived readout |
+| **Bounce** | Fixed number · Integer · Boolean · Derived readout |
+| **Ceracu** | Fixed number · Integer · Boolean · Ordered list (cycle counts) · File or auxiliary table (counts) · Derived readout |
+| **RTX Ceracu** (RTX) | Fixed number · Integer · Choice (layout) · Repetition stream table · Seeded event lanes |
+| **RTX Ceracu 2** (RTX) | Fixed number · Integer · Choice (layout) · Repetition stream table · Seeded event lanes |
+| **Doublets** | Integer · Boolean · Type 1 curve · numeric (segdur, source clock) · Segment boundaries (segment starts) · File or auxiliary table (segdur from markers) |
+| **Drunk** | Fixed number · Integer · Choice (modes) · Type 1 curve · numeric · Type 2 curve · source point (loc) · Type 3 curve · source span (ambitus around loc) · Output timeline |
+| **DVDWind** | Type 1 curve · numeric (source clock) · Source kept regions · Derived readout (clip count) |
+| **EnvSpeak** | Fixed number · Integer · Choice (25 modes) · Boolean · Type 1 curve · numeric (source clock) · Per-segment curve reading · Segment boundaries (detected or cut list) · File or auxiliary table (cut list) · Result file set (modes 10, 22) · Engine-fault layer (ENVSPEAK-001, -002) |
+| **RTX EnvSpeak** (RTX) | Fixed number · Integer · Choice (25 modes) · Boolean · Type 1 curve · numeric (source clock) · Per-segment curve reading · Segment boundaries (detected or cut list) · File or auxiliary table (cut list) · Result file set (modes 10, 22) |
+| **Freeze** | Fixed number · Integer · Choice (modes) · Type 1 curve · numeric · Output timeline · Source interval (start, end) · Derived readout |
+| **Hover** | Fixed number · Type 1 curve · numeric (frqrand, locrand) · Type 2 curve · source point (loc) · Type 3 curve · source span (frq as read width) · Output timeline · Derived readout (splice limit) |
+| **Hover2** | Boolean · Type 1 curve · numeric (frqrand, locrand) · Type 2 curve · source point (loc) · Type 3 curve · source span (frq as read width) · Output timeline |
+| **Iterate** | Fixed number · Integer · Choice (modes) · Boolean · Type 1 curve · numeric · Output timeline · Derived readout |
+| **Iterline** | Fixed number · Integer · Choice (modes) · Boolean · Type 1 curve · numeric · Monophonic roll (pitch, st) · Output timeline |
+| **IterlineF** | Fixed number · Integer · Choice (modes) · Boolean · Type 1 curve · numeric · Monophonic roll (pitch, st) · Output timeline · Transposition set (25 WAVs) |
+| **RTX IterlineF** (RTX) | Fixed number · Integer · Choice (modes) · Boolean · Type 1 curve · numeric · Monophonic roll (pitch, st) · Output timeline · Transposition set (generated from one WAV) |
+| **Loop** | Fixed number · Integer · Choice (modes) · Boolean · Source interval (start, span end) · Derived readout |
+| **Madrid** | Integer · Choice (modes, order) · Boolean · Ordered list (source sequence, mode 2) · Type 1 curve · numeric · Output timeline · Ordered source bank · File or auxiliary table (seqfile) |
+| **Motor** | Fixed number · Integer · Choice (9 modes) · Boolean · Type 1 curve · numeric · Output timeline · Segment boundaries (source cuts, modes 2, 5, 8) · Ordered source bank (modes 3, 6, 9) · File or auxiliary table (cuts) · Derived readout (pulse diagram) |
+| **Pulser** | Fixed number · Integer · Choice (modes) · Type 1 curve · numeric · Monophonic roll (pitch, MIDI) · Output timeline · Speaker sets (mode 3) · File or auxiliary table (spacedata) |
+| **PulserMulti** | Fixed number · Integer · Choice (modes) · Boolean · Type 1 curve · numeric · Monophonic roll (pitch, MIDI) · Output timeline · Ordered source bank · Speaker sets (mode 3) · File or auxiliary table (spacedata) |
+| **Repeater** | Choice (modes) · Type 1 curve · numeric (typed, no graph) · Source regions · File or auxiliary table (datafile) |
+| **Repetitions** | Type 1 curve · numeric (level, source clock) · Output timeline · Output events · File or auxiliary table (timesfile) |
+| **Rotor** | Fixed number · Integer · Choice (modes) · Boolean · Type 1 curve · numeric · Monophonic roll (minp and maxp, MIDI) · Event envelope (env) · Output timeline · Wave-table cycle (infile) · File or auxiliary table (env) · Event prediction (predicted events) · Derived readout (table length) |
+| **Scramble** | Fixed number · Integer · Choice (modes) · Boolean |
+| **Scrub** | Fixed number · Boolean · Source interval (early, late) · Derived readout |
+| **Sequence** | Fixed number · Output timeline · Output events (pitch and gain) · Duration handle (read-only) · File or auxiliary table (score) |
+| **Sequence2** | Output timeline · Output events (slot, pitch, gain) · Duration handle · Ordered source bank · File or auxiliary table (score) |
+| **SFEcho** | Fixed number · Type 1 curve · numeric · Output timeline |
+| **Shifter** | Fixed number · Integer · Choice (modes, subdiv, order) · Boolean · Focus stream table (cycles) · File or auxiliary table (cycles) · Event prediction (beat map, placement) |
+| **Shrink** | Fixed number · Choice (6 modes) · Boolean · Source interval (centre, mode 4, one handle) · Segment boundaries (peak positions, mode 6) · File or auxiliary table (peaktimes) · Result file set (modes 5–6, full mix, ZIP) |
+| **Sorter** | Fixed number · Integer · Choice (modes, opch, pch) · Boolean · Type 1 curve · numeric (esiz on source clock, opch on output clock) · Output timeline (second timeline for opch) · Segment boundaries (predicted cuts, display only) |
+| **Stutter** | Fixed number · Integer · Boolean · Type 1 curve · numeric · Output timeline · Segment boundaries (source cuts) · File or auxiliary table (cuts) |
+| **Tesselate** | Fixed number · Choice (routing type) · Ordered source bank · Cycle phase editor · File or auxiliary table (datafile) |
+| **ZigZag** | Fixed number · Integer · Choice (modes) · Ordered list (route, mode 2) · Output timeline (mode 2) · Source interval (start, end, mode 1) · Marker sequence (mode 2) · File or auxiliary table (timefile) · Derived readout (travel time) |
+
+## Notes on the mapping
+
+- **Segment boundaries** covers every sorted list of source times edited on the waveform. The gestures differ by page: EnvSpeak (detected boundaries or a cut list; click adds, drag moves, Shift-click removes), Doublets (click adds, Shift-click removes), Motor and Stutter (Source cuts: click to hear an element, double-click to split, drag a cut), Shrink mode 6 (peak positions; click adds or selects, drag moves). Sorter only displays the predicted cuts. The row in the reference still describes the EnvSpeak version.
+- **Source interval** with one handle (Baktobak join, Shrink mode 4 centre) uses the same marker code as the two-handle pages.
+- **Choice** includes the mode selector on every page with more than one mode.
+- **Derived readout** lists pages with a readout line or a computed display. Event prediction is listed separately.
+- **Type 1 curve** entries are on output time unless marked *source clock*. Repeater accepts a value or time/value pairs typed into a field, with no graph.
+
+Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cdp-lib/cdp-lib.js`. Reference: `/mnt/project-files/CDP-interface-modules.md`, Named modules.

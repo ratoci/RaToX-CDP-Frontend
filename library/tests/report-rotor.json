@@ -1,0 +1,208 @@
+{
+ "page": "Rotor",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults, region table",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0 6 4",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0 6 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "fdfcfaa43cf8285a035fcf884b59846ca9a7e2b6928b72b4a0a04647cf9083ee",
+    "new": "fdfcfaa43cf8285a035fcf884b59846ca9a7e2b6928b72b4a0a04647cf9083ee",
+    "bytes": 858434
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2, curves on pitch and step, stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rotor 2 /in.wav -f/out.wav /env.txt 9 /pmin.txt 72 /step.txt 16 16 0 5 -d1.5 -s",
+   "argvNew": "rotor 2 /in.wav -f/out.wav /env.txt 9 /pmin.txt 72 /step.txt 16 16 0 5 -d1.5 -s",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "6a85db78607c5df45be2fc3b60234994de81bf8d28412eb9498adf274cf75aee",
+    "new": "6a85db78607c5df45be2fc3b60234994de81bf8d28412eb9498adf274cf75aee",
+    "bytes": 2246466
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3, rotation curves, envelope",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rotor 3 /in.wav -f/out.wav /env.txt 5 48 72 0.1 /prot.txt 6 0 4",
+   "argvNew": "rotor 3 /in.wav -f/out.wav /env.txt 5 48 72 0.1 /prot.txt 6 0 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "5df843375ff7eebcc163d9e75c9921cf9cf8e0f84d597dcfbb68af69736854ca",
+    "new": "5df843375ff7eebcc163d9e75c9921cf9cf8e0f84d597dcfbb68af69736854ca",
+    "bytes": 721842
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1, roll on maxp, gstp curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 /pmax.txt 0.1 16 16 0 6 /gstp.txt",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 /pmax.txt 0.1 16 16 0 6 /gstp.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "aa7f477041ff1d06177eddb0ec6b7e2a6e67279b99dedd1464badfead7f642df",
+    "new": "aa7f477041ff1d06177eddb0ec6b7e2a6e67279b99dedd1464badfead7f642df",
+    "bytes": 1165546
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "whole file as table, phas 0.5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0.5 3 4",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0.5 3 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "58e98855270a070c4deb31e4a90c5f43c0b1203bce3dc77a3d30f2753c69e786",
+    "new": "58e98855270a070c4deb31e4a90c5f43c0b1203bce3dc77a3d30f2753c69e786",
+    "bytes": 160890
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "equal minp and maxp (error)",
+   "oldProblem": "minp and maxp are equal. CDP rejects a zero pitch range when both are fixed.",
+   "newProblem": "minp and maxp are equal. CDP rejects a zero pitch range when both are fixed.",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 60 60 0.1 16 16 0 20 4",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 60 60 0.1 16 16 0 20 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "step 0 throughout (error)",
+   "oldProblem": "step is 0 throughout. CDP never finishes in this case.",
+   "newProblem": "step is 0 throughout. CDP never finishes in this case.",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0 16 16 0 20 4",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0 16 16 0 20 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 hang where step is 0 (error)",
+   "oldProblem": "In mode 2, a set starts at 1.4952 s where step is 0, so the next set never advances and CDP does not finish. Raise step there.",
+   "newProblem": "In mode 2, a set starts at 1.4952 s where step is 0, so the next set never advances and CDP does not finish. Raise step there.",
+   "roundTrip": "ok",
+   "argvOld": "rotor 2 /in.wav -f/out.wav /env.txt 7 48 72 /step.txt 16 16 0 4",
+   "argvNew": "rotor 2 /in.wav -f/out.wav /env.txt 7 48 72 /step.txt 16 16 0 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "dovetails too long for table (error)",
+   "oldProblem": "The dovetails (2 × 221 frames) do not fit in the 300-frame table. Shorten -d to below 3.39 ms.",
+   "newProblem": "The dovetails (2 × 221 frames) do not fit in the 300-frame table. Shorten -d to below 3.39 ms.",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0 20 4 -d5",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0 20 4 -d5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "region outside the file (error)",
+   "oldProblem": "The table region must lie inside the file: start 0–88198, length 2 frames or more.",
+   "newProblem": "The table region must lie inside the file: start 0–88198, length 2 frames or more.",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0 20 4",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 7 48 72 0.1 16 16 0 20 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "cnt out of range (error)",
+   "oldProblem": "Events per set (cnt, 3–127) requires a whole number between 3 and 127.",
+   "newProblem": "Events per set (cnt, 3–127) requires a whole number between 3 and 127.",
+   "roundTrip": "ok",
+   "argvOld": "rotor 1 /in.wav -f/out.wav /env.txt 200 48 72 0.1 16 16 0 20 4",
+   "argvNew": "rotor 1 /in.wav -f/out.wav /env.txt 200 48 72 0.1 16 16 0 20 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Output duration (dur, 1–32767 s)",
+      "value": "20"
+     }
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Output duration (dur, 1–32767 s)",
+      "value": "20"
+     }
+    }
+   ]
+  },
+  {
+   "mode": "3",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Output duration (dur, 1–32767 s)",
+      "value": "20"
+     }
+    }
+   ]
+  }
+ ]
+}

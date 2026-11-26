@@ -1,0 +1,166 @@
+{
+ "page": "Repeater",
+ "scenarios": [
+  {
+   "name": "mode 1, two regions",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvNew": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "81e4bf053196f040198ebdbc3994eae5d200a9ca989551325cb3deb8af1a033a",
+    "new": "81e4bf053196f040198ebdbc3994eae5d200a9ca989551325cb3deb8af1a033a",
+    "bytes": 319206
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 zero spacing (expanded to region length)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvNew": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "40bcfdcfb1e97fe65d3dcab0d0a4710c383013a33a573ec2bbbd51443dfe53f5",
+    "new": "40bcfdcfb1e97fe65d3dcab0d0a4710c383013a33a573ec2bbbd51443dfe53f5",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 gaps, rand 3, prand 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repeater 2 /in.wav /out.wav /regions.txt -r3 -p2",
+   "argvNew": "repeater 2 /in.wav /out.wav /regions.txt -r3 -p2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "648fba215a2720cc50e15ed6fc8dfd6eaef786992165e6589991d9a56d2ba3da",
+    "new": "648fba215a2720cc50e15ed6fc8dfd6eaef786992165e6589991d9a56d2ba3da",
+    "bytes": 227128
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 accel table",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repeater 3 /in.wav /out.wav /regions.txt /accel.txt 1 0.5 -r1 -p0",
+   "argvNew": "repeater 3 /in.wav /out.wav /regions.txt /accel.txt 1 0.5 -r1 -p0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "13a43f14c340f3ece62f72cf260c15219899f310060fac10fb5498955197f52d",
+    "new": "13a43f14c340f3ece62f72cf260c15219899f310060fac10fb5498955197f52d",
+    "bytes": 266286
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvNew": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ccb512d9fdcc39d167d83b43872833c3389ec41eaaf83cbac8e32e9bb72f816b",
+    "new": "ccb512d9fdcc39d167d83b43872833c3389ec41eaaf83cbac8e32e9bb72f816b",
+    "bytes": 530452
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "region at end not last (error)",
+   "oldProblem": "A region reaching the source end must be last.",
+   "newProblem": "A region reaching the source end must be last.",
+   "roundTrip": "ok",
+   "argvOld": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvNew": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "bad accel (error)",
+   "oldProblem": "Acceleration needs a value from 1 to 10 or ascending time/value pairs beginning at 0 s.",
+   "newProblem": "Acceleration needs a value from 1 to 10 or ascending time/value pairs beginning at 0 s.",
+   "roundTrip": "Acceleration needs a value from 1 to 10 or ascending time/value pairs beginning at 0 s.",
+   "argvOld": "(command error) Acceleration needs a value from 1 to 10 or ascending time/value pairs beginning at 0 s.",
+   "argvNew": "(command error) Acceleration needs a value from 1 to 10 or ascending time/value pairs beginning at 0 s.",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "no regions (error)",
+   "oldProblem": "Drag on the waveform to add a region.",
+   "newProblem": "Drag on the waveform to add a region.",
+   "roundTrip": "ok",
+   "argvOld": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvNew": "repeater 1 /in.wav /out.wav /regions.txt -r1 -p0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "Repeater",
+     "new": "REPEATER"
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "Repeater",
+     "new": "REPEATER"
+    }
+   ]
+  },
+  {
+   "mode": "3",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "Repeater",
+     "new": "REPEATER"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,115 @@
+{
+ "page": "Sequence",
+ "scenarios": [
+  {
+   "name": "three events",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvNew": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "f1d6efa21c78961098c8b3be22779cdb558fb14de2aa19f87a067a38081c6f61",
+    "new": "f1d6efa21c78961098c8b3be22779cdb558fb14de2aa19f87a067a38081c6f61",
+    "bytes": 693566
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "microtones, unisons, attenuation 0.5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence /in.wav -f/out.wav /score.txt 0.5",
+   "argvNew": "sequence /in.wav -f/out.wav /score.txt 0.5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1e0b71f45b856645f9553e52112c61f74d9911419eb66e19cf57bac775812e86",
+    "new": "1e0b71f45b856645f9553e52112c61f74d9911419eb66e19cf57bac775812e86",
+    "bytes": 850298
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "tiny time and gain (no exponent)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvNew": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "302e60b5a10db4ef4e6e3d79beea68f2fb5258e7d454360d0bc97f23a8e9878b",
+    "new": "302e60b5a10db4ef4e6e3d79beea68f2fb5258e7d454360d0bc97f23a8e9878b",
+    "bytes": 354934
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo, wide range",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvNew": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "21f88f55c0cb60a51dbbf402c897cf9b2b094c3ca6663b51bb9538fe4377d372",
+    "new": "21f88f55c0cb60a51dbbf402c897cf9b2b094c3ca6663b51bb9538fe4377d372",
+    "bytes": 3530146
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "long score",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvNew": "sequence /in.wav -f/out.wav /score.txt 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9d0b0deb9aa45401fafc847f1a9d89fb31f80a26bb336e85c7d42c8039a6dba7",
+    "new": "9d0b0deb9aa45401fafc847f1a9d89fb31f80a26bb336e85c7d42c8039a6dba7",
+    "bytes": 1311906
+   },
+   "renderSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "Sequence",
+     "new": "SEQUENCE"
+    },
+    {
+     "control": "atten",
+     "field": "label",
+     "old": "Overall attenuation (0–1)",
+     "new": "Overall attenuation (attenuation, 0–1)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

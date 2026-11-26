@@ -1,0 +1,225 @@
+{
+ "page": "RTXIterlineF",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1185a175bf3c3fc9ad85f9d66854da91d443f031c5e06fe6c0651de6f752b2f0",
+    "new": "1185a175bf3c3fc9ad85f9d66854da91d443f031c5e06fe6c0651de6f752b2f0",
+    "bytes": 194130
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 2 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0",
+   "argvNew": "iterlinef 2 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1185a175bf3c3fc9ad85f9d66854da91d443f031c5e06fe6c0651de6f752b2f0",
+    "new": "1185a175bf3c3fc9ad85f9d66854da91d443f031c5e06fe6c0651de6f752b2f0",
+    "bytes": 194130
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 transposition line, variation",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 5 0.3 0.4 2 0.2 0.7 4",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 5 0.3 0.4 2 0.2 0.7 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "b2185921fb88f1c992965adf35f8c1dc91c3ed7592d3eb7f406da4163b72ea3b",
+    "new": "b2185921fb88f1c992965adf35f8c1dc91c3ed7592d3eb7f406da4163b72ea3b",
+    "bytes": 991150
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 nearest breakpoints",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 2 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 0.25 0 0 0 0 0",
+   "argvNew": "iterlinef 2 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 0.25 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1f93c47c6478ddb6049856f1d6b7d5b20980bbbf2c4c59319dda7c6b4c4d811b",
+    "new": "1f93c47c6478ddb6049856f1d6b7d5b20980bbbf2c4c59319dda7c6b4c4d811b",
+    "bytes": 772990
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 monophonic roll",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "63093721d67e2542b25eb551065156925c179d7a54ebdbbbf1178b0f2b952b14",
+    "new": "63093721d67e2542b25eb551065156925c179d7a54ebdbbbf1178b0f2b952b14",
+    "bytes": 852682
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 monophonic roll",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 2 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvNew": "iterlinef 2 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "79e6f9d4984c2ec5f983b12f8f00d2ec236c771ce973601dcada90bc8c935c42",
+    "new": "79e6f9d4984c2ec5f983b12f8f00d2ec236c771ce973601dcada90bc8c935c42",
+    "bytes": 788814
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "delay curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 /spacing.txt 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 4 /spacing.txt 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "c4fb02efd1a4c328ff47ac8c21b533ab36f06d3ee3d77b3047a66586423dba69",
+    "new": "c4fb02efd1a4c328ff47ac8c21b533ab36f06d3ee3d77b3047a66586423dba69",
+    "bytes": 863090
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "normalise with seed",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.3 0 0 0 0 3 -n",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.3 0 0 0 0 3 -n",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "41df4dceee44518616a66ce8881dfb701d22fdb32e63903bf72651571d634adc",
+    "new": "41df4dceee44518616a66ce8881dfb701d22fdb32e63903bf72651571d634adc",
+    "bytes": 270930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "normalise without seed (error)",
+   "oldProblem": "Choose a positive seed to use normalisation.",
+   "newProblem": "Choose a positive seed to use normalisation.",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0 -n",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0 -n",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "delay below one frame (error)",
+   "oldProblem": "Delay must advance by at least one sample frame.",
+   "newProblem": "Delay must advance by at least one sample frame.",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.000002 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.000002 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "transposition outside ±12 (error)",
+   "oldProblem": "Transposition from file 13 (tdata, −12 to +12 st) must be between -12 and 12 st.",
+   "newProblem": "Transposition from file 13 (tdata, −12 to +12 st) must be between -12 and 12 st.",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 1 0.5 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fractional transpositions",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 3 0.15 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 3 0.15 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "51b138a87121f428918d78376634a898a76eccfba71c1312df086b4cb92b672e",
+    "new": "51b138a87121f428918d78376634a898a76eccfba71c1312df086b4cb92b672e",
+    "bytes": 601418
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "duration shorter than file 1, the −12 transposition (error)",
+   "oldProblem": "Output duration must be at least the length of file 1, the −12 transposition (0.99996 s).",
+   "newProblem": "Output duration must be at least the length of file 1, the −12 transposition (0.99996 s).",
+   "roundTrip": "ok",
+   "argvOld": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 0.8 0.5 0 0 0 0 0",
+   "argvNew": "iterlinef 1 /in1.wav /in2.wav /in3.wav /in4.wav /in5.wav /in6.wav /in7.wav /in8.wav /in9.wav /in10.wav /in11.wav /in12.wav /in13.wav /in14.wav /in15.wav /in16.wav /in17.wav /in18.wav /in19.wav /in20.wav /in21.wav /in22.wav /in23.wav /in24.wav /in25.wav /out.wav /pitch.txt 0.8 0.5 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+# Generated: rebuild with `python3 library/tools/build-single.py`
+library/single/
+
+# Distribution archives (build output, not source)
+*.zip
+
+# Node
+node_modules/
+
+# Test runs written elsewhere than tests/report-<page>.json
+*.tmp.json
+test-results/
+
+# OS and editor files
+.DS_Store
+__MACOSX/
+Thumbs.db
+.vscode/
+.idea/

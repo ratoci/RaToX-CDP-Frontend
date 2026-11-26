@@ -1,0 +1,200 @@
+{
+ "page": "RTXCeracu2",
+ "scenarios": [
+  {
+   "name": "defaults (no rate change)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":0,\"rateRatio\":1,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":0,\"rateRatio\":1,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "551a055105057058c3f8001ee5f59b9381fd8c9603b8baaaebf5b604362581e2",
+    "new": "551a055105057058c3f8001ee5f59b9381fd8c9603b8baaaebf5b604362581e2",
+    "bytes": 1953132
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "final rate 2, warp 0.5, randomisation 0.5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":0.5,\"rateRatio\":2,\"warp\":0.5,\"fast\":0.6,\"cycles\":3,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":0.5,\"rateRatio\":2,\"warp\":0.5,\"fast\":0.6,\"cycles\":3,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "668fd3c48355d2d6983a543bff512ba88fd072a70a0e6c25642f67496f1e2645",
+    "new": "668fd3c48355d2d6983a543bff512ba88fd072a70a0e6c25642f67496f1e2645",
+    "bytes": 3210812
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "final rate 0.5, warp 3, randomisation 1, random speakers",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":1,\"rateRatio\":0.5,\"warp\":3,\"fast\":0.6,\"cycles\":2,\"channels\":5,\"layout\":\"random\",\"seed\":4242}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":1,\"rateRatio\":0.5,\"warp\":3,\"fast\":0.6,\"cycles\":2,\"channels\":5,\"layout\":\"random\",\"seed\":4242}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "8f82f467fec1845aeb4e3e1eb1f2b611d1f7ca1a2b0b57e7de316f6a6a1546dd",
+    "new": "8f82f467fec1845aeb4e3e1eb1f2b611d1f7ca1a2b0b57e7de316f6a6a1546dd",
+    "bytes": 8518164
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "line, four streams, rate 3",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":2,\"lo\":-7,\"hi\":7,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"LP\",\"low\":300,\"high\":4000},{\"count\":5,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":8,\"lo\":2,\"hi\":4,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"jitter\":0,\"rateRatio\":3,\"warp\":1,\"fast\":0.6,\"cycles\":2,\"channels\":4,\"layout\":\"linear\",\"seed\":17}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":2,\"lo\":-7,\"hi\":7,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"LP\",\"low\":300,\"high\":4000},{\"count\":5,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":8,\"lo\":2,\"hi\":4,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"jitter\":0,\"rateRatio\":3,\"warp\":1,\"fast\":0.6,\"cycles\":2,\"channels\":4,\"layout\":\"linear\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "62bc6f96e4953315a599d5fa46273d5879690eda82740719074b53006f5675e6",
+    "new": "62bc6f96e4953315a599d5fa46273d5879690eda82740719074b53006f5675e6",
+    "bytes": 5678716
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "randomisation 2 (error)",
+   "oldProblem": "Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.",
+   "newProblem": "Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.",
+   "roundTrip": "Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":2,\"rateRatio\":1,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":2,\"rateRatio\":1,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "final rate 20 (error)",
+   "oldProblem": "Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.",
+   "newProblem": "Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.",
+   "roundTrip": "Use onset randomisation 0–1, final rate 0.1–10 and curve warp 0.1–10.",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":0,\"rateRatio\":20,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"jitter\":0,\"rateRatio\":20,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "one stream (error)",
+   "oldProblem": "Add at least two repetition streams with different counts to render.",
+   "newProblem": "Add at least two repetition streams with different counts to render.",
+   "roundTrip": "Add at least two repetition streams with different counts to render.",
+   "argvOld": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"jitter\":0,\"rateRatio\":1,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu2 {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"jitter\":0,\"rateRatio\":1,\"warp\":1,\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-fast",
+     "field": "max",
+     "old": "",
+     "new": "3600",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-fast",
+     "field": "label",
+     "old": "Fastest interval (s)",
+     "new": "Fastest interval (0–3600 s, 0 = source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-cycles",
+     "field": "max",
+     "old": "",
+     "new": "1024",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-cycles",
+     "field": "label",
+     "old": "Cycles",
+     "new": "Cycles (1–1024)",
+     "intended": true
+    },
+    {
+     "control": "f-channels",
+     "field": "label",
+     "old": "Output channels",
+     "new": "Output channels (1–16)",
+     "intended": true
+    },
+    {
+     "control": "f-layout",
+     "field": "label",
+     "old": "Speakers RingLineRandom",
+     "new": "Speakers (ring, line or random) RingLineRandom",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "max",
+     "old": "",
+     "new": "4294967295",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed",
+     "new": "Random seed (0–4294967295)",
+     "intended": true
+    },
+    {
+     "control": "f-jitter",
+     "field": "label",
+     "old": "Onset randomisation",
+     "new": "Onset randomisation (0–1)",
+     "intended": true
+    },
+    {
+     "control": "f-rateRatio",
+     "field": "label",
+     "old": "Final rate (×)",
+     "new": "Final rate (0.1–10 ×)",
+     "intended": true
+    },
+    {
+     "control": "f-warp",
+     "field": "label",
+     "old": "Curve warp",
+     "new": "Curve warp (0.1–10)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

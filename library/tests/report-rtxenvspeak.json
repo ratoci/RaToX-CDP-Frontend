@@ -1,0 +1,203 @@
+{
+ "page": "RTXEnvSpeak",
+ "scenarios": [
+  {
+   "name": "mode 6 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 6 /in.wav -f/out.wav 50 15 0 2 0",
+   "argvNew": "envspeak 6 /in.wav -f/out.wav 50 15 0 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "3ad2140f4b4e8f0a63ab89d2882867ecfa726a705450129d92e23e29d25f6cb2",
+    "new": "3ad2140f4b4e8f0a63ab89d2882867ecfa726a705450129d92e23e29d25f6cb2",
+    "bytes": 526588
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 5 repet curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 5 /in.wav -f/out.wav 50 15 0 /repet.txt 0",
+   "argvNew": "envspeak 5 /in.wav -f/out.wav 50 15 0 /repet.txt 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "af471df057d5b7a89bee6b51141c8ce5fbb58e3764ed0849e3ffa58983636889",
+    "new": "af471df057d5b7a89bee6b51141c8ce5fbb58e3764ed0849e3ffa58983636889",
+    "bytes": 781492
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 6 repet curve and rand, offset 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 6 /in.wav -f/out.wav 50 15 1 /repet.txt 0.2",
+   "argvNew": "envspeak 6 /in.wav -f/out.wav 50 15 1 /repet.txt 0.2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "f3dfc374b7fd6bbd90fbce4e08a4755cfc4e9e7a0b5f4d2e4f9db6b5635fb3dc",
+    "new": "f3dfc374b7fd6bbd90fbce4e08a4755cfc4e9e7a0b5f4d2e4f9db6b5635fb3dc",
+    "bytes": 830012
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 8 ratio curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 8 /in.wav -f/out.wav 50 15 0 3 0 /ratio.txt",
+   "argvNew": "envspeak 8 /in.wav -f/out.wav 50 15 0 3 0 /ratio.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "e231eeac859defdc60a74ff2309dbdefd307a1fb7c596104d809572ace338659",
+    "new": "e231eeac859defdc60a74ff2309dbdefd307a1fb7c596104d809572ace338659",
+    "bytes": 639896
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 9 constant values",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 9 /in.wav -f/out.wav 50 15 0 3 0 0.6",
+   "argvNew": "envspeak 9 /in.wav -f/out.wav 50 15 0 3 0 0.6",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "0c6e045a889608eebd809279628675f984e15f59235b484aab56c0b6c6378175",
+    "new": "0c6e045a889608eebd809279628675f984e15f59235b484aab56c0b6c6378175",
+    "bytes": 691540
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 17 cut list, repet curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 17 /in.wav -f/out.wav /cuts.txt 15 0 /repet.txt 0",
+   "argvNew": "envspeak 17 /in.wav -f/out.wav /cuts.txt 15 0 /repet.txt 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "478f777a676ab98965b45affb0a8dfed0314da4678eeb46560194658d2c39dc4",
+    "new": "478f777a676ab98965b45affb0a8dfed0314da4678eeb46560194658d2c39dc4",
+    "bytes": 771792
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 20 cut list, ratio",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 20 /in.wav -f/out.wav /cuts.txt 15 0 2 0 /ratio.txt",
+   "argvNew": "envspeak 20 /in.wav -f/out.wav /cuts.txt 15 0 2 0 /ratio.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "9c36d8eefd2b54d9dea45eb487fe516ec9af41256f98acd31675f2246ece17c9",
+    "new": "9c36d8eefd2b54d9dea45eb487fe516ec9af41256f98acd31675f2246ece17c9",
+    "bytes": 502480
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 21 cuts too close (error)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 21 /in.wav -f/out.wav /cuts.txt 15 0 2 0 0.5",
+   "argvNew": "envspeak 21 /in.wav -f/out.wav /cuts.txt 15 0 2 0 0.5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "jobSame": true,
+   "render": {
+    "old": "Render failed · Could not find the join before syllable 2 in run 1. | ",
+    "new": "Render failed · Could not find the join before syllable 2 in run 1. | ",
+    "note": "both pages fail with the same message"
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "offset too large (error)",
+   "oldProblem": "Offset (50) must be smaller than the number of syllables minus 3 (4). CDP stores the offset this way.",
+   "newProblem": "Offset (50) must be smaller than the number of syllables minus 3 (4). CDP stores the offset this way.",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 6 /in.wav -f/out.wav 50 15 50 2 0",
+   "argvNew": "envspeak 6 /in.wav -f/out.wav 50 15 50 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "5",
+   "diffs": []
+  },
+  {
+   "mode": "6",
+   "diffs": []
+  },
+  {
+   "mode": "8",
+   "diffs": []
+  },
+  {
+   "mode": "9",
+   "diffs": []
+  },
+  {
+   "mode": "17",
+   "diffs": []
+  },
+  {
+   "mode": "18",
+   "diffs": []
+  },
+  {
+   "mode": "20",
+   "diffs": []
+  },
+  {
+   "mode": "21",
+   "diffs": []
+  }
+ ]
+}

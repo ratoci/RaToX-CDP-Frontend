@@ -1,0 +1,167 @@
+{
+ "page": "Stutter",
+ "scenarios": [
+  {
+   "name": "four cuts, defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "e5bbe87310d62a8b959d5996ce0b5b42edaf0105d001dfb917a42b04d996eef9",
+    "new": "e5bbe87310d62a8b959d5996ce0b5b42edaf0105d001dfb917a42b04d996eef9",
+    "bytes": 1779106
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "joins 3, silence, seed 9",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 3 0.3 0.05 0.2 9 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 3 0.3 0.05 0.2 9 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "cc90d9908c2eb1be68dd32d25a175b927b2b15b25b02ab22e51e4892366916d7",
+    "new": "cc90d9908c2eb1be68dd32d25a175b927b2b15b25b02ab22e51e4892366916d7",
+    "bytes": 1769446
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "silence 0 writes silmin/silmax 0",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 4 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 4 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "68b38f3741b6d6c2953270444436e0230f5ca246650645423d0f28bbce6270aa",
+    "new": "68b38f3741b6d6c2953270444436e0230f5ca246650645423d0f28bbce6270aa",
+    "bytes": 1775800
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "curves, mindur, perm",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 6 1 0 0 0 2 -t/trans.txt -a0.3 -b/bias.txt -m30 -p",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 6 1 0 0 0 2 -t/trans.txt -a0.3 -b/bias.txt -m30 -p",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "b18e1ed1c44512f4fd38fcae5bd4bd1d0508ffd7b5870a737085bfe4c662956c",
+    "new": "b18e1ed1c44512f4fd38fcae5bd4bd1d0508ffd7b5870a737085bfe4c662956c",
+    "bytes": 547150
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 5 1 0 0 0 3 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 5 1 0 0 0 3 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4b3d040ae28443f75d2e9122cb9d3ffdc9e4a70cda058eafe6da8177cd32549c",
+    "new": "4b3d040ae28443f75d2e9122cb9d3ffdc9e4a70cda058eafe6da8177cd32549c",
+    "bytes": 923436
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "cuts exactly 16 ms apart",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d3e31b2e440d476f348bb9627e1e3b315484fc383ce5d4d507529bc99f169501",
+    "new": "d3e31b2e440d476f348bb9627e1e3b315484fc383ce5d4d507529bc99f169501",
+    "bytes": 1770030
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "cuts too close (error)",
+   "oldProblem": "Enter interior source cuts at least 16 ms apart.",
+   "newProblem": "Enter interior source cuts at least 16 ms apart.",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "no cuts (error)",
+   "oldProblem": "Enter interior source cuts at least 16 ms apart.",
+   "newProblem": "Enter interior source cuts at least 16 ms apart.",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "joins exceed elements (error)",
+   "oldProblem": "Maximum joined elements exceeds the number of source elements.",
+   "newProblem": "Maximum joined elements exceeds the number of source elements.",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 20 5 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 20 5 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "duration below 1 s (error)",
+   "oldProblem": "Target output (dur) must be 1–7200 seconds.",
+   "newProblem": "Target output (dur) must be 1–7200 seconds.",
+   "roundTrip": "ok",
+   "argvOld": "stutter /in.wav /out.wav /data.txt 0.5 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvNew": "stutter /in.wav /out.wav /data.txt 0.5 1 0 0 0 1 -t0 -a0 -b0 -m50",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  }
+ ]
+}

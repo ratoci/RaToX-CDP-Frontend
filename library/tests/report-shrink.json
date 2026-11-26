@@ -1,0 +1,211 @@
+{
+ "page": "Shrink",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 1 /in.wav /out.wav 0.9 4 1 16 5 -s0 -m0 -r0",
+   "argvNew": "shrink 1 /in.wav /out.wav 0.9 4 1 16 5 -s0 -m0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "16c1b54eb852910fa1b29fb2a6e491865409112d2faa61f31cdeffa8723209fe",
+    "new": "16c1b54eb852910fa1b29fb2a6e491865409112d2faa61f31cdeffa8723209fe",
+    "bytes": 1413328
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 shrink and contract",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 2 /in.wav /out.wav 0.7 4 0.85 6 5 -s0 -m0 -r0",
+   "argvNew": "shrink 2 /in.wav /out.wav 0.7 4 0.85 6 5 -s0 -m0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "b5e0d6aa5051bb249ab79153c18335e50426a983319b332544f219b22b822971",
+    "new": "b5e0d6aa5051bb249ab79153c18335e50426a983319b332544f219b22b822971",
+    "bytes": 654808
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 rnd, min, small, -n -i",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 3 /in.wav /out.wav 0.9 4 1 16 5 -s0.08 -m0.05 -r0.3 -n -i",
+   "argvNew": "shrink 3 /in.wav /out.wav 0.9 4 1 16 5 -s0.08 -m0.05 -r0.3 -n -i",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "Render failed · ERROR: INVALID DATA\nERROR: Minimum sound length must be less than minimum event separation.\n\n | ",
+    "new": "Render failed · ERROR: INVALID DATA\nERROR: Minimum sound length must be less than minimum event separation.\n\n | ",
+    "note": "both pages fail with the same message"
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 4 shrink centre",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 4 /in.wav /out.wav 0.6 0.8 4 0.9 16 5 -s0 -m0 -r0",
+   "argvNew": "shrink 4 /in.wav /out.wav 0.6 0.8 4 0.9 16 5 -s0 -m0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a3651e5d60a4f135262fbaee4846de02ad6c6663302e58a7cf8a81ae7afaa743",
+    "new": "a3651e5d60a4f135262fbaee4846de02ad6c6663302e58a7cf8a81ae7afaa743",
+    "bytes": 1446880
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 5 detected peaks",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 5 /in.wav out.wav 0.8 20 0.9 0 5 -s0 -m0 -r0 -l0 -g0.1 -q0.3",
+   "argvNew": "shrink 5 /in.wav out.wav 0.8 20 0.9 0 5 -s0 -m0 -r0 -l0 -g0.1 -q0.3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "31a028048c832d7413894e7cc225d851cf076bf56088abeb28dcedc57f21f519",
+    "new": "31a028048c832d7413894e7cc225d851cf076bf56088abeb28dcedc57f21f519",
+    "bytes": 268488
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 5 even squeeze, omit",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 5 /in.wav out.wav 0.8 50 0.9 0 5 -s0 -m0 -r0 -l0.1 -g0 -q0.25 -e -o",
+   "argvNew": "shrink 5 /in.wav out.wav 0.8 50 0.9 0 5 -s0 -m0 -r0 -l0.1 -g0 -q0.25 -e -o",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "0e1d5d19bc2ab189e036e5a672e3f84e17ace28119ac62503fde5c969f29cd51",
+    "new": "0e1d5d19bc2ab189e036e5a672e3f84e17ace28119ac62503fde5c969f29cd51",
+    "bytes": 143936
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 6 specified peaks",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 6 /in.wav out.wav /data.txt 0.8 50 0.9 0 5 -s0 -m0 -r0 -l0 -g0",
+   "argvNew": "shrink 6 /in.wav out.wav /data.txt 0.8 50 0.9 0 5 -s0 -m0 -r0 -l0 -g0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "65032280a3299a122932d2a636ca4bf4e875cd4643cc419281072d380d90a5f2",
+    "new": "65032280a3299a122932d2a636ca4bf4e875cd4643cc419281072d380d90a5f2",
+    "bytes": 305564
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "shrink 1 /in.wav /out.wav 0.9 5 1 20 5 -s0 -m0 -r0",
+   "argvNew": "shrink 1 /in.wav /out.wav 0.9 5 1 20 5 -s0 -m0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4926fad906554e0e4c174436bf0e9114339af784378e7676c29d4002994d4813",
+    "new": "4926fad906554e0e4c174436bf0e9114339af784378e7676c29d4002994d4813",
+    "bytes": 3530136
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "contract below shrink (error)",
+   "oldProblem": "Onset spacing factor must be at least the length factor.",
+   "newProblem": "Onset spacing factor must be at least the length factor.",
+   "roundTrip": "ok",
+   "argvOld": "shrink 1 /in.wav /out.wav 0.9 4 0.5 16 5 -s0 -m0 -r0",
+   "argvNew": "shrink 1 /in.wav /out.wav 0.9 4 0.5 16 5 -s0 -m0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 6 peaks not ascending (error)",
+   "oldProblem": "Place at least one peak. Times must increase within the source.",
+   "newProblem": "Place at least one peak. Times must increase within the source.",
+   "roundTrip": "ok",
+   "argvOld": "shrink 6 /in.wav out.wav /data.txt 0.9 50 1 0 5 -s0 -m0 -r0 -l0 -g0",
+   "argvNew": "shrink 6 /in.wav out.wav /data.txt 0.9 50 1 0 5 -s0 -m0 -r0 -l0 -g0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "small not above two splices (error)",
+   "oldProblem": "Minimum sound length must exceed two splices.",
+   "newProblem": "Minimum sound length must exceed two splices.",
+   "roundTrip": "ok",
+   "argvOld": "shrink 1 /in.wav /out.wav 0.9 4 1 16 5 -s0.005 -m0 -r0",
+   "argvNew": "shrink 1 /in.wav /out.wav 0.9 4 1 16 5 -s0.005 -m0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  },
+  {
+   "mode": "3",
+   "diffs": []
+  },
+  {
+   "mode": "4",
+   "diffs": []
+  },
+  {
+   "mode": "5",
+   "diffs": []
+  },
+  {
+   "mode": "6",
+   "diffs": []
+  }
+ ]
+}

@@ -1,0 +1,165 @@
+{
+ "page": "Doublets",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav 0.1 2",
+   "argvNew": "doublets /in.wav -f/out.wav 0.1 2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "74c8c123cd7040e6c694dceadb2289e5391010abd8dc5f4552b8fd1a08f4441f",
+    "new": "74c8c123cd7040e6c694dceadb2289e5391010abd8dc5f4552b8fd1a08f4441f",
+    "bytes": 638858
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "count 4, sync",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav 0.1 4 -s",
+   "argvNew": "doublets /in.wav -f/out.wav 0.1 4 -s",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "b3e0079076ec6bb347200cdde4494547f7c8c77d874685d0fa19fc816319349b",
+    "new": "b3e0079076ec6bb347200cdde4494547f7c8c77d874685d0fa19fc816319349b",
+    "bytes": 404274
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "segment curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav /segment.txt 3",
+   "argvNew": "doublets /in.wav -f/out.wav /segment.txt 3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "408b9716be067765f337227b10d989e5b25634b07d978877bc397318ef1c2db5",
+    "new": "408b9716be067765f337227b10d989e5b25634b07d978877bc397318ef1c2db5",
+    "bytes": 1015338
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "source markers",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav /segment.txt 2",
+   "argvNew": "doublets /in.wav -f/out.wav /segment.txt 2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4f4273893718ff973b4565d1c683ba680d43a293a10b3693088067e1fea7998c",
+    "new": "4f4273893718ff973b4565d1c683ba680d43a293a10b3693088067e1fea7998c",
+    "bytes": 698882
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "source markers, sync",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav /segment.txt 3 -s",
+   "argvNew": "doublets /in.wav -f/out.wav /segment.txt 3 -s",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "7ab8c4453d116d5521aa1eb85fc2cd052c0e10072b690cfe60546b154b04cad8",
+    "new": "7ab8c4453d116d5521aa1eb85fc2cd052c0e10072b690cfe60546b154b04cad8",
+    "bytes": 443130
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav 0.1 3",
+   "argvNew": "doublets /in.wav -f/out.wav 0.1 3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "08da709d28eaf2b2048f09941163819ee694c9a8da4bf4b30d0639733bf1f26a",
+    "new": "08da709d28eaf2b2048f09941163819ee694c9a8da4bf4b30d0639733bf1f26a",
+    "bytes": 2415002
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "markers too close (error)",
+   "oldProblem": "Adjust marker spacing: each derived segment must be 10 ms to min(source length, 10 s), including the 5 ms splice.",
+   "newProblem": "Adjust marker spacing: each derived segment must be 10 ms to min(source length, 10 s), including the 5 ms splice.",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav /segment.txt 2",
+   "argvNew": "doublets /in.wav -f/out.wav /segment.txt 2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "segment too short (error)",
+   "oldProblem": "Segment length must be between 0.01 and 2 s.",
+   "newProblem": "Segment length (segdur, 0.01 s to the lesser of 10 s or the source) must be between 0.01 and 2 s.",
+   "roundTrip": "ok",
+   "argvOld": "doublets /in.wav -f/out.wav 0.005 2",
+   "argvNew": "doublets /in.wav -f/out.wav 0.005 2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": false,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-count",
+     "field": "label",
+     "old": "Plays per segment",
+     "new": "Plays per segment (repets, 2–32)",
+     "intended": true
+    },
+    {
+     "control": "f-sync",
+     "field": "label",
+     "old": "Keep pace with the source (skip ahead)",
+     "new": "Keep pace with the source (skip ahead) (-s, off/on)",
+     "intended": true
+    },
+    {
+     "control": "lane:segment",
+     "field": "label",
+     "old": "Segment length mode",
+     "new": "Segment length (segdur, 0.01 s to the lesser of 10 s or the source) mode",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

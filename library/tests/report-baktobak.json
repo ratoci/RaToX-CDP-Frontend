@@ -1,0 +1,122 @@
+{
+ "page": "Baktobak",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "baktobak /in.wav -f/out.wav 1 15",
+   "argvNew": "baktobak /in.wav -f/out.wav 1 15",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "49a23048a1a1428b1bfa0409a68da81f65d6db0ba45e7ef595b48a1387d9788f",
+    "new": "49a23048a1a1428b1bfa0409a68da81f65d6db0ba45e7ef595b48a1387d9788f",
+    "bytes": 354930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "join 0.3, splice 5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "baktobak /in.wav -f/out.wav 0.3 5",
+   "argvNew": "baktobak /in.wav -f/out.wav 0.3 5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "23a23002c0683cb95b6f9279a3af7dd22a9cbf3643996f95b28dd828a473656d",
+    "new": "23a23002c0683cb95b6f9279a3af7dd22a9cbf3643996f95b28dd828a473656d",
+    "bytes": 601890
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "join near end, splice 40",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "baktobak /in.wav -f/out.wav 1.5 40",
+   "argvNew": "baktobak /in.wav -f/out.wav 1.5 40",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "8ac2c20e4d01d93f77ddf632bca8269b3cde00b3e20095db56bb08f7f8eb8f8a",
+    "new": "8ac2c20e4d01d93f77ddf632bca8269b3cde00b3e20095db56bb08f7f8eb8f8a",
+    "bytes": 178530
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "baktobak /in.wav -f/out.wav 0.8 15",
+   "argvNew": "baktobak /in.wav -f/out.wav 0.8 15",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "bd596a90231f2bfb0134c8004d1af3353695dcdd74d5c0685c50b0ae64f0927c",
+    "new": "bd596a90231f2bfb0134c8004d1af3353695dcdd74d5c0685c50b0ae64f0927c",
+    "bytes": 1201658
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "join before half splice (error)",
+   "oldProblem": "Place the join later than half the splice length.",
+   "newProblem": "Place the join later than half the splice length.",
+   "roundTrip": "ok",
+   "argvOld": "baktobak /in.wav -f/out.wav 0.004 10",
+   "argvNew": "baktobak /in.wav -f/out.wav 0.004 10",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "join at end (error)",
+   "oldProblem": "Join in source (s) requires a value between 0 and 2.",
+   "newProblem": "Join in source (join_time, 0–source duration) requires a value between 0 and 2.",
+   "roundTrip": "ok",
+   "argvOld": "baktobak /in.wav -f/out.wav 999 15",
+   "argvNew": "baktobak /in.wav -f/out.wav 999 15",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": false,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-join",
+     "field": "label",
+     "old": "Join in source (s)",
+     "new": "Join in source (join_time, 0–source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-splice",
+     "field": "label",
+     "old": "Splice (ms)",
+     "new": "Splice (splice-length, 0.01 ms to the lesser of 5000 ms or the source)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

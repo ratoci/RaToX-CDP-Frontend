@@ -1,0 +1,246 @@
+{
+ "page": "Sorter",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 1 /in.wav -f/out.wav 0.1 -s5",
+   "argvNew": "sorter 1 /in.wav -f/out.wav 0.1 -s5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "224666569281c365fc923237f5979397404559517b714a6308b793e91d5b5886",
+    "new": "224666569281c365fc923237f5979397404559517b714a6308b793e91d5b5886",
+    "bytes": 353322
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2, esiz 0.05, splice 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 2 /in.wav -f/out.wav 0.05 -s2",
+   "argvNew": "sorter 2 /in.wav -f/out.wav 0.05 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a03c4ad81401700d24e899a81bea530b3c56ae0699a30a20e017800267f68149",
+    "new": "a03c4ad81401700d24e899a81bea530b3c56ae0699a30a20e017800267f68149",
+    "bytes": 341314
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3, esiz curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 3 /in.wav -f/out.wav /esiz.txt -s5",
+   "argvNew": "sorter 3 /in.wav -f/out.wav /esiz.txt -s5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9d5ce7fbe8d8fd6f8332897d2f2ae89a6c285cf38b2bd7cabe04cbb8e8a43b00",
+    "new": "9d5ce7fbe8d8fd6f8332897d2f2ae89a6c285cf38b2bd7cabe04cbb8e8a43b00",
+    "bytes": 330862
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 4, output spacing curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 4 /in.wav -f/out.wav 0.1 -s5 -o/pitch.txt",
+   "argvNew": "sorter 4 /in.wav -f/out.wav 0.1 -s5 -o/pitch.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a67ad0470b2c9a230ac02a0491d633f066b065a5d6076687ba442f5987828a34",
+    "new": "a67ad0470b2c9a230ac02a0491d633f066b065a5d6076687ba442f5987828a34",
+    "bytes": 100370
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 5, seed 7, fixed opch 30",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 5 /in.wav -f/out.wav 0.1 7 -s5 -o30",
+   "argvNew": "sorter 5 /in.wav -f/out.wav 0.1 7 -s5 -o30",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "66eda66b2eafbcf7700bf2ec084ffbbd1e3cd38fab2bb618066240255df7d5a9",
+    "new": "66eda66b2eafbcf7700bf2ec084ffbbd1e3cd38fab2bb618066240255df7d5a9",
+    "bytes": 74406
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "frequency input, Hz curve, -p 60, -m",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 1 /in.wav -f/out.wav /esiz.txt -s5 -p60 -m0.6 -f",
+   "argvNew": "sorter 1 /in.wav -f/out.wav /esiz.txt -s5 -p60 -m0.6 -f",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "2667fdd194da668f75be9002961c315fa0aa4608b09ef7088e740963b006b1e0",
+    "new": "2667fdd194da668f75be9002961c315fa0aa4608b09ef7088e740963b006b1e0",
+    "bytes": 105138
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "esiz 0, wavesets",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sorter 3 /in.wav -f/out.wav 0 -s5",
+   "argvNew": "sorter 3 /in.wav -f/out.wav 0 -s5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "68e74363a3cd437e2567820a0be825c8809064bd936d28b2548a361be2d43767",
+    "new": "68e74363a3cd437e2567820a0be825c8809064bd936d28b2548a361be2d43767",
+    "bytes": 354522
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "-p without -f (error)",
+   "oldProblem": "Transposition (-p) needs -f and an element-frequency curve, for example a pitch trace of the source.",
+   "newProblem": "Transposition (-p) needs -f and an element-frequency curve, for example a pitch trace of the source.",
+   "roundTrip": "ok",
+   "argvOld": "sorter 1 /in.wav -f/out.wav 0.1 -s5 -p128",
+   "argvNew": "sorter 1 /in.wav -f/out.wav 0.1 -s5 -p128",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "-o 128 without -p (error)",
+   "oldProblem": "Following the transposition pitch (-o 128) needs -f, an element-frequency curve and -p. Without -p this build crashes.",
+   "newProblem": "Following the transposition pitch (-o 128) needs -f, an element-frequency curve and -p. Without -p this build crashes.",
+   "roundTrip": "ok",
+   "argvOld": "sorter 1 /in.wav -f/out.wav 0.1 -s5 -o128",
+   "argvNew": "sorter 1 /in.wav -f/out.wav 0.1 -s5 -o128",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "esiz below 1 ms (error)",
+   "oldProblem": "Element size must be 0 (wavesets) or at least 0.001 s.",
+   "newProblem": "Element size must be 0 (wavesets) or at least 0.001 s.",
+   "roundTrip": "ok",
+   "argvOld": "sorter 1 /in.wav -f/out.wav 0.0005 -s5",
+   "argvNew": "sorter 1 /in.wav -f/out.wav 0.0005 -s5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fixed opch 0 (error)",
+   "oldProblem": "A fixed output-spacing pitch must be above 0. Choose Off to place elements end to end.",
+   "newProblem": "A fixed output-spacing pitch must be above 0. Choose Off to place elements end to end.",
+   "roundTrip": "ok",
+   "argvOld": "sorter 1 /in.wav -f/out.wav 0.1 -s5 -o0",
+   "argvNew": "sorter 1 /in.wav -f/out.wav 0.1 -s5 -o0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Source duration",
+      "value": "2"
+     }
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Source duration",
+      "value": "2"
+     }
+    }
+   ]
+  },
+  {
+   "mode": "3",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Source duration",
+      "value": "2"
+     }
+    }
+   ]
+  },
+  {
+   "mode": "4",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Source duration",
+      "value": "2"
+     }
+    }
+   ]
+  },
+  {
+   "mode": "5",
+   "diffs": [
+    {
+     "control": "duration",
+     "old": "absent",
+     "new": {
+      "label": "Source duration",
+      "value": "2"
+     }
+    }
+   ]
+  }
+ ]
+}

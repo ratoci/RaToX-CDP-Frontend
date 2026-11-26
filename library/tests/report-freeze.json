@@ -1,0 +1,227 @@
+{
+ "page": "Freeze",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults, seed 3",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "freeze 1 /in.wav -f/out.wav 4 0.1 0 0 0 0.4 1.4 1 -s3",
+   "argvNew": "freeze 1 /in.wav -f/out.wav 4 0.1 0 0 0 0.4 1.4 1 -s3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9e51226c785d371ff31050caf3775ede5286d64e8532d610b066f180eacb8687",
+    "new": "9e51226c785d371ff31050caf3775ede5286d64e8532d610b066f180eacb8687",
+    "bytes": 899722
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 defaults, seed 5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "freeze 2 /in.wav -f/out.wav 4 0.1 0 0 0 0.4 1.4 1 -s5",
+   "argvNew": "freeze 2 /in.wav -f/out.wav 4 0.1 0 0 0 0.4 1.4 1 -s5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "64929a0d4870116df8e44113680c4e1dc4a5fcf62113239f49baaccce5668523",
+    "new": "64929a0d4870116df8e44113680c4e1dc4a5fcf62113239f49baaccce5668523",
+    "bytes": 423442
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 curves",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "freeze 1 /in.wav -f/out.wav 6 /spacing.txt 0.3 /pshift.txt 0.2 0.4 1.4 1 -s7",
+   "argvNew": "freeze 1 /in.wav -f/out.wav 6 /spacing.txt 0.3 /pshift.txt 0.2 0.4 1.4 1 -s7",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "12b798f8e4b89116f0a3f08640b6db872655d3856e42841695fd526fbdd3c3f5",
+    "new": "12b798f8e4b89116f0a3f08640b6db872655d3856e42841695fd526fbdd3c3f5",
+    "bytes": 1260274
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 count 9, gain 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "freeze 2 /in.wav -f/out.wav 9 0.1 0 0 0 0.3 0.9 2 -s2",
+   "argvNew": "freeze 2 /in.wav -f/out.wav 9 0.1 0 0 0 0.3 0.9 2 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "e4a8d7495887dc5ec9e2fe39531ca0a2c9ac25a50af7159f29c5cf78afc7e4b2",
+    "new": "e4a8d7495887dc5ec9e2fe39531ca0a2c9ac25a50af7159f29c5cf78afc7e4b2",
+    "bytes": 511642
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "freeze 1 /in.wav -f/out.wav 5 0.1 0 0 0 0.5 1.75 1 -s9",
+   "argvNew": "freeze 1 /in.wav -f/out.wav 5 0.1 0 0 0 0.5 1.75 1 -s9",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4a6fb22926c35cea4f72e5a6f500ce1235d5282e3c9935ec0ca5918c191b2a6a",
+    "new": "4a6fb22926c35cea4f72e5a6f500ce1235d5282e3c9935ec0ca5918c191b2a6a",
+    "bytes": 2220682
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "interval too short (error)",
+   "oldProblem": "Select a frozen interval longer than 512 sample frames.",
+   "newProblem": "Select a frozen interval longer than 512 sample frames.",
+   "roundTrip": "ok",
+   "argvOld": "freeze 1 /in.wav -f/out.wav 4 0.1 0 0 0 0.5 0.505 1 -s0",
+   "argvNew": "freeze 1 /in.wav -f/out.wav 4 0.1 0 0 0 0.5 0.505 1 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "target below source (error)",
+   "oldProblem": "Target duration must be at least the source duration.",
+   "newProblem": "Target duration must be at least the source duration.",
+   "roundTrip": "ok",
+   "argvOld": "freeze 1 /in.wav -f/out.wav 0.5 0.1 0 0 0 0.4 1.4 1 -s0",
+   "argvNew": "freeze 1 /in.wav -f/out.wav 0.5 0.1 0 0 0 0.4 1.4 1 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "delay too short at start (error)",
+   "oldProblem": "At the start of the frozen interval, allow at least 512 frames of delay (0.01161 s) for CDP’s splice.",
+   "newProblem": "At the start of the frozen interval, allow at least 512 frames of delay (0.01161 s) for CDP’s splice.",
+   "roundTrip": "ok",
+   "argvOld": "freeze 1 /in.wav -f/out.wav 4 0.001 0 0 0 0.4 1.4 1 -s0",
+   "argvNew": "freeze 1 /in.wav -f/out.wav 4 0.001 0 0 0 0.4 1.4 1 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-start",
+     "field": "label",
+     "old": "Freeze start (s)",
+     "new": "Freeze start (starttime_of_freeze, 0–source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-end",
+     "field": "label",
+     "old": "Freeze end (s)",
+     "new": "Freeze end (endtime, 0–source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-gain",
+     "field": "label",
+     "old": "Frozen segment gain",
+     "new": "Frozen segment gain (gain, 0.25–4)",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed (0 = fresh draw)",
+     "new": "Random seed (-s seed, 0–32767, 0 = fresh draw)",
+     "intended": true
+    },
+    {
+     "control": "lane:spacing",
+     "field": "label",
+     "old": "Delay mode",
+     "new": "Delay (delay, 0.000002–100 s) mode",
+     "intended": true
+    },
+    {
+     "control": "duration",
+     "field": "label",
+     "old": "Target output",
+     "new": "Target output (outduration, at least the source duration)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "f-start",
+     "field": "label",
+     "old": "Freeze start (s)",
+     "new": "Freeze start (starttime_of_freeze, 0–source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-end",
+     "field": "label",
+     "old": "Freeze end (s)",
+     "new": "Freeze end (endtime, 0–source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-count",
+     "field": "label",
+     "old": "Repetitions",
+     "new": "Repetitions (repetitions, 1–32767)",
+     "intended": true
+    },
+    {
+     "control": "f-gain",
+     "field": "label",
+     "old": "Frozen segment gain",
+     "new": "Frozen segment gain (gain, 0.25–4)",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed (0 = fresh draw)",
+     "new": "Random seed (-s seed, 0–32767, 0 = fresh draw)",
+     "intended": true
+    },
+    {
+     "control": "lane:spacing",
+     "field": "label",
+     "old": "Delay mode",
+     "new": "Delay (delay, 0.000002–100 s) mode",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

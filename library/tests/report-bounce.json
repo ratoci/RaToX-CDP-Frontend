@@ -1,0 +1,152 @@
+{
+ "page": "Bounce",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "bounce /in.wav -f/out.wav 8 1 0.92 0.05 1 -s0.02",
+   "argvNew": "bounce /in.wav -f/out.wav 8 1 0.92 0.05 1 -s0.02",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "584c6faff8a34245e8a5b1d3f264e21ec67d13336f8410c2d8b12f8e36351303",
+    "new": "584c6faff8a34245e8a5b1d3f264e21ec67d13336f8410c2d8b12f8e36351303",
+    "bytes": 1256542
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "count 20, ratio 0.8, warp 2, trim",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "bounce /in.wav -f/out.wav 20 0.5 0.8 0.05 2 -s0.02 -e",
+   "argvNew": "bounce /in.wav -f/out.wav 20 0.5 0.8 0.05 2 -s0.02 -e",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "2184d8c6d38603dda460c76ec777cd8a6e0bb006366f59c0bfba550d8b2e00c2",
+    "new": "2184d8c6d38603dda460c76ec777cd8a6e0bb006366f59c0bfba550d8b2e00c2",
+    "bytes": 442114
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "cut overlaps, min 0",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "bounce /in.wav -f/out.wav 8 0.1 0.92 0.3 1 -s0 -c",
+   "argvNew": "bounce /in.wav -f/out.wav 8 0.1 0.92 0.3 1 -s0 -c",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "deac9d946cc078c153bba3909e14e30f506f76554bd0b3accad2e85d1df0564c",
+    "new": "deac9d946cc078c153bba3909e14e30f506f76554bd0b3accad2e85d1df0564c",
+    "bytes": 118518
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "bounce /in.wav -f/out.wav 5 1 0.92 0.05 1 -s0.02",
+   "argvNew": "bounce /in.wav -f/out.wav 5 1 0.92 0.05 1 -s0.02",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "6e84e13781d7b6ea6f3d9e8087564ccb57dba5eccd8191e6f56a169a8d77487d",
+    "new": "6e84e13781d7b6ea6f3d9e8087564ccb57dba5eccd8191e6f56a169a8d77487d",
+    "bytes": 2086890
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "gap below range (error)",
+   "oldProblem": "Initial gap (s) requires a value between 0.04 and 10.",
+   "newProblem": "Initial gap (startgap, 0.04–10 s) requires a value between 0.04 and 10.",
+   "roundTrip": "ok",
+   "argvOld": "bounce /in.wav -f/out.wav 8 0.01 0.92 0.05 1 -s0.02",
+   "argvNew": "bounce /in.wav -f/out.wav 8 0.01 0.92 0.05 1 -s0.02",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": false,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-count",
+     "field": "label",
+     "old": "Bounces",
+     "new": "Bounces (count, 1–100)",
+     "intended": true
+    },
+    {
+     "control": "f-gap",
+     "field": "label",
+     "old": "Initial gap (s)",
+     "new": "Initial gap (startgap, 0.04–10 s)",
+     "intended": true
+    },
+    {
+     "control": "f-ratio",
+     "field": "label",
+     "old": "Gap multiplier",
+     "new": "Gap multiplier (shorten, 0.1–1)",
+     "intended": true
+    },
+    {
+     "control": "f-level",
+     "field": "label",
+     "old": "Final relative level",
+     "new": "Final relative level (endlevel, 0–1)",
+     "intended": true
+    },
+    {
+     "control": "f-warp",
+     "field": "label",
+     "old": "Decay exponent",
+     "new": "Decay exponent (ewarp, 0.01–100)",
+     "intended": true
+    },
+    {
+     "control": "f-minimum",
+     "field": "label",
+     "old": "Minimum sound length (s, 0 = no shortening)",
+     "new": "Minimum sound length (-s min, 0–1 s, 0 = no shortening)",
+     "intended": true
+    },
+    {
+     "control": "f-trim",
+     "field": "label",
+     "old": "Trim from the start",
+     "new": "Trim from the start (-e, off/on)",
+     "intended": true
+    },
+    {
+     "control": "f-cut",
+     "field": "label",
+     "old": "Cut overlapping copies",
+     "new": "Cut overlapping copies (-c, off/on)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,133 @@
+{
+ "page": "Ceracu",
+ "scenarios": [
+  {
+   "name": "defaults (3, 4)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "ceracu /in.wav -f/out.wav /counts.txt 0.25 2 0 0 0",
+   "argvNew": "ceracu /in.wav -f/out.wav /counts.txt 0.25 2 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "485d3d82771748bf92ec256fefaafa71eb8b287ee0702629e0fb7b0916501734",
+    "new": "485d3d82771748bf92ec256fefaafa71eb8b287ee0702629e0fb7b0916501734",
+    "bytes": 972338
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "counts 2 3 5, 4 channels, echo shift -1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "ceracu /in.wav -f/out.wav /counts.txt 0.2 4 4 0.3 3",
+   "argvNew": "ceracu /in.wav -f/out.wav /counts.txt 0.2 4 4 0.3 3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "09aff625062d492fdac8ec66b7ac92c26eadef368f091d145dff5f4c00961e5b",
+    "new": "09aff625062d492fdac8ec66b7ac92c26eadef368f091d145dff5f4c00961e5b",
+    "bytes": 4212234
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "counts 5 4 3, linear, override",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "ceracu /in.wav -f/out.wav /counts.txt 0 6 0 0 0 -o -l",
+   "argvNew": "ceracu /in.wav -f/out.wav /counts.txt 0 6 0 0 0 -o -l",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "8624c65ae4a41ebc98aa6f49878991bafeedd192399dfd62a62c9b2412148cb0",
+    "new": "8624c65ae4a41ebc98aa6f49878991bafeedd192399dfd62a62c9b2412148cb0",
+    "bytes": 10586170
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fast 0, target 0 (one cycle)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "ceracu /in.wav -f/out.wav /counts.txt 0 2 0 0 0",
+   "argvNew": "ceracu /in.wav -f/out.wav /counts.txt 0 2 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "6c3d5e13e18c4319c0a0c6f9f5e6eed19231eaee3407167f8063a5b1a01a8b89",
+    "new": "6c3d5e13e18c4319c0a0c6f9f5e6eed19231eaee3407167f8063a5b1a01a8b89",
+    "bytes": 4941338
+   },
+   "renderSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-fast",
+     "field": "label",
+     "old": "Fastest repeat interval (s, 0 = source length)",
+     "new": "Fastest repeat interval (mincycdur, 0 s to 32 × source, 0 = source length)",
+     "intended": true
+    },
+    {
+     "control": "f-channels",
+     "field": "label",
+     "old": "Output channels",
+     "new": "Output channels (chans, 1–16)",
+     "intended": true
+    },
+    {
+     "control": "f-target",
+     "field": "label",
+     "old": "Output duration (s, 0 = one cycle)",
+     "new": "Output duration (outdur, 0–3600 s, 0 = one cycle)",
+     "intended": true
+    },
+    {
+     "control": "f-echo",
+     "field": "label",
+     "old": "Echo delay (s, 0 = off)",
+     "new": "Echo delay (echo, 0 s to 16 × source, 0 = off)",
+     "intended": true
+    },
+    {
+     "control": "f-shift",
+     "field": "label",
+     "old": "Echo offset (channels)",
+     "new": "Echo offset (echshift, −16 to +16 channels)",
+     "intended": true
+    },
+    {
+     "control": "f-override",
+     "field": "label",
+     "old": "Allow cycles longer than one hour",
+     "new": "Allow cycles longer than one hour (-o, off/on)",
+     "intended": true
+    },
+    {
+     "control": "f-linear",
+     "field": "label",
+     "old": "Linear speaker array",
+     "new": "Linear speaker array (-l, off/on)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

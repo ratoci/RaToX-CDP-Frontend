@@ -1,0 +1,141 @@
+{
+ "page": "Drunk",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults, seed 3",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "drunk 1 /in.wav /out.wav 2 0 1 0.02 0.06 -s15 -c0 -o0 -r3",
+   "argvNew": "drunk 1 /in.wav /out.wav 2 0 1 0.02 0.06 -s15 -c0 -o0 -r3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "699770bcd788dac3a1367f801500864727c958711c41e8432a32ae6632dcc4c1",
+    "new": "699770bcd788dac3a1367f801500864727c958711c41e8432a32ae6632dcc4c1",
+    "bytes": 183380
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 defaults, seed 5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "drunk 2 /in.wav /out.wav 2 0 1 0.02 0.06 10 30 -s15 -c0 -o0 -r5 -l0.25 -h1.5",
+   "argvNew": "drunk 2 /in.wav /out.wav 2 0 1 0.02 0.06 10 30 -s15 -c0 -o0 -r5 -l0.25 -h1.5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "3e75ad079243b51e067d6b5288763c06a155f4f3d14236462b501a498654be1c",
+    "new": "3e75ad079243b51e067d6b5288763c06a155f4f3d14236462b501a498654be1c",
+    "bytes": 181994
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 locus curve, ambitus, clokrand, overlap",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "drunk 1 /in.wav /out.wav 4 /loc.txt 0.3 0.05 /clock.txt -s10 -c0.4 -o0.3 -r7",
+   "argvNew": "drunk 1 /in.wav /out.wav 4 /loc.txt 0.3 0.05 /clock.txt -s10 -c0.4 -o0.3 -r7",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "dd66fc30389a6bb287981a83bbd47170ef2db90b4976ee5995209a940f0ca8e8",
+    "new": "dd66fc30389a6bb287981a83bbd47170ef2db90b4976ee5995209a940f0ca8e8",
+    "bytes": 362954
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 walk and sober curves",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "drunk 2 /in.wav /out.wav 5 0 1 0.02 0.06 4 /maxdrnk.txt -s15 -c0 -o0 -r2 -l0.1 -h0.4",
+   "argvNew": "drunk 2 /in.wav /out.wav 5 0 1 0.02 0.06 4 /maxdrnk.txt -s15 -c0 -o0 -r2 -l0.1 -h0.4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "87ca8879a9c393e657114b03ed1968efd4d9312af5b196631d5f214184580ffa",
+    "new": "87ca8879a9c393e657114b03ed1968efd4d9312af5b196631d5f214184580ffa",
+    "bytes": 447482
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "drunk 1 /in.wav /out.wav 3 0 1 0.02 0.06 -s15 -c0 -o0 -r9",
+   "argvNew": "drunk 1 /in.wav /out.wav 3 0 1 0.02 0.06 -s15 -c0 -o0 -r9",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1d35eeacb441a8386deb2a1ec79d0d588f97dd7ee4d8be825201ff16e7944444",
+    "new": "1d35eeacb441a8386deb2a1ec79d0d588f97dd7ee4d8be825201ff16e7944444",
+    "bytes": 533984
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "clock not above two splices (error)",
+   "oldProblem": "Clock must exceed twice the splice length.",
+   "newProblem": "Clock must exceed twice the splice length.",
+   "roundTrip": "ok",
+   "argvOld": "drunk 1 /in.wav /out.wav 2 0 1 0.02 0.06 -s40 -c0 -o0 -r0",
+   "argvNew": "drunk 1 /in.wav /out.wav 2 0 1 0.02 0.06 -s40 -c0 -o0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "splice too large (error)",
+   "oldProblem": "Splice (-s splicelen, 1 ms to the lesser of 5000 ms or half the source) requires a value between 1 and 1000.",
+   "newProblem": "Splice (-s splicelen, 1 ms to the lesser of 5000 ms or half the source) requires a value between 1 and 1000.",
+   "roundTrip": "ok",
+   "argvOld": "drunk 1 /in.wav /out.wav 2 0 1 0.02 0.06 -s6000 -c0 -o0 -r0",
+   "argvNew": "drunk 1 /in.wav /out.wav 2 0 1 0.02 0.06 -s6000 -c0 -o0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "locus outside source (error)",
+   "oldProblem": "Centre (locus, 0–source duration) must be between 0 and 2 s.",
+   "newProblem": "Centre (locus, 0–source duration) must be between 0 and 2 s.",
+   "roundTrip": "ok",
+   "argvOld": "drunk 1 /in.wav /out.wav 2 50 1 0.02 0.06 -s15 -c0 -o0 -r0",
+   "argvNew": "drunk 1 /in.wav /out.wav 2 50 1 0.02 0.06 -s15 -c0 -o0 -r0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  }
+ ]
+}

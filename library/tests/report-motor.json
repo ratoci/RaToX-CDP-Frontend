@@ -1,0 +1,289 @@
+{
+ "page": "Motor",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults, 3 s",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 1 /in.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 1 /in.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "33777504d3da4dbb5ee897cef6f9da2c7b3d37eda7d702258e3a5db32728489f",
+    "new": "33777504d3da4dbb5ee897cef6f9da2c7b3d37eda7d702258e3a5db32728489f",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 rates and variation",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 1 /in.wav /out.wav 3 /freq.txt 2 0.5 1 0.3 -f0.3 -p0.2 -j1.5 -t0.4 -y0.2 -e2 -b1.5 -v0.5 -s7",
+   "argvNew": "motor 1 /in.wav /out.wav 3 /freq.txt 2 0.5 1 0.3 -f0.3 -p0.2 -j1.5 -t0.4 -y0.2 -e2 -b1.5 -v0.5 -s7",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a4de85374ed5af6187cc14f8d606f97e0104e3d466598058c188461aef934ecc",
+    "new": "a4de85374ed5af6187cc14f8d606f97e0104e3d466598058c188461aef934ecc",
+    "bytes": 276272
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 fixed advance drops -v",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 1 /in.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -s3 -a",
+   "argvNew": "motor 1 /in.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -s3 -a",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "33777504d3da4dbb5ee897cef6f9da2c7b3d37eda7d702258e3a5db32728489f",
+    "new": "33777504d3da4dbb5ee897cef6f9da2c7b3d37eda7d702258e3a5db32728489f",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 sliced source",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 2 /in.wav /out.wav /data.txt 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 2 /in.wav /out.wav /data.txt 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d8fb96d61280939f7ef15bf88c4f1e41657c239b3848bd8b807361ded37abb3e",
+    "new": "d8fb96d61280939f7ef15bf88c4f1e41657c239b3848bd8b807361ded37abb3e",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 sliced, cycle",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 2 /in.wav /out.wav /data.txt 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0 -c",
+   "argvNew": "motor 2 /in.wav /out.wav /data.txt 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0 -c",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "5700d38a6b192a91dd0d26cf4cad785ce343b2e04d1bdef27c5b336ebaf7e924",
+    "new": "5700d38a6b192a91dd0d26cf4cad785ce343b2e04d1bdef27c5b336ebaf7e924",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 no cuts (error)",
+   "oldProblem": "Place at least one cut. Leave more than 6 ms between boundaries.",
+   "newProblem": "Place at least one cut. Leave more than 6 ms between boundaries.",
+   "roundTrip": "ok",
+   "argvOld": "motor 2 /in.wav /out.wav /data.txt 20 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 2 /in.wav /out.wav /data.txt 20 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 cuts too close (error)",
+   "oldProblem": "Place at least one cut. Leave more than 6 ms between boundaries.",
+   "newProblem": "Place at least one cut. Leave more than 6 ms between boundaries.",
+   "roundTrip": "ok",
+   "argvOld": "motor 2 /in.wav /out.wav /data.txt 20 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 2 /in.wav /out.wav /data.txt 20 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 source bank",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 3 /in0.wav /in1.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 3 /in0.wav /in1.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "14139c3b5bb444b2fd5f1beacb13e199cc6ad6ce02d20ea17e7df8126465cfd0",
+    "new": "14139c3b5bb444b2fd5f1beacb13e199cc6ad6ce02d20ea17e7df8126465cfd0",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 6 bank, cycle",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 6 /in0.wav /in1.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s5 -c",
+   "argvNew": "motor 6 /in0.wav /in1.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s5 -c",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "f33e97ea0be6959026a0d01124295ff12378acf7061a33fe11dd223b5e2de9f7",
+    "new": "f33e97ea0be6959026a0d01124295ff12378acf7061a33fe11dd223b5e2de9f7",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 5 forward sliced",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 5 /in.wav /out.wav /data.txt 3 20 1 0.3 0.6 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 5 /in.wav /out.wav /data.txt 3 20 1 0.3 0.6 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "bdd26a51f9baf35d7da59251ce7ad44ccaa6f201fba60d94e0c93a1b814adcd8",
+    "new": "bdd26a51f9baf35d7da59251ce7ad44ccaa6f201fba60d94e0c93a1b814adcd8",
+    "bytes": 231448
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 7 forward or backward",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 7 /in.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s9",
+   "argvNew": "motor 7 /in.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s9",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9729b6d59ddad0a19612a40bc6a0e9377b7e51644166c18443e3d6ad2ea18d28",
+    "new": "9729b6d59ddad0a19612a40bc6a0e9377b7e51644166c18443e3d6ad2ea18d28",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 8 sliced, output duration curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 8 /in.wav /out.wav /data.txt /stopTime.txt 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 8 /in.wav /out.wav /data.txt /stopTime.txt 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4090b83e1e9295c5fea3fcbe42a25f25e2a079a6913ebf140825d06b8b4ce363",
+    "new": "4090b83e1e9295c5fea3fcbe42a25f25e2a079a6913ebf140825d06b8b4ce363",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "inner fraction zero (error)",
+   "oldProblem": "Inner active fraction must rise above zero.",
+   "newProblem": "Inner active fraction must rise above zero.",
+   "roundTrip": "ok",
+   "argvOld": "motor 1 /in.wav /out.wav 3 20 1 0 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 1 /in.wav /out.wav 3 20 1 0 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "outer pulse too short (error)",
+   "oldProblem": "The active outer pulse must fit more than two inner periods. Raise the inner rate or active fraction, or lower the outer rate.",
+   "newProblem": "The active outer pulse must fit more than two inner periods. Raise the inner rate or active fraction, or lower the outer rate.",
+   "roundTrip": "ok",
+   "argvOld": "motor 1 /in.wav /out.wav 3 2 10 0.5 0.05 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 1 /in.wav /out.wav 3 2 10 0.5 0.05 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 9 bank",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "motor 9 /in0.wav /in1.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvNew": "motor 9 /in0.wav /in1.wav /out.wav 3 20 1 0.5 1 0.5 -f0 -p0 -j0 -t0 -y0 -e0 -b3 -v0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "901db56e8a81fce46272d9050a90dac11da7f68f305ec0cdf6831fdcdfd57695",
+    "new": "901db56e8a81fce46272d9050a90dac11da7f68f305ec0cdf6831fdcdfd57695",
+    "bytes": 266728
+   },
+   "renderSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  },
+  {
+   "mode": "3",
+   "diffs": []
+  },
+  {
+   "mode": "4",
+   "diffs": []
+  },
+  {
+   "mode": "5",
+   "diffs": []
+  },
+  {
+   "mode": "6",
+   "diffs": []
+  },
+  {
+   "mode": "7",
+   "diffs": []
+  },
+  {
+   "mode": "8",
+   "diffs": []
+  },
+  {
+   "mode": "9",
+   "diffs": []
+  }
+ ]
+}

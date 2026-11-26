@@ -1,0 +1,175 @@
+{
+ "page": "Tesselate",
+ "scenarios": [
+  {
+   "name": "two sources, defaults (8 ch, odd/even)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 8 1 12 0",
+   "argvNew": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 8 1 12 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "e3de25df7fc3a69c445ffb8ccf3cd05645b3e10da55b34a3362272a4fa07269d",
+    "new": "e3de25df7fc3a69c445ffb8ccf3cd05645b3e10da55b34a3362272a4fa07269d",
+    "bytes": 9180504
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "entries and counts, 4 ch adjacent",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 4 0.8 10 1",
+   "argvNew": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 4 0.8 10 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "5a267422cf2b7b1e0d4564adf42bcbe0f492dcaa27d6f36c131a0544830bd173",
+    "new": "5a267422cf2b7b1e0d4564adf42bcbe0f492dcaa27d6f36c131a0544830bd173",
+    "bytes": 3071616
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "three sources, 6 ch, type 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "tesselate /in1.wav /in2.wav /in3.wav /out.wav /phase.txt 6 1 8 2",
+   "argvNew": "tesselate /in1.wav /in2.wav /in3.wav /out.wav /phase.txt 6 1 8 2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "7997ea0fdb5af91e2a3f575bfbcccc21081caa2b4079fe2f32cfbf0a032946b3",
+    "new": "7997ea0fdb5af91e2a3f575bfbcccc21081caa2b4079fe2f32cfbf0a032946b3",
+    "bytes": 3442028
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "equal entries (error)",
+   "oldProblem": "Each entry must be distinct and inside the cycle. Use 2–1024 drifting cycles.",
+   "newProblem": "Each entry must be distinct and inside the cycle. Use 2–1024 drifting cycles.",
+   "roundTrip": "ok",
+   "argvOld": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 8 1 12 0",
+   "argvNew": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 8 1 12 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "output shorter than cycle (error)",
+   "oldProblem": "Use a positive cycle up to 60 seconds and an output of 1–7200 seconds covering the cycle.",
+   "newProblem": "Use a positive cycle up to 60 seconds and an output of 1–7200 seconds covering the cycle.",
+   "roundTrip": "ok",
+   "argvOld": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 8 5 2 0",
+   "argvNew": "tesselate /in1.wav /in2.wav /out.wav /phase.txt 8 5 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "Tesselate",
+     "new": "TESSELATE"
+    },
+    {
+     "control": "file",
+     "field": "label",
+     "old": "Add WAVs",
+     "new": "Load WAV",
+     "intended": true
+    },
+    {
+     "control": "bankSelect",
+     "old": {
+      "value": "source-2",
+      "label": "Source 1 · mono-a.wav2 · mono-b.wav"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "relink",
+     "old": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Link / replace WAV"
+     },
+     "new": "absent"
+    },
+    {
+     "control": "sourceSeek",
+     "field": "max",
+     "old": "1.5",
+     "new": "2"
+    },
+    {
+     "control": "channels",
+     "field": "label",
+     "old": "Output channels 246810121416",
+     "new": "Output channels (chans) 246810121416",
+     "intended": true
+    },
+    {
+     "control": "routing",
+     "field": "label",
+     "old": "Routing type 0 · Odd / even1 · Adjacent channels2 · Alternate channels3 · Channel offset +34 · Channel offset +45 · Channel offset +56 · Channel offset +67 · Channel offset +7",
+     "new": "Routing type (type) 0 · Odd / even1 · Adjacent channels2 · Alternate channels3 · Channel offset +34 · Channel offset +45 · Channel offset +56 · Channel offset +67 · Channel offset +7",
+     "intended": true
+    },
+    {
+     "control": "cycle",
+     "field": "label",
+     "old": "Cycle (s)",
+     "new": "Cycle (cycledur, s)",
+     "intended": true
+    },
+    {
+     "control": "duration",
+     "field": "label",
+     "old": "Output (s)",
+     "new": "Output (outdur, s)",
+     "intended": true
+    },
+    {
+     "control": "entry",
+     "field": "value",
+     "old": "0.0078125",
+     "new": "0"
+    },
+    {
+     "control": "count",
+     "field": "value",
+     "old": "5",
+     "new": "4"
+    },
+    {
+     "control": "bank",
+     "old": "absent",
+     "new": {
+      "value": "0",
+      "label": "Source slot 1 · mono-a.wav2 · mono-b.wav"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,417 @@
+{
+ "page": "EnvSpeak",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 1 /in.wav -f/out.wav 50 15 0 2 0",
+   "argvNew": "envspeak 1 /in.wav -f/out.wav 50 15 0 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "5b6fe26fc932db7c80b003c32fc219fc05fce2169620f85e12c717a7f996b6b2",
+    "new": "5b6fe26fc932db7c80b003c32fc219fc05fce2169620f85e12c717a7f996b6b2",
+    "bytes": 707730
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 repet curve, rand",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 1 /in.wav -f/out.wav 40 15 1 /repet.txt 0.2",
+   "argvNew": "envspeak 1 /in.wav -f/out.wav 40 15 1 /repet.txt 0.2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ed82934f52eb5bd59265567bd5e13bcde22fb54dd61ecb9f67efca0f747a7291",
+    "new": "ed82934f52eb5bd59265567bd5e13bcde22fb54dd61ecb9f67efca0f747a7291",
+    "bytes": 1182354
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 forwards then backwards",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 2 /in.wav -f/out.wav 50 15 0",
+   "argvNew": "envspeak 2 /in.wav -f/out.wav 50 15 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "2685d86f0b05001bbbfd2b8e5902d70345c8821e7afeaddf77f648ecfc0500b0",
+    "new": "2685d86f0b05001bbbfd2b8e5902d70345c8821e7afeaddf77f648ecfc0500b0",
+    "bytes": 707730
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 attenuate",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 3 /in.wav -f/out.wav 50 15 0 2 -20",
+   "argvNew": "envspeak 3 /in.wav -f/out.wav 50 15 0 2 -20",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "53f5527e221fd0262424dd0bba430d34b895e5ed65224a6563935c6c3ffa0a94",
+    "new": "53f5527e221fd0262424dd0bba430d34b895e5ed65224a6563935c6c3ffa0a94",
+    "bytes": 354930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 5 repet curve (ENVSPEAK-001 display)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 5 /in.wav -f/out.wav 50 15 0 /repet.txt 0",
+   "argvNew": "envspeak 5 /in.wav -f/out.wav 50 15 0 /repet.txt 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "2c0f373a4fb3a65e1a108a3bf704a34a30c65e297b4bee55bd764002c16e1df8",
+    "new": "2c0f373a4fb3a65e1a108a3bf704a34a30c65e297b4bee55bd764002c16e1df8",
+    "bytes": 746094
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 7 div and which, -z",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 7 /in.wav -f/out.wav 50 15 0 4 0 2 -z",
+   "argvNew": "envspeak 7 /in.wav -f/out.wav 50 15 0 4 0 2 -z",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "14cd862fe3d2fbe402c49527f162d28afd97892d6cbff09821652fe2e621ae64",
+    "new": "14cd862fe3d2fbe402c49527f162d28afd97892d6cbff09821652fe2e621ae64",
+    "bytes": 354962
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 8 ratio curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 8 /in.wav -f/out.wav 50 15 0 3 0 /ratio.txt",
+   "argvNew": "envspeak 8 /in.wav -f/out.wav 50 15 0 3 0 /ratio.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ad98892927798bcf1576d4da2ca43f03d709eb3ad68394d1d2e524c045663a10",
+    "new": "ad98892927798bcf1576d4da2ca43f03d709eb3ad68394d1d2e524c045663a10",
+    "bytes": 656758
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 10 one file per syllable",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 10 /in.wav -f/out.wav 50 15",
+   "argvNew": "envspeak 10 /in.wav -f/out.wav 50 15",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "171d055b3bc3681a4a11883a3ba54316a0b8780cd037dfcff445344b7c6eee69",
+    "new": "171d055b3bc3681a4a11883a3ba54316a0b8780cd037dfcff445344b7c6eee69",
+    "bytes": 46230
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 11 shuffle with seed",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 11 /in.wav -f/out.wav 50 15 1",
+   "argvNew": "envspeak 11 /in.wav -f/out.wav 50 15 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "8aa896749fee0c0f3ae52a6b511820b29c49e5b2fa97d5c4966c08882a8b4bf8",
+    "new": "8aa896749fee0c0f3ae52a6b511820b29c49e5b2fa97d5c4966c08882a8b4bf8",
+    "bytes": 354930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 12 reverse in groups",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 12 /in.wav -f/out.wav 50 15 2",
+   "argvNew": "envspeak 12 /in.wav -f/out.wav 50 15 2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ace887e888b8010ef6f037cf3a4c9eca1b596147a28cd037ee9e5ce1757c7ea4",
+    "new": "ace887e888b8010ef6f037cf3a4c9eca1b596147a28cd037ee9e5ce1757c7ea4",
+    "bytes": 354930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 13 cut list",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 13 /in.wav -f/out.wav /cuts.txt 15 0 2 0",
+   "argvNew": "envspeak 13 /in.wav -f/out.wav /cuts.txt 15 0 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "611632552d7b8085e0830820bca9d3d1f7ef437f61669adac21d3af2bb86a3e7",
+    "new": "611632552d7b8085e0830820bca9d3d1f7ef437f61669adac21d3af2bb86a3e7",
+    "bytes": 707730
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 20 cut list, ratio",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 20 /in.wav -f/out.wav /cuts.txt 15 0 2 0 0.6",
+   "argvNew": "envspeak 20 /in.wav -f/out.wav /cuts.txt 15 0 2 0 0.6",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "cd25bf989e35b7cb893ba35d095284bee645c83faf4b1986dae76603f6fe87d5",
+    "new": "cd25bf989e35b7cb893ba35d095284bee645c83faf4b1986dae76603f6fe87d5",
+    "bytes": 566610
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 13 cuts too close (error)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 13 /in.wav -f/out.wav /cuts.txt 15 0 2 0",
+   "argvNew": "envspeak 13 /in.wav -f/out.wav /cuts.txt 15 0 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "847a9abe4194efdfbb765cc8da495bbede9b70281b3de5d9c423fab3a6de2d50",
+    "new": "847a9abe4194efdfbb765cc8da495bbede9b70281b3de5d9c423fab3a6de2d50",
+    "bytes": 707730
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "offset too large (error)",
+   "oldProblem": "Offset (50) must be smaller than the number of syllables minus 3 (4). CDP stores the offset this way.",
+   "newProblem": "Offset (50) must be smaller than the number of syllables minus 3 (4). CDP stores the offset this way.",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 1 /in.wav -f/out.wav 50 15 50 2 0",
+   "argvNew": "envspeak 1 /in.wav -f/out.wav 50 15 50 2 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 7 which > div (error)",
+   "oldProblem": "Which fraction (which) cannot exceed the number of divisions (div).",
+   "newProblem": "Which fraction (which) cannot exceed the number of divisions (div).",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 7 /in.wav -f/out.wav 50 15 0 2 0 3",
+   "argvNew": "envspeak 7 /in.wav -f/out.wav 50 15 0 2 0 3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 25 remove gaps",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 25 /in.wav -f/out.wav /gaps.txt",
+   "argvNew": "envspeak 25 /in.wav -f/out.wav /gaps.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9b4c69a9275df25269f42f1cabd59690dad0c8d891b522284d422fe7beeffd29",
+    "new": "9b4c69a9275df25269f42f1cabd59690dad0c8d891b522284d422fe7beeffd29",
+    "bytes": 266698
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 25 point not on silence (error)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "envspeak 25 /in.wav -f/out.wav /gaps.txt",
+   "argvNew": "envspeak 25 /in.wav -f/out.wav /gaps.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "f6b447fac7614bb14598a99eb639f28663260af2fc66dcb970e7ec6fcaeb0826",
+    "new": "f6b447fac7614bb14598a99eb639f28663260af2fc66dcb970e7ec6fcaeb0826",
+    "bytes": 337282
+   },
+   "renderSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  },
+  {
+   "mode": "3",
+   "diffs": []
+  },
+  {
+   "mode": "4",
+   "diffs": []
+  },
+  {
+   "mode": "5",
+   "diffs": []
+  },
+  {
+   "mode": "6",
+   "diffs": []
+  },
+  {
+   "mode": "7",
+   "diffs": []
+  },
+  {
+   "mode": "8",
+   "diffs": []
+  },
+  {
+   "mode": "9",
+   "diffs": []
+  },
+  {
+   "mode": "10",
+   "diffs": []
+  },
+  {
+   "mode": "11",
+   "diffs": [
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed (seed, 0–64, also checked as offset)",
+     "new": "Random seed (seed, 0–64, also checked as offset)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "12",
+   "diffs": []
+  },
+  {
+   "mode": "13",
+   "diffs": []
+  },
+  {
+   "mode": "14",
+   "diffs": []
+  },
+  {
+   "mode": "15",
+   "diffs": []
+  },
+  {
+   "mode": "16",
+   "diffs": []
+  },
+  {
+   "mode": "17",
+   "diffs": []
+  },
+  {
+   "mode": "18",
+   "diffs": []
+  },
+  {
+   "mode": "19",
+   "diffs": []
+  },
+  {
+   "mode": "20",
+   "diffs": []
+  },
+  {
+   "mode": "21",
+   "diffs": []
+  },
+  {
+   "mode": "22",
+   "diffs": []
+  },
+  {
+   "mode": "23",
+   "diffs": [
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed (seed, 0–64, also checked as offset)",
+     "new": "Random seed (seed, 0–64, also checked as offset)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "24",
+   "diffs": []
+  },
+  {
+   "mode": "25",
+   "diffs": []
+  }
+ ]
+}

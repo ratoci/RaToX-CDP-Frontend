@@ -1,0 +1,2548 @@
+/* CDP Frontend RATOX · shared editor library (cdp-lib)
+ *
+ * One file holds every editor module. A page loads, in this order:
+ *   cdp-lib.css, engines/core.js, engines/<side module>.js, manual/<key>.js, legal.js,
+ *   cdp-lib.js, defs/<process>.js
+ * and the definition calls CDP.process({...}), which builds and runs the editor.
+ * Ordinary <script src> tags are used throughout so pages open from disk (file://).
+ *
+ * Module names follow CDP-interface-modules.md. Process-specific behaviour belongs in the
+ * definition (data first, small hooks where data cannot express it), never in this file.
+ * Base: the generated "trioSpecs" shell (Motor, Pulser), curve editor v10 with the Pulser hooks.
+ */
+(function () {
+'use strict';
+
+// ---------------------------------------------------------------- MODULE: utilities
+const $ = id => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const fmt = (x, places = 4) => Number(x.toFixed(places)).toString();
+const seconds = x => fmt(x, 5) + ' s';
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'text') e.textContent = v; else if (k === 'html') e.innerHTML = v;
+    else if (k.startsWith('on')) e[k] = v; else e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+};
+// CDP's text reader accepts decimal digits and a point, but no exponent.
+function cdpNumber(value) {
+  if (!Number.isFinite(value)) throw Error('CDP needs a finite numeric value.');
+  const text = String(value);
+  if (!text.includes('e')) return text;
+  const [mantissa, exponent] = Math.abs(value).toExponential().split('e');
+  const digits = mantissa.replace('.', ''), point = 1 + Number(exponent);
+  let decimal;
+  if (point <= 0) decimal = '0.' + '0'.repeat(-point) + digits;
+  else if (point >= digits.length) decimal = digits.padEnd(point, '0');
+  else decimal = digits.slice(0, point) + '.' + digits.slice(point);
+  return (value < 0 ? '-' : '') + decimal;
+}
+// "−24 to +24", "0–1": the range text printed in a label.
+function numberText(v) { return (v < 0 ? '−' : '') + fmt(Math.abs(v), 7); }
+function rangeText(lo, hi, unit) {
+  const u = unit ? ' ' + unit : '';
+  return lo < 0 ? numberText(lo) + ' to ' + (hi > 0 ? '+' : '') + numberText(hi) + u : numberText(lo) + '–' + numberText(hi) + u;
+}
+
+// ---------------------------------------------------------------- MODULE: WAV reader
+function parseWave(bytes, rendered = false, keepChannels = false) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = i => String.fromCharCode(...bytes.subarray(i, i + 4));
+  if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw Error('Choose a little-endian PCM or float WAV.');
+  let type, channels, rate, stride, bits, data, length;
+  for (let p = 12; p + 8 <= bytes.length;) {
+    const size = v.getUint32(p + 4, true), b = p + 8;
+    if (b + size > bytes.length) throw Error('The WAV ends inside a chunk.');
+    if (tag(p) === 'fmt ' && size >= 16) {
+      type = v.getUint16(b, true); channels = v.getUint16(b + 2, true); rate = v.getUint32(b + 4, true);
+      stride = v.getUint16(b + 12, true); bits = v.getUint16(b + 14, true);
+      if (type === 65534 && size >= 40) type = v.getUint16(b + 24, true);
+    }
+    if (tag(p) === 'data') { data = b; length = size; }
+    p = b + size + (size % 2);
+  }
+  if (rendered && length === 0) throw Error('CDP returned a WAV with zero audio frames.');
+  if (!channels || !rate || !length || stride !== channels * bits / 8 || length % stride || !(type === 1 && [8, 16, 24, 32].includes(bits) || type === 3 && bits === 32)) throw Error('Choose PCM (8–32 bit) or float32 WAV audio.');
+  const frames = length / stride, samples = new Float32Array(frames), columns = Math.min(1800, frames);
+  const pcm = keepChannels ? Array.from({length: channels}, (_, c) => c ? new Float32Array(frames) : samples) : null;
+  const low = new Float32Array(columns), high = new Float32Array(columns);
+  for (let i = 0; i < frames; i++) {
+    const bin = Math.floor(i * columns / frames);
+    for (let c = 0; c < channels; c++) {
+      const p = data + i * stride + c * bits / 8;
+      let value;
+      if (type === 3) value = v.getFloat32(p, true);
+      else if (bits === 8) value = (bytes[p] - 128) / 128;
+      else if (bits === 16) value = v.getInt16(p, true) / 32768;
+      else if (bits === 24) value = ((bytes[p] << 8 | bytes[p + 1] << 16 | bytes[p + 2] << 24) >> 8) / 8388608;
+      else value = v.getInt32(p, true) / 2147483648;
+      if (!Number.isFinite(value)) throw Error('Non-finite sample in WAV.');
+      if (c === 0) samples[i] = value; else if (pcm) pcm[c][i] = value;
+      low[bin] = Math.min(low[bin], value); high[bin] = Math.max(high[bin], value);
+    }
+  }
+  return {bytes, samples, pcm, low, high, rate, channels, data, stride, bits, type, d: frames / rate};
+}
+function blobURL(parts, type) { return URL.createObjectURL(new Blob(parts, {type})); }
+function download(name, content, type) {
+  const link = document.createElement('a'); link.href = blobURL([content], type); link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// ---------------------------------------------------------------- MODULE: canvas drawing
+function surface(id) {
+  const canvas = typeof id === 'string' ? $(id) : id, w = canvas.clientWidth, h = canvas.clientHeight;
+  const scale = Math.min(devicePixelRatio || 1, 2);
+  if (!w || !h) return null;
+  if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale); }
+  const ctx = canvas.getContext('2d'); ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.clearRect(0, 0, w, h);
+  return {ctx, w, h};
+}
+function line(ctx, x, y, xx, yy, ink, width = 1) {
+  ctx.strokeStyle = ink; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(xx, yy); ctx.stroke();
+}
+function waveform(s, a) {
+  const {ctx, w, h} = s; ctx.beginPath(); ctx.strokeStyle = s.ctx.canvas.id === 'result' ? '#a4d2d1' : '#c1d4b5'; ctx.lineWidth = 1;
+  for (let x = 0; x < w; x++) {
+    const first = Math.floor(x * a.low.length / w), end = Math.max(first + 1, Math.floor((x + 1) * a.low.length / w));
+    let lo = 0, hi = 0; for (let i = first; i < end; i++) { lo = Math.min(lo, a.low[i]); hi = Math.max(hi, a.high[i]); }
+    ctx.moveTo(x, h * (.5 - .46 * clamp(hi, -1, 1))); ctx.lineTo(x, h * (.5 - .46 * clamp(lo, -1, 1)) + .6);
+  }
+  ctx.stroke();
+}
+// Source overview: one Hann-windowed FFT per horizontal column, logarithmic frequency bins.
+function spectralImage(a) {
+  if (a.spectral) return a.spectral;
+  const canvas = document.createElement('canvas'), w = 512, h = 128, N = 1024; canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d'), im = ctx.createImageData(w, h), re = new Float64Array(N), imPart = new Float64Array(N);
+  const win = Float64Array.from({length: N}, (_, i) => .5 - .5 * Math.cos(i * 2 * Math.PI / (N - 1)));
+  for (let x = 0; x < w; x++) {
+    const first = Math.round(x / (w - 1) * (a.samples.length - 1)) - N / 2;
+    for (let i = 0, j = 0; i < N; i++) {
+      re[j] = (a.samples[first + i] || 0) * win[i]; imPart[j] = 0;
+      let bit = N >> 1; while (bit && (j & bit)) { j ^= bit; bit >>= 1; } j ^= bit;
+    }
+    for (let len = 2; len <= N; len *= 2) {
+      const theta = -2 * Math.PI / len, stepR = Math.cos(theta), stepI = Math.sin(theta);
+      for (let start = 0; start < N; start += len) {
+        let wr = 1, wi = 0;
+        for (let j = start; j < start + len / 2; j++) {
+          const k = j + len / 2, rr = wr * re[k] - wi * imPart[k], ii = wr * imPart[k] + wi * re[k];
+          re[k] = re[j] - rr; imPart[k] = imPart[j] - ii; re[j] += rr; imPart[j] += ii;
+          const r = wr * stepR - wi * stepI; wi = wi * stepR + wr * stepI; wr = r;
+        }
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const k = Math.round((N / 2) ** (1 - y / (h - 1))), amp = Math.hypot(re[k], imPart[k]) * 4 / N;
+      const v = clamp((20 * Math.log10(amp + 1e-10) + 80) / 80, 0, 1), i = 4 * (x + y * w);
+      im.data[i] = 18 + 225 * v; im.data[i + 1] = 38 + 166 * v; im.data[i + 2] = 42 + 78 * v; im.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(im, 0, 0); a.spectral = canvas; return canvas;
+}
+
+// ---------------------------------------------------------------- MODULE: render worker
+// One worker for every engine. The page sends the core, the side modules it needs and the files.
+// Three kinds of job: one CDP run (argv), a batch of runs on the same inputs (batch, with progress
+// messages), or a named custom job (custom) that a definition adds with def.workerCode. A custom job
+// receives run(argv, inputs, tables), which returns the output files of one CDP run.
+function workerSource(extra, plain = false) {
+  // plain: an RTX page that runs no CDP program (RTX Ceracu). The worker holds only the custom job;
+  // the job may post {progress, total} while it runs.
+  if (plain) return `const CUSTOM={};(${extra})(CUSTOM);
+self.onmessage = async ({data}) => {
+  try { const r=await CUSTOM[data.custom](data); const {outs,...extra}=r instanceof Uint8Array?{outs:[{name:'out.wav',bytes:r}]}:r;
+    self.postMessage({out:outs[0].bytes,outs,...extra},outs.map(o=>o.bytes.buffer)); }
+  catch (error) { self.postMessage({error:error.message}); }
+};`;
+  if (!window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
+  return CDP_ENGINE.glue + `
+let coreModule=null;
+${parseWave.toString()}
+async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)?\\.wav$/){
+  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
+  const core=coreModule;
+  const engine = await createCDPCore({
+    noInitialRun:true, instantiateWasm:(imports,done)=>{done(new WebAssembly.Instance(core,imports),core);return {};},
+    dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()],
+    print:line=>stdout.push(String(line)), printErr:line=>stderr.push(String(line))
+  });
+  for (const [path,bytes] of Object.entries(inputs||{})) engine.FS.writeFile(path, bytes);
+  for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
+  const code=engine.callMain(argv.slice());
+  if (code) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
+  const names=engine.FS.readdir('/').filter(n=>pattern.test(n)).sort();
+  if(!names.length)throw Error('CDP wrote no output file.');
+  return names.map(name=>({name,bytes:engine.FS.readFile('/'+name)}));
+}
+const CUSTOM={};
+${extra ? '(' + extra + ')(CUSTOM);' : ''}
+self.onmessage = async ({data}) => {
+  const stdout=[],stderr=[];
+  const streams=()=>({stdout:stdout.join('\\n'),stderr:stderr.join('\\n')});
+  const run=(argv,inputs=data.inputs,tables=data.tables,pattern)=>cdpRun(data,argv,inputs,tables,stdout,stderr,pattern);
+  try {
+    let outs,extra={};
+    // A custom job returns the result WAV, or {outs:[{name,bytes}], ...fields for the page}.
+    if (data.custom) { const r=await CUSTOM[data.custom](data,run,stdout); if(r instanceof Uint8Array)outs=[{name:'out.wav',bytes:r}]; else ({outs,...extra}=r); }
+    else if (data.batch) {
+      outs=[];
+      for (const argv of data.batch) { outs.push((await run(argv))[0]); self.postMessage({progress:outs.length}); }
+    } else outs=await run(data.argv);
+    self.postMessage({out:outs[0].bytes,outs,...extra,...streams()},outs.map(o=>o.bytes.buffer));
+  } catch (error) { self.postMessage({error:error.message,...streams()}); }
+};`;
+}
+// A batch of CDP runs outside the main render (e.g. preparing a set of input files).
+// Returns {done: Promise<outs>, cancel()}; onProgress(k) after each run.
+function runBatch(engines, batch, inputs, onProgress) {
+  const worker = new Worker(blobURL([workerSource()], 'text/javascript'), {type: 'module'});
+  let settle;
+  const done = new Promise((resolve, reject) => {
+    settle = reject;
+    worker.onmessage = ({data}) => {
+      if (data.progress !== undefined) { onProgress?.(data.progress); return; }
+      worker.terminate();
+      if (data.error) reject(Object.assign(Error(data.error), {stderr: data.stderr})); else resolve(data.outs);
+    };
+    worker.onerror = e => { worker.terminate(); reject(Error(e.message)); };
+  });
+  worker.postMessage({batch, inputs, tables: {}, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
+  return {done, cancel() { worker.terminate(); settle(Object.assign(Error('cancelled'), {cancelled: true})); }};
+};
+
+// ---------------------------------------------------------------- MODULE: page shell
+// Builds the established layout: header with process paths, preset row, CDP help, Source,
+// parameters, output timeline (only with curves), render, render log, licence footer.
+function buildShell(def, needs) {
+  document.title = def.title + ' · CDP Toolbox';
+  if (def.css) document.head.append(el('style', {text: def.css}));   // a page's own rules (canvas heights, list widths)
+  const main = el('main');
+  const paths = def.paths || {};
+  main.append(
+    el('header', {}, el('h1', {text: def.title}),
+      el('div', {class: 'process-paths', 'aria-label': 'Process reference paths'},
+        el('div', {html: '<b>' + (paths.group || 'CDP') + '</b> ' + (paths.cdp || def.title) + '<span id="modePath"></span>'}),
+        paths.soundshaper ? el('div', {html: '<b>Soundshaper</b> ' + paths.soundshaper}) : null,
+        paths.commandHTML ? el('div', {html: paths.commandHTML}) : el('div', {}, el('code', {text: paths.command || def.program + ' ' + def.argv0})))),
+    el('div', {class: 'controls', html:
+      '<label>Preset <input id="presetName" size="18" maxlength="100"></label> <button id="savePreset">Save preset</button>' +
+      '<label class="button">Load preset<input type="file" id="loadPreset" accept=".json" aria-label="Load preset"></label>' +
+      '<button id="openManual">' + (def.manualLabel || 'CDP manual') + '</button> <span id="presetmsg" role="status" class="subtle"></span>'}),
+    el('dialog', {id: 'manual', class: 'help', html: '<button id="closeManual">Close' + (def.manualHTML ? '' : ' manual') + '</button>' + (def.manualHTML || window.CDP_MANUAL?.[def.manual] || '<p>Manual entry missing.</p>')}));   // manualHTML: an RTX page's own process notes
+  const source = el('section', {class: 'section', html:
+    '<div class="head"><h2>Source</h2><select id="sourceView" aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select>' +
+    '<label class="button">Load WAV<input type="file"' + (needs.bank ? ' multiple' : '') + ' id="file" accept=".wav,.wave,audio/wav" aria-label="Load source WAV"></label></div>' +
+    '<div class="axis"><span id="filename">Load a WAV to begin</span><span id="srcinfo"></span></div>' +
+    (needs.bank ? '<div class="controls" id="bankControls"><label>Source slot <select id="bank"></select></label><button id="up">Earlier</button><button id="down">Later</button><button id="drop">Remove source</button></div>' : '') +
+    '<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
+    '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div>' +
+    '<audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
+    '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>'});
+  const params = el('section', {class: 'section', html:
+    '<div class="head"><h2>' + def.title + ' parameters</h2>' + (def.modes ? '<label>Mode <select id="mode"></select></label>' : '') + '</div>' +
+    '<p id="intro" class="process-intro"></p><div id="processModules"></div><div class="controls" id="fields"></div>' +
+    '<div id="commonBlock" hidden><h3>Common settings</h3><div class="controls" id="commonFields"></div></div><div class="subtle" id="readout"></div>'});
+  // A definition with its own layout (score editors) replaces the Source and parameter sections.
+  const layout = needs.layout;
+  if (layout) main.append(el('section', {class: 'section', html: layout.source}), ...layout.sections.map(html => el('section', {class: 'section', html})));
+  else {
+    if (needs.sourceHTML) source.innerHTML = needs.sourceHTML;   // a module with its own source section (e.g. a transposition set)
+    main.append(source, params);
+  }
+  if (needs.curves) main.append(timelineSection(def, '', {title: def.timeline?.sectionTitle, oneLane: def.timeline?.oneLane}));
+  main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
+    el('section', {class: 'section bottom', html:
+      '<div class="head"><h2>Render &amp; audition</h2><div class="controls"><button id="render" class="primary" disabled>Render ' + def.title + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
+      '<div id="status" class="subtle" role="status">Load a source to render.</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio><div id="resultModules"></div>'}),
+    el('details', {class: 'help', id: 'renderLog', html:
+      '<summary>Render log · command &amp; output</summary><p>' + (def.logNote || 'Virtual filenames used by the browser engine. The command uses native CDP syntax.') + '</p><pre id="command">Render to see the command.</pre>' + (layout?.inputMap ? '<pre id="inputMap" aria-label="Source filenames at render"></pre>' : '') + '<div id="tableFiles"></div><b>stdout</b><pre id="stdout"></pre><b>stderr</b><pre id="stderr"></pre>'}),
+    el('details', {class: 'help', id: 'engineNotes', hidden: !(def.notes?.length || def.notesHTML), html: def.notesHTML ||
+      '<summary>Engine notes</summary><ul>' + (def.notes || []).map(n => '<li><b>' + n.id + '</b> ' + n.text + '</li>').join('') + '</ul>'}),
+    def.noCDP ? '' : el('footer', {class: 'subtle', html: 'CDP8 © Trevor Wishart and contributors · LGPL-2.1-or-later. cdp-wasm © Oliver Larkin · MIT. <a download="CDP-notices.txt" id="notices">Licence notices</a> · <a href="https://github.com/cdp-wasm-suite/cdp-wasm">Source</a>'}));
+  if (needs.curves) main.append(...timelineDialogs());
+  if (layout?.dialogs) main.append(...layout.dialogs.map(html => { const d = el('div', {html}); return d.firstElementChild; }));
+  document.body.prepend(main);
+  $('openManual').onclick = () => $('manual').showModal();
+  $('closeManual').onclick = () => $('manual').close();
+}
+
+// The output timeline section and its dialogs. P prefixes every id, so a page can hold a second timeline
+// with its own curve editor (SORTER: element size on the source clock, output spacing on the output clock).
+function timelineSection(def, P = '', o = {}) {
+  const layouts = Object.entries(def.groupLabels || {musical: 'Musical groups'}).map(([k, v], i) => '<option value="' + k + '"' + (i ? '' : ' selected') + '>' + v + '</option>').join('');
+  return el('section', {class: 'section', id: P + 'timelineSection', html:
+    '<div class="head"><h2>' + (o.title || 'Output timeline') + '</h2><label' + (o.oneLane ? ' hidden' : '') + '>Graphs <select id="' + P + 'layout">' + (def.groups ? layouts : '') +
+    '<option value="all"' + (def.groups ? '' : ' selected') + '>All curves superimposed</option><option value="separate">Separate lanes</option></select></label>' +
+    '<button id="' + P + 'clearCurves" title="' + (o.oneLane ? 'Return this lane to a fixed value, keeping the value at the cursor">Clear curve' : 'Clear all lanes across all modes and keep their values at the cursor">Clear all curves') + '</button><output id="' + P + 'cursorlabel"></output></div>' +
+    '<div class="controls timing"><label id="' + P + 'durationLabel">Duration <input id="' + P + 'dur" type="number" value="8" min=".00001" step="any"></label>' +
+    '<select id="' + P + 'unit" aria-label="Timeline units"><option value="s">Seconds</option><option value="b">Quarter-note beats</option></select>' +
+    '<label>♩ BPM <input id="' + P + 'bpm" type="number" value="60" step="any" min="1"></label><label>Grid <select id="' + P + 'grid"></select></label>' +
+    '<label><input type="checkbox" id="' + P + 'snap"> Snap</label><label title="Generate nonlinear breakpoint values at grid divisions or subdivide by interpolation error">Ramp sampling <select id="' + P + 'sampling"><option value="grid">Grid divisions</option><option value="adaptive">Adaptive</option></select></label></div>' +
+    '<canvas class="ruler canvas" id="' + P + 'ruler" aria-label="Output time ruler"></canvas><div id="' + P + 'mainlanes"></div>'});
+}
+function timelineDialogs(P = '') {
+  const dialogs = [
+    el('dialog', {id: P + 'timeDialog', html: '<h2>Change output duration</h2><p id="' + P + 'timeSummary"></p><p>Rescale moves all breakpoint times proportionally, including points in inactive curves. Keep times preserves their positions in seconds.</p><div class="controls"><button id="' + P + 'stretchTime" class="primary">Rescale all curves</button><button id="' + P + 'keepTime">Keep times</button><button id="' + P + 'cancelTime">Cancel</button></div>'}),
+    el('dialog', {id: P + 'curveDialog', html: '<h2>Import curve</h2><p id="' + P + 'curveInfo"></p><div class="controls"><label>Time <select id="' + P + 'curveX"><option value="scale">Rescale to output duration</option><option value="clip">Keep seconds, truncate or hold</option></select></label><label>Values <select id="' + P + 'curveY"><option value="scale">Rescale to Y range</option><option value="clip">Keep values, clip to Y range</option></select></label></div><button id="' + P + 'curveCancel">Cancel</button> <button id="' + P + 'curveImport">Import into selected parameter</button>'})];
+  dialogs[1].querySelector('#' + P + 'curveCancel').onclick = () => dialogs[1].close();
+  return dialogs;
+}
+
+// ---------------------------------------------------------------- definition normalisation
+// Each parameter: {id, native, flag, type, desc, unit, range:[lo,hi], rangeText, init, modes, integer,
+//                  common, options, label (override)}. Types: number, integer, switch, choice, curve.
+function labelFor(p, mode = 1) {
+  if (p.label) return p.label;
+  const flag = typeof p.flag === 'function' ? p.flag(mode) : p.flag;
+  const name = [flag, p.native].filter(Boolean).join(' ');
+  if (p.type === 'switch') return p.desc + ' (' + name + ', ' + (p.states ? 'off = ' + p.states[0] + ', on = ' + p.states[1] : 'off/on') + (p.note ? ', ' + p.note : '') + ')';
+  let range = p.rangeText;
+  if (!range && p.range && p.range.every(v => typeof v === 'number')) range = rangeText(p.range[0], p.range[1], p.unit);
+  if (p.note) range = (range ? range + ', ' : '') + p.note;
+  return p.desc + ' (' + [name, range].filter(Boolean).join(', ') + ')';   // no name: an RTX control with no CDP flag
+}
+
+// ---------------------------------------------------------------- the editor
+const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText}, timelineSection, timelineDialogs};
+
+CDP.process = function (def) {
+  const key = def.key, program = def.program, title = def.title;
+  const processId = def.processId || 'cdp.' + program + '.' + key;
+  const modeCount = def.modes ? def.modes.length : 1;
+  const modeInput = m => (def.modes?.[m - 1]?.input) || def.input || 'one';
+  const needs = {
+    bank: Array.from({length: modeCount}, (_, i) => modeInput(i + 1)).some(x => x === 'bank'),
+    curves: def.params.some(p => p.type === 'curve')
+  };
+  needs.sourceHTML = (def.modules || []).map(m => CDP.modules[m.use].sourceHTML?.(m)).find(Boolean);
+  buildShell(def, needs);
+  const fieldDefs = def.params.filter(p => p.type !== 'curve').map(p => ({...p,
+    label: labelFor(p, def.firstMode || 1), lo: p.range?.[0], hi: p.range?.[1], initial: p.init,
+    integer: p.type === 'integer' || p.integer, boolean: p.type === 'switch'}));
+  const curveDefs = def.params.filter(p => p.type === 'curve');
+  const audio = $('sourceAudio');
+  let source = null, reference = null, result = null, sourceURL = '', resultURL = '', job = null, sourceRequest = 0, presetRequest = 0, background = null;
+  let mode = def.firstMode || 1, curves = null, handle = null;
+  const state = {};
+  let bank = [], slot = 0;
+  const ctx = {
+    get source() { return source; }, get mode() { return mode; }, get bank() { return bank; }, state,
+    get duration() { return curves?.duration; }, get d() { return source?.d ?? reference?.seconds ?? 1; },
+    get rate() { return source?.rate ?? reference?.rate ?? 48000; },
+    get curves() { return curves; }, get slot() { return slot; },
+    setMode: m => { mode = m; curves?.regroup(); markChanged(); syncFields(); },
+    setSource: (bytes, name) => setSource(bytes, name), clearSource: text => clearSource(text),
+    setBank: list => { bank = list; },
+    markChanged: () => markChanged(), update: () => update(), redrawSource: () => drawSource(), sync: () => syncFields(),
+    showResult: (bytes, o) => showResult(bytes, o), rebase: () => { if (source && !fitPending()) reference = {seconds: source.d, rate: source.rate, name: source.name}; }, fitPending: () => fitPending(), touch: id => touched.add(id), module: id => modules.find(m => m.id === id)
+  };
+  function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1) : value; }
+  function active(p) { return (!p.modes || p.modes.includes(mode)) && (!p.activeWhen || p.activeWhen(state, ctx)); }
+  const modules = (def.modules || []).map(m => ({...CDP.modules[m.use](ctx, m), id: m.use}));
+
+  // ------------------------------------------------------------ MODULE: source player
+  function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
+  document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && (e.target === $('sourceSeek') || !e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))) { e.preventDefault(); play(); } });
+  let anim = 0;
+  function cursor() { if (!source) return; const t = audio.currentTime || 0; $('playline').style.left = clamp(t / source.d * 100, 0, 100) + '%'; $('sourceSeek').value = t; $('playread').textContent = seconds(t); }
+  function tick() { cursor(); if (!audio.paused) anim = requestAnimationFrame(tick); }
+  audio.onplay = () => { $('outAudio').pause(); cancelAnimationFrame(anim); tick(); };
+  audio.onpause = () => { cancelAnimationFrame(anim); cursor(); }; audio.onseeked = cursor;
+  $('sourceSeek').oninput = () => { const t = Number($('sourceSeek').value); audio.currentTime = t; $('playline').style.left = clamp(t / source.d * 100, 0, 100) + '%'; $('playread').textContent = seconds(t); };
+  $('outAudio').onplay = () => audio.pause();
+
+  // ------------------------------------------------------------ MODULE: Source interval (marker handles)
+  // def.markers: [{id, label, get(state), set(state, t, ctx)}]; two markers shade the enclosed region.
+  const markers = def.markers || [];
+  function markerTime(m) { return m.get(state); }
+  function drawMarkers(c, w, h) {
+    if (!markers.length) return;
+    const x = m => clamp(markerTime(m) / source.d, 0, 1) * w;
+    if (markers.length === 2) { c.fillStyle = '#aacbbe42'; c.fillRect(x(markers[0]), 0, x(markers[1]) - x(markers[0]), h); }
+    c.font = '12px system-ui';
+    for (const m of markers) {
+      const px = x(m), label = m.label || m.id;
+      line(c, px, 0, px, h, '#ffb178', 2); const width = c.measureText(label).width + 8, left = clamp(px, 0, w - width);
+      c.fillStyle = '#172e31'; c.fillRect(left, 0, width, 18); c.fillStyle = '#ffb178'; c.fillText(label, left + 4, 13);
+    }
+  }
+  function placeMarker(t) { handle.set(state, t, ctx); markChanged(); syncFields(); }
+
+  // ------------------------------------------------------------ validation
+  // Source-bound settings (markers, or curves on the source clock) wait for a decision when the source length changes.
+  const SOURCE_CLOCK = !!def.timeline?.sourceClock;
+  // timeline.sourceLocation: the id of a lane whose values are source positions (e.g. DRUNK locus).
+  // A click on the source sets that lane at the timeline cursor.
+  const SOURCE_LOCATION = def.timeline?.sourceLocation || null;
+  function fitPending() { return !!((markers.length || SOURCE_CLOCK || SOURCE_LOCATION || (typeof def.sourceBound === 'function' ? def.sourceBound(ctx) : def.sourceBound)) && source && reference && Math.abs(reference.seconds - source.d) > 1e-10); }
+  // def.sourceless(mode): a mode that renders from its own sources, not the main one (SHIFTER mode 2).
+  const haveSource = () => !!source || !!def.sourceless?.(mode);
+  function problem() {
+    if (!haveSource()) { for (const m of modules) { const issue = m.noSourceProblem?.(); if (issue) return issue; } return ''; }
+    { const issue = def.sourceCheck?.(state, ctx); if (issue) return issue; }   // checked before everything else (e.g. MCHITER mono)
+    if (needs.bank && modeInput(mode) === 'bank' && bank.some(f => f.channels !== bank[0].channels || f.rate !== bank[0].rate)) return 'Match the sample rate and channel count of every source in the bank.';
+    for (const m of modules) { const issue = m.earlyProblem?.(); if (issue) return issue; }   // checks CDP's source list before the fields
+    if (fitPending() && !def.fitExempt?.(mode)) return def.fitMessage || (SOURCE_CLOCK || SOURCE_LOCATION ? 'Choose how to transfer the source-bound curve.' : 'Choose how to transfer the source positions.');
+    for (const f of fieldDefs.filter(active)) {
+      if (f.boolean || f.options) continue;
+      const v = state[f.id] ?? f.blank, lo = evalLimit(f.lo), hi = evalLimit(f.hi);
+      if (hi < lo) return 'The source is too short or outside the CDP limits for ' + f.label + '.';
+      if (!Number.isFinite(v) || v < lo || v > hi || (f.integer && !Number.isInteger(v))) return f.label + ' requires ' + (f.integer ? 'a whole number' : 'a value') + ' between ' + fmt(lo, 7) + ' and ' + fmt(hi, 7) + '.';
+    }
+    const own = def.check?.(state, ctx); if (own) return own;
+    for (const m of modules) { const issue = m.problem?.(); if (issue) return issue; }
+    if (modules.some(m => m.replacesCurves?.())) return '';   // e.g. DOUBLETS source markers replace the segment curve
+    return curves?.problem() || '';
+  }
+
+  // ------------------------------------------------------------ drawing
+  function drawSource() {
+    const box = surface('source'); if (!box || !source) return;
+    const {ctx: c, w, h} = box;
+    if (!background || background.width !== c.canvas.width || background.height !== c.canvas.height) {
+      background = document.createElement('canvas'); background.width = c.canvas.width; background.height = c.canvas.height;
+      const layer = background.getContext('2d'); layer.scale(background.width / w, background.height / h);
+      if ($('sourceView').value === 'spectrum') layer.drawImage(spectralImage(source), 0, 0, w, h);
+      else { line(layer, 0, h / 2, w, h / 2, '#3f5555'); waveform({ctx: layer, w, h}, source); }
+    }
+    c.drawImage(background, 0, 0, w, h);
+    drawMarkers(c, w, h);
+    if (SOURCE_CLOCK && curves) { const x = curves.cursor / source.d * w; line(c, x, 0, x, h, '#ffb178', 2); }
+    for (const m of modules) m.drawSource?.(box);
+  }
+  function draw() { drawSource(); const b = surface('result'); if (b) { if (result) waveform(b, result); else line(b.ctx, 0, b.h / 2, b.w, b.h / 2, '#3f5555'); } curves?.redraw(); }
+
+  // ------------------------------------------------------------ MODULE: Fixed number, Integer, Boolean, Choice
+  // Process controls appear in CDP argument order; controls marked `common` go to the Common settings block
+  // in the fixed order below, the same on every page.
+  const COMMON_ORDER = ['duration', 'channels', 'gain', 'splice', 'seed'];
+  const argvOrder = mm => (typeof def.argv === 'function' ? def.argv(mm) : def.argv);
+  const order = [];
+  for (let m = 1; m <= modeCount; m++) for (const id of argvOrder(m)) if (!order.includes(id)) order.push(id);
+  const rank = f => f.common ? 1000 + COMMON_ORDER.indexOf(f.common) : (order.indexOf(f.id) < 0 ? 999 : order.indexOf(f.id));
+  const touched = new Set();
+  function fieldControl(f) {
+    const label = el('label'), holder = f.common ? $('commonFields') : $('fields');
+    label.dataset.field = f.id;
+    let input;
+    if (f.options) {
+      input = el('select', {id: 'f-' + f.id}); f.options.forEach((name, i) => input.add(new Option(name, f.optionValues ? f.optionValues[i] : i)));   // optionValues: the state holds the listed value, not its index (SHIFTER subdiv)
+      label.append(f.label + ' ', input); input.oninput = () => { state[f.id] = Number(input.value); changedField(f); };
+    } else {
+      input = el('input', {id: 'f-' + f.id});
+      if (f.boolean) { input.type = 'checkbox'; label.append(input, ' ' + f.label); }
+      else { input.type = 'number'; input.step = f.integer ? '1' : 'any'; label.append(f.label + ' ', input); }
+      input.oninput = () => { state[f.id] = f.boolean ? input.checked : (Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : f.blank !== undefined ? NaN : null); touched.add(f.id); changedField(f); };
+    }
+    holder.append(label); state[f.id] = f.boolean ? !!evalLimit(f.initial) : evalLimit(f.initial);
+    if (f.common) $('commonBlock').hidden = false;
+  }
+  function changedField(f) { markChanged(); if (f.regroup) curves?.regroup(); curves?.sync(); update(); drawSource(); }
+  function syncFields() {
+    for (const f of fieldDefs) {
+      const e = $('f-' + f.id);
+      if (f.boolean) e.checked = state[f.id];
+      else if (f.options) e.value = String(state[f.id]);
+      else { e.value = state[f.id] ?? f.blank ?? ''; e.min = evalLimit(f.lo); e.max = evalLimit(f.hi); }
+      e.parentNode.hidden = !active(f);
+      if (typeof f.flag === 'function') {   // a parameter that is positional in some modes and flagged in others
+        f.label = labelFor({...f, label: def.params.find(q => q.id === f.id).label}, mode);
+        const text = [...e.parentNode.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+        if (text) text.textContent = f.boolean ? ' ' + f.label : f.label + ' ';
+      }
+    }
+    $('commonBlock').hidden = !fieldDefs.some(f => f.common && active(f));
+    if (needs.bank) { $('bankControls').hidden = modeInput(mode) !== 'bank'; $('file').multiple = modeInput(mode) === 'bank'; }
+    for (const m of modules) m.render?.();
+    if (typeof def.intro === 'function') $('intro').textContent = def.intro(mode);
+    if (def.modes) { $('mode').value = String(mode); $('modePath').textContent = ' › ' + def.modes[mode - 1].label + ' (mode ' + mode + ')'; }
+    if (curves) $('durationLabel').firstChild.textContent = (def.timeline?.label ? def.timeline.label(mode) : SOURCE_CLOCK ? 'Source duration' : def.timeline?.desc ? labelFor({...def.timeline, type: 'number', range: def.timeline.range}) : 'Automation span') + ' ';
+    $('fitdesc').textContent = fitPending() ? def.fitDesc ? def.fitDesc(reference.seconds) : (SOURCE_CLOCK || SOURCE_LOCATION ? 'Curves were authored for ' : 'Positions were authored for ') + seconds(reference.seconds) + '.' : '';
+    $('sourceChoice').hidden = !fitPending(); curves?.refreshAxes(); curves?.sync(); update(); draw();
+  }
+  function update() {
+    for (const m of modules) m.update?.();
+    for (const f of fieldDefs) if (f.disabledWhen) $('f-' + f.id).disabled = !!f.disabledWhen(state);
+    const issue = problem(); $('validation').textContent = issue; $('render').disabled = !haveSource() || !!issue || !!job;
+    $('savePreset').disabled = !haveSource() || !!issue;
+    $('readout').textContent = source && !issue && def.readout ? def.readout(state, ctx) || '' : '';
+  }
+  function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; }
+  function markChanged() {
+    stopJob(); const own = modules.map(m => m.idleStatus?.()).find(Boolean);   // a module may name what is still missing
+    $('status').textContent = result ? 'Settings changed · player and download contain the previous render.' : own || (haveSource() ? 'Ready to render.' : 'Load a source to render.');
+  }
+
+  // Show one file of a multi-file result (a module chooses it): a WAV in the player, or a text file for download.
+  function showResult(bytes, o = {}) {
+    const wav = o.wav !== false, next = wav ? parseWave(bytes, true) : null, url = blobURL([bytes], wav ? 'audio/wav' : 'text/plain');
+    $('outAudio').pause(); if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').hidden = !wav; if (wav) $('outAudio').src = url;
+    $('resultend').textContent = wav ? seconds(next.d) : '';
+    $('download').textContent = o.downloadText || 'Download WAV'; $('download').dataset.filename = o.filename; $('download').disabled = false; draw();
+  }
+
+  // ------------------------------------------------------------ MODULE: Source player / Ordered source bank
+  // def.refreshInitials: a new source resets the source-dependent defaults the user has not changed (SHRINK).
+  function setSource(bytes, name) {
+    const next = parseWave(bytes); if (def.mono && next.channels !== 1) throw Error(title + ' requires a mono source.');
+    if (source && def.refreshInitials) for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = f.initial(next.d, next.rate);
+    audio.pause(); source = next; source.name = name; background = null;
+    if (sourceURL) URL.revokeObjectURL(sourceURL); sourceURL = blobURL([bytes], 'audio/wav'); audio.src = sourceURL; audio.hidden = false;
+    if (!reference) { reference = {seconds: source.d, rate: source.rate, name}; for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = evalLimit(f.initial); curves?.fresh(source.d); }
+    if (!fitPending()) reference = {seconds: source.d, rate: source.rate, name};
+    $('filename').textContent = name; $('srcinfo').textContent = source.channels + ' ch · ' + source.rate + ' Hz'; $('sourceend').textContent = seconds(source.d);
+    $('sourceSeek').max = source.d; $('sourceSeek').value = 0; $('sourceSeek').disabled = false; $('playread').textContent = seconds(0); $('playline').hidden = false; $('playline').style.left = '0%';
+    $('filemsg').textContent = ''; markChanged(); syncFields();
+  }
+  $('file').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return; const request = ++sourceRequest;
+    try { const bytes = new Uint8Array(await f.arrayBuffer()); if (request === sourceRequest) { const had = !!source; setSource(bytes, f.name); for (const m of modules) m.sourceLoaded?.(had); } }
+    catch (err) { if (request === sourceRequest) $('filemsg').textContent = err.message; }
+  };
+  function clearSource(text) {
+    audio.pause(); audio.removeAttribute('src'); source = null; background = null; $('filename').textContent = text; $('srcinfo').textContent = ''; markChanged(); update();
+    const c = $('source'); c.getContext('2d').clearRect(0, 0, c.width, c.height);
+  }
+  function showSlot() {
+    for (const m of modules) m.slotChange?.(bank, slot, source);
+    const select = $('bank'); select.replaceChildren(...bank.map((f, i) => new Option((i + 1) + ' · ' + f.name, i))); select.value = slot;
+    if (bank[slot]) setSource(bank[slot].bytes, bank[slot].name);
+    else { audio.pause(); audio.removeAttribute('src'); source = null; background = null; $('filename').textContent = 'Load a WAV'; $('source').getContext('2d').clearRect(0, 0, $('source').width, $('source').height); markChanged(); update(); }
+  }
+  if (needs.bank) {
+    $('file').onchange = async e => {
+      try {
+        const files = [...e.target.files]; e.target.value = ''; const multi = modeInput(mode) === 'bank'; const added = [];
+        for (const f of (multi ? files : files.slice(0, 1))) {
+          const bytes = new Uint8Array(await f.arrayBuffer()), wav = parseWave(bytes);
+          const first = added[0] ?? bank[0];
+          if (def.mono && wav.channels !== 1) throw Error('This process requires mono sources.');
+          if (multi && first && (first.rate !== wav.rate || (!def.mono && first.channels !== wav.channels))) throw Error(def.mono ? 'Source sample rates must match.' : 'Sources in a bank must share sample rate and channel count.');
+          added.push({name: f.name, bytes, rate: wav.rate, channels: wav.channels, d: wav.d});
+        }
+        if (!added.length) return;
+        if (!multi) { if (bank.length) bank[slot] = added[0]; else bank.push(added[0]); for (const m of modules) m.sourceReplaced?.(); } else bank.push(...added);
+        showSlot();
+      } catch (err) { $('filemsg').textContent = err.message; }
+    };
+    $('bank').onchange = e => { slot = +e.target.value; showSlot(); };
+    for (const [id, step] of [['up', -1], ['down', 1]]) $(id).onclick = () => { const j = slot + step; if (j < 0 || j >= bank.length) return; for (const m of modules) m.bankMove?.(slot, j); [bank[j], bank[slot]] = [bank[slot], bank[j]]; slot = j; showSlot(); };
+    $('drop').onclick = () => { for (const m of modules) m.bankDrop?.(slot); bank.splice(slot, 1); slot = Math.max(0, Math.min(slot, bank.length - 1)); showSlot(); };
+  }
+  function inputFiles() {
+    const own = modules.find(m => m.inputFiles); if (own) return own.inputFiles();
+    if (modeInput(mode) !== 'bank') return {'/in.wav': source.bytes};
+    return bank.length ? Object.fromEntries(bank.map((f, i) => ['/in' + i + '.wav', f.bytes])) : {'/in.wav': source.bytes};
+  }
+  function bindSource(fit) {
+    if (!fitPending()) return;
+    if (fit) { const scale = source.d / reference.seconds; for (const m of markers) m.scale?.(state, scale); }
+    for (const m of modules) m.bindSource?.(fit, source.d / reference.seconds, source.d);
+    if (SOURCE_CLOCK) curves.transfer(fit, source.d);
+    if (SOURCE_LOCATION && fit) curves.scaleValues(SOURCE_LOCATION, source.d / reference.seconds);
+    reference = {seconds: source.d, rate: source.rate, name: source.name}; markChanged(); syncFields();
+  }
+  $('fitLoc').onclick = () => bindSource(true); $('keepLoc').onclick = () => bindSource(false);
+  $('sourceView').onchange = () => { background = null; drawSource(); };
+  function pointerTime(e) { const b = $('source').getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * source.d; }
+  // Modules that edit on the source (cuts, syllables) get the pointer first. On the source clock a click moves the cursor.
+  let clockHandle = null;
+  $('source').onpointerdown = e => {
+    for (const m of modules) if (m.pointerDown?.(e)) return;
+    if (SOURCE_LOCATION && e.button === 0 && source && !fitPending() && curves) { clockHandle = e.pointerId; $('source').setPointerCapture(e.pointerId); curves.setAtCursor(SOURCE_LOCATION, pointerTime(e)); return; }
+    if (SOURCE_CLOCK && e.button === 0 && source && !fitPending() && curves) { clockHandle = e.pointerId; $('source').setPointerCapture(e.pointerId); curves.fromSource(pointerTime(e)); return; }
+    if (e.button !== 0 || !source || fitPending() || !markers.length) return;
+    const t = pointerTime(e); handle = markers.reduce((a, b) => Math.abs(t - markerTime(a)) <= Math.abs(t - markerTime(b)) ? a : b);
+    if (markers.length === 2 && markerTime(markers[0]) === markerTime(markers[1])) handle = markers[t > markerTime(markers[0]) ? 1 : 0];
+    $('source').setPointerCapture(e.pointerId); placeMarker(t);
+  };
+  $('source').onpointermove = e => {
+    for (const m of modules) if (m.pointerMove?.(e)) return;
+    if (clockHandle !== null && e.pointerId === clockHandle) { if (SOURCE_LOCATION) curves.setAtCursor(SOURCE_LOCATION, pointerTime(e)); else curves.fromSource(pointerTime(e)); return; }
+    if (handle) placeMarker(pointerTime(e));
+  };
+  $('source').onlostpointercapture = e => { for (const m of modules) if (m.pointerLost?.(e)) return; handle = null; clockHandle = null; };
+
+  // ------------------------------------------------------------ MODULE: Process preset
+  // Version 1 format, unchanged from the single-file editors, so their presets load here.
+  function preset() {
+    const p = {version: 1, process: processId, name: $('presetName').value.trim() || title, mode, reference, parameters: {...state}};
+    if (needs.bank) { p.sourceSlot = slot; p.bank = bank.map(f => f.name); }
+    for (const m of modules) Object.assign(p, m.save?.());
+    p.automation = curves?.snapshot() ?? null;
+    return p;
+  }
+  function restore(p) {
+    p = def.importPreset ? def.importPreset(p, ctx, preset) : p;
+    if (p?.version !== 1 || p.process !== processId || !Number.isInteger(p.mode) || p.mode < 1 || p.mode > modeCount || typeof p.name !== 'string' ||
+      !Number.isFinite(p.reference?.seconds) || p.reference.seconds <= 0 || !Number.isFinite(p.reference?.rate) || p.reference.rate <= 0 ||
+      !fieldDefs.every(f => f.boolean ? typeof p.parameters?.[f.id] === 'boolean' : (p.parameters?.[f.id] === null || (Number.isFinite(p.parameters?.[f.id]) && (!f.integer || Number.isInteger(p.parameters[f.id]))))) ||
+      (curves && !curves.valid(p.automation)) || (SOURCE_CLOCK && p.automation.duration !== p.reference.seconds)) throw Error('Incompatible or incomplete ' + title + ' preset.');
+    if (def.onlyModes && !def.onlyModes.includes(p.mode)) throw Error('This preset uses mode ' + p.mode + ', which this page does not offer.');
+    if (needs.bank && p.bank?.length && p.bank.join('\n') !== bank.map(f => f.name).join('\n')) throw Error('Load sources in this order: ' + p.bank.join(', '));
+    if (needs.bank && bank.length && Number.isInteger(p.sourceSlot) && p.sourceSlot >= 0 && p.sourceSlot < bank.length && p.sourceSlot !== slot) { slot = p.sourceSlot; showSlot(); }
+    for (const m of modules) m.restore?.(p);
+    reference = {...p.reference}; mode = p.mode; $('presetName').value = p.name; for (const f of fieldDefs) state[f.id] = p.parameters[f.id];
+    if (curves) curves.restore(p.automation); markChanged(); syncFields();
+  }
+  $('savePreset').onclick = () => { const p = preset(); download(p.name + '.' + key + '.json', JSON.stringify(p, null, 2), 'application/json'); $('presetmsg').textContent = 'Preset saved.'; };
+  $('loadPreset').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return; const n = ++presetRequest;
+    try { const p = JSON.parse(await f.text()); if (n !== presetRequest) return; restore(p); $('presetmsg').textContent = 'Loaded ' + f.name; }
+    catch (err) { if (n === presetRequest) $('presetmsg').textContent = err.message; }
+  };
+
+  // ------------------------------------------------------------ MODULE: Render record (command, worker, result player)
+  // argv tokens: a parameter id, '@duration' (output timeline), '@module:<id>' (a process module's argument).
+  // A field or curve prints its value, prefixed by its flag; a switch prints its flag when on.
+  function argumentFor(token, tables) {
+    if (token === '@duration') return curves.duration;
+    if (token.startsWith('@module:')) { const [id, part] = token.slice(8).split(':'); return modules.find(m => m.id === id).argument(tables, part); }   // '@module:<id>[:<part>]'
+    const f = fieldDefs.find(x => x.id === token && active(x));
+    const flagOf = p => typeof p.flag === 'function' ? p.flag(mode) : p.flag;
+    if (f) {
+      if (f.boolean) return state[f.id] ? flagOf(f) : null;
+      if (f.args) return f.args[state[f.id]] || null;   // a choice that prints one of several flags, or nothing
+      if (f.omitWhen?.(state, ctx)) return null;   // a flag CDP receives only when it changes something (ROTOR -d above 0)
+      if (f.blank !== undefined && state[f.id] === null) return null;   // blank: CDP's own default, flag left out (ZIGZAG splice)
+      return (flagOf(f) || '') + String(f.value ? f.value(state, ctx) : state[f.id]);   // value(state): what CDP receives, if not the field itself
+    }
+    const c = curveDefs.find(x => x.id === token && active(x));
+    if (c) return (flagOf(c) || '') + curves.argument(c.id, tables);
+    return null;
+  }
+  function command() {
+    const own = modules.find(m => m.command); if (own) return own.command();   // an RTX page with no CDP command (RTX Ceracu)
+    const tables = {};
+    const args = argvOrder(mode).flatMap(t => { const a = argumentFor(t, tables); return Array.isArray(a) ? a : [a]; }).filter(a => a !== null && a !== undefined && a !== '');
+    const out = def.outputPath ? def.outputPath(mode) : (def.output || '') + '/out.wav';   // outputPath: SHRINK 5–6 writes a relative name
+    // argv0, program and engine may depend on the settings (ITERATE runs MCHITER when it scatters across channels).
+    const argv0 = typeof def.argv0 === 'function' ? def.argv0(state, mode) : def.argv0;
+    return {argv: [argv0, ...(def.modes ? [String(mode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), out, ...args.map(String)], tables};
+  }
+  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP)], 'text/javascript');
+  // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
+  // {message, commandText, tables}; message names a custom job from def.workerCode.
+  const renderJob = () => modules.find(m => m.renderJob)?.renderJob() || null;
+  $('cancel').onclick = () => { stopJob(); update(); $('status').textContent = 'Render cancelled.' + (result ? ' Previous render retained.' : ''); };
+  $('render').onclick = () => {
+    if (!haveSource() || job || problem()) return;
+    const fail = msg => { $('status').textContent = 'Render failed · ' + msg + (result ? ' · Previous render retained.' : ''); };
+    try {
+      const custom = renderJob(), {argv, tables} = custom || command();
+      $('command').textContent = custom ? custom.commandText : (typeof program === 'function' ? program(state, mode) : program) + ' ' + argv.join(' ');
+      $('tableFiles').replaceChildren(...Object.entries(tables).map(([k, v]) => { const box = el('details'), head = el('summary', {text: k}), pre = el('pre', {text: v}); box.append(head, pre); return box; }));
+      $('stdout').textContent = $('stderr').textContent = ''; $('status').textContent = 'Rendering…';
+      // A page with its own engine (noCDP) uses a classic worker, as its original did; it also starts from file://.
+      const worker = new Worker(workerURL, def.noCDP ? {} : {type: 'module'}); job = worker; $('cancel').hidden = false; update();
+      worker.onmessage = ({data}) => {
+        if (job !== worker) return;
+        if (data.progress !== undefined) { $('status').textContent = 'Rendering ' + data.progress + (data.total ? ' / ' + data.total : '') + '…'; return; }
+        stopJob(); update(); $('stdout').textContent = data.stdout || ''; $('stderr').textContent = data.stderr || '';
+        try {
+          if (data.error) throw Error(data.error + (def.errorHint?.(state, ctx) || '')); const next = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
+          if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').src = url; $('outAudio').hidden = false;
+          $('download').disabled = false; $('download').dataset.filename = (modules.find(m => m.downloadBase)?.downloadBase() ?? source.name.replace(/\.wav$/i, '')) + '-' + (def.downloadSuffix || key) + '.wav';
+          let status = null; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }   // a module may replace the status line
+          $('resultend').textContent = seconds(result.d); $('status').textContent = status ?? 'Rendered · ' + seconds(result.d) + ' · ' + result.channels + ' ch · ' + result.rate + ' Hz'; draw();
+        } catch (err) { fail(err.message); }
+      };
+      worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
+      const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, inputs: inputFiles()}), core: CDP_ENGINE['cdp-core.wasm'],
+        side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
+    } catch (err) { stopJob(); update(); fail(err.message); }
+  };
+  $('download').onclick = () => { if (resultURL) { const a = el('a', {href: resultURL, download: $('download').dataset.filename}); a.click(); } };
+  $('result').onclick = e => { if (result) { const b = $('result').getBoundingClientRect(); $('outAudio').currentTime = clamp((e.clientX - b.left) / b.width, 0, 1) * result.d; } };
+  if ($('notices')) $('notices').href = blobURL([window.CDP_LEGAL || ''], 'text/plain');
+
+  // ------------------------------------------------------------ start
+  $('presetName').value = title;
+  $('intro').textContent = typeof def.intro === 'function' ? def.intro(mode) : def.intro || '';
+  for (const f of [...fieldDefs].sort((a, b) => rank(a) - rank(b))) fieldControl(f);
+  for (const m of modules) m.mount?.($('processModules'));
+  for (const m of modules) m.mountSource?.($('sourceModules'));
+  for (const m of modules) m.mountResult?.($('resultModules'));
+  if (def.modes) {
+    def.modes.forEach((m, i) => { if (!def.onlyModes || def.onlyModes.includes(i + 1)) $('mode').add(new Option((i + 1) + ' · ' + m.label, i + 1)); });
+    $('mode').onchange = () => { mode = Number($('mode').value); curves?.regroup(); markChanged(); syncFields(); };
+  }
+  if (needs.curves) curves = CDP.curveEditor(def, curveDefs, ctx, {evalLimit, active, markChanged, update, drawSource, fitPending: () => fitPending(), title,
+    timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); }});
+  if (SOURCE_CLOCK) { $('fitLoc').textContent = 'Fit curve times to source'; $('keepLoc').textContent = 'Keep curve times in seconds'; }
+  syncFields(); new ResizeObserver(draw).observe($('source'));
+  // Test hook: the equivalence tests read the command and drive presets through this object.
+  CDP.page = {command, renderJob, preset, restore, fitPending, state, get mode() { return mode; }, get result() { return result; }, syncFields, problem, module: id => modules.find(m => m.id === id)};
+};
+
+// ---------------------------------------------------------------- MODULE: Type 1 curve editor
+// Fixed value or breakpoints per parameter, lane groups and overlays, Y view and scale, curve files,
+// optional Monophonic roll on the pitch lane (param.pitch: 'midi' | 'st').
+// Hooks from the definition: param.modes / activeWhen (lane visibility), param.view (initial Y view),
+// param.nearestModes (nearest-breakpoint reading), param.alwaysFile, param.startAsCurve,
+// def.timeline {init, range}, def.curveCheck(params, helpers).
+CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of a second timeline (timelineSection)
+  const {evalLimit, markChanged, update, drawSource, fitPending, title} = host;
+  // Pitch lanes offer a Monophonic roll. ROTOR has two (minp, maxp); the first keeps the ids 'pitchSnap' and 'rollHint'.
+  const PITCHES = defs.filter(p => p.pitch).map(p => p.id), PITCH = PITCHES[0], rolls = {};
+  const isPitch = id => PITCHES.includes(id), rollOn = id => isPitch(id) && !!rolls[id];
+  const snapBox = id => $(id === PITCH ? 'pitchSnap' : id + 'PitchSnap'), hintId = id => id === PITCH ? 'rollHint' : id + 'RollHint';
+  const laneActive = id => host.active(defs.find(p => p.id === id));
+  const palette = ['#315e91', '#ad502a', '#55711c', '#8c4085', '#317576', '#ba434b', '#855d1b', '#4e4b86', '#2f804e', '#8a5c4c', '#5b6d89', '#99486a', '#306953'];
+  const params = Object.fromEntries(defs.map((d, i) => [d.id, {id: d.id, title: labelFor(d), unit: d.unit || '', color: palette[(d.colorIndex ?? i) % palette.length],
+    initial: d.init, lo: d.range[0], hi: d.range[1], value: evalLimit(d.init), def: d}]));
+  const ids = Object.keys(params);
+  const layouts = {all: [ids], separate: ids.map(k => [k])};
+  const groupNames = {};
+  for (const [layout, groups] of Object.entries(def.groups || {})) {
+    layouts[layout] = Object.values(groups);
+    groupNames[layout] = Object.fromEntries(Object.entries(groups).map(([label, group]) => [group.join(), label]));
+  }
+  const timeline = def.timeline || {};
+  const durMin = timeline.range?.[0] ?? 0, durMax = timeline.range?.[1] ?? 32767;
+  let duration = 3, cursor = 0, bpm = 60, unit = 's', selected = null, drag = null, frame = 0;
+  const bounds = id => [evalLimit(params[id].lo), evalLimit(params[id].hi)];
+  function changed() { markChanged(); sync(); }
+  function sync() {
+    $(P + 'cursorlabel').textContent = 'Cursor ' + timeText(cursor);
+    for (const [id, p] of Object.entries(params)) {
+      const field = $(id + 'val');
+      if (document.activeElement !== field) field.value = fmt(selected?.id === id ? selected.node.v : at(p, cursor), 8);
+      $(id + 'dist').value = p.distribution?.kind || 'linear';
+      $(id + 'dist').disabled = !!stepKind(p);
+      $(id + 'mode').value = p.curve ? (rollOn(id) ? 'roll' : 'curve') : 'fixed';
+      if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = !on; $(id).style.height = on ? '320px' : ''; }
+      $(id + 'del').hidden = selected?.id !== id || !p.curve || selected.node.t === 0;
+      $(id + 'clear').disabled = !p.points.length;
+      const [a, b] = axisRange(id);
+      $(id + 'outside').textContent = (p.curve ? p.points : [{v: p.value}]).some(n => n.v < a || n.v > b) ? 'Values outside view' : '';
+    }
+    redraw(); update(); drawSource();
+  }
+  function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); }
+  function distribution(s, value, inverse = false) {
+    if (!s) return value;
+    const u = (value - s.lo) / (s.hi - s.lo), k = s.k, log = Math.log1p(k);
+    const exp = (s.kind === 'exp') === inverse;
+    const slope = exp ? log / k : k / log;
+    const endSlope = exp ? slope * (1 + k) : slope / (1 + k);
+    let v;
+    if (u < 0) v = u * slope;
+    else if (u > 1) v = 1 + (u - 1) * endSlope;
+    else if (u === 0 || u === 1) v = u;
+    else v = exp ? Math.expm1(u * log) / k : Math.log1p(k * u) / log;
+    return s.lo + v * (s.hi - s.lo);
+  }
+  function validDistribution(s) {
+    return s == null || (['exp', 'log'].includes(s.kind) && Number.isFinite(s.lo) && Number.isFinite(s.hi) && s.hi > s.lo && Number.isFinite(s.k) && s.k > 0 && s.k <= 1e8);
+  }
+  function between(s, a, b, w) {
+    if (a === b || w === 0) return a; if (w === 1) return b;
+    if (!s) return a + (b - a) * w;
+    const x = distribution(s, a), y = distribution(s, b);
+    return clamp(distribution(s, x + (y - x) * w, true), Math.min(a, b), Math.max(a, b));
+  }
+  // Breakpoint export: nonlinear segments are sampled at grid divisions or adaptively.
+  function enginePoints(p) {
+    const points = activePoints(p);
+    if (!p.distribution || points.length < 2) return points;
+    if ($(P + 'sampling').value === 'grid') {
+      const step = gridSeconds(), sampled = [points[0]];
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1], b = points[i];
+        if (a.v !== b.v) {
+          const first = Math.floor(a.t / step) + 1, last = Math.ceil(b.t / step) - 1;
+          if (!Number.isFinite(last) || sampled.length + last - first > 250000) throw Error('Grid table too large for the editor. Choose a coarser grid or Adaptive sampling.');
+          for (let k = first; k <= last; k++) {
+            const t = k * step;
+            if (t - a.t <= 1e-12 || b.t - t <= 1e-12) continue;
+            sampled.push({t, v: between(p.distribution, a.v, b.v, (t - a.t) / (b.t - a.t))});
+          }
+        }
+        sampled.push(b);
+      }
+      return sampled;
+    }
+    const dense = [points[0]];
+    function add(a, b, depth) {
+      const mid = {t: (a.t + b.t) / 2, v: between(p.distribution, a.v, b.v, .5)};
+      const tolerance = 1e-8 + 0.0001 * Math.max(Math.abs(mid.v), 1e-8);
+      if (depth < 18 && b.t - a.t > 1e-9 && Math.abs(mid.v - (a.v + b.v) / 2) > tolerance) { add(a, mid, depth + 1); add(mid, b, depth + 1); }
+      else dense.push(b);
+    }
+    for (let i = 1; i < points.length; i++) add(points[i - 1], points[i], 0);
+    return dense;
+  }
+  function affineScale(s, from, to, lo, hi) {
+    if (!s) return null;
+    const f = v => lo + (v - from) / (to - from) * (hi - lo);
+    return {...s, lo: f(s.lo), hi: f(s.hi)};
+  }
+  function at(p, t) {
+    if (!p.curve || !p.points.length) return p.value;
+    const points = p.points;
+    if (stepKind(p)) return steppedValue(p, t);
+    let low = 0, high = points.length; while (low < high) { const mid = Math.floor((low + high) / 2); if (points[mid].t <= t) low = mid + 1; else high = mid; }
+    const right = low === points.length ? -1 : low;
+    if (right === 0) return points[0].v;
+    if (right === -1) return points[points.length - 1].v;
+    const a = points[right - 1], b = points[right]; return between(p.distribution, a.v, b.v, (t - a.t) / (b.t - a.t));
+  }
+  function activePoints(p) {
+    const pts = p.points.filter(n => n.t < duration);
+    return [...pts, {t: duration, v: at(p, duration)}];
+  }
+  const factor = () => unit === 's' ? 1 : bpm / 60;
+  const timeText = t => fmt(t * factor(), 3) + (unit === 's' ? ' s' : ' beats');
+  // host.timeGrid: an extra grid choice from a module (ENVSPEAK syllables) with its own snap times and lines.
+  const TG = host.timeGrid, tgOn = () => TG && $(P + 'grid').value === TG.value;
+  const gridSeconds = () => (tgOn() ? (unit === 's' ? .5 : 1) : Number($(P + 'grid').value)) / factor();
+  function snapTime(t, id) {
+    if (tgOn()) return clamp($(P + 'snap').checked ? TG.snap(t, id) : t, 0, duration);
+    return clamp($(P + 'snap').checked ? Math.round(t / gridSeconds()) * gridSeconds() : t, 0, duration);
+  }
+  function setGrid() {
+    const options = unit === 's' ? [[.01, '10 ms'], [.05, '50 ms'], [.1, '100 ms'], [.25, '250 ms'], [.5, '0.5 s'], [1, '1 s'], [5, '5 s']] : [[1 / 8, '⅛ beat'], [1 / 6, '⅙ beat'], [.25, '¼ beat'], [1 / 3, '⅓ beat'], [.5, '½ beat'], [1, '1 beat'], [4, '4 beats']];
+    $(P + 'grid').replaceChildren(...(TG ? [new Option(TG.label, TG.value)] : []), ...options.map(([v, s]) => new Option(s, v)));
+    $(P + 'grid').value = TG ? TG.value : unit === 's' ? .5 : 1;
+  }
+  function setPoint(id, t, v) {
+    const p = params[id]; v = clamp(v, ...bounds(id)); if (p.def.integer) v = Math.round(v);
+    if (!p.curve) { p.value = v; selected = null; return null; }
+    if (!p.points.length && t > 0) p.points.push({t: 0, v: p.value});
+    let node = p.points.find(n => Math.abs(n.t - t) < 1e-8);
+    if (!node) { node = {t, v}; p.points.push(node); p.points.sort((a, b) => a.t - b.t); }
+    node.v = v; selected = {id, node}; return node;
+  }
+  function yScale(id, v) {
+    const s = params[id].distribution, [lo, hi] = axisRange(id), a = distribution(s, lo), b = distribution(s, hi);
+    return (distribution(s, v) - a) / (b - a);
+  }
+  function yValue(id, y) { const [lo, hi] = axisRange(id); return between(params[id].distribution, lo, hi, y); }
+  const pad = 10;
+  function laneY(id, v, h) { return h - pad - yScale(id, v) * (h - 2 * pad); }
+  function grid(c, w, h, ruler) {
+    if (!ruler && tgOn()) { const b = TG.lines(); if (b) { for (const t of b) line(c, t / duration * w, 0, t / duration * w, h, '#c4cbbb'); return; } }
+    let step = gridSeconds(); step *= Math.max(1, Math.ceil(duration / (step * Math.max(1, w / 7))));
+    const labelEvery = Math.max(1, Math.ceil(62 / (w * step / duration))); c.font = '10px ui-monospace,monospace'; c.fillStyle = '#50605c';
+    for (let n = 0; n * step <= duration + 1e-10; n++) {
+      const t = n * step, x = t / duration * w; line(c, x, ruler ? h - 7 : 0, x, h, '#d1d6cb');
+      if (ruler && n % labelEvery === 0 && x < w - 32) c.fillText(fmt(t * factor(), 3), x + 2, h - 10);
+    }
+    if (ruler) { c.textAlign = 'right'; c.fillText(fmt(duration * factor()), w - 1, h - 10); c.textAlign = 'left'; }
+  }
+  function paint() {
+    const r = surface(P + 'ruler'); if (r) { grid(r.ctx, r.w, r.h, true); line(r.ctx, cursor / duration * r.w, 0, cursor / duration * r.w, r.h, '#af4f2f'); }
+    for (const [id, p] of Object.entries(params)) {
+      const box = surface(id); if (!box) continue; const {ctx: c, w, h} = box;
+      c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h);
+      if (timeline.sourceClock && ctx.source) { c.save(); c.globalAlpha = .55; waveform({ctx: c, w, h}, ctx.source); c.restore(); }
+      grid(c, w, h, false);
+      for (const q of [0, .5, 1]) line(c, 0, pad + q * (h - 2 * pad), w, pad + q * (h - 2 * pad), '#d6dbcf');
+      const group = layouts[$(P + 'layout').value].find(g => g.includes(id));
+      const roll = p.curve && rollOn(id);
+      if (roll) paintRollGrid(c, w, h, id);
+      for (const other of group) if (other !== id && laneActive(other)) paintTrace(c, w, h, other, false);
+      if (roll) paintRollNotes(c, w, h, p); else paintTrace(c, w, h, id, true);
+      if (laneActive(id)) host.laneOverlay?.(c, w, h, id, {value: t => at(p, t), y: v => laneY(id, v, h), color: p.color, duration, integer: !!p.def.integer});
+      line(c, cursor / duration * w, 0, cursor / duration * w, h, '#b96341');
+      if (roll) continue;
+      c.fillStyle = '#50625b'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(axisRange(id)[1], 4) + ' ' + p.unit, 6, 10); c.fillText(fmt(yValue(id, .5), 4) + ' ' + p.unit, 6, h / 2 - 3); c.fillText(fmt(axisRange(id)[0], 4) + ' ' + p.unit, 6, h - 2);
+    }
+  }
+  function position(e) { const rect = e.currentTarget.getBoundingClientRect(); return {x: clamp((e.clientX - rect.left) / rect.width, 0, 1), y: clamp(1 - (e.clientY - rect.top - pad) / (rect.height - 2 * pad), 0, 1)}; }
+  function interactive(canvas, onStart, onMove) {
+    canvas.onpointerdown = e => { if (e.button !== 0 || !ctx.source || fitPending()) return; canvas.setPointerCapture(e.pointerId); onStart(e); };
+    canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) onMove(e); };
+    canvas.onlostpointercapture = () => { drag = null; };
+  }
+  function axisRange(id) {
+    const [lo, hi] = bounds(id);
+    const pref = params[id].axis;
+    if (!pref) return [lo, hi];
+    const a = Math.max(lo, pref[0]), b = Math.min(hi, pref[1]);
+    return a < b ? [a, b] : [lo, hi];
+  }
+  function refreshAxes() {
+    for (const id of Object.keys(params)) {
+      const [lo, hi] = bounds(id), [a, b] = axisRange(id);
+      $(id + 'lo').value = a; $(id + 'hi').value = b;
+      $(id + 'allowed').textContent = 'CDP range ' + Number(lo.toPrecision(7)) + ' – ' + Number(hi.toPrecision(7)) + ' ' + params[id].unit;
+      $(id + 'rangeError').textContent = '';
+    }
+  }
+  // MODULE: Monophonic roll. A roll point starts a pitch that lasts until the next point.
+  function editRoll(e, start, PITCH) {
+    const p = params[PITCH], canvas = $(PITCH), {x, y} = position(e), t = snapTime(x * duration);
+    if (start) {
+      const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
+      if (hit) { selected = {id: PITCH, node: hit}; drag = {kind: 'edge', node: hit}; cursor = hit.t; sync(); return; }
+      const raw = yValue(PITCH, y), v = clamp(snapBox(PITCH).checked ? Math.round(raw) : raw, ...bounds(PITCH));
+      drag = {kind: 'draw', start: t, v, base: p.points.slice()};
+    }
+    if (!drag) return;
+    if (drag.kind === 'edge') {
+      const i = p.points.indexOf(drag.node);
+      if (i > 0) { const left = p.points[i - 1].t, right = p.points[i + 1]?.t ?? Infinity; if (t > left && t < right) drag.node.t = t; }
+      cursor = drag.node.t;
+    } else {
+      const a = Math.min(t, drag.start), b = Math.max(t, drag.start), base = drag.base;
+      const prior = b > a ? at({...p, points: base}, b) : null;
+      p.points = base.filter(n => n.t < a || n.t > b);
+      const node = setPoint(PITCH, a, drag.v);
+      if (b > a && b < duration && prior !== drag.v) { p.points.push({t: b, v: prior}); p.points.sort((l, r) => l.t - r.t); }
+      selected = {id: PITCH, node}; cursor = a;
+    }
+    changed();
+  }
+  function paintRollGrid(c, w, h, PITCH) {
+    const [lo, hi] = axisRange(PITCH), midi = params[PITCH].def.pitch === 'midi';
+    c.save();
+    for (let n = Math.ceil(lo); n <= hi; n++) {
+      const y = laneY(PITCH, n, h), top = laneY(PITCH, n + .5, h), bottom = laneY(PITCH, n - .5, h);
+      if ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12)) { c.fillStyle = 'rgba(38,55,68,.07)'; c.fillRect(0, top, w, bottom - top); }
+      if (n % 12 === 0) { line(c, 0, y, w, y, '#acbdb7'); c.fillStyle = '#3c514b'; c.font = '10px ui-monospace,monospace'; c.fillText(midi ? 'C' + (n / 12 - 1) : (n > 0 ? '+' : '') + n + ' st', 4, y - 2); }
+    }
+    c.restore();
+  }
+  function paintRollNotes(c, w, h, p) {
+    const points = p.points.length ? p.points : [{t: 0, v: p.value}];
+    c.fillStyle = p.color;
+    for (let i = 0; i < points.length; i++) {
+      const n = points[i]; if (n.t >= duration) break;
+      const end = Math.min(duration, points[i + 1]?.t ?? duration), x = n.t / duration * w, y = laneY(p.id, n.v, h);
+      const height = clamp(Math.abs(laneY(p.id, n.v + .8, h) - y), 3, 16);
+      c.fillRect(x, y - height / 2, Math.max(1, (end - n.t) / duration * w - 1), height);
+      c.fillStyle = selected?.node === n ? '#a34728' : '#193d55'; c.fillRect(x, y - height / 2 - 2, 3, height + 4); c.fillStyle = p.color;
+    }
+  }
+  // Roll style 'frame-step' (ITERLINE pages): each change is a two-point step a quarter frame either side of
+  // the frame boundary. The default style spreads the change over equal cubic pieces inside one frame.
+  const FRAME_STEP = def.rollStyle === 'frame-step';
+  function frameStepRows(p) {
+    const rows = [{t: 0, v: p.points[0].v}], rate = ctx.source.rate, frames = new Map();
+    for (const n of p.points) if (n.t < duration) frames.set(Math.ceil(n.t * rate - 4 * Number.EPSILON * Math.max(1, n.t * rate)), n.v);
+    for (const [frm, v] of frames) {
+      const prev = rows[rows.length - 1].v; if (v === prev) continue;
+      if (frm === 0) { rows[0].v = v; continue; }
+      if (frm / rate >= duration) break;
+      rows.push({t: (frm - .75) / rate, v: prev}, {t: (frm - .25) / rate, v});
+    }
+    rows.push({t: duration, v: rows[rows.length - 1].v}); return rows;
+  }
+  function rollRows(p) {
+    if (FRAME_STEP) return frameStepRows(p);
+    const rate = ctx.source.rate, ticks = 2 ** Math.ceil(Math.log2(rate * 32));
+    const frames = new Map();
+    for (const n of p.points) {
+      if (n.t >= duration) break;
+      const atFrame = n.t * rate, frm = Math.ceil(atFrame - 4 * Number.EPSILON * Math.max(1, atFrame));
+      if (frm / rate < duration) frames.set(frm, n.v);
+    }
+    let previous = frames.get(0) ?? p.value;
+    const rows = [{t: 0, v: previous}];
+    for (const [frm, v] of frames) {
+      if (!frm || v === previous) continue;
+      // Equal-width cubic pieces make a smooth step with flat first and second
+      // derivatives at both ends. Put the whole transition between sample frames.
+      const tk = Math.floor((frm - .5) * ticks / rate), delta = (v - previous) / 6;
+      const values = [previous, previous, previous + delta, v - delta, v, v];
+      values.forEach((value, i) => rows.push({t: (tk + i - 2) / ticks, v: value}));
+      previous = v;
+    }
+    if (rows.length > 1) rows.push({t: duration, v: previous});
+    return rows;
+  }
+  // MODULE: lane groups and overlays.
+  const tracks = {}, editFocus = {};
+  function regroup() {
+    const root = $(P + 'mainlanes'), sections = [];
+    for (const g of layouts[$(P + 'layout').value]) {
+      const section = el('div', {class: 'graph'}), tabs = el('div', {class: 'tabs'});
+      const label = groupNames[$(P + 'layout').value]?.[g.join()];
+      if (label) section.append(el('h3', {text: label}));
+      section.append(tabs);
+      const visible = g.filter(laneActive); section.hidden = !visible.length; const remembered = editFocus[g.join()]; const act = visible.includes(remembered) ? remembered : visible[0];
+      for (const id of g) {
+        const btn = el('button', {text: params[id].title});
+        btn.style.setProperty('--trace', params[id].color);
+        btn.setAttribute('aria-pressed', String(id === act));
+        btn.onclick = () => { editFocus[g.join()] = id; selected = null; regroup(); sync(); };
+        btn.hidden = !laneActive(id); tabs.append(btn); section.append(tracks[id]); tracks[id].hidden = id !== act;
+      }
+      sections.push(section);
+    }
+    root.replaceChildren(...sections); redraw();
+  }
+  function paintTrace(c, w, h, id, isActive) {
+    const p = params[id]; c.save(); c.globalAlpha = isActive ? 1 : .55; c.lineWidth = isActive ? 2.4 : 1.6;
+    c.strokeStyle = p.color; c.beginPath();
+    const trace = p.curve && p.points.length ? (stepKind(p) ? stepTrace(p) : activePoints(p)) : [{t: 0, v: p.value}, {t: duration, v: p.value}];
+    trace.forEach((n, i) => { const x = n.t / duration * w, y = laneY(id, n.v, h); if (i === 0) c.moveTo(x, y); else c.lineTo(x, y); });
+    c.stroke(); c.fillStyle = p.color;
+    if (p.curve) for (const n of p.points) {
+      if (n.t > duration) break;
+      c.beginPath(); c.arc(clamp(n.t / duration * w, 3, w - 3), laneY(id, n.v, h), isActive ? 4 : 2, 0, Math.PI * 2); c.fill();
+      if (isActive && selected?.node === n) { c.strokeStyle = '#172d31'; c.stroke(); }
+    }
+    c.restore();
+  }
+  // MODULE: curve files (cdp.breakpoint-curve v1).
+  function curveDocument(id) {
+    const p = params[id], points = activePoints({...p, curve: true});
+    if (!p.points.length) points.unshift({t: 0, v: p.value});
+    let [lo, hi] = axisRange(id); for (const n of points) { lo = Math.min(lo, n.v); hi = Math.max(hi, n.v); }
+    return {format: 'cdp.breakpoint-curve', version: 1, parameter: id, ...(rollOn(id) ? {interpolation: 'hold'} : {}), distribution: p.distribution ?? null, durationSeconds: duration, range: [lo, hi], points: points.map(n => [n.t, n.v])};
+  }
+  function validCurve(s) {
+    const finite = Number.isFinite;
+    if (!validDistribution(s?.distribution) || s?.format !== 'cdp.breakpoint-curve' || s.version !== 1 || !finite(s.durationSeconds) || s.durationSeconds <= 0 ||
+      !Array.isArray(s.range) || s.range.length !== 2 || !s.range.every(finite) || s.range[1] <= s.range[0] ||
+      !Array.isArray(s.points) || s.points.length < 2) return false;
+    let prev = -1; for (const pair of s.points) {
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(finite) || pair[0] <= prev || pair[1] < s.range[0] || pair[1] > s.range[1]) return false;
+      prev = pair[0];
+    }
+    return s.points[0][0] === 0 && prev === s.durationSeconds;
+  }
+  function remapCurve(s, id, xMode, yMode) {
+    const [lo, hi] = axisRange(id), [from, to] = s.range;
+    const points = s.points.map(([t, v]) => ({t: xMode === 'scale' ? t / s.durationSeconds * duration : t, v: yMode === 'scale' ? lo + (v - from) / (to - from) * (hi - lo) : v}));
+    const dist = yMode === 'scale' ? affineScale(s.distribution, from, to, lo, hi) : s.distribution;
+    const hold = isPitch(id) && s.interpolation === 'hold';
+    const end = at({id: hold ? id : null, curve: true, points, distribution: dist}, duration);
+    const within = points.filter(n => n.t < duration); within.push({t: duration, v: end});
+    const out = [];
+    for (let i = 0; i < within.length; i++) {
+      const n = within[i], a = within[i - 1];
+      if (!hold && a && yMode === 'clip' && a.v !== n.v) {
+        const cuts = (a.v < n.v ? [lo, hi] : [hi, lo]).filter(v => v > Math.min(a.v, n.v) && v < Math.max(a.v, n.v));
+        for (const v of cuts) out.push({t: a.t + (distribution(dist, v) - distribution(dist, a.v)) / (distribution(dist, n.v) - distribution(dist, a.v)) * (n.t - a.t), v});
+      }
+      out.push({t: n.t, v: clamp(n.v, lo, hi)});
+    }
+    return out;
+  }
+  let importCurve = null;
+  function curveControls(id, row) {
+    const save = el('button', {text: 'Save curve'}), load = el('label', {class: 'button', text: 'Load curve'}), file = el('input', {type: 'file', accept: '.json'});
+    load.append(file); row.append(save, load);
+    save.onclick = () => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(curveDocument(id), null, 2)], {type: 'application/json'}));
+      const a = el('a', {href: url, download: ($('presetName').value.trim() || title) + '-' + id + '.curve.json'}); a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    };
+    file.onchange = async () => {
+      const f = file.files[0]; file.value = ''; if (!f) return;
+      try {
+        const s = JSON.parse(await f.text()); if (!validCurve(s)) throw Error('Choose a CDP breakpoint curve file.');
+        if (fitPending()) throw Error('Resolve the source duration before importing a curve.');
+        importCurve = {s, id}; $(P + 'curveInfo').textContent = f.name + ' → ' + params[id].title + ' · ' + fmt(s.durationSeconds) + ' s → ' + fmt(duration) + ' s · Y ' + s.range.map(v => fmt(v)).join('…') + ' → ' + axisRange(id).map(v => fmt(v)).join('…');
+        $(P + 'curveDialog').showModal();
+      } catch (e) { $('presetmsg').textContent = e.message; }
+    };
+  }
+  $(P + 'curveImport').onclick = () => {
+    const {id, s} = importCurve; if (isPitch(id)) rolls[id] = s.interpolation === 'hold'; const p = params[id]; p.points = remapCurve(s, id, $(P + 'curveX').value, $(P + 'curveY').value); p.curve = true;
+    const [lo, hi] = axisRange(id); p.distribution = $(P + 'curveY').value === 'scale' ? affineScale(s.distribution, ...s.range, lo, hi) : (s.distribution ?? null);
+    selected = null; $(P + 'curveDialog').close(); changed();
+  };
+  $(P + 'layout').onchange = () => { selected = null; regroup(); sync(); };
+  // MODULE: Y view and scale. Graph-space scale and physical values have distinct contracts.
+  function setupAxis(id, track) {
+    const row = el('div', {class: 'axes', html:
+      '<label title="Straight segments follow the selected scale. On an ascending ramp, exponential rises slowly first and logarithmic rises quickly first.">Scale <select id="' + id + 'dist"><option value="linear">Linear</option><option value="exp">Exponential</option><option value="log">Logarithmic</option></select></label> <span id="' + id + 'allowed"></span> <label>Y min <input id="' + id + 'lo" type="text" inputmode="decimal" size="8"></label> <label>Y max <input id="' + id + 'hi" type="text" inputmode="decimal" size="8"></label> <button id="' + id + 'apply" title="Change the displayed range and preserve every value">Set (no rescaling)</button> <button id="' + id + 'scale" title="Map the lowest and highest breakpoints to the new Y limits">Rescale</button> <button id="' + id + 'full">Full range</button> <span id="' + id + 'outside"></span><span role="status" class="subtle" id="' + id + 'rangeError"></span>'});
+    if (isPitch(id)) {
+      const toggle = el('input', {id: id === PITCH ? 'pitchSnap' : id + 'PitchSnap', type: 'checkbox'}); toggle.checked = true;
+      row.append(el('label', {}, toggle, ' Snap pitch to semitones'));
+    }
+    track.insertBefore(row, $(id));
+    $(id + 'dist').onchange = e => {
+      const kind = e.target.value, [lo, hi] = axisRange(id);
+      const k = params[id].def.scaleK ? clamp(params[id].def.scaleK(lo, hi), 1e-6, 1e8) : 99;
+      params[id].distribution = kind === 'linear' ? null : {kind, lo, hi, k}; changed();
+    };
+    function applyRange(rescale) {
+      const read = suffix => { const raw = String($(id + suffix).value).trim().replace(',', '.'); return raw === '' ? NaN : Number(raw); };
+      const enteredLo = read('lo'), enteredHi = read('hi'), msg = $(id + 'rangeError');
+      const [allowedLo, allowedHi] = bounds(id);
+      if (!Number.isFinite(enteredLo) || !Number.isFinite(enteredHi)) { msg.textContent = 'Enter a number in each Y field.'; return; }
+      if (enteredLo >= enteredHi) { msg.textContent = 'Y max must exceed Y min.'; return; }
+      const lo = Math.max(enteredLo, allowedLo), hi = Math.min(enteredHi, allowedHi);
+      if (lo >= hi) { msg.textContent = 'For ' + params[id].title + ', choose a range overlapping ' + Number(allowedLo.toPrecision(7)) + ' to ' + Number(allowedHi.toPrecision(7)) + ' ' + params[id].unit + '.'; return; }
+      const p = params[id];
+      if (rescale) {
+        const [oldLo, oldHi] = axisRange(id);
+        const project = (v, from, to) => clamp(lo + (hi - lo) * clamp((v - from) / (to - from), 0, 1), lo, hi);
+        let bottom = Infinity, top = -Infinity;
+        for (const n of p.points) { bottom = Math.min(bottom, n.v); top = Math.max(top, n.v); }
+        // A flat curve has no vertical span. Carry its relative height into the new range.
+        if (bottom === top) { bottom = oldLo; top = oldHi; }
+        for (const n of p.points) n.v = project(n.v, bottom, top);
+        p.value = project(p.value, oldLo, oldHi);
+        if (p.distribution) p.distribution = affineScale(p.distribution, Number.isFinite(bottom) ? bottom : oldLo, Number.isFinite(top) ? top : oldHi, lo, hi);
+      }
+      p.axis = [lo, hi]; $(id + 'lo').value = lo; $(id + 'hi').value = hi;
+      let message = rescale ? 'Values rescaled.' : 'Axis set. Values preserved.';
+      if (lo !== enteredLo || hi !== enteredHi) message += ' Range fitted to CDP limits.';
+      msg.textContent = message;
+      if (rescale) changed(); else sync();
+    }
+    $(id + 'apply').onclick = () => applyRange(false);
+    $(id + 'scale').onclick = () => applyRange(true);
+    for (const suffix of ['lo', 'hi']) $(id + suffix).oninput = () => { $(id + 'rangeError').textContent = ''; };
+    $(id + 'full').onclick = () => { params[id].axis = bounds(id); refreshAxes(); sync(); };
+  }
+  for (const [id, p] of Object.entries(params)) {
+    p.curve = false; p.points = [];
+    const track = el('div', {class: 'track', html:
+      '<div class="lanehead"><div><select id="' + id + 'mode" aria-label="' + p.title + ' mode"><option value="fixed">Fixed</option><option value="curve">Curve</option></select> <input type="number" step="any" id="' + id + 'val" aria-label="' + p.title + ' value"> <small id="' + id + 'unit">' + p.unit + '</small> <button id="' + id + 'clear" title="Remove all points in this lane and keep the value at the cursor">Clear all points</button> <button id="' + id + 'del" hidden>Delete point</button></div></div><canvas class="canvas lane" id="' + id + '" aria-label="' + p.title + ' automation"></canvas>'});
+    $(P + 'mainlanes').append(track); tracks[id] = track; setupAxis(id, track); curveControls(id, track.querySelector('.lanehead>div'));
+    if (isPitch(id)) {
+      const menu = $(id + 'mode'), label = el('label', {for: menu.id, text: 'Pitch editor '}); menu.parentNode.insertBefore(label, menu);
+      menu.add(new Option('Monophonic roll', 'roll'));
+      track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.'}), $(id));
+    }
+    $(id + 'mode').onchange = e => {
+      if (isPitch(id)) rolls[id] = e.target.value === 'roll';
+      p.curve = e.target.value !== 'fixed';
+      if (p.curve && !p.points.length) p.points = [{t: 0, v: p.value}];
+      selected = null; changed();
+    };
+    $(id + 'val').onchange = e => {
+      const v = e.target.valueAsNumber; if (Number.isFinite(v)) setPoint(id, cursor, v);
+      e.target.value = fmt(at(p, cursor), 9); changed();
+    };
+    $(id + 'clear').onclick = () => { p.value = at(p, cursor); p.points = []; if (selected?.id === id) selected = null; changed(); };
+    $(id + 'del').onclick = () => { if (selected?.id === id && selected.node.t > 0) p.points = p.points.filter(n => n !== selected.node); selected = null; changed(); };
+    const edit = (e, start) => {
+      if (p.curve && rollOn(id)) { editRoll(e, start, id); return; }
+      const {x, y} = position(e), t = snapTime(x * duration, id), raw = yValue(id, y), v = isPitch(id) && snapBox(id).checked || p.def.integer ? Math.round(raw) : raw, canvas = $(id);
+      if (start && p.curve) {
+        const hit = p.points.find(n => n.t <= duration && Math.hypot((n.t / duration - x) * canvas.clientWidth, (yScale(id, n.v) - y) * (canvas.clientHeight - 2 * pad)) < 10);
+        if (hit) { cursor = hit.t; selected = {id, node: hit}; drag = hit; sync(); return; }
+      }
+      if (!start && drag && p.curve) {
+        const i = p.points.indexOf(drag), eps = 1e-8;
+        if (i > 0) drag.t = clamp(t, p.points[i - 1].t + eps, Math.min(duration, (p.points[i + 1]?.t ?? Infinity) - eps));
+        drag.v = v; cursor = drag.t;
+      } else { cursor = t; drag = setPoint(id, t, v); }
+      changed();
+    };
+    interactive($(id), e => edit(e, true), e => edit(e, false));
+  }
+  const scrub = e => { cursor = snapTime(position(e).x * duration); selected = null; sync(); };
+  interactive($(P + 'ruler'), scrub, scrub);
+  // MODULE: Output timeline duration, units and tempo.
+  let proposedTime = null;
+  function commitDuration(secs, tempo, rescale) {
+    if (rescale) { const ratio = secs / duration; for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio; cursor *= ratio; }
+    duration = secs; bpm = tempo; cursor = Math.min(cursor, secs); selected = null;
+    $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm; changed();
+  }
+  function timing() {
+    const val = $(P + 'dur').valueAsNumber, tempo = $(P + 'bpm').valueAsNumber, secs = val / (unit === 'b' ? tempo / 60 : 1);
+    if (!Number.isFinite(secs) || !(durMin ? secs >= durMin : secs > 0) || secs > durMax || !Number.isFinite(tempo) || tempo <= 0) {
+      $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm;
+      $('validation').textContent = durMin ? 'Enter a positive tempo and duration from ' + fmt(durMin, 7) + ' to ' + fmt(durMax, 7) + ' seconds.' : 'Enter a positive tempo and duration up to 32,767 seconds.'; return;
+    }
+    if (Math.abs(secs - duration) > 1e-10 && Object.values(params).some(p => p.points.length)) {
+      proposedTime = {seconds: secs, tempo}; $(P + 'timeSummary').textContent = fmt(duration, 6) + ' s → ' + fmt(secs, 6) + ' s';
+      $(P + 'timeDialog').showModal(); return;
+    }
+    commitDuration(secs, tempo, false);
+  }
+  function finishTime(action) {
+    if (proposedTime && action !== 'cancel') commitDuration(proposedTime.seconds, proposedTime.tempo, action === 'stretch');
+    else { $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm; }
+    proposedTime = null; $(P + 'timeDialog').close();
+  }
+  $(P + 'stretchTime').onclick = () => finishTime('stretch'); $(P + 'keepTime').onclick = () => finishTime('keep'); $(P + 'cancelTime').onclick = () => finishTime('cancel');
+  $(P + 'timeDialog').oncancel = e => { e.preventDefault(); finishTime('cancel'); };
+  $(P + 'dur').onchange = timing; $(P + 'bpm').onchange = timing;
+  $(P + 'unit').onchange = e => { unit = e.target.value; $(P + 'dur').value = fmt(duration * factor(), 9); setGrid(); changed(); };
+  $(P + 'sampling').onchange = changed; $(P + 'grid').onchange = () => { $(P + 'sampling').value === 'grid' ? changed() : redraw(); };
+  function stepKind(p) {
+    if (rollOn(p.id)) return 'hold';
+    if (p.def?.nearestModes?.includes(ctx.mode)) return 'nearest';
+    return '';
+  }
+  function transition(p, a, b) { return stepKind(p) === 'nearest' ? (a.t + b.t) / 2 : b.t; }
+  function steppedValue(p, t) {
+    let lo = 0, hi = p.points.length - 1;
+    while (lo < hi) { const mid = Math.floor((lo + hi) / 2), edge = transition(p, p.points[mid], p.points[mid + 1]); if (t < edge || (t === edge && (FRAME_STEP ? !(isPitch(p.id) ? rolls[p.id] : rolls[PITCH]) : !isPitch(p.id)))) hi = mid; else lo = mid + 1; }
+    return p.points[lo].v;
+  }
+  function stepTrace(p) {
+    const trace = [{t: 0, v: p.points[0].v}];
+    for (let i = 1; i < p.points.length; i++) { const a = p.points[i - 1], b = p.points[i], t = transition(p, a, b); if (t > duration) break; trace.push({t, v: a.v}, {t, v: b.v}); }
+    trace.push({t: duration, v: trace[trace.length - 1].v}); return trace;
+  }
+  function fresh(d) {
+    duration = timeline.sourceClock ? d : evalLimit(timeline.init ?? 8);
+    for (const p of Object.values(params)) {
+      p.value = evalLimit(p.initial);
+      if (p.def.view) p.axis = typeof p.def.view === 'function' ? p.def.view(d, ctx.rate) : p.def.view.slice();
+      if (p.def.startAsCurve) { p.curve = true; p.points = [{t: 0, v: p.value}, {t: duration, v: p.value}]; }
+    }
+    $(P + 'dur').value = fmt(duration * factor(), 9); refreshAxes(); sync();
+  }
+  $(P + 'clearCurves').onclick = () => {
+    for (const p of Object.values(params)) { p.value = at(p, cursor); if (p.def.clearRounds) p.value = Math.round(p.value); p.curve = false; p.points = []; }
+    selected = null; drag = null; changed();
+  };
+  function snapshot() {
+    const more = PITCHES.slice(1), extra = more.length ? {rolls: Object.fromEntries(more.map(id => [id, !!rolls[id]])), pitchSnaps: Object.fromEntries(more.map(id => [id, snapBox(id).checked]))} : {};
+    return {duration, bpm, unit, pitchRoll: !!rolls[PITCH], pitchSnap: $('pitchSnap')?.checked ?? true, ...extra, grid: tgOn() ? TG.value : Number($(P + 'grid').value), snap: $(P + 'snap').checked, sampling: $(P + 'sampling').value, layout: $(P + 'layout').value,
+      parameters: Object.fromEntries(ids.map(id => { const p = params[id]; return [id, {value: p.value, curve: p.curve, points: p.points.map(n => [n.t, n.v]), axis: p.axis || null, distribution: p.distribution || null}]; }))};
+  }
+  function valid(doc) {
+    if (!doc || !Number.isFinite(doc.duration) || doc.duration <= 0 || (!timeline.sourceClock && doc.duration > 32767) || !Number.isFinite(doc.bpm) || doc.bpm <= 0 ||
+      !['s', 'b'].includes(doc.unit) || !(doc.unit === 's' ? [.01, .05, .1, .25, .5, 1, 5] : [.125, 1 / 6, .25, 1 / 3, .5, 1, 4]).includes(doc.grid) && !(TG && doc.grid === TG.value) ||
+      typeof doc.snap !== 'boolean' || !['grid', 'adaptive'].includes(doc.sampling) || !Object.hasOwn(layouts, doc.layout)) return false;
+    return ids.every(id => {
+      const p = doc.parameters?.[id];
+      return p && Number.isFinite(p.value) && typeof p.curve === 'boolean' && validDistribution(p.distribution) &&
+        (p.axis === null || (Array.isArray(p.axis) && p.axis.length === 2 && p.axis.every(Number.isFinite) && p.axis[1] > p.axis[0])) &&
+        Array.isArray(p.points) && p.points.every((pt, i) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite) && (i === 0 ? pt[0] === 0 : pt[0] > p.points[i - 1][0]));
+    });
+  }
+  function restore(doc) {
+    rolls[PITCH] = doc.pitchRoll === true; if ($('pitchSnap')) $('pitchSnap').checked = doc.pitchSnap ?? true;
+    for (const id of PITCHES.slice(1)) { rolls[id] = doc.rolls?.[id] === true; snapBox(id).checked = doc.pitchSnaps?.[id] ?? true; }
+    for (const id of ids) { const p = doc.parameters[id]; Object.assign(params[id], p, {points: p.points.map(([t, v]) => ({t, v}))}); }
+    duration = doc.duration; bpm = doc.bpm; unit = doc.unit; cursor = 0; selected = null; drag = null;
+    $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'unit').value = unit; $(P + 'bpm').value = bpm; setGrid(); $(P + 'grid').value = String(doc.grid);
+    $(P + 'sampling').value = doc.sampling; $(P + 'snap').checked = doc.snap; $(P + 'layout').value = doc.layout; regroup(); refreshAxes(); sync();
+  }
+  function problem() {
+    const values = id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p).map(n => n.v) : [p.value]; };
+    const extra = def.curveCheck?.({values, highest: id => values(id).reduce((a, b) => Math.max(a, b)), lowest: id => values(id).reduce((a, b) => Math.min(a, b)), duration});
+    if (extra) return extra;
+    for (const [id, p] of Object.entries(params)) {
+      if (!laneActive(id)) continue;
+      const [lo, hi] = bounds(id), nodes = p.curve && p.points.length ? activePoints(p) : [{v: p.value}];
+      if (nodes.some(n => n.v < lo || n.v > hi)) return p.title + ' must be between ' + fmt(lo, 7) + ' and ' + fmt(hi, 7) + ' ' + p.unit + '.';
+      const own = p.def.laneCheck?.(nodes.map(n => n.v), ctx); if (own) return own;   // per-lane rule, e.g. at least one sample frame
+    }
+    return '';
+  }
+  function argument(id, tables) {
+    const p = params[id];
+    if (!p.def.alwaysFile && (!p.curve || !p.points.length)) return cdpNumber(p.value);
+    let rows;
+    if (!p.curve || !p.points.length) rows = [{t: 0, v: p.value}, {t: duration, v: p.value}];
+    else if (rollOn(id)) { rows = rollRows(p); if (rows.length === 1) return cdpNumber(rows[0].v); }
+    else if (stepKind(p)) { rows = p.points.slice(); if (rows.length === 1) rows.push({t: duration, v: rows[0].v}); }
+    else rows = enginePoints(p);
+    const domain = def.curveDomain?.(id, ctx);   // SORTER: CDP interpolates esiz (Hz) and opch as periods, so lines are densified there
+    if (domain && !stepKind(p)) rows = densify(rows, domain);
+    if (p.def.flatAsValue && rows.every(n => n.v === rows[0].v)) return cdpNumber(rows[0].v);   // a flat curve as a number (ITERATE fade)
+    const path = '/' + id + '.txt';
+    tables[path] = rows.map(n => {
+      const num = def.tableNumber || cdpNumber;   // tableNumber: a page's own breakpoint format (HOVER writes 12 decimals)
+      const pair = num(n.t) + ' ' + num(n.v);
+      if (pair.length > 198) throw Error(p.title + ' has a number too small for a CDP breakpoint line.');
+      return pair;
+    }).join('\n') + '\n'; return path;
+  }
+  setGrid(); $(P + 'sampling').value = 'adaptive'; regroup(); refreshAxes();
+  // Source clock: a new source either rescales the curve times to it or keeps them in seconds.
+  function transfer(fit, d) {
+    const ratio = d / duration;
+    if (fit) for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio;
+    duration = d; cursor = Math.min(duration, fit ? cursor * ratio : cursor); $(P + 'dur').value = fmt(duration * factor(), 9); selected = null; refreshAxes();
+  }
+  function fromSource(t) { cursor = t; selected = null; sync(); }
+  function setAtCursor(id, v) { setPoint(id, cursor, v); changed(); }
+  // Lane values that are source positions follow the source when its length changes.
+  function scaleValues(id, ratio) {
+    const p = params[id]; p.value *= ratio; for (const n of p.points) n.v *= ratio;
+    if (p.axis) p.axis = p.axis.map(n => n * ratio);
+    if (p.distribution) p.distribution = {...p.distribution, lo: p.distribution.lo * ratio, hi: p.distribution.hi * ratio};
+    selected = null; refreshAxes();
+  }
+  if (timeline.sourceClock) {
+    $(P + 'bpm').onchange = () => { const n = $(P + 'bpm').valueAsNumber; if (Number.isFinite(n) && n > 0) bpm = n; $(P + 'bpm').value = bpm; $(P + 'dur').value = fmt(duration * factor(), 9); changed(); };
+  }
+  if (timeline.snap) $(P + 'snap').checked = true;
+  // A lane whose meaning follows a setting (SORTER esiz in s or Hz): new title and unit, or every value converted.
+  function setMeta(id, meta) { Object.assign(params[id], meta); $(id + 'unit').textContent = params[id].unit; regroup(); refreshAxes(); }
+  function mapValues(id, fn, axis) {
+    const p = params[id]; p.value = fn(p.value); for (const node of p.points) node.v = fn(node.v);
+    p.distribution = null; p.axis = axis || null; selected = null; refreshAxes();
+  }
+  function densify(rows, {toPeriod, fromPeriod, tolerance}) {
+    if (rows.length < 2) return rows;
+    const out = [rows[0]];
+    function add(a, b, depth) {
+      const t = (a.t + b.t) / 2, target = (a.v + b.v) / 2, pa = toPeriod(a.v), pb = toPeriod(b.v), got = fromPeriod((pa + pb) / 2);
+      if (depth < 14 && b.t - a.t > 2e-5 && Math.abs(got - target) > tolerance(target)) { const mid = {t, v: target}; add(a, mid, depth + 1); add(mid, b, depth + 1); }
+      else out.push(b);
+    }
+    for (let i = 1; i < rows.length; i++) add(rows[i - 1], rows[i], 0);
+    return out;
+  }
+  return {setMeta, mapValues, transfer, fromSource, setAtCursor, scaleValues, valueAt: (id, t) => at(params[id], t), lane: id => params[id], rows: id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p) : [{t: 0, v: p.value}]; }, regroup, fresh, atCursor: id => at(params[id], cursor), highest: id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p).reduce((m, n) => Math.max(m, n.v), 0) : p.value; }, get cursor() { return cursor; }, snapshot, restore, valid, problem, argument, get duration() { return duration; }, sync, redraw, refreshAxes};
+};
+
+// ---------------------------------------------------------------- MODULE: Speaker sets (spacedata)
+// PULSER and PULSER MULTI mode 3: 0 (mono/stereo by width), one fixed set of speakers 1–8, or timed sets.
+CDP.modules.speakerSets = function (ctx, opts) {
+  let space = '0', route = [{t: 0, ch: [1]}];
+  const choices = ['0', 'fixed', 'timed'];
+  let panel;
+  function problem() {
+    if (!opts.modes.includes(ctx.mode) || space === '0') return '';
+    const rows = space === 'fixed' ? route.slice(0, 1) : route;
+    if (!rows.length || rows.some(r => !r.ch.length)) return 'Choose at least one speaker in each active set.';
+    if (space === 'timed' && rows.some((r, i) => !Number.isFinite(r.t) || r.t < 0 || (i === 0 ? r.t !== 0 : r.t <= rows[i - 1].t))) return 'Speaker-set times must start at zero and increase.';
+    return '';
+  }
+  function argument(tables) {
+    if (space === '0') return '0';
+    if (space === 'fixed') return route[0].ch.join('');
+    tables['/space.txt'] = route.map(r => [r.t.toFixed(12), ...r.ch].join(' ')).join('\n') + '\n';
+    return '/space.txt';
+  }
+  function changed() { ctx.markChanged(); ctx.update(); }
+  function render() {
+    const box = $('speakerRows'); box.replaceChildren(); panel.hidden = !opts.modes.includes(ctx.mode);
+    $('space').value = space; $('spaceAdd').hidden = space !== 'timed';
+    if (space === '0') return;
+    const rows = space === 'fixed' ? route.slice(0, 1) : route;
+    for (const [i, r] of rows.entries()) {
+      const row = el('div', {class: 'controls'});
+      if (space === 'timed') {
+        const t = el('input', {type: 'number', min: 0, step: 'any'}); t.value = r.t;
+        row.append(el('label', {}, 'Output time (s) ', t)); t.oninput = () => { r.t = t.valueAsNumber; changed(); };
+      }
+      for (let c = 1; c <= 8; c++) {
+        const cb = el('input', {type: 'checkbox'}); cb.checked = r.ch.includes(c);
+        cb.onchange = () => { r.ch = cb.checked ? [...r.ch, c].sort((a, b) => a - b) : r.ch.filter(v => v !== c); changed(); };
+        row.append(el('label', {}, cb, ' ' + c));
+      }
+      if (space === 'timed') { const del = el('button', {text: 'Remove set'}); del.onclick = () => { route.splice(i, 1); render(); changed(); }; row.append(del); }
+      box.append(row);
+    }
+  }
+  function mount(holder) {
+    panel = el('div', {id: 'speakerPanel', hidden: true, html:
+      '<label>Speaker sets (spacedata, 0 or speakers 1–8) <select id="space">' + opts.choices.map((label, i) => '<option value="' + choices[i] + '">' + label + '</option>').join('') + '</select></label><div id="speakerRows"></div><button id="spaceAdd">Add time</button>'});
+    holder.append(panel);
+    $('space').onchange = e => { space = e.target.value; if (!route.length) route = [{t: 0, ch: [1]}]; render(); changed(); };
+    $('spaceAdd').onclick = () => { route.push({t: (route.at(-1)?.t ?? -1) + 1, ch: [...(route.at(-1)?.ch ?? [1])]}); render(); changed(); };
+  }
+  function save() { return {space, route: route.map(r => ({t: r.t, ch: r.ch.slice()}))}; }
+  function restore(p) {
+    if (!choices.includes(p.space) || !Array.isArray(p.route) || p.route.some(r => !Number.isFinite(r.t) || !Array.isArray(r.ch) || new Set(r.ch).size !== r.ch.length || r.ch.some(c => !Number.isInteger(c) || c < 1 || c > 8))) throw Error('Invalid speaker sets.');
+    space = p.space; route = p.route.map(r => ({t: r.t, ch: r.ch.slice()}));
+  }
+  return {problem, argument, render, mount, save, restore};
+};
+// ---------------------------------------------------------------- MODULE: Source cuts (sliced source)
+// A list of interior cut times on the source, edited on the source waveform and in a magnified view.
+// Click an element to hear it, double-click to split, drag a cut to move it. Each bank slot keeps its own list.
+// opts: {modes, file ('/data.txt'), gap (seconds kept between boundaries), label}. From Motor.html.
+// opts.inclusive: cuts may lie exactly gap apart (STUTTER: "at least 16 ms"); otherwise they must be more than gap apart (MOTOR).
+// opts.message: the validation text; opts.early: check the cuts before the fields.
+CDP.modules.sourceCuts = function (ctx, opts) {
+  const gap = opts.gap ?? .006, file = opts.file || '/data.txt', inc = !!opts.inclusive;
+  const tooClose = (a, b) => inc ? b - a < gap - 1e-9 : b <= a + gap;   // MOTOR's form: t <= previous + gap, t >= d - gap
+  const spacing = (inc ? 'at least ' : 'more than ') + fmt(gap * 1000, 3) + ' ms';
+  const on = () => opts.modes.includes(ctx.mode);
+  let panel = null;
+  const numbers = () => ($('list')?.value || '').trim().split(/\s+/).filter(Boolean).map(Number);
+  const cutPlayer = document.createElement('audio');
+  let chosenCut = -1, focusTime = 0, movingCut = null, lastSide = 1, sliceURL = '', shownSource = null, detailCache = null;
+  function changed() { ctx.markChanged(); ctx.update(); ctx.redrawSource(); }
+  function stopSlice() { cutPlayer.pause(); if (sliceURL) URL.revokeObjectURL(sliceURL); sliceURL = ''; }
+  function audition(start, end) {
+    const source = ctx.source; stopSlice(); $('sourceAudio').pause(); $('outAudio').pause();
+    const first = Math.round(start * source.rate), last = Math.round(end * source.rate); if (first >= last) return;
+    const {data, stride, bits, type, channels, rate, bytes} = source, length = (last - first) * stride;
+    const buffer = new ArrayBuffer(44), view = new DataView(buffer);
+    const tag = (at, name) => { for (let i = 0; i < 4; i++) view.setUint8(at + i, name.charCodeAt(i)); };
+    tag(0, 'RIFF'); view.setUint32(4, 36 + length + (length % 2), true); tag(8, 'WAVE'); tag(12, 'fmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, type, true); view.setUint16(22, channels, true);
+    view.setUint32(24, rate, true); view.setUint32(28, rate * stride, true); view.setUint16(32, stride, true);
+    view.setUint16(34, bits, true); tag(36, 'data'); view.setUint32(40, length, true);
+    sliceURL = blobURL([buffer, bytes.subarray(data + first * stride, data + last * stride), new Uint8Array(length % 2)], 'audio/wav');
+    cutPlayer.src = sliceURL; cutPlayer.play().catch(e => { if (e.name !== 'AbortError') $('cutInfo').textContent = e.message; });
+  }
+  function hearSide(side) {
+    const cuts = numbers(), t = cuts[chosenCut], span = Number($('cutWindow').value);
+    if (!ctx.source || !Number.isFinite(t)) return;
+    lastSide = side;
+    if (side < 0) audition(Math.max(cuts[chosenCut - 1] ?? 0, t - span), t); else audition(t, Math.min(cuts[chosenCut + 1] ?? ctx.source.d, t + span));
+  }
+  function cutView(id) {
+    const d = ctx.source.d, width = id === 'source' ? d : Math.min(d, Number($('cutZoom').value) || d);
+    return [clamp(focusTime - width / 2, 0, d - width), width];
+  }
+  function paintCuts(id, box, cuts) {
+    const [start, width] = cutView(id);
+    for (const [i, t] of cuts.entries()) {
+      const x = (t - start) / width * box.w; if (x < 0 || x > box.w) continue;
+      line(box.ctx, x, 0, x, box.h, i === chosenCut ? '#ffdf77' : '#ffae80', i === chosenCut ? 3 : 2);
+    }
+  }
+  function drawSource(box) {
+    if (!on()) return;
+    const source = ctx.source;
+    if (shownSource !== source) { stopSlice(); chosenCut = -1; focusTime = 0; detailCache = null; shownSource = source; movingCut = null; }
+    const cuts = numbers(); if (chosenCut >= cuts.length) chosenCut = -1;
+    paintCuts('source', box, cuts);
+    const t = cuts[chosenCut], valid = Number.isFinite(t);
+    for (const id of ['cutLeft', 'cutRight', 'cutDelete']) $(id).disabled = !valid;
+    $('cutInfo').textContent = valid ? 'Cut ' + (chosenCut + 1) + ' · ' + seconds(t) : '';
+    const zoom = Number($('cutZoom').value); $('cutDetail').hidden = !zoom; if (!zoom) return;
+    const b = surface('cutDetail'); if (!b) return;
+    const [start, width] = cutView('cutDetail');
+    if (!detailCache || detailCache.start !== start || detailCache.width !== width || detailCache.w !== b.w) {
+      const low = new Float32Array(b.w), high = new Float32Array(b.w), frames = source.samples.length;
+      const chans = source.channels > 1 ? (source.allChannels ??= parseWave(source.bytes, false, true).pcm) : [source.samples];
+      for (let x = 0; x < b.w; x++) {
+        const a = Math.min(frames - 1, Math.floor((start + width * x / b.w) * source.rate));
+        const end = Math.min(frames, Math.max(a + 1, Math.floor((start + width * (x + 1) / b.w) * source.rate)));
+        for (let i = a; i < end; i++) for (const ch of chans) { const v = ch[i]; low[x] = Math.min(low[x], v); high[x] = Math.max(high[x], v); }
+      }
+      detailCache = {start, width, w: b.w, low, high};
+    }
+    b.ctx.fillStyle = '#203436'; b.ctx.fillRect(0, 0, b.w, b.h); waveform(b, detailCache); paintCuts('cutDetail', b, cuts);
+  }
+  function writeCuts(cuts) { $('list').value = cuts.map(v => fmt(v, 10)).join(' '); changed(); }
+  function bindCutView(id) {
+    const canvas = $(id); let ignoreClick = false;
+    const position = e => { const r = canvas.getBoundingClientRect(), [start, width] = cutView(id); return start + width * clamp((e.clientX - r.left) / r.width, 0, 1); };
+    function hit(t) {
+      const tolerance = 7 * cutView(id)[1] / canvas.getBoundingClientRect().width; let best = -1, distance = tolerance;
+      numbers().forEach((v, i) => { if (Math.abs(v - t) <= distance) { best = i; distance = Math.abs(v - t); } });
+      return best;
+    }
+    canvas.addEventListener('pointerdown', e => {
+      if (!on() || !ctx.source || e.button !== 0) return;
+      const t = position(e), i = hit(t); if (i < 0) return;
+      ignoreClick = false; stopSlice(); chosenCut = i; if (id === 'source') focusTime = numbers()[i];
+      movingCut = {pointer: e.pointerId, id, changed: false}; canvas.setPointerCapture(e.pointerId); ctx.redrawSource();
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!movingCut || movingCut.id !== id || movingCut.pointer !== e.pointerId) return;
+      const source = ctx.source, cuts = numbers(), i = chosenCut;
+      const lo = inc ? Math.ceil(((cuts[i - 1] ?? 0) + gap) * source.rate - 1e-7) : Math.floor(((cuts[i - 1] ?? 0) + gap) * source.rate + 1e-8) + 1;
+      const hi = inc ? Math.floor(((cuts[i + 1] ?? source.d) - gap) * source.rate + 1e-7) : Math.ceil(((cuts[i + 1] ?? source.d) - gap) * source.rate - 1e-8) - 1;
+      if (lo > hi) return;
+      const t = clamp(Math.round(position(e) * source.rate), lo, hi) / source.rate;
+      if (Math.abs(t - cuts[i]) < .5 / source.rate) return;
+      movingCut.changed = true; cuts[i] = t; writeCuts(cuts);
+    });
+    canvas.addEventListener('pointerup', () => {
+      if (!movingCut) return;
+      ignoreClick = true; const moved = movingCut.changed; movingCut = null;
+      focusTime = numbers()[chosenCut]; ctx.redrawSource();
+      if (moved && $('cutReplay').checked) hearSide(lastSide);
+    });
+    canvas.addEventListener('lostpointercapture', () => { movingCut = null; });
+    canvas.addEventListener('click', e => {
+      if (ignoreClick) { ignoreClick = false; return; }
+      if (!on() || !ctx.source || e.detail > 1) return;
+      const t = position(e), cuts = numbers(), i = cuts.filter(v => v <= t).length;
+      if (id === 'source') focusTime = t; ctx.redrawSource(); audition(cuts[i - 1] ?? 0, cuts[i] ?? ctx.source.d);
+    });
+    canvas.addEventListener('dblclick', e => {
+      if (!on() || !ctx.source) return;
+      const t = Math.round(position(e) * ctx.source.rate) / ctx.source.rate, cuts = numbers();
+      if ([0, ...cuts, ctx.source.d].some(v => inc ? Math.abs(v - t) < gap - 1e-10 : Math.abs(v - t) <= gap + 1e-12)) { $('cutInfo').textContent = 'Leave ' + spacing + ' between cuts and at both ends.'; return; }
+      stopSlice(); cuts.push(t); cuts.sort((a, b) => a - b); chosenCut = cuts.indexOf(t); focusTime = t; writeCuts(cuts);
+    });
+  }
+  function mountSource(holder) {
+    panel = el('div', {id: 'slices', hidden: true, html:
+      '<label>' + opts.label + ' <input id="list"></label><button id="clearList">Clear cuts</button><p>Click an element to listen. Double-click to split. Drag a cut to move it.</p>' +
+      '<div class="controls"><label>Detail view <select id="cutZoom"><option value="0">Off</option><option value="1">1 s</option><option value=".25">250 ms</option><option value=".05">50 ms</option></select></label>' +
+      '<button id="cutLeft" disabled>Hear left end</button><button id="cutRight" disabled>Hear right start</button>' +
+      '<label>Listen for <select id="cutWindow"><option value=".05">50 ms</option><option selected value=".15">150 ms</option><option value=".5">500 ms</option></select></label>' +
+      '<label><input type="checkbox" id="cutReplay" checked> Replay on release</label>' +
+      '<button id="cutDelete" disabled>Delete selected cut</button><button id="cutStop">Stop audition</button></div>' +
+      '<canvas id="cutDetail" class="wave canvas" aria-label="Magnified source cuts" hidden></canvas><output id="cutInfo" aria-live="polite"></output>'});
+    holder.append(panel);
+    $('list').oninput = changed; $('clearList').onclick = () => { $('list').value = ''; changed(); };
+    $('sourceAudio').addEventListener('play', stopSlice); $('outAudio').addEventListener('play', stopSlice);
+    bindCutView('source'); bindCutView('cutDetail');
+    $('cutZoom').onchange = () => { if (ctx.source) ctx.redrawSource(); };
+    $('cutLeft').onclick = () => hearSide(-1); $('cutRight').onclick = () => hearSide(1); $('cutStop').onclick = stopSlice;
+    $('cutDelete').onclick = () => { const cuts = numbers(); if (chosenCut < 0) return; stopSlice(); cuts.splice(chosenCut, 1); chosenCut = -1; writeCuts(cuts); };
+  }
+  function render() { if (panel) panel.hidden = !on(); }
+  function problem() {
+    if (!on() || !ctx.source) return '';
+    const d = ctx.source.d, cuts = numbers();
+    return !cuts.length || cuts.some((t, i, a) => !Number.isFinite(t) || tooClose(a[i - 1] ?? 0, t) || (inc ? tooClose(t, d) : t >= d - gap)) ? opts.message || 'Place at least one cut. Leave ' + spacing + ' between boundaries.' : '';
+  }
+  function argument(tables) { tables[file] = numbers().join('\n') + '\n'; return file; }
+  // Each bank slot keeps its own cuts.
+  function slotChange(bank, slot, source) {
+    const former = bank.find(f => f.bytes === source?.bytes); if (former) former.cuts = $('list').value;
+    $('list').value = bank[slot]?.cuts ?? '';
+  }
+  function sourceReplaced() { $('list').value = ''; }
+  // opts.clearOnNewSource: a new WAV in a single-source page starts with no cuts (STUTTER).
+  function sourceLoaded(had) { if (had && opts.clearOnNewSource) { $('list').value = ''; changed(); } }
+  function save() { return {list: $('list').value}; }
+  function restore(p) { $('list').value = p.list ?? ''; }
+  return {mountSource, render, drawSource, ...(opts.early ? {earlyProblem: problem} : {problem}), argument, slotChange, sourceReplaced, sourceLoaded, save, restore, numbers};
+};
+
+// ---------------------------------------------------------------- MODULE: Source sequence (ordered bank slots)
+// A sequence of bank slot numbers, with repeats, edited as text or step buttons. Moving or removing a bank slot
+// renumbers the sequence. opts: {modes, file, label, init, rotate (steps to rotate the written file)}. From Madrid.html.
+CDP.modules.sourceSequence = function (ctx, opts) {
+  const on = () => opts.modes.includes(ctx.mode);
+  const numbers = () => ($('list')?.value || '').trim().split(/\s+/).filter(Boolean).map(Number);
+  let orderIndex = -1, previous = '';
+  function changed() { ctx.markChanged(); ctx.update(); ctx.redrawSource(); }
+  function mount(holder) {
+    holder.append(el('div', {id: 'orderPanel', hidden: true, html:
+      '<label>' + opts.label + ' <input id="list" value="' + (opts.init || '') + '"></label>' +
+      '<div id="orderSteps" class="tabs"></div><div class="controls"><button id="addStep">Append selected source</button><button id="earlierStep">Earlier step</button><button id="laterStep">Later step</button><button id="removeStep">Delete step</button><button id="clearList">Clear sequence</button></div>'}));
+    $('list').oninput = changed; $('clearList').onclick = () => { $('list').value = ''; changed(); };
+    function changeSteps(action) {
+      const steps = numbers();
+      if (action === 'add') { steps.push(ctx.slot + 1); orderIndex = steps.length - 1; }
+      else if (action === 'remove') { steps.splice(orderIndex, 1); orderIndex = Math.min(orderIndex, steps.length - 1); }
+      else { const next = orderIndex + action; [steps[next], steps[orderIndex]] = [steps[orderIndex], steps[next]]; orderIndex = next; }
+      $('list').value = steps.join(' '); changed();
+    }
+    for (const [id, action] of [['addStep', 'add'], ['earlierStep', -1], ['laterStep', 1], ['removeStep', 'remove']]) $(id).onclick = () => changeSteps(action);
+  }
+  function update() {
+    const panel = $('orderPanel'); panel.hidden = !on(); if (panel.hidden) return;
+    const steps = numbers(), bank = ctx.bank, slot = ctx.slot, signature = JSON.stringify([steps, bank.map(f => f.name), orderIndex, slot]);
+    if (signature === previous) return; previous = signature;
+    $('orderSteps').replaceChildren(...steps.map((n, i) => {
+      const b = el('button', {text: (i + 1) + '. ' + (bank[n - 1]?.name ?? 'Slot ' + n), 'aria-pressed': String(i === orderIndex)});
+      b.onclick = () => { orderIndex = i; update(); }; return b;
+    }));
+    $('addStep').disabled = !bank[slot]; $('addStep').textContent = 'Append ' + (bank[slot]?.name ?? 'selected source');
+    $('earlierStep').disabled = orderIndex <= 0 || orderIndex >= steps.length;
+    $('laterStep').disabled = orderIndex < 0 || orderIndex >= steps.length - 1;
+    $('removeStep').disabled = orderIndex < 0 || orderIndex >= steps.length;
+  }
+  function earlyProblem() {
+    const a = numbers(), bank = ctx.bank;
+    return on() && (bank.length < 2 || !a.length || a.some(v => !Number.isInteger(v) || v < 1 || v > bank.length)) ? 'Load at least two sources and enter valid source slot numbers.' : '';
+  }
+  function argument(tables) {
+    const steps = numbers(), k = (opts.rotate || 0) % Math.max(1, steps.length);
+    tables[opts.file] = [...steps.slice(steps.length - k), ...steps.slice(0, steps.length - k)].join('\n') + '\n';
+    return opts.file;
+  }
+  function bankMove(from, to) { $('list').value = numbers().map(v => v === from + 1 ? to + 1 : v === to + 1 ? from + 1 : v).join(' '); }
+  function bankDrop(index) { $('list').value = numbers().filter(n => n !== index + 1).map(n => n > index + 1 ? n - 1 : n).join(' '); orderIndex = -1; }
+  function save() { return {list: $('list').value}; }
+  function restore(p) { $('list').value = p.list ?? ''; }
+  return {mount, update, earlyProblem, argument, bankMove, bankDrop, save, restore};
+};
+
+// ---------------------------------------------------------------- MODULE: Transposition set (ITERLINEF)
+// 25 slots, one per semitone from −12 to +12; slot 13 is the reference. CDP picks the file nearest to the
+// transposition line (rounded to the semitone) and transposes it by the remainder. Inputs are /in1.wav … /in25.wav.
+CDP.modules.transpositionSet = function (ctx, opts = {}) {
+  if (opts.generate) return generatedSet(ctx);
+  const SET_SIZE = 25, REF_SLOT = 12, set = new Array(SET_SIZE).fill(null);
+  let shown = REF_SLOT, request = 0;
+  const offsetText = i => { const o = i - REF_SLOT; return (o > 0 ? '+' : o < 0 ? '−' : '±') + Math.abs(o) + ' st'; };
+  const wavePeak = w => { let p = 0; for (let i = 0; i < w.low.length; i++) p = Math.max(p, -w.low[i], w.high[i]); return p; };
+  function slotEntry(bytes, name) {
+    const wav = parseWave(bytes), other = set.find(Boolean);
+    if (other && (other.rate !== wav.rate || other.channels !== wav.channels)) throw Error(name + ': every file in the set must have the same sample rate and channel count (' + other.rate + ' Hz, ' + other.channels + ' ch).');
+    return {name, bytes, rate: wav.rate, channels: wav.channels, d: wav.d, peak: wavePeak(wav)};
+  }
+  function showSetSlot(i) {
+    shown = i; const f = set[i];
+    if (f) ctx.setSource(f.bytes, 'File ' + (i + 1) + ' (' + offsetText(i) + ') · ' + f.name);
+    else ctx.clearSource('File ' + (i + 1) + ' (' + offsetText(i) + ') is empty');
+    drawSet();
+  }
+  function drawSet() {
+    $('setGrid').replaceChildren(...set.map((f, i) => {
+      const b = el('button', {type: 'button', class: 'slot' + (i === REF_SLOT ? ' ref' : '') + (i === shown ? ' on' : '') + (f ? '' : ' empty'), 'aria-pressed': String(i === shown)},
+        el('b', {text: (i + 1) + ' · ' + offsetText(i) + (i === REF_SLOT ? ' · reference' : '')}), el('span', {text: f ? f.name : 'empty'}),
+        el('span', {class: 'subtle', text: f ? fmt(f.d, 3) + ' s' + (f.peak === 0 ? ' · silent' : '') : ''}));
+      b.onclick = () => showSetSlot(i); return b;
+    }));
+    const loaded = set.filter(Boolean), ds = loaded.map(f => f.d);
+    $('setinfo').textContent = loaded.length + ' of 25 loaded' + (loaded.length ? ' · ' + loaded[0].rate + ' Hz · ' + loaded[0].channels + ' ch · lengths ' + fmt(Math.min(...ds), 3) + '–' + fmt(Math.max(...ds), 3) + ' s' : '');
+    $('replaceLabel').firstChild.textContent = 'Replace file ' + (shown + 1) + ' ';
+    $('clearSlot').disabled = !set[shown];
+  }
+  function setChanged() { ctx.setBank(set.every(Boolean) ? set.slice() : []); drawSet(); ctx.markChanged(); ctx.update(); }
+  function problem() {
+    const missing = set.map((f, i) => f ? 0 : i + 1).filter(Boolean);
+    if (missing.length) return 'Load all 25 files of the transposition set. Missing: ' + (missing.length > 8 ? missing.length + ' files' : 'file' + (missing.length > 1 ? 's ' : ' ') + missing.join(', ')) + '.';
+    const silent = set.findIndex(f => f.peak === 0);
+    return silent >= 0 ? 'File ' + (silent + 1) + ' is silent. CDP stops with “No significant level in input sound” when any file of the set is silent.' : '';
+  }
+  // Built-in test set: a plucked harmonic tone at 25 semitone steps around 220 Hz, all the same length.
+  function toneWave(semis) {
+    const sr = 48000, n = Math.round(.5 * sr), f = 220 * Math.pow(2, semis / 12), data = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const t = i / sr; let v = 0; for (let h = 1; h <= 5; h++) v += Math.sin(2 * Math.PI * f * h * t) / h; data[i] = Math.round(9000 * v * Math.exp(-t / .12) * Math.min(1, i / 96)); }
+    const buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf), w = (o, s) => { for (let k = 0; k < 4; k++) dv.setUint8(o + k, s.charCodeAt(k)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+    new Int16Array(buf, 44).set(data); return new Uint8Array(buf);
+  }
+  function mountSource() {
+    const natural = (a, b) => a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: 'base'});
+    $('file').onchange = async e => {
+      const files = [...e.target.files].sort(natural); e.target.value = ''; if (!files.length) return; const n = ++request;
+      try {
+        const start = files.length === SET_SIZE ? 0 : shown;
+        if (start + files.length > SET_SIZE) throw Error('Too many files: ' + files.length + ' files from slot ' + (start + 1) + ' would pass slot 25. Select 25 files to fill the whole set, or fewer to fill from the selected slot.');
+        if (files.length === SET_SIZE) set.fill(null);
+        const entries = []; for (const f of files) entries.push(slotEntry(new Uint8Array(await f.arrayBuffer()), f.name));
+        if (n !== request) return;
+        entries.forEach((x, k) => set[start + k] = x);
+        setChanged(); showSetSlot(files.length === SET_SIZE ? REF_SLOT : start);
+        $('filemsg').textContent = files.length === SET_SIZE ? 'Loaded 25 files in filename order. Check that file 1 is the lowest and file 25 the highest transposition.' : 'Loaded ' + files.length + ' file' + (files.length > 1 ? 's' : '') + ' into slot' + (files.length > 1 ? 's ' + (start + 1) + '–' + (start + files.length) : ' ' + (start + 1)) + '.';
+      } catch (err) { if (n === request) $('filemsg').textContent = err.message; }
+    };
+    $('replaceFile').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { const i = shown, prev = set[i]; set[i] = null; try { set[i] = slotEntry(new Uint8Array(await f.arrayBuffer()), f.name); } catch (err) { set[i] = prev; throw err; }
+        $('filemsg').textContent = ''; setChanged(); showSetSlot(i); }
+      catch (err) { $('filemsg').textContent = err.message; }
+    };
+    $('clearSlot').onclick = () => { set[shown] = null; setChanged(); showSetSlot(shown); };
+    $('clearSet').onclick = () => { set.fill(null); $('filemsg').textContent = ''; setChanged(); showSetSlot(REF_SLOT); };
+    $('testSet').onclick = () => {
+      set.fill(null);
+      for (let i = 0; i < SET_SIZE; i++) { const o = i - REF_SLOT; set[i] = slotEntry(toneWave(o), 'test-tone ' + (o > 0 ? '+' : '') + o + '.wav'); }
+      setChanged(); showSetSlot(REF_SLOT);
+      $('filemsg').textContent = 'Built-in test set: one harmonic tone at 25 semitone steps from 110 to 440 Hz.';
+    };
+    drawSet();
+  }
+  return {mountSource, earlyProblem: problem, noSourceProblem: () => set.some(Boolean) ? problem() : '',
+    inputFiles: () => Object.fromEntries(set.map((f, i) => ['/in' + (i + 1) + '.wav', f.bytes])),
+    downloadBase: () => (set[REF_SLOT]?.name || 'set').replace(/\.wav$/i, '').replace(/[^\w.-]+/g, '-')};
+};
+CDP.modules.transpositionSet.sourceHTML = opts => opts.generate ? generatedSetHTML :
+  '<div class="head"><h2>Transposition set (25 files)</h2><div class="controls"><label class="button">Load WAVs<input type="file" id="file" multiple accept=".wav,.wave,audio/wav" aria-label="Load transposition set WAVs"></label><button id="testSet">Built-in test set</button><button id="clearSet">Clear set</button></div></div>' +
+  '<p class="subtle">One file per semitone from −12 to +12, in ascending order. File 13 is the reference: the transposition line is measured from it. Select all 25 files at once to fill the set in filename order, or fewer to fill from the selected slot.</p>' +
+  '<div id="setGrid" class="setgrid"></div><div class="axis"><span id="setinfo"></span></div>' +
+  '<div class="controls"><label class="button" id="replaceLabel">Replace file 13 <input type="file" id="replaceFile" accept=".wav,.wave,audio/wav" aria-label="Replace the selected file"></label><button id="clearSlot">Empty this slot</button><select id="sourceView" aria-label="Display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select></div>' +
+  '<div class="axis"><span id="filename">Load the 25 files or use the built-in test set</span><span id="srcinfo"></span></div>' +
+  '<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
+  '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div><audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
+  '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>';
+
+// Generated set (RTX IterlineF, opts.generate): one source in, 25 files out, made with CDP MODIFY SPEED mode 2
+// (semitones, varispeed: pitch and length change together). File 13 is the source at 0 semitones.
+// The page must load the modify engine (cdp-lib/engines/modify.js).
+const generatedSetHTML =
+  '<div class="head"><h2>Source and transposition set</h2><div class="controls"><select id="sourceView" aria-label="Display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select><button id="testTone">Built-in test sound</button><label class="button">Load WAV<input type="file" id="file" accept=".wav,.wave,audio/wav" aria-label="Load source WAV"></label></div></div>' +
+  '<p class="subtle">Load one sound. The page makes 25 transpositions of it, one per semitone from −12 to +12, with CDP MODIFY SPEED mode 2. These are varispeed transpositions: pitch and length change together, so −12 is twice as long and +12 half as long. File 13 is the source at 0 semitones. Click a file to see and play it.</p>' +
+  '<div id="setGrid" class="setgrid"></div><div class="axis"><span id="setinfo"></span></div><details class="help"><summary>CDP commands for the set</summary><pre id="genCommands"></pre></details>' +
+  '<div class="axis"><span id="filename">Load a WAV to begin</span><span id="srcinfo"></span></div>' +
+  '<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
+  '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div><audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
+  '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>';
+function generatedSet(ctx) {
+  const SET_SIZE = 25, REF_SLOT = 12, set = new Array(SET_SIZE).fill(null);
+  let shown = REF_SLOT, original = null, genJob = null, genRequest = 0, genState = '', request = 0;
+  const offsetText = i => { const o = i - REF_SLOT; return (o > 0 ? '+' : o < 0 ? '−' : '±') + Math.abs(o) + ' st'; };
+  const wavePeak = w => { let p = 0; for (let i = 0; i < w.low.length; i++) p = Math.max(p, -w.low[i], w.high[i]); return p; };
+  function slotEntry(bytes, name) { const wav = parseWave(bytes); return {name, bytes, rate: wav.rate, channels: wav.channels, d: wav.d, peak: wavePeak(wav)}; }
+  function showSetSlot(i) { shown = i; const f = set[i]; if (f) ctx.setSource(f.bytes, 'File ' + (i + 1) + ' (' + offsetText(i) + ') · ' + f.name); drawSet(); }
+  function drawSet() {
+    $('setGrid').replaceChildren(...set.map((f, i) => {
+      const b = el('button', {type: 'button', class: 'slot' + (i === REF_SLOT ? ' ref' : '') + (i === shown && f ? ' on' : '') + (f ? '' : ' empty'), 'aria-pressed': String(i === shown)},
+        el('b', {text: (i + 1) + ' · ' + offsetText(i) + (i === REF_SLOT ? ' · source' : '')}), el('span', {class: 'subtle', text: f ? fmt(f.d, 3) + ' s' : '—'}));
+      b.disabled = !f; b.onclick = () => showSetSlot(i); return b;
+    }));
+    const ds = set.filter(Boolean).map(f => f.d);
+    $('setinfo').textContent = genState || (ds.length ? '25 files · ' + set[0].rate + ' Hz · ' + set[0].channels + ' ch · lengths ' + fmt(Math.min(...ds), 3) + ' s (+12) to ' + fmt(Math.max(...ds), 3) + ' s (−12)' : 'No source loaded');
+    $('genCommands').textContent = original ? Array.from({length: SET_SIZE}, (_, i) => 'modify speed 2 ' + original.name + ' t' + String(i + 1).padStart(2, '0') + '.wav ' + (i - REF_SLOT)).join('\n') : 'Load a source to see the commands.';
+  }
+  function setChanged() { ctx.setBank(set.every(Boolean) ? set.slice() : []); drawSet(); ctx.markChanged(); ctx.update(); }
+  function problem() {
+    if (genJob) return 'Making the transposition set…';
+    if (!set.every(Boolean)) return genState || 'Load a source to make the transposition set.';
+    if (set.some(f => f.peak === 0)) return 'The source is silent. CDP stops with “No significant level in input sound”.';
+    return '';
+  }
+  function makeSet(bytes, name) {
+    genJob?.cancel(); genJob = null; const n = ++genRequest;
+    set.fill(null); original = {bytes, name}; genState = 'Making 25 transpositions with MODIFY SPEED 2 · 0 of 25';
+    try { ctx.setSource(bytes, name); } catch (err) { original = null; genState = ''; $('filemsg').textContent = err.message; setChanged(); return; }
+    setChanged();
+    const batch = Array.from({length: SET_SIZE}, (_, i) => ['speed', '2', '/in.wav', '-f/out.wav', String(i - REF_SLOT)]);
+    const job = CDP.batch(['modify'], batch, {'/in.wav': bytes}, k => {
+      if (n !== genRequest) return;
+      genState = 'Making 25 transpositions with MODIFY SPEED 2 · ' + k + ' of 25'; drawSet(); $('validation').textContent = problem();
+    });
+    genJob = job;
+    job.done.then(outs => {
+      if (n !== genRequest) return; genJob = null;
+      try { outs.forEach((out, i) => set[i] = slotEntry(out.bytes, 'speed ' + (i - REF_SLOT > 0 ? '+' : '') + (i - REF_SLOT))); genState = ''; }
+      catch (err) { set.fill(null); genState = 'Could not read a transposed file: ' + err.message; }
+      setChanged(); if (set[REF_SLOT]) showSetSlot(REF_SLOT);
+    }, err => {
+      if (n !== genRequest || err.cancelled) return; genJob = null; genState = 'MODIFY SPEED failed: ' + err.message; setChanged();
+    });
+  }
+  // Built-in test sound: a plucked harmonic tone at 220 Hz.
+  function toneWave() {
+    const sr = 48000, n = Math.round(.5 * sr), f = 220, data = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const t = i / sr; let v = 0; for (let h = 1; h <= 5; h++) v += Math.sin(2 * Math.PI * f * h * t) / h; data[i] = Math.round(9000 * v * Math.exp(-t / .12) * Math.min(1, i / 96)); }
+    const buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf), w = (o, s) => { for (let k = 0; k < 4; k++) dv.setUint8(o + k, s.charCodeAt(k)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+    new Int16Array(buf, 44).set(data); return new Uint8Array(buf);
+  }
+  function mountSource() {
+    $('file').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return; const r = ++request;
+      try { const bytes = new Uint8Array(await f.arrayBuffer()); if (r === request) makeSet(bytes, f.name); }
+      catch (err) { if (r === request) $('filemsg').textContent = err.message; }
+    };
+    $('testTone').onclick = () => makeSet(toneWave(), 'test-tone.wav');
+    drawSet();
+  }
+  return {mountSource, earlyProblem: problem, noSourceProblem: () => set.some(Boolean) ? problem() : '',
+    inputFiles: () => Object.fromEntries(set.map((f, i) => ['/in' + (i + 1) + '.wav', f.bytes])),
+    downloadBase: () => (set[REF_SLOT]?.name || 'set').replace(/\.wav$/i, '').replace(/[^\w.-]+/g, '-')};
+}
+
+// ---------------------------------------------------------------- MODULE: Segment boundaries · syllables (ENVSPEAK)
+// Detection is a port of envspeak.c (extract_env_from_sndfile + envtrofsget), checked against the engine.
+// Cut lists (modes 13–24) and silence points (mode 25) are edited on the waveform. A curve value applies to a
+// syllable at the syllable's end (Per-segment curve reading). The module is engine-neutral: engine faults are
+// not handled here but in a separate layer passed as opts.faults (the ENVSPEAK CDP page installs ENVSPEAK_FAULTS,
+// RTX EnvSpeak leaves it out). opts.rtx (ENVSPEAK_RTX) changes the mode note and the render job for RTX EnvSpeak.
+CDP.modules.syllables = function (ctx, opts) {
+  const FAULTS = opts.faults || null, RTX = !!opts.rtx, state = ctx.state;
+  const base = m => m > 12 && m < 25 ? m - 12 : m;
+  const isCutMode = () => ctx.mode > 12 && ctx.mode < 25, isGapMode = () => ctx.mode === 25, isEnvMode = () => ctx.mode <= 12;
+  let markers = [], silences = [], segCache = {key: '', seg: null}, dragCut = null, extracted = [];
+  const src = () => ctx.source;
+  function interleaved() {
+    const source = src(); if (!source) return null; if (source.channels === 1) return source.samples;
+    if (source.inter) return source.inter;
+    const w = parseWave(source.bytes, false, true), n = w.samples.length, ch = w.channels, out = new Float32Array(n * ch);
+    for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) out[i * ch + c] = c ? w.pcm[c][i] : w.samples[i];
+    source.inter = out; return out;
+  }
+  function detectSyllables() {
+    const source = src(), pcm = interleaved(), ch = source.channels, rate = source.rate, insams = pcm.length;
+    const win = Math.round(state.wsize * .001 * rate) * ch, gp = Math.round(state.splice * .001 * rate), minseglen = gp * 2 * ch;
+    const envcnt = Math.ceil(insams / win), env = new Float32Array(envcnt + 1);
+    for (let w = 0; w < envcnt; w++) { let m = 0; const e = Math.min(insams, (w + 1) * win); for (let i = w * win; i < e; i++) { const v = Math.abs(pcm[i]); if (v > m) m = v; } env[w] = m; }
+    const trough = q => { for (let r = Math.max(0, q - 1); r <= Math.min(envcnt - 1, q + 1); r++) if (env[q] > env[r]) return false; return true; };
+    const trofs = []; let up = envcnt > 1 && env[1] > env[0], last = 0;
+    for (let q = 0; q + 1 < envcnt; q++) {
+      const p = q + 1;
+      if (up) { if (env[p] < env[q]) up = false; }
+      else if (env[p] > env[q]) { if (trough(q)) { const at = q * win; if (at - last > minseglen) { trofs.push(at / ch); last = at; } } up = true; }
+    }
+    return trofs;
+  }
+  // Boundaries in frames: interior boundaries plus the end of file, as CDP stores them.
+  function segments() {
+    const source = src(); if (!source || isGapMode()) return null;
+    const k = JSON.stringify([source.name, source.d, ctx.mode > 12, state.wsize, state.splice, markers]);
+    if (segCache.key === k) return segCache.seg;
+    const frames = source.samples.length, gp = Math.round(state.splice * .001 * source.rate);
+    let trofs;
+    if (isEnvMode()) trofs = detectSyllables();
+    else { trofs = markers.map(t => Math.trunc(t * source.rate)); if (trofs.length && trofs[trofs.length - 1] >= frames - 1) trofs.pop(); }
+    const seg = {trofs, frames, gp, minseg: 2 * gp + 1}; segCache = {key: k, seg}; return seg;
+  }
+  function sylBounds() { const s = segments(); if (!s) return null; return [0, ...s.trofs, s.frames].map(f => f / src().rate); }
+  // Snap a curve point to the read time of the syllable under the pointer: its end, unless the fault layer
+  // moves the read to the syllable start (ENVSPEAK-002).
+  function sylSnap(t, id) {
+    const b = sylBounds(); if (!b) return t; let i = 1;
+    if (FAULTS?.readsAtStart(id)) { while (i < b.length - 1 && b[i] <= t + 1e-9) i++; return b[i - 1]; }
+    while (i < b.length - 1 && b[i] < t - 1e-9) i++; return b[i];
+  }
+  const snapshotLane = id => ctx.curves?.snapshot()?.parameters?.[id];
+  const repetVaries = () => { const p = snapshotLane('repet'); return !!(p && p.curve && p.points?.length && new Set(p.points.map(x => Math.round(x[1]))).size > 1); };
+  const curveVaries = id => { const p = snapshotLane(id); return !!(p && p.curve && p.points?.length && new Set(p.points.map(x => x[1])).size > 1); };
+  const faultEnv = {base, get mode() { return ctx.mode; }, repetVaries, curveVaries};
+  // The value each syllable (or Nwise group) receives. val(t) returns the curve value at t.
+  function sylSpans(id, val) {
+    const b = sylBounds(); if (!b) return []; const n = b.length - 1, bm = base(ctx.mode), off = [1, 5, 6, 7, 8, 9].includes(bm) ? state.offset : 0, out = [];
+    if (id === 'nwise') { let k = 0, t = 0; while (k < n) { const g = Math.max(1, Math.round(val(t))); out.push({a: b[k], e: b[Math.min(n, k + g)], v: g}); t = b[k + 1]; k += g; } return out; }
+    for (let i = off; i < n; i++) {
+      const t = FAULTS?.readTime(id, i, off, b) ?? b[i + 1];
+      let v = val(t); if (FAULTS) v = FAULTS.heard(faultEnv, id, i, off, v, val, b);
+      out.push({a: b[i], e: b[i + 1], v});
+    }
+    return out;
+  }
+  function laneOverlay(c, w, h, id, lane) {
+    const spans = sylSpans(id, t => { const v = lane.value(t); return lane.integer ? Math.round(v) : v; });
+    c.save(); c.font = '10px ui-monospace,monospace'; c.textAlign = 'center';
+    for (const s of spans) {
+      const x0 = s.a / lane.duration * w, x1 = s.e / lane.duration * w, y = lane.y(s.v);
+      c.fillStyle = lane.color + '40'; c.fillRect(x0 + 2, y - 3, Math.max(1, x1 - x0 - 4), 6);
+      c.fillStyle = lane.color; if (x1 - x0 > 18) c.fillText(fmt(s.v, 3), (x0 + x1) / 2, y > 18 ? y - 6 : y + 15);
+    }
+    c.restore();
+  }
+  const curveMax = id => { const p = snapshotLane(id); if (!p) return null; return p.curve && p.points?.length ? Math.max(...p.points.map(x => x[1])) : p.value; };
+  const curveMinPositive = id => { const p = snapshotLane(id); if (!p) return null; const vs = p.curve && p.points?.length ? p.points.map(x => x[1]) : [p.value]; const pos = vs.filter(v => v > 0); return pos.length ? Math.min(...pos) : 0; };
+  const curveStart = id => { const p = snapshotLane(id); if (!p) return null; return p.curve && p.points?.length ? p.points[0][1] : p.value; };
+  function zeroRuns() {
+    const source = src(), pcm = interleaved(), ch = source.channels, n = source.samples.length, min = Math.max(1, Math.round(.001 * source.rate)), runs = [];
+    let start = -1;
+    for (let i = 0; i <= n; i++) {
+      let z = i < n; if (z) for (let c = 0; c < ch; c++) if (pcm[i * ch + c] !== 0) { z = false; break; }
+      if (z && start < 0) start = i; else if (!z && start >= 0) { if (i - start >= min) runs.push([start, i]); start = -1; }
+    }
+    return runs;
+  }
+  function problem() {
+    const source = src(); if (!source) return '';
+    const b = base(ctx.mode), mode = ctx.mode;
+    if (isGapMode()) {
+      if (!silences.length) return 'Place at least one point inside a silent gap (click the waveform, or use Mark silent gaps).';
+      const pcm = interleaved(), ch = source.channels;
+      for (const t of silences) { const i = Math.trunc(t * source.rate) * ch; if (i >= pcm.length || pcm[i] !== 0) return 'The point at ' + seconds(t) + ' is not on a zero sample. CDP only removes gaps of exact digital silence.'; }
+      return '';
+    }
+    if (isCutMode()) {
+      if (!markers.length) return 'Place the cut times on the waveform (click to add, Shift-click to remove), or copy the detected syllables.';
+      if (markers.some(t => t < 0 || t > source.d)) return 'Cut times must lie within the source.';
+    }
+    const s = segments(); if (!s) return '';
+    const T = [...s.trofs, s.frames], n = s.trofs.length;
+    if (isEnvMode() && n === 0) return 'No syllable boundaries found. CDP stops with “Failed to find any envelope troughs”. Try a smaller window (wsize).';
+    // ENVSPEAK-003 (engine fault): a segment shorter than 2 splices + 1 frame hangs CDP, or errors if it is the last one.
+    let last = 0;
+    for (let i = 1; i <= n; i++) {
+      const size = T[i] - last;
+      if (size < s.minseg) {
+        if (i < n) return 'Syllable ' + (i + 1) + ' is shorter than two splices (' + fmt(2 * state.splice, 3) + ' ms). CDP would hang. Move the cuts apart or shorten the splice.';
+        return 'The last syllable is shorter than two splices (' + fmt(2 * state.splice, 3) + ' ms). CDP stops with “No long-enough segments found”. Shorten the splice or move the last cut.';
+      }
+      last = T[i];
+    }
+    // ENVSPEAK-007: seed and Nwise share the offset slot and its check.
+    const slot = b === 11 ? state.seed : b === 12 ? Math.round(curveStart('nwise') ?? 2) : b === 10 ? 0 : state.offset;
+    if (slot >= n - 2) {
+      const what = b === 11 ? 'Seed' : b === 12 ? 'Group size (Nwise) at the start' : 'Offset';
+      return n < 3 ? 'CDP needs at least 4 syllables. Found ' + (n + 1) + '.' : what + ' (' + slot + ') must be smaller than the number of syllables minus 3 (' + (n - 2) + '). CDP stores ' + (b === 11 || b === 12 ? 'this value in the offset slot and checks it as an offset.' : 'the offset this way.');
+    }
+    if ((b === 3 || b === 4) && n < 1 + state.offset + state.attencnt) return 'Too few syllables (' + (n + 1) + ') for this group size and offset.';
+    if (RTX && source.samples.length >= 2 ** 24) return 'RTX EnvSpeak handles sources up to ' + fmt(2 ** 24 / source.rate, 4) + ' s at this sample rate.';
+    if (b === 10 && n + 1 >= 1000) return 'Mode ' + mode + ' writes one file per syllable. CDP stops at 1000 files.';
+    if (b === 7 && Math.round(curveMax('which')) > Math.round(curveMax('div'))) return 'Which fraction (which) cannot exceed the number of divisions (div).';
+    // ENVSPEAK-005 (engine fault): a rand that rounds to under 2 samples of variation can loop forever.
+    if ([1, 5, 6, 7, 8, 9].includes(b)) {
+      const r = curveMinPositive('rand');
+      if (r > 0) { let shortest = Infinity, l = 0; for (const t of T) { shortest = Math.min(shortest, t - l); l = t; } if (Math.round(shortest * r) < 2) return 'Length variation (rand) is so small that CDP can loop forever on the shortest syllable. Use 0 or at least ' + fmt(2 / shortest, 4) + '.'; }
+    }
+    return '';
+  }
+  function readoutText() {
+    const source = src(); if (!source) return '';
+    if (isGapMode()) { const runs = zeroRuns(); return silences.length + ' point' + (silences.length === 1 ? '' : 's') + ' · ' + runs.length + ' silent gap' + (runs.length === 1 ? '' : 's') + ' of exact zero longer than 1 ms in the source.'; }
+    const s = segments(); if (!s) return '';
+    const lens = []; let l = 0; for (const t of [...s.trofs, s.frames]) { lens.push((t - l) / source.rate); l = t; }
+    return (s.trofs.length + 1) + ' syllables' + (isEnvMode() ? ' detected' : ' from the cut list') + ' · ' + fmt(Math.min(...lens), 3) + '–' + fmt(Math.max(...lens), 3) + ' s long.';
+  }
+  function drawSource(box) {
+    const source = src(), {ctx: c, w, h} = box;
+    if (isGapMode()) {
+      for (const [a, b] of zeroRuns()) { c.fillStyle = '#9fd3ff33'; c.fillRect(a / source.samples.length * w, 0, Math.max(1, (b - a) / source.samples.length * w), h); }
+      for (const t of silences) { const x = t / source.d * w; line(c, x, 0, x, h, '#7fc4ff', 2); }
+      return;
+    }
+    const s = segments(); if (!s) return;
+    const T = [0, ...s.trofs, s.frames];
+    for (let i = 0; i + 1 < T.length; i++) if (i % 2) { c.fillStyle = '#ffdc7022'; c.fillRect(T[i] / s.frames * w, 0, (T[i + 1] - T[i]) / s.frames * w, h); }
+    for (const t of s.trofs) { const x = t / s.frames * w; line(c, x, 0, x, h, isCutMode() ? '#ffb178' : '#ffdc70', 2); }
+    c.fillStyle = '#e9ece2'; c.font = '11px ui-monospace,monospace';
+    for (let i = 0; i + 1 < T.length && T.length < 80; i++) c.fillText(String(i + 1), T[i] / s.frames * w + 3, 12);
+  }
+  const MODE_TEXT = {
+    1: ['offset, repet, rand', 'Each syllable plays repet times in a row. rand varies the length of the repeats.'],
+    2: ['offset', 'Each syllable plays forwards, then backwards.'],
+    3: ['offset, attencnt, dbatten', 'In every group of attencnt+1 syllables, attencnt are lowered by dbatten.'],
+    4: ['offset, attencnt, dbatten', 'In every group of attencnt+1 syllables, all but attencnt are lowered by dbatten.'],
+    5: ['offset, repet, rand', 'Each syllable plays repet times. Each repeat loses a further 1/repet of the syllable from its end, so the last one is 1/repet long. The amount is set by repet; there is no ratio in this mode (ratio is in modes 8–9 and 20–21).'],
+    6: ['offset, repet, rand', 'Each syllable plays repet times. Each repeat loses a further 1/repet of the syllable from its start, so the last one is 1/repet long. The amount is set by repet; there is no ratio in this mode (ratio is in modes 8–9 and 20–21).'],
+    7: ['offset, div, rand, which, -z', 'Each syllable is divided into div parts, and part number which is repeated div times. With -z the repeats do not grow in size.'],
+    8: ['offset, repet, rand, ratio', 'Each syllable plays repet times. Each repeat is ratio times the length of the one before, cut from the end.'],
+    9: ['offset, repet, rand, ratio', 'Each syllable plays repet times. Each repeat is ratio times the length of the one before, cut from the start.'],
+    10: ['', 'Each syllable is written to its own file.'],
+    11: ['seed', 'The syllables are played in random order.'],
+    12: ['Nwise', 'The order of the syllables is reversed within groups of Nwise.'],
+    25: ['timesfile (points on the waveform)', 'Each marked silent gap is removed.']};
+  function syncSegControls() {
+    $('copyCuts').hidden = !isEnvMode(); $('clearCuts').hidden = !isCutMode(); $('markGaps').hidden = !isGapMode(); $('clearGaps').hidden = !isGapMode();
+    $('segHint').textContent = isEnvMode() ? 'Yellow lines: syllable boundaries CDP finds with this window and splice. Drag a line to move it (this switches to the cut-list mode).' : isCutMode() ? 'Click to add a cut, drag a cut to move it, Shift-click to remove the nearest. ' + markers.length + ' cut' + (markers.length === 1 ? '' : 's') + '.' : 'Click inside a silent gap (blue) to mark it for removal, drag a point to move it, Shift-click to remove the nearest.';
+    $('segRead').textContent = readoutText();
+    const b = base(ctx.mode), mt = MODE_TEXT[b];
+    if (mt) {
+      const first = isGapMode() ? '' : (isEnvMode() ? 'wsize' : 'cut list') + ', splice' + (mt[0] ? ', ' : '');
+      let note = '';
+      if (RTX) note = ' Each syllable is rendered by ENVSPEAK with its own fixed values, read from the curves at the end of the syllable.';
+      else if (FAULTS) note = FAULTS.note(faultEnv, b);
+      $('modeParams').textContent = 'Mode ' + ctx.mode + ' uses ' + first + mt[0] + '. ' + mt[1] + note;
+    }
+  }
+  function afterEdit() { segCache.key = ''; ctx.markChanged(); ctx.update(); ctx.redrawSource(); syncSegControls(); }
+  function mountSource(holder) {
+    holder.append(el('div', {class: 'controls segbar', html: '<span id="segHint" class="subtle"></span><button id="copyCuts" title="Switch to the cut-list version of this mode with these boundaries as cuts">Edit these boundaries as cuts</button><button id="clearCuts">Clear cuts</button><button id="markGaps">Mark silent gaps</button><button id="clearGaps">Clear points</button>'}),
+      el('div', {id: 'segRead', class: 'subtle'}));
+    $('copyCuts').onclick = () => { const s = segments(); if (!s) return; markers = s.trofs.map(f => f / src().rate); segCache.key = ''; ctx.setMode(ctx.mode + 12); };
+    $('clearCuts').onclick = () => { markers = []; afterEdit(); };
+    $('markGaps').onclick = () => { silences = zeroRuns().filter(([a, b]) => a > 0 && b < src().samples.length).map(([a, b]) => Math.floor((a + b) / 2) / src().rate); afterEdit(); };
+    $('clearGaps').onclick = () => { silences = []; afterEdit(); };
+  }
+  function mount(holder) { holder.append(el('p', {id: 'modeParams', class: 'subtle'})); }
+  function mountResult(holder) { holder.append(el('div', {id: 'extracted', hidden: true})); }
+  // Source waveform editing: click adds a cut or gap point, drag moves it, Shift-click removes the nearest.
+  // Dragging a detected boundary (modes 1–12) switches to the cut-list version of the mode first.
+  const editList = () => isGapMode() ? silences : markers;
+  const pointerTime = e => { const b = $('source').getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * src().d; };
+  const frameTime = e => Math.round(pointerTime(e) * src().rate) / src().rate;
+  function nearIndex(times, e, px = 6) {
+    const r = $('source').getBoundingClientRect(), x = e.clientX - r.left; let best = -1, bd = px;
+    times.forEach((t, i) => { const d = Math.abs(t / src().d * r.width - x); if (d <= bd) { bd = d; best = i; } }); return best;
+  }
+  function pointerDown(e) {
+    const source = src(); if (!source || e.button !== 0) return false;
+    if (isEnvMode()) {
+      const s = segments(), i = s ? nearIndex(s.trofs.map(f => f / source.rate), e) : -1;
+      if (i < 0 || e.shiftKey) return false;
+      $('copyCuts').onclick(); dragCut = {i}; $('source').setPointerCapture(e.pointerId); return true;
+    }
+    const list = editList(), t = frameTime(e), i = nearIndex(list, e);
+    if (e.shiftKey) {
+      if (list.length) { const near = i >= 0 ? i : list.indexOf(list.reduce((a, b) => Math.abs(t - a) <= Math.abs(t - b) ? a : b)); list.splice(near, 1); }
+      afterEdit(); return true;
+    }
+    if (i >= 0) { dragCut = {i}; $('source').setPointerCapture(e.pointerId); return true; }
+    if (t > 0 && t < source.d && !list.includes(t)) { list.push(t); list.sort((a, b) => a - b); dragCut = {i: list.indexOf(t)}; $('source').setPointerCapture(e.pointerId); }
+    afterEdit(); return true;
+  }
+  function pointerMove(e) {
+    if (!dragCut) return false;
+    if (!$('source').hasPointerCapture(e.pointerId)) return true;
+    const list = editList(), i = dragCut.i, step = 1 / src().rate;
+    const lo = (i > 0 ? list[i - 1] : 0) + step, hi = (i + 1 < list.length ? list[i + 1] : src().d) - step;
+    list[i] = Math.min(hi, Math.max(lo, frameTime(e)));
+    segCache.key = ''; ctx.redrawSource(); syncSegControls(); ctx.curves?.redraw(); return true;
+  }
+  function pointerLost() { if (!dragCut) return false; dragCut = null; afterEdit(); return true; }
+  function argument(tables) {
+    if (isGapMode()) { tables['/gaps.txt'] = silences.map(t => t.toFixed(6)).join('\n') + '\n'; return '/gaps.txt'; }
+    tables['/cuts.txt'] = markers.map(t => t.toFixed(6)).join('\n') + '\n'; return '/cuts.txt';
+  }
+  // Rendered syllables (modes 10 and 22): one file each.
+  function rendered(data, source) {
+    const files = (data.outs || []).length > 1 ? data.outs.map(o => ({bytes: o.bytes, d: parseWave(o.bytes).d, download: source.name.replace(/\.wav$/i, '').replace(/[^\w.-]+/g, '-') + '-syllable-' + o.name.replace(/^out_|\.wav$/g, '') + '.wav'})) : [];
+    for (const f of extracted) URL.revokeObjectURL(f.url);
+    extracted = files.map(f => ({...f, url: blobURL([f.bytes], 'audio/wav')}));
+    const box = $('extracted'); box.replaceChildren(); box.hidden = !extracted.length; if (!extracted.length) return;
+    const all = el('button', {text: 'Download all ' + extracted.length + ' files'});
+    all.onclick = () => extracted.forEach((f, i) => setTimeout(() => el('a', {href: f.url, download: f.download}).click(), i * 250));
+    box.append(el('div', {class: 'controls'}, all));
+    extracted.forEach((f, i) => {
+      const play = el('button', {text: '▶ ' + (i + 1)}), dl = el('button', {text: 'Download'});
+      play.onclick = () => { $('outAudio').src = f.url; $('outAudio').hidden = false; $('outAudio').play().catch(() => {}); };
+      dl.onclick = () => el('a', {href: f.url, download: f.download}).click();
+      box.append(el('div', {class: 'xrow'}, play, el('span', {class: 'mono', text: f.download + ' · ' + fmt(f.d, 3) + ' s'}), dl));
+    });
+  }
+  function save() { return {markers: [...markers], silences: [...silences]}; }
+  function restore(p) {
+    const ok = a => a === undefined || (Array.isArray(a) && a.every(Number.isFinite));
+    if (!ok(p.markers) || !ok(p.silences)) throw Error('Invalid cut or gap times.');
+    markers = (p.markers || []).slice(); silences = (p.silences || []).slice(); segCache.key = '';
+  }
+  return {mount, mountSource, mountResult, earlyProblem: problem, drawSource, update: () => { if (src()) syncSegControls(); ctx.curves?.redraw(); },
+    pointerDown, pointerMove, pointerLost, argument, rendered, save, restore, laneOverlay,
+    timeGrid: {value: 'syl', label: 'Syllables', snap: sylSnap, lines: sylBounds},
+    // RTX EnvSpeak: opts.rtx (defs/envspeak-rtx.js) replaces the single CDP run with one run per set of values.
+    ...(opts.rtx?.job ? {renderJob: () => opts.rtx.job({source: src(), state, mode: ctx.mode, segments, isEnvMode, base, valueAt: (id, t) => ctx.curves.valueAt(id, t)})} : {}),
+    segments, sylBounds, base, get markers() { return markers; }, get silences() { return silences; }};
+};
+
+// ---------------------------------------------------------------- MODULE: Source window (DRUNK)
+// Shades the source window locus ± ambitus at the timeline cursor. opts.loc, opts.radius: lane ids.
+CDP.modules.sourceWindow = function (ctx, opts) {
+  function drawSource(box) {
+    const source = ctx.source, curves = ctx.curves; if (!curves) return;
+    const {ctx: c, w, h} = box, locus = curves.atCursor(opts.loc), radius = curves.atCursor(opts.radius);
+    const lo = clamp(locus - radius, 0, source.d), hi = clamp(locus + radius, 0, source.d);
+    c.fillStyle = '#ffc99555'; c.fillRect(lo / source.d * w, 0, (hi - lo) / source.d * w, h);
+    line(c, locus / source.d * w, 0, locus / source.d * w, h, '#ffb178', 2);
+    $('locread').textContent = 'Locus ' + seconds(locus) + ' · source window ' + seconds(lo) + ' to ' + seconds(hi);
+  }
+  return {drawSource};
+};
+
+// ---------------------------------------------------------------- MODULE: Hover read (HOVER, HOVER2)
+// Shades the nominal forward read at the location: a quarter of one cycle of the frequency at the cursor.
+// opts.loc, opts.frq: lane ids.
+CDP.modules.hoverWindow = function (ctx, opts) {
+  function drawSource(box) {
+    const source = ctx.source, curves = ctx.curves; if (!curves) return;
+    const {ctx: c, w, h} = box, loc = curves.atCursor(opts.loc), hz = curves.atCursor(opts.frq);
+    const span = Math.max(1, Math.floor(Math.round(source.rate / hz) / 4)) / source.rate, x = loc / source.d * w;
+    c.fillStyle = '#ffc99555'; c.fillRect(x, 0, Math.min(w - x, span / source.d * w), h);
+    line(c, x, 0, x, h, '#ffb178', 2);
+    $('locread').textContent = 'Location ' + seconds(loc) + ' · nominal read ' + fmt(span * 1000, 3) + ' ms';
+  }
+  return {drawSource};
+};
+
+// ---------------------------------------------------------------- MODULE: Pulse diagram (MOTOR)
+// Nominal outer envelope and inner pulses at the timeline cursor. opts.peak: the field holding the envelope peak.
+CDP.modules.pulseDiagram = function (ctx, opts) {
+  function mount(holder) {
+    holder.append(el('figure', {style: 'margin:.5em 0', html: '<figcaption>Nominal pulse shape at cursor</figcaption><canvas id="pulseDiagram" class="canvas" style="width:100%;height:92px"></canvas><small id="pulseRead"></small>'}));
+  }
+  function update() {
+    const box = surface('pulseDiagram'), curves = ctx.curves; if (!box || !curves) return;
+    const {ctx: c, w, h} = box, read = id => curves.atCursor(id), period = 1 / read('pulse'), innerPeriod = 1 / read('freq');
+    if (!Number.isFinite(period) || !Number.isFinite(innerPeriod) || period <= 0 || innerPeriod <= 0 || period / innerPeriod > 1001) { c.clearRect(0, 0, w, h); $('pulseRead').textContent = 'Check the two pulse rates.'; return; }
+    const active = period * clamp(read('pratio'), 0, 1), peak = ctx.state[opts.peak], bite = read('bite'), duty = read('fratio');
+    const margin = 8, base = h - margin, H = h - 2 * margin;
+    const envelope = q => q < 0 || q > 1 ? 0 : Math.pow(q < peak ? q / peak : peak === 1 ? 1 : (1 - q) / (1 - peak), bite);
+    c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h); c.fillStyle = '#659384';
+    for (let t = 0; t < active; t += innerPeriod) {
+      const y = H * envelope((t + Math.min(innerPeriod, active - t) / 2) / active);
+      c.fillRect(w * t / period, base - y, w * Math.min(innerPeriod * duty, active - t) / period, y);
+    }
+    c.beginPath(); c.moveTo(0, base);
+    for (let x = 0; x <= w; x++) c.lineTo(x, base - H * envelope(active > 0 ? x / w * period / active : 2));
+    c.strokeStyle = '#284549'; c.lineWidth = 1.6; c.stroke();
+    $('pulseRead').textContent = 'Outer period ' + fmt(period, 3) + ' s · inner period ' + fmt(1000 * innerPeriod, 1) + ' ms · ' + fmt(active / innerPeriod, 2) + ' inner periods in the active span.';
+  }
+  return {mount, update};
+};
+
+// ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
+// Event-score processes (SEQUENCE2) do not use parameter fields or curves. The editor places events
+// on an output-time × MIDI-pitch plane; each event names a bank slot, a gain and an optional length limit.
+// Ported from Sequence2.html. The definition gives the text, the CDP limits and the command.
+CDP.score = function (def) {
+  const key = def.key, title = def.title, S = def.score;
+  const round = v => Number(v.toFixed(9)), secs = v => round(v) + ' s';
+  const decimal = cdpNumber;
+  const [spliceLo, spliceHi] = S.splice.range, [attenLo, attenHi] = S.attenuation.range;
+  buildShell(def, {layout: {inputMap: true,
+    source: '<div class="head"><h2>Source bank</h2><select id="sourceView" aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select><label class="button">Add WAVs<input multiple type="file" id="file" accept=".wav,.wave,audio/wav" aria-label="Add source WAVs"></label></div>' +
+      '<div class="controls"><label>Source <select id="bankSelect" aria-label="Source to inspect"></select></label>' +
+      '<label>Reference MIDI pitch (0–127) <input id="refPitch" type="number" min="0" max="127" step="any"></label>' +
+      '<button id="earlier">Move up</button><button id="later">Move down</button>' +
+      '<label class="button">Link / replace WAV<input id="relink" type="file" accept=".wav,.wave,audio/wav"></label><button id="dropSource">Remove source</button></div>' +
+      '<p class="subtle">' + S.sourceNote + '</p>' +
+      '<div class="axis"><span id="filename">Load a WAV to begin</span><span id="srcinfo"></span></div>' +
+      '<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Click to seek in the selected source waveform"></canvas><span id="playline" hidden></span></div>' +
+      '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="sourceend"></span></div><audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div>',
+    sections: ['<div class="head"><h2>Output timeline</h2><span id="extentInfo" class="subtle"></span></div>' +
+      '<div class="controls timing"><label>Span <input id="span" type="number" min="0" step="any" value="4"></label><select id="unit" aria-label="Timeline units"><option value="s">Seconds</option><option value="b">Quarter-note beats</option></select><label>♩ BPM <input id="bpm" type="number" value="60" min="0" step="any"></label><label>Grid <select id="grid"></select></label><label><input id="snap" type="checkbox"> Snap time</label></div>' +
+      '<div class="controls"><strong>Draw with</strong><span class="controls" role="group" aria-label="Drawing source" id="palette"></span></div>' +
+      '<div class="plot"><canvas class="canvas ruler" id="ruler" aria-label="Output time ruler"></canvas><canvas class="canvas" id="pitchLabels" aria-label="Target MIDI pitch"></canvas><canvas class="canvas" id="events" tabindex="0" aria-label="Time and pitch editor. Click to add an event. Drag its onset to move it in time and pitch."></canvas></div>' +
+      '<div class="controls"><span>Pitch view (MIDI)</span><label>Min <input id="pitchLow" type="number" min="0" max="127" step="any" value="48"></label><label>Max <input id="pitchHigh" type="number" min="0" max="127" step="any" value="72"></label><button id="setRange">Set</button><button id="scaleRange">Rescale pitches</button><label><input type="checkbox" id="pitchSnap"> Snap to semitone</label></div>' +
+      '<p class="subtle">' + S.help + '</p>' +
+      '<div class="controls"><label>Event <select id="eventSelect"></select></label><label>Event source <select id="eventSource"></select></label><label>Time <input id="eventTime" type="number" min="0" step="any" value="0"></label><label>Target MIDI pitch (0–127) <input id="pitch" type="number" min="0" max="127" step="any" value="60"></label><label>Gain (≥ 0) <input id="gain" type="number" min="0" step="any" value="1"></label><label>Limit to (s) <input id="limit" type="number" placeholder="Full length" title="Leave empty for the full transposed source. Enter seconds to shorten." min="0.002" step="any"></label><button id="add">Add event</button><button id="apply">Update selected</button><button id="remove">Remove</button><button id="clear">Clear all</button><button id="audition">Audition from event</button></div>' +
+      '<details class="scorePanel" id="scorePanel"><summary>Event table</summary><div class="scoreWrap"><table class="score"><thead><tr><th>Event</th><th>Source</th><th>Output time (s)</th><th>MIDI pitch</th><th>Gain</th><th>Duration limit (s)</th></tr></thead><tbody id="rows"></tbody></table></div>' +
+      '<details><summary>Paste or load score</summary><textarea id="scoreText" rows="4" aria-label="CDP score: reference pitches, followed by source number, seconds, target MIDI pitch, gain and duration"></textarea><div class="controls"><button id="pasteScore">Apply text</button><label class="button">Load TXT<input id="loadScore" type="file" accept=".txt,text/plain"></label><button id="saveScore">Save TXT</button></div></details></details>' +
+      '<div class="controls"><label>' + S.splice.label + ' <input id="splice" type="number" value="' + S.splice.init + '" min="' + spliceLo + '" max="' + spliceHi + '" step="any"></label><label>' + S.attenuation.label + ' <input id="atten" type="number" value="' + S.attenuation.init + '" min="' + attenLo + '" max="' + attenHi + '" step="any"></label></div>' +
+      '<div class="msg" id="validation" role="alert"></div><div class="msg" id="feedback" role="status"></div>'],
+    dialogs: ['<dialog id="spanDialog"><h2>Change timeline span</h2><div class="controls"><button id="keepSpan">Keep onset times</button><button id="fitSpan">Rescale onsets</button><button id="cancelSpan">Cancel</button></div></dialog>']}});
+  $('cancelSpan').onclick = () => $('spanDialog').close();
+  const audio = $('sourceAudio');
+
+  // ------------------------------------------------------------ source player
+  function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
+  document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && (e.target === $('sourceSeek') || !e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))) { e.preventDefault(); play(); } });
+  let anim = 0;
+  function cursor() { if (!source) return; const t = audio.currentTime || 0; $('playline').style.left = clamp(t / source.d * 100, 0, 100) + '%'; $('sourceSeek').value = t; $('playread').textContent = secs(t); }
+  function tick() { cursor(); if (!audio.paused) anim = requestAnimationFrame(tick); }
+  audio.onplay = () => { $('outAudio').pause(); cancelAnimationFrame(anim); tick(); };
+  audio.onpause = () => { cancelAnimationFrame(anim); cursor(); }; audio.onseeked = cursor;
+  $('sourceSeek').oninput = () => { const t = Number($('sourceSeek').value); audio.currentTime = t; $('playline').style.left = clamp(t / source.d * 100, 0, 100) + '%'; $('playread').textContent = secs(t); };
+  $('outAudio').onplay = () => audio.pause();
+
+  // ------------------------------------------------------------ state
+  let source, result, job, sourceURL, resultURL;
+  let score = [], selected = null, serial = 0, span = 4, unit = 's', bpm = 60, axis = [48, 72], atten = S.attenuation.init, splice = S.splice.init;
+  let paintId = null, pendingSpan, fresh = false, queuedAudition = null, drag = null;
+  const factor = () => unit === 'b' ? bpm / 60 : 1;
+  const note = message => $('feedback').textContent = message;
+  const positive = v => Number.isFinite(v) && v > 0;
+  const inRange = (v, a, b) => Number.isFinite(v) && v >= a && v <= b;
+  const validAxis = r => Array.isArray(r) && r.length === 2 && r.every(v => inRange(v, 0, 127)) && r[0] < r[1];
+  function durationOf(e) {
+    const src = slotById(e.src);
+    return src?.audio ? Math.min(e.dur ?? Infinity, src.audio.d * 2 ** ((src.ref - e.pitch) / 12)) : 0;
+  }
+  function nextId() { let id; do id = 'event-' + (++serial); while (score.some(e => e.id === id)); return id; }
+  function rowError({t, pitch, gain, src, dur}, slots = bank) {
+    if (!Number.isFinite(t) || t < 0) return 'Use a non-negative output time.';
+    if (!slots.some(s => s.id === src)) return 'Choose an event source from the bank.';
+    if (!inRange(pitch, 0, 127)) return 'Target pitch must lie between MIDI 0 and 127.';
+    if (dur !== null && (!Number.isFinite(dur) || dur <= .002)) return 'Event duration must exceed 0.002 seconds.';
+    if (!Number.isFinite(gain) || gain < 0) return 'Event gain must be zero or greater.';
+    return '';
+  }
+  // CDP counts samples in a signed 32-bit integer.
+  function capacityError(events) {
+    const missing = bankError(); if (missing) return missing;
+    const first = bank[0].audio;
+    for (const e of events) {
+      if (e.dur * first.rate * first.channels >= 2147483647) return 'Duration limit exceeds the CDP sample range.';
+      const end = (e.t + durationOf(e)) * first.rate * first.channels;
+      const slot = slotById(e.src), naturalSamples = slot.audio.samples.length * first.channels * 2 ** ((slot.ref - e.pitch) / 12);
+      if (naturalSamples >= 2147483583) return 'The transposed source is too long for CDP, even with a shorter event limit.';
+      if (end >= 2147483647) return 'This score exceeds the CDP sample limit for the loaded WAV.';
+    }
+    return '';
+  }
+  function problem() { return capacityError(score); }
+  function validate() {
+    const msg = capacityError(score); $('validation').textContent = bank.length ? msg : '';
+    $('render').disabled = !!job || !score.length || !!msg;
+    $('audition').disabled = $('render').disabled || !selected;
+  }
+  function changed() {
+    if (job) stopJob();
+    fresh = false; queuedAudition = null;
+    $('status').textContent = result ? 'Settings changed · player contains the previous render.' : bankError() ? bankError() : score.length ? 'Ready to render.' : 'Place an event to render.';
+  }
+  function select(id) {
+    selected = score.find(e => e.id === id) ?? null;
+    $('eventSelect').value = selected?.id ?? '';
+    if (selected) {
+      $('eventTime').value = round(selected.t * factor()); $('pitch').value = selected.pitch; $('gain').value = selected.gain;
+      $('eventSource').value = selected.src; $('limit').value = selected.dur ?? '';
+    }
+    $('apply').disabled = $('remove').disabled = !selected;
+    $('dropSource').disabled = !activeId || score.some(e => e.src === activeId);
+    for (const [k, {row}] of tableRows) row.setAttribute('aria-selected', String(k === selected?.id));
+    validate(); drawTimeline();
+  }
+  // Source palette. Event selection and source audition do not change the drawing tool.
+  function refreshPalette() {
+    if (!slotById(paintId)) paintId = bank[0]?.id ?? null;
+    $('palette').replaceChildren(...bank.map((s, i) => {
+      const b = el('button', {text: (i + 1) + ' · ' + s.name, 'aria-pressed': String(s.id === paintId)});
+      b.style.borderBottom = '3px solid ' + sourceColor(s.id);
+      b.onclick = () => { paintId = s.id; showSource(s.id); refreshPalette(); };
+      return b;
+    }));
+  }
+  function sync() {
+    refreshPalette();
+    slotOptions($('eventSource'), slotById($('eventSource').value)?.id ?? activeId ?? bank[0]?.id);
+    $('splice').value = splice;
+    $('span').value = round(span * factor()); $('unit').value = unit; $('bpm').value = bpm;
+    $('pitchLow').value = axis[0]; $('pitchHigh').value = axis[1]; $('atten').value = atten;
+    $('eventSelect').replaceChildren(...score.map((e, i) => new Option(String(i + 1), e.id)));
+    $('clear').disabled = $('saveScore').disabled = !score.length;
+    let end = 0, hidden = 0;
+    for (const e of score) { end = Math.max(end, e.t + durationOf(e)); if (e.t > span || e.pitch < axis[0] || e.pitch > axis[1]) hidden++; }
+    $('extentInfo').textContent = score.length + ' event' + (score.length === 1 ? '' : 's') + (score.length && !bankError() ? ' · End ≈ ' + secs(round(end * 1000) / 1000) : '') + (hidden ? ' · ' + hidden + ' outside view' : '');
+    refreshRows(); select(selected?.id);
+  }
+  function commit(list, id) { score = list.sort((a, b) => a.t - b.t); selected = score.find(e => e.id === id) ?? null; note(''); changed(); sync(); }
+  function write(t, pitch, gain, id = null, src = $('eventSource').value, dur = $('limit').value === '' ? null : $('limit').valueAsNumber) {
+    const event = {t, pitch, gain, src, dur, id: id ?? nextId()}, msg = rowError(event);
+    if (msg) { note(msg); return false; }
+    commit(id ? score.map(e => e.id === id ? event : e) : [...score, event], event.id); return true;
+  }
+  function removeSelected() {
+    if (!selected) return; const index = score.indexOf(selected), list = score.filter(e => e !== selected);
+    commit(list, list[Math.min(index, list.length - 1)]?.id);
+  }
+  $('add').onclick = () => write($('eventTime').valueAsNumber / factor(), $('pitch').valueAsNumber, $('gain').valueAsNumber, null, paintId);
+  $('apply').onclick = () => { if (selected) write($('eventTime').valueAsNumber / factor(), $('pitch').valueAsNumber, $('gain').valueAsNumber, selected.id); };
+  $('remove').onclick = removeSelected; $('clear').onclick = () => commit([], null);
+  $('eventSelect').onchange = () => select($('eventSelect').value);
+
+  // ------------------------------------------------------------ event table. Rows are keyed by event identity, so unisons stay apart.
+  const tableRows = new Map();
+  function makeRow(id) {
+    const row = el('tr'), cells = [], button = el('button'), picker = el('select', {'aria-label': 'Event source'});
+    row.append(el('td', {}, button), el('td', {}, picker));
+    button.onclick = () => select(id);
+    picker.onfocus = () => select(id);
+    picker.onchange = () => { const e = score.find(e => e.id === id); write(e.t, e.pitch, e.gain, id, picker.value, e.dur); };
+    for (const [k, label] of [['t', 'Output seconds'], ['pitch', 'Target MIDI pitch'], ['gain', 'Gain'], ['dur', 'Duration limit in seconds']]) {
+      const input = el('input', {type: 'number', step: 'any', 'aria-label': label, min: 0, max: k === 'pitch' ? 127 : null, placeholder: k === 'dur' ? 'Full length' : null});
+      input.onfocus = () => select(id);
+      input.onchange = () => {
+        const current = score.find(e => e.id === id); if (!current) return;
+        const edited = {...current, [k]: k === 'dur' && input.value === '' ? null : input.valueAsNumber};
+        if (!write(edited.t, edited.pitch, edited.gain, id, edited.src, edited.dur)) input.value = current[k];
+      };
+      row.append(el('td', {}, input)); cells.push(input);
+    }
+    return {row, button, cells, picker};
+  }
+  function refreshRows() {
+    if (!$('scorePanel').open) return;
+    const body = $('rows'), ids = new Set(score.map(e => e.id));
+    for (const [id, {row}] of tableRows) if (!ids.has(id)) { row.remove(); tableRows.delete(id); }
+    score.forEach((e, i) => {
+      if (!tableRows.has(e.id)) tableRows.set(e.id, makeRow(e.id));
+      const {row, button, cells, picker} = tableRows.get(e.id); button.textContent = i + 1; slotOptions(picker, e.src);
+      [e.t, e.pitch, e.gain, e.dur].forEach((v, j) => { if (cells[j].value === '' || cells[j].valueAsNumber !== v) cells[j].value = v ?? ''; });
+      if (body.children[i] !== row) body.insertBefore(row, body.children[i] ?? null);
+      row.setAttribute('aria-selected', String(e.id === selected?.id));
+    });
+  }
+  $('scorePanel').ontoggle = refreshRows;
+
+  // ------------------------------------------------------------ score text (CDP sequence file)
+  function cdpDuration(e) {
+    if (e.dur !== null) return e.dur;
+    const a = slotById(e.src)?.audio;
+    if (!a) throw Error('Link the source WAV to export its full transposed length.');
+    // Allow for sample rounding so a natural ending never triggers the cutoff splice.
+    return Math.max(.002001, (Math.ceil(durationOf(e) * a.rate) + 2) / a.rate);
+  }
+  function scoreText() {
+    const numbers = new Map(bank.map((s, i) => [s.id, i + 1]));
+    const rows = [bank.map(s => s.ref), ...score.map(e => [numbers.get(e.src), e.t, e.pitch, e.gain, cdpDuration(e)])];
+    return rows.map(row => row.map(decimal).join(' ')).join('\n') + '\n';
+  }
+  function importScore(text) {
+    const lines = text.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith(';'));
+    const nums = s => s.split(/\s+/).map(v => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(v) ? Number(v) : NaN);
+    if (bank.length < 2) throw Error('Load the source bank in CDP file order before importing a score.');
+    const refs = nums(lines[0] ?? '');
+    if (refs.length !== bank.length || !refs.every(v => inRange(v, 0, 127))) throw Error('The first score row needs one MIDI reference pitch per source, in bank order.');
+    const list = lines.slice(1).map((s, i) => {
+      const cells = nums(s), [num, t, pitch, gain, dur] = cells;
+      if (cells.length !== 5 || !Number.isInteger(num) || !bank[num - 1]) throw Error('Score row ' + (i + 2) + ' needs a valid source number, time, pitch, gain and duration.');
+      const e = {id: nextId(), src: bank[num - 1].id, t, pitch, gain, dur}, msg = rowError(e);
+      if (msg) throw Error('Score row ' + (i + 2) + ' · ' + msg); return e;
+    });
+    if (!list.length || list.some((e, i) => i && e.t < list[i - 1].t)) throw Error('Enter at least one event and order rows by output time.');
+    bank.forEach((s, i) => s.ref = refs[i]); $('refPitch').value = slotById(activeId)?.ref ?? '';
+    span = Math.max(span, list.at(-1).t);
+    for (const e of list) axis = [Math.min(axis[0], e.pitch), Math.max(axis[1], e.pitch)];
+    commit(list, list[0].id);
+  }
+  function run(fn) { try { fn(); } catch (err) { note(err.message); } }
+  function fileInput(id, fn) {
+    let ticket = 0;
+    $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      const n = ++ticket; try { const text = await f.text(); if (n === ticket) fn(text); } catch (err) { if (n === ticket) note(err.message); } };
+  }
+  $('pasteScore').onclick = () => run(() => importScore($('scoreText').value)); fileInput('loadScore', importScore);
+  $('saveScore').onclick = () => run(() => download(key + '-score.txt', scoreText(), 'text/plain'));
+
+  // ------------------------------------------------------------ timeline view settings
+  function gridOptions(value) {
+    const values = unit === 's' ? [.01, .05, .1, .25, .5, 1, 2, 5] : [.125, 1 / 6, .25, 1 / 3, .5, 2 / 3, 1, 2, 4];
+    const fractions = new Map([[1 / 6, '1/6'], [1 / 3, '1/3'], [2 / 3, '2/3']]);
+    $('grid').replaceChildren(...values.map(v => new Option(fractions.get(v) ?? v, String(v))));
+    $('grid').value = String(values.includes(value) ? value : unit === 's' ? .25 : 1);
+  }
+  $('unit').onchange = () => { unit = $('unit').value; gridOptions(); sync(); };
+  $('bpm').onchange = () => { const n = $('bpm').valueAsNumber; if (positive(n)) bpm = n; sync(); };
+  $('grid').onchange = () => drawTimeline();
+  $('span').onchange = () => {
+    const s = $('span').valueAsNumber / factor(); if (!positive(s)) { note('Enter a positive timeline span.'); sync(); return; }
+    if (score.length && s !== span) { pendingSpan = s; $('spanDialog').showModal(); } else span = s; sync();
+  };
+  $('keepSpan').onclick = () => { span = pendingSpan; $('spanDialog').close(); sync(); };
+  $('fitSpan').onclick = () => {
+    const list = score.map(e => ({...e, t: e.t / span * pendingSpan})); $('spanDialog').close();
+    if (list.some(e => rowError(e))) { note('Rescaled time is out of range.'); return; }
+    span = pendingSpan; commit(list, selected?.id);
+  };
+  function range(fit) {
+    const r = [$('pitchLow').valueAsNumber, $('pitchHigh').valueAsNumber];
+    if (!validAxis(r)) { note('Choose increasing pitch limits between MIDI 0 and 127.'); return; }
+    if (!fit) { axis = r; note(''); sync(); return; }
+    const list = score.map(e => ({...e, pitch: round(r[0] + (e.pitch - axis[0]) / (axis[1] - axis[0]) * (r[1] - r[0]))}));
+    if (list.some(e => rowError(e))) { note('This rescale would move an event outside MIDI 0–127.'); return; }
+    axis = r; commit(list, selected?.id);
+  }
+  $('setRange').onclick = () => range(false); $('scaleRange').onclick = () => range(true);
+  $('atten').onchange = () => {
+    const v = $('atten').valueAsNumber; if (!inRange(v, attenLo, attenHi)) { note(S.attenuation.error); $('atten').value = atten; return; }
+    atten = v; note(''); changed(); sync();
+  };
+  $('splice').onchange = () => {
+    const v = $('splice').valueAsNumber; if (!inRange(v, spliceLo, spliceHi)) { note(S.splice.error); $('splice').value = splice; return; }
+    splice = v; changed(); sync();
+  };
+  function sourceColor(id) {
+    const colors = ['#476d5b', '#376781', '#765e83', '#766531', '#486f74', '#734e60'];
+    let hash = 0; for (const c of id) hash = (Math.imul(31, hash) + c.charCodeAt(0)) >>> 0;
+    return colors[hash % colors.length];
+  }
+
+  // ------------------------------------------------------------ output timeline. Only horizontal extent changes with playback speed.
+  const yOf = (p, h) => 6 + (axis[1] - p) / (axis[1] - axis[0]) * (h - 12);
+  // Duration handle: the editable end of the selected event, in output seconds.
+  function durationHandle(end, w, y, h) { return end > span || end < 0 ? null : {x: end / span * w, y: y + 12 < h - 4 ? y + 12 : y - 12}; }
+  const hitsDurationHandle = (h, pos) => h && Math.abs(pos.x - h.x) <= 7 && Math.abs(pos.y - h.y) <= 5;
+  function paintDurationHandle(c, h, barY) { if (!h) return; line(c, h.x, barY, h.x, h.y, '#ad4b2e'); c.fillStyle = '#ad4b2e'; c.fillRect(h.x - 4, h.y - 4, 8, 8); }
+  function selectedHandle(w, h) {
+    if (!selected || !slotById(selected.src)?.audio || !inRange(selected.pitch, ...axis)) return null;
+    return durationHandle(selected.t + durationOf(selected), w, yOf(selected.pitch, h), h);
+  }
+  function drawTimeline() {
+    const ruler = surface('ruler'), s = surface('events'), labels = surface('pitchLabels');
+    if (!s || !ruler || !labels) return;
+    const {ctx, w, h} = s, lc = labels.ctx;
+    const g = Number($('grid').value) / factor(); if (!positive(g)) return;
+    const step = g * Math.max(1, Math.ceil(span / g / (w / 10)));
+    const every = Math.max(1, Math.ceil(55 / (w * step / span)));
+    ruler.ctx.font = lc.font = '10px ui-monospace,monospace'; lc.textAlign = 'right';
+    lc.fillStyle = ruler.ctx.fillStyle = '#40534b';
+    for (let i = 0; i <= Math.floor(span / step) && i <= w; i++) {
+      const x = i * step / span * w; line(ctx, x, 0, x, h, '#cdd5c9');
+      if (i % every === 0 && x < w - 45) ruler.ctx.fillText(String(round(i * step * factor())), x + 2, ruler.h - 4);
+    }
+    ruler.ctx.textAlign = 'right'; ruler.ctx.fillText(String(round(span * factor())), w - 2, ruler.h - 4); ruler.ctx.textAlign = 'left';
+    const target = (axis[1] - axis[0]) / Math.max(1, h / 31);
+    const tickSize = [.001, .01, .05, .1, .25, .5, 1, 2, 3, 6, 12, 24, 48].find(v => v >= target) ?? 48;
+    for (let k = Math.ceil(axis[0] / tickSize); k <= Math.floor(axis[1] / tickSize); k++) {
+      const p = round(k * tickSize), y = yOf(p, h); line(ctx, 0, y, w, y, p === 0 ? '#84968a' : '#d4dacf', p === 0 ? 1.5 : 1);
+      lc.fillText(String(p), labels.w - 5, clamp(y + 3, 9, h - 1));
+    }
+    function bar(e, on) {
+      if (e.t > span || e.pitch < axis[0] || e.pitch > axis[1]) return;
+      const x = clamp(e.t / span * w, 1, w - 1), y = yOf(e.pitch, h), ink = on ? '#ad4b2e' : sourceColor(e.src);
+      if (slotById(e.src)?.audio) { ctx.fillStyle = ink; ctx.globalAlpha = on ? .8 : .46; ctx.fillRect(x, y - 3, Math.min(w - x, durationOf(e) / span * w), 6); ctx.globalAlpha = 1; }
+      line(ctx, x, y - 6, x, y + 6, ink, on ? 3 : 2); ctx.fillStyle = ink; ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    for (const e of score) if (e !== selected) bar(e, false);
+    if (selected) { bar(selected, true); paintDurationHandle(ctx, selectedHandle(w, h), yOf(selected.pitch, h)); }
+    if (fresh && result) { const x = $('outAudio').currentTime / span * w; if (x <= w) line(ctx, x, 0, x, h, '#24393b'); }
+  }
+  function plotPosition(e) { const b = $('events').getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
+  function plotValues(pos) {
+    const {x, y, w, h} = pos, step = Number($('grid').value) / factor(), time = clamp(x / w, 0, 1) * span;
+    const p = axis[1] - clamp((y - 6) / (h - 12), 0, 1) * (axis[1] - axis[0]);
+    return [round(clamp($('snap').checked ? Math.round(time / step) * step : time, 0, span)),
+      clamp($('pitchSnap').checked ? Math.round(p) : Math.round(p * 100) / 100, ...axis)];
+  }
+  $('events').onpointerdown = e => {
+    if (e.button !== 0) return;
+    const canvas = $('events'), pos = plotPosition(e);
+    if (hitsDurationHandle(selectedHandle(pos.w, pos.h), pos)) {
+      drag = {kind: 'duration', pointer: e.pointerId, id: selected.id, start: pos, end: selected.t + durationOf(selected)};
+      canvas.setPointerCapture(e.pointerId); return;
+    }
+    const hits = score.filter(n => n.t <= span && inRange(n.pitch, ...axis) && Math.abs(pos.x - n.t / span * pos.w) <= 7 && Math.abs(pos.y - yOf(n.pitch, pos.h)) <= 7);
+    if (hits.length) { const index = hits.findIndex(n => n.id === selected?.id); select(hits[(index + 1) % hits.length].id); }
+    else { const [t, p] = plotValues(pos); if (!write(t, p, 1, null, paintId, null)) return; }
+    drag = {pointer: e.pointerId, id: selected.id, start: pos, t: selected.t, p: selected.pitch, gain: selected.gain, src: selected.src, dur: selected.dur};
+    canvas.setPointerCapture(e.pointerId);
+  };
+  $('events').onpointermove = e => {
+    if (!drag) { const pos = plotPosition(e); $('events').style.cursor = hitsDurationHandle(selectedHandle(pos.w, pos.h), pos) ? 'ew-resize' : 'crosshair'; return; }
+    if (drag.pointer !== e.pointerId) return;
+    const pos = plotPosition(e), dx = pos.x - drag.start.x, dy = pos.y - drag.start.y;
+    if (drag.kind === 'duration') {
+      const event = score.find(n => n.id === drag.id);
+      if (!event || (!drag.moved && !dx)) return;
+      drag.moved = true;
+      const natural = durationOf({...event, dur: null}), end = drag.end + dx / pos.w * span;
+      const step = Number($('grid').value) / factor();
+      const snapped = $('snap').checked && step > 0 ? Math.round(end / step) * step : end;
+      const length = Math.max(.002001, round(snapped - event.t));
+      const dur = end >= event.t + natural - 1e-10 || length >= natural ? null : length;
+      if (dur !== event.dur) write(event.t, event.pitch, event.gain, event.id, event.src, dur);
+      return;
+    }
+    if (!dx && !dy) return;
+    const [t, p] = plotValues({...pos, x: drag.t / span * pos.w + dx, y: yOf(drag.p, pos.h) + dy});
+    write(dx ? t : drag.t, dy ? p : drag.p, drag.gain, drag.id, drag.src, drag.dur);
+  };
+  $('events').onlostpointercapture = () => drag = null;
+  $('events').onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected(); } };
+  function draw() {
+    const s = surface('source');
+    if (s && source) { if ($('sourceView').value === 'spectrum') s.ctx.drawImage(spectralImage(source), 0, 0, s.w, s.h); else waveform(s, source); }
+    drawTimeline(); const r = surface('result'); if (r && result) waveform(r, result);
+  }
+
+  // ------------------------------------------------------------ ordered source bank
+  // A slot id is separate from the WAV content (SHA-256) and from the CDP file number (bank order).
+  let bank = [], activeId = null, bankSerial = 0, bankEpoch = 0, bankQueue = Promise.resolve();
+  const slotById = id => bank.find(s => s.id === id);
+  function slotId() { let id; do id = 'source-' + (++bankSerial); while (slotById(id)); return id; }
+  function slotOptions(menu, id) {
+    menu.replaceChildren(...bank.map((s, i) => new Option((i + 1) + ' · ' + s.name + (s.audio ? '' : ' (link WAV)'), s.id)));
+    menu.value = id ?? '';
+  }
+  function bankFiles() { return Object.fromEntries(bank.map((s, i) => ['/in' + (i + 1) + '.wav', s.audio.bytes])); }
+  function bankError() {
+    if (bank.length < 2) return 'Add at least two source WAVs.';
+    const missing = bank.find(s => !s.audio);
+    return missing ? 'Link the WAV for ' + missing.name + '.' : '';
+  }
+  function compatible(slots) {
+    const loaded = slots.filter(s => s.audio), first = loaded[0]?.audio;
+    if (loaded.some(s => s.audio.channels !== first.channels || s.audio.rate !== first.rate)) throw Error('All source WAVs must have the same sample rate and channel count.');
+  }
+  async function loadAsset(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer()), audioData = parseWave(bytes);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return {name: file.name, hash: Array.from(hash, c => c.toString(16).padStart(2, '0')).join(''), audio: audioData};
+  }
+  function showSource(id, chooseForEvents = false) {
+    const slot = slotById(id); activeId = slot?.id ?? null; source = slot?.audio ?? null; audio.pause();
+    if (sourceURL) URL.revokeObjectURL(sourceURL);
+    sourceURL = source ? blobURL([source.bytes], 'audio/wav') : null;
+    if (sourceURL) audio.src = sourceURL; else { audio.removeAttribute('src'); audio.load(); }
+    $('filename').textContent = slot ? slot.name + (source ? '' : ' · WAV required') : 'Add source WAVs to begin';
+    $('sourceend').textContent = source ? secs(source.d) : ''; $('srcinfo').textContent = source ? source.channels + ' ch · ' + source.rate + ' Hz' : '';
+    $('sourceAudio').hidden = $('playline').hidden = $('sourceSeek').disabled = !source;
+    $('sourceSeek').max = source?.d ?? 1; $('sourceSeek').value = 0; $('playline').style.left = '0%'; $('playread').textContent = source ? '0 s' : '';
+    slotOptions($('bankSelect'), activeId);
+    $('refPitch').disabled = $('relink').disabled = !slot; $('refPitch').value = slot?.ref ?? '';
+    const i = bank.indexOf(slot); $('earlier').disabled = i < 1; $('later').disabled = i < 0 || i === bank.length - 1;
+    $('dropSource').disabled = !slot || score.some(e => e.src === activeId);
+    $('dropSource').title = $('dropSource').disabled && slot ? 'Reassign or remove events using this source first.' : '';
+    if (chooseForEvents && slot && !selected) { $('eventSource').value = slot.id; $('pitch').value = slot.ref; }
+    draw();
+  }
+  function bankChanged(id) { changed(); sync(); showSource(id, true); }
+  function loadBank(files, replaceId = null) {
+    const revision = bankEpoch;
+    bankQueue = bankQueue.then(async () => {
+      if (!files.length || revision !== bankEpoch) return;
+      try {
+        const assets = await Promise.all(files.map(loadAsset));
+        if (revision !== bankEpoch) return;
+        const next = bank.map(s => ({...s})); let chosen;
+        for (const asset of assets) {
+          const matches = replaceId ? next.filter(s => s.id === replaceId) : next.filter(s => !s.audio && s.hash === asset.hash);
+          if (replaceId && !matches.length) throw Error('The selected slot has been removed.');
+          if (!matches.length) { const slot = {id: slotId(), ref: 60}; matches.push(slot); next.push(slot); }
+          for (const slot of matches) Object.assign(slot, asset);
+          chosen = matches[0].id;
+        }
+        compatible(next); bank = next; $('filemsg').textContent = ''; bankChanged(chosen);
+      } catch (err) { if (revision === bankEpoch) $('filemsg').textContent = err.message; }
+    });
+    return bankQueue;
+  }
+  $('file').onchange = async e => { const files = Array.from(e.target.files); e.target.value = ''; await loadBank(files); };
+  $('relink').onchange = async e => { const files = Array.from(e.target.files); e.target.value = ''; if (activeId) await loadBank(files, activeId); };
+  $('bankSelect').onchange = () => showSource($('bankSelect').value, true);
+  $('refPitch').onchange = () => {
+    const s = slotById(activeId), v = $('refPitch').valueAsNumber; if (!s) return;
+    if (!inRange(v, 0, 127)) { note('Reference pitch must be between MIDI 0 and 127.'); $('refPitch').value = s.ref; return; }
+    s.ref = v; bankChanged(s.id);
+  };
+  function moveSource(delta) {
+    const i = bank.findIndex(s => s.id === activeId), j = i + delta; if (i < 0 || j < 0 || j >= bank.length) return;
+    [bank[i], bank[j]] = [bank[j], bank[i]]; bankChanged(activeId);
+  }
+  $('earlier').onclick = () => moveSource(-1); $('later').onclick = () => moveSource(1);
+  $('dropSource').onclick = () => {
+    const i = bank.findIndex(s => s.id === activeId); if (i < 0 || score.some(e => e.src === activeId)) return;
+    bank.splice(i, 1); bankChanged(bank[Math.min(i, bank.length - 1)]?.id);
+  };
+  $('sourceView').onchange = draw;
+  $('source').onclick = e => { if (!source) return; const r = $('source').getBoundingClientRect(); audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * source.d; cursor(); };
+
+  // ------------------------------------------------------------ presets (format unchanged from Sequence2.html)
+  function preset() {
+    return {process: def.processId, version: 1, name: $('presetName').value.trim() || def.presetName,
+      sources: bank.map(({id, name, hash, ref}) => ({id, name, hash, referencePitch: ref})),
+      parameters: {attenuation: atten, spliceMs: splice, events: score.map(e => ({id: e.id, sourceId: e.src, timeSeconds: e.t, midiPitch: e.pitch, gain: e.gain, durationSeconds: e.dur}))},
+      editor: {span, unit, bpm, paintSource: paintId, activeSource: activeId, grid: Number($('grid').value), snap: $('snap').checked, pitchSnap: $('pitchSnap').checked, axis: [...axis]}};
+  }
+  function restore(p) {
+    const ed = p?.editor, a = p?.parameters;
+    if (p?.version !== 1 || p.process !== def.processId || !Array.isArray(p.sources) || !Array.isArray(a?.events) || !inRange(a.attenuation, attenLo, attenHi) || !inRange(a.spliceMs, spliceLo, spliceHi) ||
+      !validAxis(ed?.axis) || !positive(ed.bpm) || !positive(ed.span) || !['s', 'b'].includes(ed.unit)) throw Error('Choose a complete ' + def.presetName + ' preset.');
+    const existing = new Map(bank.filter(s => s.audio).map(s => [s.hash, s.audio]));
+    const slots = p.sources.map(s => {
+      if (typeof s?.id !== 'string' || !s.id || typeof s.name !== 'string' || !s.name || !inRange(s.referencePitch, 0, 127) || !/^[0-9a-f]{64}$/.test(s.hash)) throw Error('Invalid source in preset.');
+      return {id: s.id, name: s.name, hash: s.hash, ref: s.referencePitch, audio: existing.get(s.hash) ?? null};
+    });
+    if (new Set(slots.map(s => s.id)).size !== slots.length) throw Error('Duplicate source slot in preset.');
+    const list = a.events.map(e => ({id: e?.id, src: e?.sourceId, t: e?.timeSeconds, pitch: e?.midiPitch, gain: e?.gain, dur: e?.durationSeconds}));
+    const ids = new Set();
+    for (const e of list) { if (typeof e.id !== 'string' || !e.id || ids.has(e.id) || rowError(e, slots)) throw Error('Invalid event in preset.'); ids.add(e.id); }
+    compatible(slots); bankEpoch++; bank = slots; activeId = slotById(ed.activeSource)?.id ?? bank[0]?.id ?? null;
+    paintId = slotById(ed.paintSource)?.id ?? activeId;
+    ({span, unit, bpm} = ed); axis = [...ed.axis]; atten = a.attenuation; splice = a.spliceMs;
+    $('presetName').value = typeof p.name === 'string' ? p.name : def.presetName;
+    $('snap').checked = !!ed.snap; $('pitchSnap').checked = !!ed.pitchSnap; gridOptions(ed.grid); commit(list, list[0]?.id); showSource(activeId);
+  }
+  $('savePreset').onclick = () => { const p = preset(); download(p.name + '.' + key + '.json', JSON.stringify(p, null, 2), 'application/json'); };
+  fileInput('loadPreset', text => restore(JSON.parse(text)));
+
+  // ------------------------------------------------------------ command and render
+  // CDP reads the score in chunks of 199 characters. Long rows break only between values.
+  function command() {
+    const text = scoreText().trimEnd().split('\n').map(row => {
+      const lines = [''];
+      for (const word of row.split(' ')) { if (lines.at(-1).length + word.length > 195) lines.push(''); lines[lines.length - 1] += (lines.at(-1) ? ' ' : '') + word; }
+      return lines.join('\n');
+    }).join('\n') + '\n';
+    $('inputMap').textContent = bank.map((s, i) => '/in' + (i + 1) + '.wav  ' + s.name + '  ·  MIDI ' + s.ref).join('\n');
+    return {argv: [def.argv0, ...bank.map((s, i) => '/in' + (i + 1) + '.wav'), '/out.wav', '/score.txt', decimal(atten), S.splice.flag + decimal(splice)], tables: {'/score.txt': text}};
+  }
+  function audition(t) { const out = $('outAudio'); out.currentTime = t; out.play().catch(err => note(err.message)); }
+  function onRendered() { fresh = true; drawTimeline(); if (queuedAudition !== null) { const t = queuedAudition; queuedAudition = null; audition(t); } }
+  const workerURL = blobURL([workerSource()], 'text/javascript');
+  function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; validate(); }
+  $('cancel').onclick = () => { stopJob(); $('status').textContent = 'Render cancelled.'; };
+  function startRender() {
+    if ($('render').disabled || !source || problem() || job) return;
+    const {argv, tables} = command(); $('command').textContent = def.program + ' ' + argv.join(' ');
+    $('tableFiles').replaceChildren(...Object.entries(tables).map(([k, v]) => { const box = el('details'); box.append(el('summary', {text: k}), el('pre', {text: v})); return box; }));
+    $('stdout').textContent = $('stderr').textContent = ''; $('status').textContent = 'Rendering…';
+    try {
+      const worker = new Worker(workerURL, {type: 'module'}); job = worker; $('cancel').hidden = false; validate();
+      worker.onmessage = ({data}) => {
+        if (job !== worker) return;
+        stopJob(); $('stdout').textContent = data.stdout || ''; $('stderr').textContent = data.stderr || '';
+        try {
+          if (data.error) throw Error(data.error);
+          const rendered = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
+          if (resultURL) URL.revokeObjectURL(resultURL); resultURL = url; result = rendered;
+          $('outAudio').hidden = false; $('outAudio').src = url; $('download').disabled = false; $('download').dataset.filename = key + '.wav';
+          $('resultend').textContent = secs(result.d);
+          $('status').textContent = 'Rendered · ' + secs(result.d) + ' · ' + result.channels + ' ch · ' + result.rate + ' Hz'; draw(); onRendered();
+        } catch (err) { $('status').textContent = 'Render failed · ' + err.message + (result ? ' · player contains the previous render.' : ''); }
+      };
+      worker.onerror = e => { if (job !== worker) return; stopJob(); $('status').textContent = 'Worker error · ' + e.message; $('stderr').textContent = e.message; };
+      worker.postMessage({argv, tables, inputs: bankFiles(), core: CDP_ENGINE['cdp-core.wasm'],
+        side: Object.fromEntries(def.engine.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
+    } catch (err) { stopJob(); $('status').textContent = err.message; }
+  }
+  $('render').onclick = () => { queuedAudition = null; startRender(); };
+  $('audition').onclick = () => { if (!selected || $('audition').disabled) return; if (fresh) audition(selected.t); else { queuedAudition = selected.t; startRender(); } };
+  $('notices').href = blobURL([window.CDP_LEGAL || ''], 'text/plain');
+  $('download').onclick = () => { if (resultURL) el('a', {href: resultURL, download: $('download').dataset.filename}).click(); };
+  $('result').onclick = e => { if (!result) return; const b = $('result').getBoundingClientRect(); $('outAudio').currentTime = clamp((e.clientX - b.left) / b.width, 0, 1) * result.d; };
+  $('outAudio').addEventListener('timeupdate', drawTimeline);
+  $('outAudio').addEventListener('seeked', drawTimeline);
+
+  // ------------------------------------------------------------ start
+  $('presetName').value = def.presetName;
+  gridOptions(); sync(); showSource(null); new ResizeObserver(draw).observe($('events'));
+  CDP.page = {command, preset, restore, problem, get result() { return result; }};
+};
+})();

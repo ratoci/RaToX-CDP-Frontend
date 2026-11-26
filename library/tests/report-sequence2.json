@@ -1,0 +1,185 @@
+{
+ "page": "Sequence2",
+ "scenarios": [
+  {
+   "name": "two events, full length",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "7e375a0badf74cb297a05dba1090e4ddc95bd0d949ac6921bce494955305d765",
+    "new": "7e375a0badf74cb297a05dba1090e4ddc95bd0d949ac6921bce494955305d765",
+    "bytes": 178528
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "limits, gains, microtones",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "b7831cb4161d123f67c5579fd3c12e1a08d47606333583873f6ac04b39ae5c46",
+    "new": "b7831cb4161d123f67c5579fd3c12e1a08d47606333583873f6ac04b39ae5c46",
+    "bytes": 327638
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "reference pitches differ",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "aa690b28755cf4b86d84e30c63910954bb0ecb98233e811b02aeb559cb808e3c",
+    "new": "aa690b28755cf4b86d84e30c63910954bb0ecb98233e811b02aeb559cb808e3c",
+    "bytes": 292630
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "attenuation and splice",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 0.5 -s15",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 0.5 -s15",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "7d5471e8d07082387f7bfea9f67f5f985a4963e3497b8075f9d646b7ce8cd1ff",
+    "new": "7d5471e8d07082387f7bfea9f67f5f985a4963e3497b8075f9d646b7ce8cd1ff",
+    "bytes": 37408
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "unisons at one time",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "298f0a0cb2b2967c10f6f1444da8ea40eff740c415049ff1f55ffe8feb1af606",
+    "new": "298f0a0cb2b2967c10f6f1444da8ea40eff740c415049ff1f55ffe8feb1af606",
+    "bytes": 222628
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "tiny time (no exponent in score)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1f7fd89a4c6dd0f821e7cb5598c3109da4cf19c66e275bc23e462db3430b21a9",
+    "new": "1f7fd89a4c6dd0f821e7cb5598c3109da4cf19c66e275bc23e462db3430b21a9",
+    "bytes": 178528
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "bank order swapped",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "0ffac1f971f17dfc75747cb820e6efb253c874f40a8f2b9800854a19a79bde18",
+    "new": "0ffac1f971f17dfc75747cb820e6efb253c874f40a8f2b9800854a19a79bde18",
+    "bytes": 72688
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "three slots, repeated WAV",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /in3.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /in3.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "4430b31bc4b12bc462c40e48af2d679a266166d5a2c098c40f2b8d6d85460c2a",
+    "new": "4430b31bc4b12bc462c40e48af2d679a266166d5a2c098c40f2b8d6d85460c2a",
+    "bytes": 178528
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "long score",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "27b7753542494fd5064e97ba7c97cc0237a62e6cea7167fcadb8c634a7b16eaf",
+    "new": "27b7753542494fd5064e97ba7c97cc0237a62e6cea7167fcadb8c634a7b16eaf",
+    "bytes": 528228
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "empty score",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvNew": "sequence2 /in1.wav /in2.wav /out.wav /score.txt 1 -s2",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  }
+ ]
+}

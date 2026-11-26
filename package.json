@@ -1,0 +1,14 @@
+{
+  "name": "cdp-frontend",
+  "private": true,
+  "description": "Browser editors for CDP Release 8 processes, rendered with the CDP WebAssembly engine.",
+  "scripts": {
+    "build:single": "python3 library/tools/build-single.py",
+    "lint:docs": "node library/tools/doc-lint.js",
+    "test:equiv": "node library/tests/equiv.js",
+    "serve": "python3 -m http.server 8000 --directory library"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

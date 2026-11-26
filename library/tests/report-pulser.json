@@ -1,0 +1,187 @@
+{
+ "page": "Pulser",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 1 /in.wav /out.wav 4 60 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0",
+   "argvNew": "pulser 1 /in.wav /out.wav 4 60 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d7a4e0c56f0c3cfccb287c8591203f45da6e0a40af08eaa0dd18691d9bbd5891",
+    "new": "d7a4e0c56f0c3cfccb287c8591203f45da6e0a40af08eaa0dd18691d9bbd5891",
+    "bytes": 354896
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 2 /in.wav /out.wav 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0",
+   "argvNew": "pulser 2 /in.wav /out.wav 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "1a293b467eafbd5d7b923aade4a28ad0d112a08bf868cd38b118c350b126bdd7",
+    "new": "1a293b467eafbd5d7b923aade4a28ad0d112a08bf868cd38b118c350b126bdd7",
+    "bytes": 354896
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 defaults (spacedata 0)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 3 /in.wav /out.wav 0 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0 -w0",
+   "argvNew": "pulser 3 /in.wav /out.wav 0 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0 -w0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "3450bf283f5330ee666d4dee2b5d11b29331d59320f200be748fe14524c19e33",
+    "new": "3450bf283f5330ee666d4dee2b5d11b29331d59320f200be748fe14524c19e33",
+    "bytes": 354896
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 pitch curve, flags, seed 7",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 1 /in.wav /out.wav 3 /pitch.txt 0.01 0.05 0 0 0.05 0.05 0.2 0 -e1 -E1 -p0.5 -a0 -o3 -b2 -s7",
+   "argvNew": "pulser 1 /in.wav /out.wav 3 /pitch.txt 0.01 0.05 0 0 0.05 0.05 0.2 0 -e1 -E1 -p0.5 -a0 -o3 -b2 -s7",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "c80e5aae17edd3a98058ca263a23e8895f91f99de4dcc0ce28199d02bb8ca276",
+    "new": "c80e5aae17edd3a98058ca263a23e8895f91f99de4dcc0ce28199d02bb8ca276",
+    "bytes": 260176
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 monophonic roll",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 1 /in.wav /out.wav 2.5 /pitch.txt 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s3",
+   "argvNew": "pulser 1 /in.wav /out.wav 2.5 /pitch.txt 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s3",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "08122402e475c6ce568fb12f7758b1e284fae2d31ac255b3377da18f2f604614",
+    "new": "08122402e475c6ce568fb12f7758b1e284fae2d31ac255b3377da18f2f604614",
+    "bytes": 221776
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 sustain and decay, exponents",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 2 /in.wav /out.wav 4 0.02 0.02 0.02 0.08 0.1 0.4 0.1 0.3 -e2 -E0.5 -p0 -a0 -o0 -b0 -s11",
+   "argvNew": "pulser 2 /in.wav /out.wav 4 0.02 0.02 0.02 0.08 0.1 0.4 0.1 0.3 -e2 -E0.5 -p0 -a0 -o0 -b0 -s11",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d9af46d3787e5258c4b26fce8731b21f1b4f1604a023a5c7f190bfb5ee9c985d",
+    "new": "d9af46d3787e5258c4b26fce8731b21f1b4f1604a023a5c7f190bfb5ee9c985d",
+    "bytes": 365732
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 fixed speaker set, sustain curves, width",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 3 /in.wav /out.wav 135 3 0.02 0.02 /minsus.txt 0.2 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s5 -w0.6",
+   "argvNew": "pulser 3 /in.wav /out.wav 135 3 0.02 0.02 /minsus.txt 0.2 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s5 -w0.6",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "70e3af5cfe7135d96414439e98875b316aa97611048f30909ef15fa1636d918e",
+    "new": "70e3af5cfe7135d96414439e98875b316aa97611048f30909ef15fa1636d918e",
+    "bytes": 2225496
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 timed speaker sets",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "pulser 3 /in.wav /out.wav /space.txt 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s9 -w0",
+   "argvNew": "pulser 3 /in.wav /out.wav /space.txt 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s9 -w0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "438a9cb8adfc431fc172b119cda339e28dc8827cd6e98dc7a8f04c7241a1994d",
+    "new": "438a9cb8adfc431fc172b119cda339e28dc8827cd6e98dc7a8f04c7241a1994d",
+    "bytes": 2824328
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 3 timed sets not increasing (error)",
+   "oldProblem": "Speaker-set times must start at zero and increase.",
+   "newProblem": "Speaker-set times must start at zero and increase.",
+   "roundTrip": "ok",
+   "argvOld": "pulser 3 /in.wav /out.wav /space.txt 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0 -w0",
+   "argvNew": "pulser 3 /in.wav /out.wav /space.txt 4 0.02 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0 -w0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 rise out of range (error)",
+   "oldProblem": "Minimum rise (minrise, 0.002–0.2 s) requires a value between 0.002 and 0.2.",
+   "newProblem": "Minimum rise (minrise, 0.002–0.2 s) requires a value between 0.002 and 0.2.",
+   "roundTrip": "ok",
+   "argvOld": "pulser 1 /in.wav /out.wav 4 60 0.5 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0",
+   "argvNew": "pulser 1 /in.wav /out.wav 4 60 0.5 0.02 0 0 0.05 0.05 0.1 0 -e1 -E1 -p0 -a0 -o0 -b0 -s0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  },
+  {
+   "mode": "3",
+   "diffs": []
+  }
+ ]
+}

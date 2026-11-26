@@ -1,0 +1,108 @@
+{
+ "page": "Repetitions",
+ "scenarios": [
+  {
+   "name": "three onsets, level 1",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repetitions /in.wav -f/out.wav /onsets.txt 1",
+   "argvNew": "repetitions /in.wav -f/out.wav /onsets.txt 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "48b56764ffea234b3687c6cf70d559e0c2bb0aa6373622cfa41fba60c19460b4",
+    "new": "48b56764ffea234b3687c6cf70d559e0c2bb0aa6373622cfa41fba60c19460b4",
+    "bytes": 751830
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fixed level 0.6, overlapping copies",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repetitions /in.wav -f/out.wav /onsets.txt 0.6",
+   "argvNew": "repetitions /in.wav -f/out.wav /onsets.txt 0.6",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "83449b0a9d440e19c8c025728602ba8b63b297de4554886d019303f72f6feab6",
+    "new": "83449b0a9d440e19c8c025728602ba8b63b297de4554886d019303f72f6feab6",
+    "bytes": 884130
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "level envelope on the source",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repetitions /in.wav -f/out.wav /onsets.txt /level.txt",
+   "argvNew": "repetitions /in.wav -f/out.wav /onsets.txt /level.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "cd6651ff2883d4a845ed333c2998af01f47f6136e8e5375fe1b832190fcb1051",
+    "new": "cd6651ff2883d4a845ed333c2998af01f47f6136e8e5375fe1b832190fcb1051",
+    "bytes": 795930
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "exponential envelope",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repetitions /in.wav -f/out.wav /onsets.txt /level.txt",
+   "argvNew": "repetitions /in.wav -f/out.wav /onsets.txt /level.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "ae217b2ef0e47424e2028e9c8ec391ce1e21c07270d1208c53ae6e0527094fe9",
+    "new": "ae217b2ef0e47424e2028e9c8ec391ce1e21c07270d1208c53ae6e0527094fe9",
+    "bytes": 707730
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo, onsets beyond span",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "repetitions /in.wav -f/out.wav /onsets.txt 1",
+   "argvNew": "repetitions /in.wav -f/out.wav /onsets.txt 1",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a1a83d20132f694f60072d452b934c38735f58e669bb47f52828261db39932f3",
+    "new": "a1a83d20132f694f60072d452b934c38735f58e669bb47f52828261db39932f3",
+    "bytes": 3000938
+   },
+   "renderSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "presetName",
+     "field": "value",
+     "old": "Repetitions",
+     "new": "REPETITIONS"
+    }
+   ]
+  }
+ ]
+}

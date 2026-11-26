@@ -1,0 +1,195 @@
+{
+ "page": "Iterline",
+ "scenarios": [
+  {
+   "name": "mode 1 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 4 2 0 0 0 0 0",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 4 2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "801fbf5f36e4a1204cdbf0112cd5f7f491c0e0198068d5646a7802a59b6d324c",
+    "new": "801fbf5f36e4a1204cdbf0112cd5f7f491c0e0198068d5646a7802a59b6d324c",
+    "bytes": 355168
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 2 /in.wav /out.wav /pitch.txt 4 2 0 0 0 0 0",
+   "argvNew": "iterline 2 /in.wav /out.wav /pitch.txt 4 2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "801fbf5f36e4a1204cdbf0112cd5f7f491c0e0198068d5646a7802a59b6d324c",
+    "new": "801fbf5f36e4a1204cdbf0112cd5f7f491c0e0198068d5646a7802a59b6d324c",
+    "bytes": 355168
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 transposition line, variation",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 5 0.3 0.4 2 0.2 0.7 4",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 5 0.3 0.4 2 0.2 0.7 4",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "bdb25a00bd32776938d6124479c8f38008a9d629d499eec2b7d08d74b90dbaf2",
+    "new": "bdb25a00bd32776938d6124479c8f38008a9d629d499eec2b7d08d74b90dbaf2",
+    "bytes": 578060
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 nearest breakpoints",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 2 /in.wav /out.wav /pitch.txt 4 0.25 0 0 0 0 0",
+   "argvNew": "iterline 2 /in.wav /out.wav /pitch.txt 4 0.25 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "9fc4828649ffbc0f5ac8198aa3149dde34bd5b5f54c46729369a3ddff0ee71c2",
+    "new": "9fc4828649ffbc0f5ac8198aa3149dde34bd5b5f54c46729369a3ddff0ee71c2",
+    "bytes": 458416
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 monophonic roll",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "757d7c0d4deb151c56e3a88a38d4dc77a87c710f05675cf444644db15a3bfe68",
+    "new": "757d7c0d4deb151c56e3a88a38d4dc77a87c710f05675cf444644db15a3bfe68",
+    "bytes": 559842
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 monophonic roll",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 2 /in.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvNew": "iterline 2 /in.wav /out.wav /pitch.txt 4 0.2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "93d801f44d55646c711e4f4a42f0d37ee571fdeb3ed9e6e26b2cba960f068dd9",
+    "new": "93d801f44d55646c711e4f4a42f0d37ee571fdeb3ed9e6e26b2cba960f068dd9",
+    "bytes": 442320
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "delay curve",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 4 /spacing.txt 0 0 0 0 0",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 4 /spacing.txt 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "a1a0f93e1738000bf52673e3dce38547ae6b45e9504a0de66874969d5246de35",
+    "new": "a1a0f93e1738000bf52673e3dce38547ae6b45e9504a0de66874969d5246de35",
+    "bytes": 530172
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "normalise with seed",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 4 0.3 0 0 0 0 3 -n",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 4 0.3 0 0 0 0 3 -n",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "cc4ef99e6c3d646d20509cdf5a52791d914a941dfc2cfe1b27add69366e34754",
+    "new": "cc4ef99e6c3d646d20509cdf5a52791d914a941dfc2cfe1b27add69366e34754",
+    "bytes": 522748
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "normalise without seed (error)",
+   "oldProblem": "Choose a positive seed to use normalisation.",
+   "newProblem": "Choose a positive seed to use normalisation.",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 4 2 0 0 0 0 0 -n",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 4 2 0 0 0 0 0 -n",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "duration shorter than source (error)",
+   "oldProblem": "Duration must reach the end of the source.",
+   "newProblem": "Duration must reach the end of the source.",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 1 2 0 0 0 0 0",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 1 2 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "delay below one frame (error)",
+   "oldProblem": "Delay must advance by at least one sample frame.",
+   "newProblem": "Delay must advance by at least one sample frame.",
+   "roundTrip": "ok",
+   "argvOld": "iterline 1 /in.wav /out.wav /pitch.txt 4 0.000002 0 0 0 0 0",
+   "argvNew": "iterline 1 /in.wav /out.wav /pitch.txt 4 0.000002 0 0 0 0 0",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": []
+  },
+  {
+   "mode": "2",
+   "diffs": []
+  }
+ ]
+}

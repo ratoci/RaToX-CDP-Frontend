@@ -1,0 +1,245 @@
+{
+ "page": "RTXCeracu",
+ "scenarios": [
+  {
+   "name": "defaults",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "551a055105057058c3f8001ee5f59b9381fd8c9603b8baaaebf5b604362581e2",
+    "new": "551a055105057058c3f8001ee5f59b9381fd8c9603b8baaaebf5b604362581e2",
+    "bytes": 1953132
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "line, 4 channels, 2 cycles, seed 5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":2,\"channels\":4,\"layout\":\"linear\",\"seed\":5}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":2,\"channels\":4,\"layout\":\"linear\",\"seed\":5}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "513ac5f2e12ef3499efede24dceaade363249f3c9a44565b1190992b057dba13",
+    "new": "513ac5f2e12ef3499efede24dceaade363249f3c9a44565b1190992b057dba13",
+    "bytes": 6316380
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "random speakers, 6 channels, four streams",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":2,\"lo\":-7,\"hi\":7,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"LP\",\"low\":300,\"high\":4000},{\"count\":5,\"lo\":3,\"hi\":12,\"filter\":\"HP\",\"low\":500,\"high\":5000},{\"count\":7,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":6,\"layout\":\"random\",\"seed\":991}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":2,\"lo\":-7,\"hi\":7,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"LP\",\"low\":300,\"high\":4000},{\"count\":5,\"lo\":3,\"hi\":12,\"filter\":\"HP\",\"low\":500,\"high\":5000},{\"count\":7,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":6,\"layout\":\"random\",\"seed\":991}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "b3170687e90207ce2057cda0d6bed80a764b545a9642c60f67ae113c2903d24e",
+    "new": "b3170687e90207ce2057cda0d6bed80a764b545a9642c60f67ae113c2903d24e",
+    "bytes": 5927084
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "fastest interval 0 (source length), mono output",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0,\"cycles\":1,\"channels\":1,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0,\"cycles\":1,\"channels\":1,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "8e1cd03a446159a7ee121c3f3bce0db0e2389d1cdb5ca7273327b7040fe0ea07",
+    "new": "8e1cd03a446159a7ee121c3f3bce0db0e2389d1cdb5ca7273327b7040fe0ea07",
+    "bytes": 1907552
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "ring, 5 channels, short interval, 3 cycles",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":4,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":6,\"lo\":-2,\"hi\":2,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":9,\"lo\":0,\"hi\":0,\"filter\":\"HP\",\"low\":2000,\"high\":8000}],\"fast\":0.15,\"cycles\":3,\"channels\":5,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":4,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":6,\"lo\":-2,\"hi\":2,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":9,\"lo\":0,\"hi\":0,\"filter\":\"HP\",\"low\":2000,\"high\":8000}],\"fast\":0.15,\"cycles\":3,\"channels\":5,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "30ea5bbe06d187ba3d54dad75f1f434ff02a3106871f1fb40c8839a0c0cac434",
+    "new": "30ea5bbe06d187ba3d54dad75f1f434ff02a3106871f1fb40c8839a0c0cac434",
+    "bytes": 5204364
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "one stream (error)",
+   "oldProblem": "Add at least two repetition streams with different counts to render.",
+   "newProblem": "Add at least two repetition streams with different counts to render.",
+   "roundTrip": "Add at least two repetition streams with different counts to render.",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "repeated count (error)",
+   "oldProblem": "Each count must be a distinct integer from 1 to 8192.",
+   "newProblem": "Each count must be a distinct integer from 1 to 8192.",
+   "roundTrip": "Each count must be a distinct integer from 1 to 8192.",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "pitch bounds reversed (error)",
+   "oldProblem": "Order pitch bounds within ±48 semitones.",
+   "newProblem": "Order pitch bounds within ±48 semitones.",
+   "roundTrip": "Order pitch bounds within ±48 semitones.",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":5,\"hi\":2,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":5,\"hi\":2,\"filter\":\"off\",\"low\":100,\"high\":3000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "cutoff above half the sample rate (error)",
+   "oldProblem": "Active cutoffs must be below 22050 Hz for this source.",
+   "newProblem": "Active cutoffs must be below 22050 Hz for this source.",
+   "roundTrip": "ok",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":0,\"hi\":0,\"filter\":\"LP\",\"low\":100,\"high\":40000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":0,\"hi\":0,\"filter\":\"LP\",\"low\":100,\"high\":40000}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "blank interval (error)",
+   "oldProblem": "Check the clock, channels, layout and seed.",
+   "newProblem": "Check the clock, channels, layout and seed.",
+   "roundTrip": "Check the clock, channels, layout and seed.",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":null,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":null,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "too many attacks (error)",
+   "oldProblem": "This editor supports 8192 attacks per take.",
+   "newProblem": "This editor supports 8192 attacks per take.",
+   "roundTrip": "This editor supports 8192 attacks per take.",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":1024,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":1024,\"channels\":2,\"layout\":\"ring\",\"seed\":17}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "seed out of range (error)",
+   "oldProblem": "Check the clock, channels, layout and seed.",
+   "newProblem": "Check the clock, channels, layout and seed.",
+   "roundTrip": "Check the clock, channels, layout and seed.",
+   "argvOld": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":-1}",
+   "argvNew": "rtx.ceracu {\"rows\":[{\"count\":3,\"lo\":0,\"hi\":0,\"filter\":\"off\",\"low\":100,\"high\":3000},{\"count\":4,\"lo\":-0.3,\"hi\":0.3,\"filter\":\"LP\",\"low\":1200,\"high\":6000},{\"count\":5,\"lo\":-12,\"hi\":-5,\"filter\":\"HP\",\"low\":100,\"high\":900}],\"fast\":0.6,\"cycles\":1,\"channels\":2,\"layout\":\"ring\",\"seed\":-1}",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-fast",
+     "field": "max",
+     "old": "",
+     "new": "3600",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-fast",
+     "field": "label",
+     "old": "Fastest interval (s)",
+     "new": "Fastest interval (0–3600 s, 0 = source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-cycles",
+     "field": "max",
+     "old": "",
+     "new": "1024",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-cycles",
+     "field": "label",
+     "old": "Cycles",
+     "new": "Cycles (1–1024)",
+     "intended": true
+    },
+    {
+     "control": "f-channels",
+     "field": "label",
+     "old": "Output channels",
+     "new": "Output channels (1–16)",
+     "intended": true
+    },
+    {
+     "control": "f-layout",
+     "field": "label",
+     "old": "Speakers RingLineRandom",
+     "new": "Speakers (ring, line or random) RingLineRandom",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "max",
+     "old": "",
+     "new": "4294967295",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed",
+     "new": "Random seed (0–4294967295)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}
