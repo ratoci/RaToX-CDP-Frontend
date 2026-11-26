@@ -2035,6 +2035,75 @@ CDP.modules.pulseDiagram = function (ctx, opts) {
   return {mount, update};
 };
 
+// ---------------------------------------------------------------- MODULE: Filter response plot (FILTER pages)
+// Shared frequency plot: logarithmic frequency axis from 20 Hz to nyquist, dB scale, the average source spectrum
+// (4096-point Hann FFT over up to 48 frames, cached on the source) and a response curve.
+const freqPlot = {
+  F_LO: 20, TOP: 30, BOTTOM: -70,
+  x: (f, w, nyq) => Math.log(f / 20) / Math.log(nyq / 20) * w,
+  f: (x, w, nyq) => 20 * (nyq / 20) ** clamp(x / w, 0, 1),
+  y: (db, h) => (30 - db) / 100 * h,
+  db: (y, h) => 30 - y / h * 100,
+  spectrum(s) {
+    if (!s) return null; if (s.avgSpectrum) return s.avgSpectrum;
+    const N = 4096, re = new Float64Array(N), im = new Float64Array(N), acc = new Float64Array(N / 2), x = s.samples;
+    const frames = Math.max(1, Math.min(48, Math.floor(x.length / N)));
+    for (let k = 0; k < frames; k++) {
+      const start = Math.floor(k * Math.max(0, x.length - N) / Math.max(1, frames - 1));
+      for (let i = 0, j = 0; i < N; i++) {
+        re[j] = (x[start + i] || 0) * (.5 - .5 * Math.cos(2 * Math.PI * i / (N - 1))); im[j] = 0;
+        let bit = N >> 1; while (bit && (j & bit)) { j ^= bit; bit >>= 1; } j ^= bit;
+      }
+      for (let len = 2; len <= N; len *= 2) {
+        const th = -2 * Math.PI / len, sr = Math.cos(th), si = Math.sin(th);
+        for (let st = 0; st < N; st += len) { let wr = 1, wi = 0; for (let j = st; j < st + len / 2; j++) { const k2 = j + len / 2, tr = wr * re[k2] - wi * im[k2], ti = wr * im[k2] + wi * re[k2]; re[k2] = re[j] - tr; im[k2] = im[j] - ti; re[j] += tr; im[j] += ti; const t = wr * sr - wi * si; wi = wi * sr + wr * si; wr = t; } }
+      }
+      for (let i = 0; i < N / 2; i++) acc[i] += Math.hypot(re[i], im[i]) * 4 / N / frames;
+    }
+    s.avgSpectrum = acc; return acc;
+  },
+  backdrop(c, w, h, source, nyq) {
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
+    for (let f = 100; f < nyq; f *= 10) for (const k of [1, 2, 5]) { if (f * k >= nyq) continue; const x = freqPlot.x(f * k, w, nyq); line(c, x, 0, x, h, k === 1 ? '#3c5a5c' : '#26403f'); if (k === 1 || k === 5 && f < 10000) { c.fillStyle = '#7f9b95'; c.fillText(f * k >= 1000 ? f * k / 1000 + ' k' : String(f * k), x + 2, h - 3); } }
+    for (let db = 20; db > -70; db -= 10) { const y = freqPlot.y(db, h); line(c, 0, y, w, y, db === 0 ? '#6f8d86' : '#26403f'); c.fillStyle = '#7f9b95'; c.fillText(db + ' dB', 2, y - 2); }
+    const spec = freqPlot.spectrum(source);
+    if (spec) {
+      c.beginPath(); c.strokeStyle = '#5d7f62'; c.lineWidth = 1;
+      for (let x = 0; x <= w; x++) { const k = Math.min(spec.length - 1, Math.round(freqPlot.f(x, w, nyq) / (2 * nyq) * 4096)), y = freqPlot.y(20 * Math.log10(spec[k] + 1e-9), h); x ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+    }
+  },
+  curve(c, w, h, nyq, fn, ink = '#ffb178') {
+    // Eight samples per pixel column; the column spans their minimum and maximum, so narrow notches and peaks show.
+    const yAt = f => { const v = fn(f); return clamp(freqPlot.y(20 * Math.log10((Number.isFinite(v) ? v : 1e9) + 1e-12), h), -2, h + 2); };
+    c.beginPath(); c.strokeStyle = ink; c.lineWidth = 1.6;
+    for (let x = 0; x <= w; x++) {
+      let lo = Infinity, hi = -Infinity; for (let k = 0; k < 8; k++) { const y = yAt(freqPlot.f(x + k / 8, w, nyq)); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+      if (x) c.lineTo(x, lo); else c.moveTo(x, lo); if (hi - lo > 1) { c.lineTo(x, hi); c.moveTo(x, lo); }
+    }
+    c.stroke();
+  }
+};
+// A read-only response plot for a single filter. opts: {response(f, ctx) → magnitude, markers(ctx) → [{f, label}],
+// info(ctx) → caption, label}. The process definition supplies the engine's filter equations.
+CDP.modules.responsePlot = function (ctx, opts) {
+  function draw() {
+    const box = surface('respPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2;
+    freqPlot.backdrop(c, w, h, ctx.source, nyq);
+    const issue = CDP.page?.problem?.();
+    if (!issue) freqPlot.curve(c, w, h, nyq, f => opts.response(f, ctx));
+    for (const m of (issue ? [] : opts.markers?.(ctx) || [])) {
+      if (!(m.f > 0)) continue; const x = freqPlot.x(clamp(m.f, 20, nyq), w, nyq); line(c, x, 0, x, h, '#d8ffff', 1);
+      c.fillStyle = '#d8ffff'; c.fillText(m.label, Math.min(x + 3, w - 60), 12);
+    }
+    $('respInfo').textContent = issue ? '' : opts.info?.(ctx) || '';
+  }
+  function mount(holder) {
+    holder.append(el('div', {class: 'filterbank', html: '<h3>' + (opts.label || 'Filter response') + '</h3><canvas id="respPlot" class="canvas bankplot" aria-label="Filter response"></canvas><div class="subtle" id="respInfo"></div>'}));
+    new ResizeObserver(draw).observe($('respPlot'));
+  }
+  return {mount, render: draw, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(), responseAt: f => opts.response(f, ctx)};
+};
 // ---------------------------------------------------------------- MODULE: Filter-bank table + Filter response plot (FILTER USERBANK)
 // Rows of filter pitch and level, written as the CDP filter-bank datafile: one "pitch level" pair per line,
 // pitch in Hz or MIDI (by mode), level as gain (0.001–10000) or dB ("-6dB"); comment lines start with ';'.
@@ -2050,7 +2119,7 @@ CDP.modules.filterBank = function (ctx, opts) {
   const noteName = m => { const r = Math.round(m), c = Math.round((m - r) * 100); return NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : ''); };
   const clean = v => Number(v.toFixed(6));
   let rows = (opts.init || [[220, 1], [440, .5], [660, .3]]).map(([p, a]) => ({p, a, db: false}));
-  let selected = 0, lastMode = null, drag = null, spectrum = null, spectrumOf = null;
+  let selected = 0, lastMode = null, drag = null;
   const bands = () => rows.filter(r => r.comment === undefined);
   const gainOf = r => r.db ? 10 ** (r.a / 20) : r.a;
   const hzOf = r => midi() ? toHz(r.p) : r.p;
@@ -2104,47 +2173,15 @@ CDP.modules.filterBank = function (ctx, opts) {
     const q = ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20;
     return {q, gain: ctx.state[opts.gain] ?? 1, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0};
   }
-  // Average source spectrum (4096-point Hann FFT over up to 48 frames), for orientation only.
-  function sourceSpectrum() {
-    const s = ctx.source; if (!s) return null; if (spectrumOf === s) return spectrum;
-    const N = 4096, re = new Float64Array(N), im = new Float64Array(N), acc = new Float64Array(N / 2), x = s.samples;
-    const frames = Math.max(1, Math.min(48, Math.floor(x.length / N)));
-    for (let k = 0; k < frames; k++) {
-      const start = Math.floor(k * Math.max(0, x.length - N) / Math.max(1, frames - 1));
-      for (let i = 0, j = 0; i < N; i++) {
-        re[j] = (x[start + i] || 0) * (.5 - .5 * Math.cos(2 * Math.PI * i / (N - 1))); im[j] = 0;
-        let bit = N >> 1; while (bit && (j & bit)) { j ^= bit; bit >>= 1; } j ^= bit;
-      }
-      for (let len = 2; len <= N; len *= 2) {
-        const th = -2 * Math.PI / len, sr = Math.cos(th), si = Math.sin(th);
-        for (let st = 0; st < N; st += len) { let wr = 1, wi = 0; for (let j = st; j < st + len / 2; j++) { const k2 = j + len / 2, tr = wr * re[k2] - wi * im[k2], ti = wr * im[k2] + wi * re[k2]; re[k2] = re[j] - tr; im[k2] = im[j] - ti; re[j] += tr; im[j] += ti; const t = wr * sr - wi * si; wi = wi * sr + wr * si; wr = t; } }
-      }
-      for (let i = 0; i < N / 2; i++) acc[i] += Math.hypot(re[i], im[i]) * 4 / N / frames;
-    }
-    spectrumOf = s; spectrum = acc; return acc;
-  }
-  // ---- plot geometry: x = log frequency, y = dB
-  const F_LO = 20, DB_TOP = 30, DB_BOTTOM = -70;
-  const xOf = (f, w) => Math.log(f / F_LO) / Math.log(nyquist() / F_LO) * w;
-  const fOf = (x, w) => F_LO * (nyquist() / F_LO) ** clamp(x / w, 0, 1);
-  const yOf = (db, h) => (DB_TOP - db) / (DB_TOP - DB_BOTTOM) * h;
-  const dbOf = (y, h) => DB_TOP - y / h * (DB_TOP - DB_BOTTOM);
+  // ---- plot geometry and backdrop: shared with the Filter response plot (freqPlot)
+  const nyq = () => nyquist(), xOf = (f, w) => freqPlot.x(f, w, nyq()), fOf = (x, w) => freqPlot.f(x, w, nyq()), yOf = freqPlot.y, dbOf = freqPlot.db;
+  const F_LO = freqPlot.F_LO;
   function draw() {
     const box = surface('bankPlot'); if (!box) return; const {ctx: c, w, h} = box;
-    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
-    for (let f = 100; f < nyquist(); f *= 10) for (const k of [1, 2, 5]) { const x = xOf(f * k / 1, w); if (f * k >= nyquist()) continue; line(c, x, 0, x, h, k === 1 ? '#3c5a5c' : '#26403f'); if (k === 1 || k === 5 && f < 10000) { c.fillStyle = '#7f9b95'; c.fillText(f * k >= 1000 ? f * k / 1000 + ' k' : String(f * k), x + 2, h - 3); } }
-    for (let db = DB_TOP - 10; db > DB_BOTTOM; db -= 10) { const y = yOf(db, h); line(c, 0, y, w, y, db === 0 ? '#6f8d86' : '#26403f'); c.fillStyle = '#7f9b95'; c.fillText(db + ' dB', 2, y - 2); }
-    const spec = sourceSpectrum();
-    if (spec) {
-      c.beginPath(); c.strokeStyle = '#5d7f62'; c.lineWidth = 1;
-      for (let x = 0; x <= w; x++) { const k = Math.min(spec.length - 1, Math.round(fOf(x, w) / ctx.rate * 4096)), y = yOf(20 * Math.log10(spec[k] + 1e-9), h); x ? c.lineTo(x, y) : c.moveTo(x, y); }
-      c.stroke();
-    }
-    const s = settings(), [lo, hi] = pitchRange();
+    freqPlot.backdrop(c, w, h, ctx.source, nyq());
+    const s = settings();
     if (!problem()) {
-      c.beginPath(); c.strokeStyle = '#ffb178'; c.lineWidth = 1.6;
-      for (let x = 0; x <= w; x++) { const y = yOf(20 * Math.log10(response(fOf(x, w), s.q, s.gain, s.dbl) + 1e-12), h); x ? c.lineTo(x, clamp(y, -2, h + 2)) : c.moveTo(x, clamp(y, -2, h + 2)); }
-      c.stroke();
+      freqPlot.curve(c, w, h, nyq(), f => response(f, s.q, s.gain, s.dbl));
     }
     for (const [i, r] of rows.entries()) {
       if (r.comment !== undefined || !Number.isFinite(r.p)) continue;
@@ -2152,7 +2189,7 @@ CDP.modules.filterBank = function (ctx, opts) {
       line(c, x, h, x, y, bad ? '#e07a6a' : on ? '#d8ffff' : '#9cc5d6', on ? 2.5 : 1.5);
       c.fillStyle = bad ? '#e07a6a' : on ? '#d8ffff' : '#9cc5d6'; c.beginPath(); c.arc(x, y, on ? 5 : 3.5, 0, 7); c.fill();
     }
-    $('bankPlotInfo').textContent = 'Orange: response of the bank at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + ', gain ' + fmt(s.gain, 5) + (s.dbl ? ', double filtering' : '') + '), from the CDP filter equations. Green: average source spectrum. Blue: bands at their levels; 0 dB = gain 1.' + (lo > hi ? '' : '');
+    $('bankPlotInfo').textContent = 'Orange: response of the bank at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + ', gain ' + fmt(s.gain, 5) + (s.dbl ? ', double filtering' : '') + '), from the CDP filter equations. Green: average source spectrum. Blue: bands at their levels; 0 dB = gain 1.';
   }
   function renderTable() {
     const body = $('bankRows'); body.replaceChildren();

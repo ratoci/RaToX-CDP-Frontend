@@ -7,7 +7,7 @@
 //   4. render in the page, run the same command directly in cdp-wasm 0.7.0 under Node, and compare
 //      the fmt and data chunks byte for byte,
 //   5. optional `response`: render white noise and compare the measured magnitude response with the
-//      page's computed response (module.response) at the listed frequencies.
+//      page's computed response (responseAt of the filterBank or responsePlot module) at the listed frequencies.
 const {chromium} = require('playwright');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -92,7 +92,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           if (sc.response) {
             const rate = 44100, input = floats(wavBytes), output = floats(pageOut).subarray(0, input.length);
             const inM = magnitudes(input, rate, sc.response), outM = magnitudes(output, rate, sc.response);
-            const predicted = await pg.evaluate(fs => fs.map(f => CDP.page.module('filterBank').responseAt(f)), sc.response);
+            const predicted = await pg.evaluate(fs => { const m = CDP.page.module('filterBank') || CDP.page.module('responsePlot'); return fs.map(f => m.responseAt(f)); }, sc.response);
             row.response = sc.response.map((f, i) => ({f, measuredDb: +(20 * Math.log10(outM[i] / inM[i])).toFixed(2), predictedDb: +(20 * Math.log10(predicted[i])).toFixed(2)}));
             const worst = Math.max(...row.response.map(x => Math.abs(x.measuredDb - x.predictedDb)));
             row.responseMaxErrorDb = +worst.toFixed(2);
