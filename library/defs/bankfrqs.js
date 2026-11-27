@@ -18,7 +18,7 @@ CDP.process({
     {id: 'interval', native: 'param', type: 'number', desc: 'Interval between filters', unit: 'semitones', range: [.25, 96], rangeText: '0.25–96 semitones', init: 5, modes: [6]}
   ],
   modules: [
-    {use: 'bankPreview', label: 'Frequencies CDP will write',
+    {use: 'bankPreview', label: 'Frequencies CDP will write', handles: [{id: 'lof', name: 'lofrq'}, {id: 'hif', name: 'hifrq'}],
       bands: ctx => window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)),
       caption: ctx => (ctx.state.lof > ctx.state.hif ? 'lofrq is above hifrq: CDP swaps them. ' : '') + (window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)).hz.some(h => h <= 0) ? 'The list holds frequencies at or below 0 Hz (BANK-003); USERBANK will reject them. ' : '')},
     {use: 'textResult', label: 'Text file written by CDP', name: 'bankfrqs.txt', userbank: true,

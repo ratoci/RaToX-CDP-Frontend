@@ -3,7 +3,6 @@
 //      filter bank 4-6 infile outfile Q gain lofrq hifrq param [-ttail] [-sscat] [-d]
 // The bands come from the mode (defs/bank-frqs.js); engine-fault layer: defs/bank-faults.js.
 // Ranges from the CDP8 source (tklib1.c, filtcon.h, fltpcon.c) and checked with cdp-wasm 0.7.0.
-const BANK_MODE_PARAM = {4: 'offset', 5: 'count', 6: 'interval'};
 CDP.process({
   key: 'bank', program: 'filter', argv0: 'bank', title: 'BANK', processId: 'cdp.filter.bank',
   paths: {cdp: 'Time domain › FILTER › BANK', soundshaper: 'not yet verified', command: 'filter bank'},
@@ -13,7 +12,8 @@ CDP.process({
     {label: 'Harmonic series with offset'}, {label: 'Equal steps, number of filters'}, {label: 'Equal steps, interval in semitones'}],
   timeline: {sourceClock: true},
   params: [
-    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'higher = narrower bands', init: 20, view: [1, 200]},
+    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'higher = narrower bands', init: 20, view: [1, 200],
+      holdUntil: (s, c) => Math.ceil(2 * c.d + 2 * s.tail + 300)},   // BANK-008: the last Q is repeated far past the end
     {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'no effect: CDP normalises the output (BANK-001)', init: 1, common: 'gain'},
     {id: 'lof', native: 'lofrq', type: 'number', desc: 'Low frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 100},
     {id: 'hif', native: 'hifrq', type: 'number', desc: 'High frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist, not reached', init: 4000},
@@ -24,7 +24,8 @@ CDP.process({
     {id: 'scat', native: 'scat', flag: '-s', type: 'number', desc: 'Random scatter of the frequencies', range: [0, 1], rangeText: '0–1', note: 'different on every render (BANK-004)', init: 0, omitWhen: s => s.scat === 0},
     {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'}
   ],
-  modules: [{use: 'bankPreview', q: 'q', double: 'double', relative: true,
+  modules: [{use: 'bankPreview', q: 'q', double: 'double', relative: true, qAtEnd: 'BANK-007',
+    handles: [{id: 'lof', name: 'lofrq'}, {id: 'hif', name: 'hifrq'}],
     bands: ctx => window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)),
     caption: ctx => (ctx.state.lof > ctx.state.hif ? 'lofrq is above hifrq: CDP swaps them. ' : '') + (ctx.state.scat > 0 ? 'Scatter ' + CDP.util.fmt(ctx.state.scat, 4) + ' moves every band except the first and last by a random amount on each render; the plot shows them unscattered (BANK-004). ' : '') + 'CDP rescales the output, so only the shape of the curve is known (BANK-001).'}],
   argv: ['q', 'gain', 'lof', 'hif', 'offset', 'count', 'interval', 'tail', 'scat', 'double'],
@@ -35,7 +36,9 @@ CDP.process({
     {id: 'BANK-003', text: 'Mode 4 negative offset. An offset below −2 × lofrq puts bands below 0 Hz. The resonator for a negative frequency is unstable and CDP writes clipped noise; the page blocks the render (engine-fault layer, defs/bank-faults.js).'},
     {id: 'BANK-004', text: 'Scatter (-s). CDP seeds its random generator from the clock in seconds, with no seed option, so two renders with scatter differ and none can be repeated. The first and last bands are never scattered. The plot and list show the bands before scatter.'},
     {id: 'BANK-005', text: 'Tail. -t0 does not mean “no tail”: CDP then keeps writing until the output falls below −96 dB, checking one buffer at a time. With BANK the result is long and hard to predict: 4 s of tail at Q 20 and about 10 s at Q 2000 for a 2 s mono source at 44.1 kHz. A value above 0 adds exactly that many seconds. -t is in the usage text but not in the HTML manual.'},
-    {id: 'BANK-006', text: 'Frequency limits. The usage text gives 0 to sample rate / 3 and the HTML manual 10 Hz to sample rate / 3; the engine accepts 0.1 Hz to the nyquist frequency, and the editor uses the engine limits. hifrq itself is never a band (the series stops below it), and in mode 5 the top band is one step below hifrq. An inverted range is swapped. At most 2000 bands.'}
+    {id: 'BANK-006', text: 'Frequency limits. The usage text gives 0 to sample rate / 3 and the HTML manual 10 Hz to sample rate / 3; the engine accepts 0.1 Hz to the nyquist frequency, and the editor uses the engine limits. hifrq itself is never a band (the series stops below it), and in mode 5 the top band is one step below hifrq. An inverted range is swapped. At most 2000 bands.'},
+    {id: 'BANK-007', text: 'Time-varying Q is ignored. BANK reads the Q breakpoint file during the measuring pass (BANK-001) and does not rewind it before the real pass, so the whole output uses the Q reached at the end of the source. In cdp-wasm 0.7.0 a Q curve from 200 to 5 writes the same samples as a fixed Q of 5. Cause in the CDP8 source: filter_process (filters0.c) resets the sample counters between the passes but not dz->brkptr. USERBANK and VARIABLE do not measure first and follow a Q curve correctly. The editor keeps the Q curve, draws the Q CDP will use, and says so under the plot.'},
+    {id: 'BANK-008', text: 'Q breakpoint file runs out. With a Q breakpoint file, BANK can stop with “INTERNAL ERROR: Ran out of Q values: do_qvary_filters()” while writing the tail. CDP extends the Q table to 21 s past the end of the source, and the measuring pass and the real pass both read from that one table (BANK-007), so long sources or long tails use it up. In cdp-wasm 0.7.0 it failed for 12 s with -t0, 2 s with -t9, 16 s with -t1 and 20 s with -t5; the limit is not regular because the tail is written a buffer at a time. The editor solves it the CDP way: the Q file it writes repeats the last Q value at a time far past the end (2 × (duration + tail) + 300 s). CDP holds the last value anyway, so the output is unchanged: identical samples in every case that worked before.'}
   ],
-  readout: (s, c) => { const m = c.module('bankPreview'), n = m.hz.length; return n ? n + ' band' + (n === 1 ? '' : 's') + ' · ' + CDP.util.fmt(m.hz[0], 3) + ' to ' + CDP.util.fmt(m.hz[n - 1], 3) + ' Hz · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5) : ''; }
+  readout: (s, c) => { const m = c.module('bankPreview'), n = m.hz.length; return n ? n + ' band' + (n === 1 ? '' : 's') + ' · ' + CDP.util.fmt(m.hz[0], 3) + ' to ' + CDP.util.fmt(m.hz[n - 1], 3) + ' Hz · Q ' + CDP.util.fmt(m.q, 5) + (m.q !== c.curves.atCursor('q') ? ' for the whole output (BANK-007)' : ' at cursor') : ''; }
 });

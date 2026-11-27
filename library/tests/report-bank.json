@@ -1,6 +1,6 @@
 {
  "page": "Bank",
- "date": "2026-11-27T10:44:12.108Z",
+ "date": "2026-11-27T13:56:38.170Z",
  "failures": 0,
  "scenarios": [
   {
@@ -40,7 +40,7 @@
     "-d"
    ],
    "tables": {
-    "/q.txt": "0 5\n1.5 200\n2 200\n"
+    "/q.txt": "0 5\n1.5 200\n2 200\n306 200\n"
    },
    "status": "Rendered · 3 s · 1 ch · 44100 Hz",
    "identical": true,
@@ -335,6 +335,109 @@
    ],
    "levelShiftDb": 11.51,
    "responseMaxErrorDb": 0.03
+  },
+  {
+   "name": "BANK-007 Q curve 200 → 5: output and plot use Q 5",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/q.txt",
+    "1",
+    "300",
+    "2000",
+    "-t0"
+   ],
+   "tables": {
+    "/q.txt": "0 200\n0.5 5\n12 5\n324 5\n"
+   },
+   "status": "Rendered · 12.5217 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.521700680272108,
+   "response": [
+    {
+     "f": 150,
+     "measuredDb": 2.01,
+     "predictedDb": 2.02
+    },
+    {
+     "f": 300,
+     "measuredDb": 3.84,
+     "predictedDb": 3.86
+    },
+    {
+     "f": 450,
+     "measuredDb": 1.42,
+     "predictedDb": 1.42
+    },
+    {
+     "f": 600,
+     "measuredDb": 3.73,
+     "predictedDb": 3.73
+    },
+    {
+     "f": 750,
+     "measuredDb": 0.7,
+     "predictedDb": 0.7
+    },
+    {
+     "f": 900,
+     "measuredDb": 3.49,
+     "predictedDb": 3.5
+    },
+    {
+     "f": 1200,
+     "measuredDb": 3.22,
+     "predictedDb": 3.23
+    },
+    {
+     "f": 1500,
+     "measuredDb": 2.99,
+     "predictedDb": 2.99
+    },
+    {
+     "f": 1800,
+     "measuredDb": 2.61,
+     "predictedDb": 2.61
+    },
+    {
+     "f": 3000,
+     "measuredDb": -12.18,
+     "predictedDb": -12.18
+    },
+    {
+     "f": 6000,
+     "measuredDb": -25.85,
+     "predictedDb": -25.85
+    }
+   ],
+   "levelShiftDb": -0.07,
+   "responseMaxErrorDb": 0.02
+  },
+  {
+   "name": "BANK-008 Q curve with a 9 s tail renders (the plain table runs out)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/q.txt",
+    "1",
+    "100",
+    "4000",
+    "-t9"
+   ],
+   "tables": {
+    "/q.txt": "0 200\n0.5 5\n2 5\n322 5\n"
+   },
+   "status": "Rendered · 11 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 11
   }
  ]
 }
