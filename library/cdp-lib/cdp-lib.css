@@ -14,4 +14,5 @@ main:has(.pitch-workspace){max-width:1440px}
 
 /* Plain text datafile. */
 .data-text textarea{display:block;width:min(100%,60em);resize:vertical;border:1px solid #9ea99d;border-radius:4px;background:#fffef7;color:inherit;padding:6px 8px;font:13px/1.45 ui-monospace,monospace}
+.chord-editor{max-width:660px;margin-bottom:12px}.chord-editor .chord-pitch-only{height:184px}.chord-editor h4{margin:8px 0 4px}.chord-editor input[type=text]{max-width:100%}
 .textresult{white-space:pre-wrap;overflow:auto;max-height:24em;background:#e8ebe4;padding:8px;font-size:12px}

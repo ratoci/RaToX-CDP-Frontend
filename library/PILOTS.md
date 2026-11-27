@@ -134,3 +134,7 @@ Library additions: `input: 'none'` gives a generator its own output timeline. A 
 Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT prepares a native render script. Its tests verify the script export everywhere and run it when desktop SYNFILT is available.
 
 The render tests cover all synthesis modes, named arguments, breakpoint files, numbered WAV selection and text results. Unseeded processes use signal or timing checks in place of byte equality. The old preset check covers all 24 modes of the thirteen migrated pages. The review follow-up also checks the CLICKS-002 preflight in both modes, the Clicknew float label and repeated pointer drags in Drunk.
+
+## CHORD and RTX Chord
+
+CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.

@@ -130,15 +130,23 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         } catch (e) { fail('result: ' + e.message); }
       } else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
-        const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
-        for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
-        const outName = argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
-        // Declared WAV outputs are automatically promoted to float by cdp-wasm.
-        const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
-        const r = await cdp.run(scenarios.program, argv, {inputs, ...output});
-        if (!r.outputs[outPath]) fail('node run failed: ' + (r.stderr + r.stdout).slice(-200));
-        else {
-          const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
+        const reference = [];
+        for (const run of sc.referenceRuns || [{argv, tables}]) {
+          const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
+          for (const [k, v] of Object.entries(run.tables)) inputs[k] = new TextEncoder().encode(v);
+          const outName = run.argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
+          // Declared WAV outputs are automatically promoted to float by cdp-wasm.
+          const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
+          const r = await cdp.run(scenarios.program, run.argv, {inputs, ...output});
+          if (!r.outputs[outPath]) { fail('node run failed: ' + (r.stderr + r.stdout).slice(-200)); break; }
+          reference.push(chunks(r.outputs[outPath]));
+        }
+        if (reference.length && !row.fail) {
+          const a = chunks(pageOut), b = reference[0];
+          if (sc.referenceRuns) {
+            if (reference.some(part => !part.fmt.equals(b.fmt))) fail('reference runs have different WAV formats');
+            b.data = Buffer.concat(reference.map(part => part.data));
+          }
           if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || a.data.length !== b.data.length) fail('format or length differs from direct cdp-wasm run'); const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); }
           else {
             row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);

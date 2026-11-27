@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound or generates one, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 62 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), eight FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping and Phasing), all 18 entries in the CDP SYNTH chapter, and four RTX pages. SYNFILT exports a render script for the desktop executable. See `library/PILOTS.md` for test coverage and engine differences.
+There are 63 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), eight FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping and Phasing), all 18 entries in the CDP SYNTH chapter, and five RTX pages. SYNFILT exports a render script for the desktop executable. See `library/PILOTS.md` for test coverage and engine differences.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
