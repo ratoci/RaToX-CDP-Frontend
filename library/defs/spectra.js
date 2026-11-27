@@ -12,6 +12,8 @@
       number('sr', 'Sample rate', [16000, 96000], 44100, 'Hz', {native: 'srate', note: 'CDP rounds to Hz'}), toggle('ratio', '-p', 'Relative pitch spread')
     ],
     argv: ['@duration', 'frq', 'spread', 'maxfoc', 'minfoc', 'timevar', 'sr', 'ratio'],
+    // CDP reads breakpoints once per analysis frame, with a 1024 / 8 sample hop.
+    rollLookupRate: ({state}) => Math.round(state.sr) / 128,
     notes: [{id: 'SPECTRA-001', text: 'Centre frequency, spread, both focus bounds and timing variation accept breakpoint tables in the bundled engine.'}]
   });
 })();
