@@ -175,7 +175,7 @@ async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)
   for (const [path,bytes] of Object.entries(inputs||{})) engine.FS.writeFile(path, bytes);
   for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
   const code=engine.callMain(argv.slice());
-  if (code) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
+  if ((code ?? 0) !== (data.successCode ?? 0)) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
   const names=engine.FS.readdir('/').filter(n=>pattern.test(n)).sort();
   if(!names.length)throw Error('CDP wrote no output file.');
   return names.map(name=>({name,bytes:engine.FS.readFile('/'+name)}));
@@ -193,7 +193,7 @@ self.onmessage = async ({data}) => {
     else if (data.batch) {
       outs=[];
       for (const argv of data.batch) { outs.push((await run(argv))[0]); self.postMessage({progress:outs.length}); }
-    } else outs=await run(data.argv);
+    } else outs=await run(data.argv, data.inputs, data.tables, data.outPattern ? new RegExp(data.outPattern) : undefined);
     self.postMessage({out:outs[0].bytes,outs,...extra,...streams()},outs.map(o=>o.bytes.buffer));
   } catch (error) { self.postMessage({error:error.message,...streams()}); }
 };`;
@@ -258,7 +258,7 @@ function buildShell(def, needs) {
   if (needs.curves) main.append(timelineSection(def, '', {title: def.timeline?.sectionTitle, oneLane: def.timeline?.oneLane}));
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
-      '<div class="head"><h2>Render &amp; audition</h2><div class="controls"><button id="render" class="primary" disabled>Render ' + def.title + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
+      '<div class="head"><h2>' + (def.textResult ? 'Text result' : 'Render &amp; audition') + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
       '<div id="status" class="subtle" role="status">' + (needs.generator ? 'Ready to render.' : 'Load a source to render.') + '</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio><div id="resultModules"></div>'}),
     el('details', {class: 'help', id: 'renderLog', html:
       '<summary>Render log · command &amp; output</summary><p>' + (def.logNote || 'Virtual filenames used by the browser engine. The command uses native CDP syntax.') + '</p><pre id="command">Render to see the command.</pre>' + (layout?.inputMap ? '<pre id="inputMap" aria-label="Source filenames at render"></pre>' : '') + '<div id="tableFiles"></div><b>stdout</b><pre id="stdout"></pre><b>stderr</b><pre id="stderr"></pre>'}),
@@ -338,6 +338,7 @@ CDP.process = function (def) {
     get duration() { return curves?.duration; }, get d() { return source?.d ?? reference?.seconds ?? 1; },
     get rate() { return source?.rate ?? reference?.rate ?? 48000; },
     get curves() { return curves; }, get slot() { return slot; }, generator: needs.generator,
+    command: () => command(),
     setMode: m => { mode = m; curves?.regroup(); markChanged(); syncFields(); },
     setSource: (bytes, name) => setSource(bytes, name), clearSource: text => clearSource(text),
     setBank: list => { bank = list; },
@@ -346,7 +347,7 @@ CDP.process = function (def) {
   };
   function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1) : value; }
   function active(p) { return (!p.modes || p.modes.includes(mode)) && (!p.activeWhen || p.activeWhen(state, ctx)); }
-  const modules = (def.modules || []).map(m => ({...CDP.modules[m.use](ctx, m), id: m.use}));
+  const modules = (def.modules || []).map(m => ({...CDP.modules[m.use](ctx, m), id: m.key || m.use}));
 
   // ------------------------------------------------------------ MODULE: source player
   function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
@@ -476,9 +477,11 @@ CDP.process = function (def) {
     $('readout').textContent = source && !issue && def.readout ? def.readout(state, ctx) || '' : '';
   }
   function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; }
+  const textModule = () => modules.find(m => m.id === 'textResult');
+  const hasTextResult = () => def.textResult && textModule().hasData();
   function markChanged() {
     stopJob(); const own = modules.map(m => m.idleStatus?.()).find(Boolean);   // a module may name what is still missing
-    $('status').textContent = result ? 'Settings changed · player and download contain the previous render.' : own || (haveSource() ? 'Ready to render.' : 'Load a source to render.');
+    $('status').textContent = result ? 'Settings changed · player and download contain the previous render.' : hasTextResult() ? 'Settings changed · preview and download contain the previous result.' : own || (haveSource() ? 'Ready to render.' : 'Load a source to render.');
   }
 
   // Show one file of a multi-file result (a module chooses it): a WAV in the player, or a text file for download.
@@ -602,9 +605,10 @@ CDP.process = function (def) {
   };
 
   // ------------------------------------------------------------ MODULE: Render record (command, worker, result player)
-  // argv tokens: a parameter id, '@duration' (output timeline), '@module:<id>' (a process module's argument).
+  // argv tokens: parameter id, @duration, @module:<id>, or @out to place the output at that position.
   // A field or curve prints its value, prefixed by its flag; a switch prints its flag when on.
   function argumentFor(token, tables) {
+    if (token === '@out') return outputPath();
     if (token === '@duration') return curves.duration;
     if (token.startsWith('@module:')) { const [id, part] = token.slice(8).split(':'); return modules.find(m => m.id === id).argument(tables, part); }   // '@module:<id>[:<part>]'
     const f = fieldDefs.find(x => x.id === token && active(x));
@@ -617,26 +621,32 @@ CDP.process = function (def) {
       return (flagOf(f) || '') + String(f.value ? f.value(state, ctx) : state[f.id]);   // value(state): what CDP receives, if not the field itself
     }
     const c = curveDefs.find(x => x.id === token && active(x));
-    if (c) return (flagOf(c) || '') + curves.argument(c.id, tables);
+    if (c) {
+      const arg = curves.argument(c.id, tables);
+      return arg === null ? null : (flagOf(c) || '') + arg;
+    }
     return null;
   }
+  const outputPath = () => def.outputPath ? def.outputPath(mode, state) : (def.output || '') + '/out.wav';
   function command() {
     const own = modules.find(m => m.command); if (own) return own.command();   // an RTX page with no CDP command (RTX Ceracu)
     const tables = {};
-    const args = argvOrder(mode).flatMap(t => { const a = argumentFor(t, tables); return Array.isArray(a) ? a : [a]; }).filter(a => a !== null && a !== undefined && a !== '');
-    const out = def.outputPath ? def.outputPath(mode, state) : (def.output || '') + '/out.wav';   // outputPath: SHRINK 5–6 writes a relative name
+    const order = argvOrder(mode);
+    const args = order.flatMap(t => { const a = argumentFor(t, tables); return Array.isArray(a) ? a : [a]; }).filter(a => a !== null && a !== undefined && a !== '');
+    const out = order.includes('@out') ? [] : [outputPath()];
     // argv0, program and engine may depend on the settings (ITERATE runs MCHITER when it scatters across channels).
     const argv0 = typeof def.argv0 === 'function' ? def.argv0(state, mode) : def.argv0;
-    return {argv: [argv0, ...(def.modes ? [String(mode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), out, ...args.map(String)], tables};
+    const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(mode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), ...out, ...args.map(String)], tables};
+    return def.transformCommand?.(cmd, ctx) || cmd;
   }
   const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP)], 'text/javascript');
   // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
   // {message, commandText, tables}; message names a custom job from def.workerCode.
   const renderJob = () => modules.find(m => m.renderJob)?.renderJob() || null;
-  $('cancel').onclick = () => { stopJob(); update(); $('status').textContent = 'Render cancelled.' + (result ? ' Previous render retained.' : ''); };
+  $('cancel').onclick = () => { stopJob(); update(); $('status').textContent = 'Render cancelled.' + (result || hasTextResult() ? ' Previous render retained.' : ''); };
   $('render').onclick = () => {
     if (!haveSource() || job || problem()) return;
-    const fail = msg => { $('status').textContent = 'Render failed · ' + msg + (result ? ' · Previous render retained.' : ''); };
+    const fail = msg => { $('status').textContent = 'Render failed · ' + msg + (result || hasTextResult() ? ' · Previous render retained.' : ''); };
     try {
       const custom = renderJob(), {argv, tables} = custom || command();
       $('command').textContent = custom ? custom.commandText : (typeof program === 'function' ? program(state, mode) : program) + ' ' + argv.join(' ');
@@ -649,7 +659,13 @@ CDP.process = function (def) {
         if (data.progress !== undefined) { $('status').textContent = 'Rendering ' + data.progress + (data.total ? ' / ' + data.total : '') + '…'; return; }
         stopJob(); update(); $('stdout').textContent = data.stdout || ''; $('stderr').textContent = data.stderr || '';
         try {
-          if (data.error) throw Error(data.error + (def.errorHint?.(state, ctx) || '')); const next = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
+          if (data.error) throw Error(data.error + (def.errorHint?.(state, ctx, data.error) || ''));
+          if (def.textResult) {
+            const status = textModule().rendered(data);
+            $('status').textContent = status;
+            return;
+          }
+          const next = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
           if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').src = url; $('outAudio').hidden = false;
           const base = modules.find(m => m.downloadBase)?.downloadBase() ?? (needs.generator ? null : source.name.replace(/\.wav$/i, ''));
           $('download').disabled = false; $('download').dataset.filename = (base == null ? '' : base + '-') + (def.downloadSuffix || key) + '.wav';
@@ -659,7 +675,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, inputs: inputFiles()}), core: CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, inputs: inputFiles(), outPattern: def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -668,6 +684,7 @@ CDP.process = function (def) {
   if ($('notices')) $('notices').href = blobURL([window.CDP_LEGAL || ''], 'text/plain');
 
   // ------------------------------------------------------------ start
+  if (def.textResult) { $('result').hidden = $('download').hidden = $('resultend').parentElement.hidden = true; }
   $('presetName').value = title;
   $('intro').textContent = typeof def.intro === 'function' ? def.intro(mode) : def.intro || '';
   for (const f of [...fieldDefs].sort((a, b) => rank(a) - rank(b))) fieldControl(f);
@@ -1558,7 +1575,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   function problem() {
     const values = id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p).map(n => n.v) : [p.value]; };
-    const extra = def.curveCheck?.({values, highest: id => values(id).reduce((a, b) => Math.max(a, b)), lowest: id => values(id).reduce((a, b) => Math.min(a, b)), duration});
+    const extra = def.curveCheck?.({values, highest: id => values(id).reduce((a, b) => Math.max(a, b)), lowest: id => values(id).reduce((a, b) => Math.min(a, b)), duration, ctx});
     if (extra) return extra;
     for (const [id, p] of Object.entries(params)) {
       if (!laneActive(id)) continue;
@@ -1570,14 +1587,16 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   function argument(id, tables) {
     const p = params[id];
+    if (p.def.omitWhen?.(p)) return null;
     if (!p.def.alwaysFile && (!p.curve || !p.points.length)) return cdpNumber(p.value);
     let rows;
     if (!p.curve || !p.points.length) rows = [{t: 0, v: p.value}, {t: duration, v: p.value}];
-    else if (rollOn(id)) { rows = rollRows(p); if (rows.length === 1) return cdpNumber(rows[0].v); }
+    else if (rollOn(id)) { rows = rollRows(p); if (rows.length === 1 && !p.def.alwaysFile) return cdpNumber(rows[0].v); }
     else if (stepKind(p)) { rows = p.points.slice(); if (rows.length === 1) rows.push({t: duration, v: rows[0].v}); }
     else rows = enginePoints(p);
     const domain = def.curveDomain?.(id, ctx);   // SORTER: CDP interpolates esiz (Hz) and opch as periods, so lines are densified there
     if (domain && !stepKind(p)) rows = densify(rows, domain);
+    if (p.def.extendToDuration && rows.at(-1).t < duration) rows = [...rows, {t: duration, v: rows.at(-1).v}];
     if (p.def.flatAsValue && rows.every(n => n.v === rows[0].v)) return cdpNumber(rows[0].v);   // a flat curve as a number (ITERATE fade)
     const path = '/' + id + '.txt';
     tables[path] = rows.map(n => {
@@ -1835,7 +1854,8 @@ CDP.modules.sourceCuts = function (ctx, opts) {
 };
 
 // ---------------------------------------------------------------- MODULE: File or auxiliary table (plain text)
-// opts: {file, label, init, rows}. The authored text is both the preset value and the CDP file.
+// opts: {file, label, init, rows, key, modes, activeWhen, flag, inline(text)}.
+// The optional key names both the module argument and the preset value.
 function textFileControls(loadId, saveId) {
   return '<label class="button">Load TXT<input id="' + loadId + '" type="file" accept=".txt,text/plain"></label>' +
     '<button id="' + saveId + '">Save TXT</button>';
@@ -1862,29 +1882,88 @@ function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
 }
 
 CDP.modules.textFile = function (ctx, opts) {
-  const {file, label, init = '', rows = 6} = opts;
-  let input, message, invalidateLoad;
+  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen} = opts;
+  const stateKey = key || 'dataText';
+  const suffix = key ? '-' + key : '';
+  const active = () => (!modes || modes.includes(ctx.mode)) && (!activeWhen || activeWhen(ctx.state, ctx));
+  let panel, input, message, invalidateLoad;
   const fileName = file.split('/').at(-1);
   const text = () => input.value;
   function changed() { message.textContent = ''; ctx.markChanged(); ctx.update(); }
   function mount(holder) {
-    input = el('textarea', {id: 'dataText', rows, spellcheck: 'false'});
+    const loadId = 'loadDataText' + suffix, saveId = 'saveDataText' + suffix;
+    input = el('textarea', {id: 'dataText' + suffix, rows, spellcheck: 'false'});
     input.value = init;
     input.oninput = () => { invalidateLoad(); changed(); };
     message = el('div', {class: 'msg', role: 'status'});
-    holder.append(el('div', {class: 'data-text'},
+    panel = el('div', {class: 'data-text'},
       el('label', {for: input.id, text: label}), input,
-      el('div', {class: 'controls', html: textFileControls('loadDataText', 'saveDataText')}), message));
-    invalidateLoad = wireTextFile('loadDataText', 'saveDataText',
+      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message);
+    holder.append(panel);
+    invalidateLoad = wireTextFile(loadId, saveId,
       value => { input.value = value; changed(); }, text, fileName,
       error => { message.textContent = error; });
   }
-  function argument(tables) { tables[file] = text(); return file; }
-  return {mount, text, argument, save: () => ({dataText: text()}),
+  function argument(tables) {
+    if (!active()) return null;
+    const raw = text(), literal = inline?.(raw);
+    if (literal != null) return flag + literal;
+    tables[file] = raw;
+    return flag + file;
+  }
+  return {mount, update: () => { panel.hidden = !active(); }, text, argument, save: () => ({[stateKey]: text()}),
     restore(preset) {
-      if (typeof preset.dataText !== 'string') throw Error('Invalid text-file preset.');
-      invalidateLoad(); input.value = preset.dataText; message.textContent = '';
+      if (typeof preset[stateKey] !== 'string') throw Error('Invalid text-file preset.');
+      invalidateLoad(); input.value = preset[stateKey]; message.textContent = '';
     }};
+};
+
+// ---------------------------------------------------------------- MODULE: Text result
+// opts: {label, name, summary(text), userbank}. The worker returns a text file as its first output.
+CDP.modules.textResult = function (_ctx, opts) {
+  let text = '', preview, save;
+  function mountResult(holder) {
+    preview = el('pre', {id: 'textOut', class: 'textresult'});
+    save = el('button', {id: 'textSave', text: 'Save ' + (opts.name || 'text file'), disabled: true,
+      onclick: () => download(opts.name || 'cdp-output.txt', text, 'text/plain')});
+    const buttons = el('div', {class: 'controls'}, save);
+    if (opts.userbank) {
+      buttons.append(el('button', {id: 'textUserbank', disabled: true, text: 'Save as USERBANK datafile (level 1 per band)',
+        onclick: () => download((opts.name || 'bank').replace(/\.txt$/, '') + '-userbank.txt',
+          text.split(/\r?\n/).filter(line => line.trim()).map(line => line.trim() + ' 1').join('\n') + '\n', 'text/plain')}));
+    }
+    holder.append(el('h3', {text: opts.label || 'Text file written by CDP'}), preview, buttons);
+  }
+  function rendered(data) {
+    text = new TextDecoder().decode(data.out);
+    preview.textContent = text || '(empty file)';
+    save.disabled = false;
+    if ($('textUserbank')) $('textUserbank').disabled = false;
+    return opts.summary ? opts.summary(text) : 'Rendered · ' + text.split(/\r?\n/).filter(line => line.trim()).length + ' lines';
+  }
+  return {mountResult, rendered, text: () => text, hasData: () => !save.disabled};
+};
+
+// ---------------------------------------------------------------- MODULE: Result file set (numbered audio)
+// opts: {label}. List all WAVs in numeric filename order, audition and download the selected result.
+CDP.modules.numberedWavs = function (ctx, opts) {
+  let results = [], menu, panel;
+  function mountResult(holder) {
+    menu = el('select', {id: 'resultFile', onchange: choose});
+    panel = el('div', {class: 'controls', hidden: true}, el('label', {}, (opts.label || 'Result file') + ' ', menu));
+    holder.append(panel);
+  }
+  function choose() {
+    const file = results[Number(menu.value)];
+    ctx.showResult(file.bytes, {filename: file.name});
+  }
+  function rendered({outs}) {
+    results = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+    menu.replaceChildren(...results.map((file, index) => new Option(file.name, index)));
+    panel.hidden = results.length < 2; choose();
+    return 'Rendered · ' + results.length + ' WAV ' + (results.length === 1 ? 'file' : 'files');
+  }
+  return {mountResult, rendered, files: () => results};
 };
 
 // ---------------------------------------------------------------- MODULE: Source sequence (ordered bank slots)

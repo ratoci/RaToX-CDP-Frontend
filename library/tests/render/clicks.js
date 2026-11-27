@@ -42,6 +42,10 @@ module.exports = {
         clickfile: {value: defaultScore}, '-s': {value: 1}, '-e': {value: 2}, '-z': {value: 1}, '-t': {value: true}
       }}]}, argv: ['clicks', '2', '/out.wav', '/clickfile.txt', '-s1', '-e2', '-z1', '-t'],
       tables: {'/clickfile.txt': defaultScore}, onsets: Array.from({length: 8}, (_, i) => i * 22050)},
+    {name: 'nonzero start memory trap names CLICKS-002', parameters: {startTime: 2, endTime: 3},
+      preset: {dataText: '1 1=120 4:4 1\n2 1=120 3:4 1\n3 1=120 2:4 1\n'}, renderError: 'CDP fault CLICKS-002'},
+    {name: 'line timings failure names CLICKS-002', parameters: {startTime: .5, endTime: 1, zero: 2, lineTimes: true},
+      renderError: 'CDP fault CLICKS-002'},
     {name: 'comments alone do not reach the unsafe native parser', preset: {dataText: ' ; comment\n'},
       problem: 'Enter at least one numbered score line.'},
     {name: 'music start line must exist', parameters: {zero: 3},

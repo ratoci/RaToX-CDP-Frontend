@@ -191,14 +191,15 @@ function captureArgv(reset) {
     for (const X of [A, B]) if (await X.pg.$('#mode')) { await X.pg.selectOption('#mode', m); await X.pg.waitForTimeout(100); }
     let ca = await controls(A.pg); const cb = await controls(B.pg);
     // scenarios.controlIds: an older page whose controls have other ids ({old id: new id}); controlValues maps select values.
-    if (scenarios.controlIds) ca = Object.fromEntries(Object.entries(scenarios.controlIds).filter(([o]) => ca[o]).map(([o, n]) => {
+    const ids = scenarios.controlIdsByMode?.[m] || scenarios.controlIds;
+    if (ids) ca = Object.fromEntries(Object.entries(ids).filter(([o]) => ca[o]).map(([o, n]) => {
       const x = {...ca[o]}, map = scenarios.controlValues?.[o]; if (map && x.value in map) x.value = map[x.value]; return [n, x]; }));
     const keys = [...new Set([...Object.keys(ca), ...Object.keys(cb)])];
     const diffs = [];
     for (const k of keys) {
       const x = ca[k], y = cb[k];
       if (!x || !y) { diffs.push({control: k, old: x || 'absent', new: y || 'absent'}); continue; }
-      for (const f of ['min', 'max', 'value']) if (x[f] !== y[f] && !(Number(x[f]) === Number(y[f]))) diffs.push({control: k, field: f, old: x[f], new: y[f], ...(f !== 'value' && x[f] === '' ? {intended: true, note: 'limit now shown'} : {})});
+      for (const f of ['min', 'max', 'value']) if (x[f] !== y[f] && !(Number(x[f]) === Number(y[f]))) diffs.push({control: k, field: f, old: x[f], new: y[f], ...(f !== 'value' && (x[f] === '' || x[f] === undefined) ? {intended: true, note: 'limit now shown'} : {})});
       if (x.label !== y.label) diffs.push({control: k, field: 'label', old: x.label, new: y.label, intended: true});
     }
     report.controls.push({mode: m, diffs});

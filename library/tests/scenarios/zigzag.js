@@ -1,5 +1,8 @@
 // The single-file ZIGZAG keeps its settings in a global `state` and has command() and validation().
 module.exports = {
+  controlIds: {start: 'f-start', end: 'f-end', min: 'f-min', max: 'f-max',
+    duration: 'f-duration', splice: 'f-splice', seed: 'f-seed'},
+  controlIdsByMode: {2: {splice: 'f-splice'}},
   wavs: ['mono-a.wav'],
   old: {
     apply: `state.mode = String(sc.mode); if (sc.route) state.route = sc.route.slice(); Object.assign(state.random, sc.random || {});

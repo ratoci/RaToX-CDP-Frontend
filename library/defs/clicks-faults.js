@@ -1,5 +1,13 @@
 // SYNTH CLICKS · preflight for unsafe score inputs in dev/synth/ap_synthesis.c.
 window.CLICKS_FAULTS = {
+  errorHint(state, mode, error) {
+    const offset = mode === 1 ? state.startTime > 0 : state.startLine > 1;
+    const memoryTrap = /out of bounds|memory access|unreachable/i.test(error);
+    const lineTimesError = state.lineTimes && /Anomaly in data about timing of data lines/i.test(error);
+    if (lineTimesError) return '\nCDP fault CLICKS-002: turn off Print score line times or move the start earlier.';
+    if (offset && memoryTrap) return '\nCDP fault CLICKS-002: render from the beginning of the score.';
+    return '';
+  },
   check(text, zero) {
     const lines = text.split('\n');
     const rows = lines.filter(line => line.trim() && !line.trimStart().startsWith(';'));

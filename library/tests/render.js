@@ -79,10 +79,40 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       if (sc.argv && JSON.stringify(sc.argv) !== JSON.stringify(argv)) fail('argv ' + JSON.stringify(argv));
       for (const [k, v] of Object.entries(sc.tables || {})) if (tables[k] !== v) fail('table ' + k + ' ' + JSON.stringify(tables[k]));
       await pg.click('#render');
-      await pg.waitForFunction(() => /^Rendered|^Render failed/.test(document.getElementById('status').textContent), null, {timeout: 120000});
+      await pg.waitForFunction(() => /^(Rendered|Render failed|Prepared)/.test(document.getElementById('status').textContent), null, {timeout: 120000});
       const status = await pg.textContent('#status'); row.status = status;
-      if (!status.startsWith('Rendered')) fail(status);
-      else {
+      if (sc.renderError) {
+        if (!status.startsWith('Render failed') || !status.includes(sc.renderError)) fail(status);
+      } else if (scenarios.native) {
+        if (!status.startsWith('Prepared')) fail(status);
+        else {
+          try { await scenarios.afterRender(pg, sc); } catch (e) { fail('native render: ' + e.message); }
+        }
+      } else if (!status.startsWith('Rendered')) fail(status);
+      else if (scenarios.textResult || scenarios.numberedWavs) {
+        try {
+          const inputs = Object.fromEntries(Object.entries(tables).map(([k, v]) => [k, new TextEncoder().encode(v)]));
+          if (scenarios.textResult) {
+            const r = await cdp.run(scenarios.program, argv, {inputs, outputs: ['/out.txt']});
+            const text = await pg.evaluate(() => CDP.page.module('textResult').text());
+            if (!r.outputs['/out.txt'] || text !== new TextDecoder().decode(r.outputs['/out.txt'])) fail('text differs from the direct engine');
+            if (sc.text && text !== sc.text) fail('unexpected text output');
+            row.text = text;
+          } else {
+            const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: '/note', ext: 'wav'}]});
+            if (files.length !== Object.keys(r.outputs).length || files.length !== sc.fileCount) fail('unexpected output file count');
+            for (const [name, bytes] of files) {
+              const direct = r.outputs['/' + name];
+              if (!direct) { fail('missing direct output ' + name); continue; }
+              const a = chunks(bytes), b = chunks(direct);
+              if (!a.fmt.equals(b.fmt) || !a.data.equals(b.data)) fail(name + ' differs from the direct engine');
+            }
+            row.files = files.map(([name]) => name);
+          }
+          await scenarios.afterRender?.(pg, sc);
+        } catch (e) { fail('result: ' + e.message); }
+      } else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
         const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
         for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
