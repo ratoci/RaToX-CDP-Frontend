@@ -1,6 +1,6 @@
 {
  "page": "Varibank2",
- "date": "2026-11-27T23:16:46.794Z",
+ "date": "2026-11-27T23:56:14.888Z",
  "failures": 0,
  "scenarios": [
   {
@@ -55,6 +55,11 @@
   {
    "name": "partial below 1 rejected",
    "problem": "Partials line 1, partial 1: partial number 1 to 220500.",
+   "errors": []
+  },
+  {
+   "name": "VARIBANK2-002 between breakpoints: pitch falls while the partial rises",
+   "problem": "CDP fault VARIBANK2-002: at 0.03125 s a filter lies at 24904 Hz (pitch × partial), above the nyquist frequency 22050 Hz. CDP does not check this and writes an output that grows without limit. Lower the pitch or the partial number.",
    "errors": []
   },
   {

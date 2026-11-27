@@ -305,11 +305,11 @@ Checked against the CDP8 source (`ap_filter.c`, `filters0.c`, `fltpcon.c`, `dev/
 - **VARIBANK-003 · Gain with -n.** The gain cancels out (as BANK-001).
 - **VARIBANK-004 · Datafile.** A first line later than 0 is copied to 0; the last line is held. Values move by a constant ratio per 128 samples. Amplitudes are not range-checked; below 0.001 they are raised to 0.001. With `-h` every harmonic must lie below nyquist.
 - **VARIBANK2-001 · Partials relative to partial 1.** `newfval2()` multiplies the band by partial 1 and then multiplies that result by partials 2, 3 …; amplitudes likewise. 220 Hz with partials 2 and 3 gives filters at 440 and 1320 Hz. The plot shows what CDP builds.
-- **VARIBANK2-002 · Partials above nyquist.** Pitch × partial is not checked; such a filter is unstable (peak 1.2e27). Blocked by the fault layer.
+- **VARIBANK2-002 · Partials above nyquist.** Pitch × partial is not checked; such a filter is unstable (peak 1.2e27). Blocked by the fault layer, which also checks 32 points inside each segment, since a falling pitch and a rising partial can peak between breakpoints (20000→2000 Hz with partial 1→10 reaches 60500 Hz at the middle).
 - **VARIBANK2-003 · Datafile.** Both sections start at time 0; values move linearly in Hz per 128 samples; the manual's `-h` flag is rejected.
 - **VFILTERS-001 · Some pitch lists rejected.** CDP classifies a text file by its contents; two values per line with the first value rising, and some lists with lines of different lengths, stop with “Application doesn't work with this type of infile”.
 - **VFILTERS-002 · No range check.** Values are copied as written into files `out0.txt`, `out1.txt` … with amplitude 1 at times 0 and 10000.
-- **FILTRAGE-001 · Pitch range.** Filter n of cnt lies at min + (max − min) × (n ÷ cnt)^distrib, so max is never reached.
+- **FILTRAGE-001 · Pitch range.** Filter n of cnt lies at min + (max − min) × (n ÷ cnt)^distrib, so max is never reached. Randomisation never lowers an inner filter: for a negative random value CDP subtracts value × gap below, which raises the filter (`filtrage.c`). The first filter only rises, the last only falls; 60 seeded runs confirm it.
 - **FILTRAGE-002 · Amplitudes.** Shuffled in groups of cnt × (1 − |ampdistrib|); CDP stops when a group would hold fewer than 2.
 - **FILTRAGE-003 · Times.** Mode 1 with dur 0 writes two lines at 0, which VARIBANK rejects.
 - **FILTRAGE-004 · Seed.** Without `-s`, cdp-wasm writes the same values every run; a seed changes them.
