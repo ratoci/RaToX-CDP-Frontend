@@ -66,8 +66,9 @@ function parseWave(bytes, rendered = false, keepChannels = false) {
     p = b + size + (size % 2);
   }
   if (rendered && length === 0) throw Error('CDP returned a WAV with zero audio frames.');
-  if (!channels || !rate || !length || stride !== channels * bits / 8 || length % stride || !(type === 1 && [8, 16, 24, 32].includes(bits) || type === 3 && bits === 32)) throw Error('Choose PCM (8–32 bit) or float32 WAV audio.');
-  const frames = length / stride, samples = new Float32Array(frames), columns = Math.min(1800, frames);
+  if (!channels || !rate || !length || stride !== channels * bits / 8 || (length % stride && !rendered) || !(type === 1 && [8, 16, 24, 32].includes(bits) || type === 3 && bits === 32)) throw Error('Choose PCM (8–32 bit) or float32 WAV audio.');
+  // A rendered result may end with an incomplete frame (FILTER ITERATED stereo, ITERATED-007): it is left out.
+  const frames = Math.floor(length / stride), samples = new Float32Array(frames), columns = Math.min(1800, frames);
   const pcm = keepChannels ? Array.from({length: channels}, (_, c) => c ? new Float32Array(frames) : samples) : null;
   const low = new Float32Array(columns), high = new Float32Array(columns);
   for (let i = 0; i < frames; i++) {
@@ -161,7 +162,9 @@ self.onmessage = async ({data}) => {
   catch (error) { self.postMessage({error:error.message}); }
 };`;
   if (!window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
-  return CDP_ENGINE.glue + `
+  // Environment variables for one run (data.env): the glue's ENV object is replaced by Module.ENV
+  // (ITERATED sets CDP_MEMORY_BBSIZE, as the CDP manual advises).
+  return CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};') + `
 let coreModule=null;
 ${parseWave.toString()}
 async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)?\\.wav$/){
@@ -170,7 +173,7 @@ async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)
   const engine = await createCDPCore({
     noInitialRun:true, instantiateWasm:(imports,done)=>{done(new WebAssembly.Instance(core,imports),core);return {};},
     dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()],
-    print:line=>stdout.push(String(line)), printErr:line=>stderr.push(String(line))
+    print:line=>stdout.push(String(line)), printErr:line=>stderr.push(String(line)), ENV:data.env||{}
   });
   for (const [path,bytes] of Object.entries(inputs||{})) engine.FS.writeFile(path, bytes);
   for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
@@ -663,8 +666,8 @@ CDP.process = function (def) {
     if (!haveSource() || job || problem()) return;
     const fail = msg => { $('status').textContent = 'Render failed · ' + msg + (result || hasTextResult() ? ' · Previous render retained.' : ''); };
     try {
-      const custom = renderJob(), {argv, tables} = custom || command();
-      $('command').textContent = custom ? custom.commandText : (typeof program === 'function' ? program(state, mode) : program) + ' ' + argv.join(' ');
+      const custom = renderJob(), {argv, tables, env} = custom || command();
+      $('command').textContent = custom ? custom.commandText : Object.entries(env || {}).map(([k, v]) => k + '=' + v + ' ').join('') + (typeof program === 'function' ? program(state, mode) : program) + ' ' + argv.join(' ');
       $('tableFiles').replaceChildren(...Object.entries(tables).map(([k, v]) => { const box = el('details'), head = el('summary', {text: k}), pre = el('pre', {text: v}); box.append(head, pre); return box; }));
       $('stdout').textContent = $('stderr').textContent = ''; $('status').textContent = 'Rendering…';
       // A page with its own engine (noCDP) uses a classic worker, as its original did; it also starts from file://.
@@ -689,7 +692,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, inputs: inputFiles(), outPattern: def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -2851,7 +2854,8 @@ CDP.modules.filterBank = function (ctx, opts) {
   // (squared with double filtering) and multiplies by the gain.
   function response(f, q, gain, dbl) { return freqPlot.bankResponse(bands().map(r => ({hz: hzOf(r), gain: gainOf(r)})), f, q, gain, dbl, ctx.rate); }
   function settings() {
-    const q = ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20;
+    // q: a Q curve, or a fixed Q field (ITERATED takes no Q breakpoint file).
+    const q = !opts.q ? 20 : ctx.curves?.lane(opts.q) ? ctx.curves.atCursor(opts.q) : (ctx.state[opts.q] ?? 20);
     return {q, gain: ctx.state[opts.gain] ?? 1, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0};
   }
   // ---- plot geometry and backdrop: shared with the Filter response plot (freqPlot)
