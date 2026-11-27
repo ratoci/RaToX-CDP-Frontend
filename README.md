@@ -70,12 +70,14 @@ Engine faults: a faithful page documents CDP's behaviour in its Engine notes and
 
 ## Opening the pages
 
-Serve the `library/` folder from a local web server and open a page in Chrome, Firefox or Safari:
+Serve the repository from a local web server and open a page in Chrome, Firefox or Safari:
 
 ```
-python3 -m http.server 8000 --directory library
-# then open http://localhost:8000/Loop.html
+python3 library/tools/serve.py
+# then open http://localhost:8000/library/Loop.html
 ```
+
+`serve.py` turns browser caching off. With `python3 -m http.server`, Safari can keep an old `cdp-lib.js` after you pull or switch branches, and a page that needs the newer library stays blank (empty the cache with Develop › Empty Caches, or Option-Command-E, then reload). If a page cannot start, it now shows the error in place of the editor.
 
 Opening a thin page directly from disk (`file://`) can fail, because the render Worker is blocked there. The self-contained copies in `library/single/` open from disk. Build them with:
 

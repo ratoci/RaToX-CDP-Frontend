@@ -60,7 +60,7 @@ Old presets must keep loading. When a definition changes its preset format, exte
 1. `node library/tests/equiv.js <Page> --render` for each affected page (`node library/tests/render.js <Page>` for pages with no original, such as the FILTER pages). Commands, table files and rendered audio must stay identical unless the change is meant to alter them; say so in the commit message when it is.
 2. `node library/tools/doc-lint.js` after any label or text change; it rewrites `library/DOC-LINT.md`.
 3. `python3 library/tools/build-single.py` if you need the single-file copies to open or hand out.
-4. Pages open in a normal browser from a local server. They do not work inside sandboxed previews that block Workers.
+4. Pages open in a normal browser from a local server (`python3 library/tools/serve.py`, which turns caching off). They do not work inside sandboxed previews that block Workers.
 
 ## Writing style
 

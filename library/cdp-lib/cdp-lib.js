@@ -310,8 +310,16 @@ function labelFor(p, mode = 1) {
 
 // ---------------------------------------------------------------- the editor
 const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText}, timelineSection, timelineDialogs};
+// A page that fails while it starts shows the error in place of a blank page.
+window.addEventListener('error', e => {
+  if (document.querySelector('main') || document.getElementById('startError')) return;
+  document.body.append(el('pre', {id: 'startError', style: 'white-space:pre-wrap;padding:16px;font:14px/1.5 ui-monospace,monospace',
+    text: 'This page could not start: ' + e.message + '\n\nIf you have just pulled or switched branches, the browser may still use an older cdp-lib.js. ' +
+      'Empty the cache (Safari: Develop › Empty Caches, Option-Command-E) and reload, or serve the pages with library/tools/serve.py, which turns caching off.'}));
+});
 
 CDP.process = function (def) {
+  for (const m of def.modules || []) if (!CDP.modules[m.use]) throw Error('cdp-lib.js has no interface module “' + m.use + '”, which ' + def.key + ' needs.');
   const key = def.key, program = def.program, title = def.title;
   const processId = def.processId || 'cdp.' + program + '.' + key;
   const modeCount = def.modes ? def.modes.length : 1;
