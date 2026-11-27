@@ -1,0 +1,20 @@
+// SYNTH CLICKS · preflight for unsafe score inputs in dev/synth/ap_synthesis.c.
+window.CLICKS_FAULTS = {
+  check(text, zero) {
+    const lines = text.split('\n');
+    const rows = lines.filter(line => line.trim() && !line.trimStart().startsWith(';'));
+    // CLICKS-001: the reader dereferences an unallocated array when it finds no data.
+    if (!rows.length) return 'Enter at least one numbered score line.';
+    // CLICKS-004: fgets and the default accent pattern use 200-byte buffers.
+    const encoder = new TextEncoder();
+    if (lines.some(line => encoder.encode(line).length > 198 || line.includes('\0'))) {
+      return 'CDP fault CLICKS-004: use at most 198 bytes per score line and omit NUL characters.';
+    }
+    if (rows.some(line => Number(line.match(/^\s*\S+\s+\S+\s+(\d+):/)?.[1]) > 199)) {
+      return 'CDP fault CLICKS-004: keep the meter numerator at or below 199.';
+    }
+    // CLICKS-004: line offsets index the score time array without a bounds check.
+    if (zero !== null && zero > rows.length) return 'Music start (-z zero) must refer to a numbered line in this score.';
+    return '';
+  }
+};
