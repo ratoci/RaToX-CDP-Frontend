@@ -1,0 +1,176 @@
+{
+ "page": "Bankfrqs",
+ "date": "2026-11-27T10:43:07.471Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 harmonic series",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "1",
+    "/in.wav",
+    "/out.txt",
+    "100",
+    "1000"
+   ],
+   "tables": {},
+   "status": "Rendered · 9 frequencies",
+   "identical": true,
+   "lines": 9
+  },
+  {
+   "name": "mode 2 odd harmonics",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "2",
+    "/in.wav",
+    "/out.txt",
+    "55",
+    "3000"
+   ],
+   "tables": {},
+   "status": "Rendered · 27 frequencies",
+   "identical": true,
+   "lines": 27
+  },
+  {
+   "name": "mode 3 subharmonics",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "3",
+    "/in.wav",
+    "/out.txt",
+    "100",
+    "1000"
+   ],
+   "tables": {},
+   "status": "Rendered · 9 frequencies",
+   "identical": true,
+   "lines": 9
+  },
+  {
+   "name": "mode 4 offset (first band without offset, BANK-002)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "4",
+    "/in.wav",
+    "/out.txt",
+    "100",
+    "1000",
+    "40"
+   ],
+   "tables": {},
+   "status": "Rendered · 9 frequencies",
+   "identical": true,
+   "lines": 9
+  },
+  {
+   "name": "mode 4 negative offset writes a negative frequency",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "4",
+    "/in.wav",
+    "/out.txt",
+    "100",
+    "1000",
+    "-250"
+   ],
+   "tables": {},
+   "status": "Rendered · 12 frequencies",
+   "identical": true,
+   "lines": 12
+  },
+  {
+   "name": "mode 5 2000 filters",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "5",
+    "/in.wav",
+    "/out.txt",
+    "100",
+    "1000",
+    "2000"
+   ],
+   "tables": {},
+   "status": "Rendered · 2000 frequencies",
+   "identical": true,
+   "lines": 2000
+  },
+  {
+   "name": "mode 5 seven filters, inverted range",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "5",
+    "/in.wav",
+    "/out.txt",
+    "4000",
+    "60",
+    "7"
+   ],
+   "tables": {},
+   "status": "Rendered · 7 frequencies",
+   "identical": true,
+   "lines": 7
+  },
+  {
+   "name": "mode 6 quarter tones",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "6",
+    "/in.wav",
+    "/out.txt",
+    "440",
+    "880",
+    "0.25"
+   ],
+   "tables": {},
+   "status": "Rendered · 48 frequencies",
+   "identical": true,
+   "lines": 48
+  },
+  {
+   "name": "mode 6 fifths, nyquist",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bankfrqs",
+    "6",
+    "/in.wav",
+    "/out.txt",
+    "30",
+    "22050",
+    "7"
+   ],
+   "tables": {},
+   "status": "Rendered · 17 frequencies",
+   "identical": true,
+   "lines": 17
+  },
+  {
+   "name": "too many filters",
+   "problem": "CDP would stop: “Too many filters [220499]: max 2000”. Narrow the frequency range.",
+   "errors": []
+  },
+  {
+   "name": "hifrq above nyquist rejected",
+   "problem": "High frequency (hifrq, 0.1 Hz to nyquist, not reached) requires a value between 0.1 and 22050.",
+   "errors": []
+  }
+ ]
+}

@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 38 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), four RTX pages that work around engine faults or extend a process, and the first FILTER-group pages, Userbank (FILTER USERBANK) and Variable (FILTER VARIABLE). Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
+There are 40 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), four RTX pages that work around engine faults or extend a process, and the first FILTER-group pages: Userbank, Variable, Bank and Bankfrqs (FILTER USERBANK, VARIABLE, BANK, BANKFRQS). Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 

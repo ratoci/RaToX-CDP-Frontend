@@ -12,7 +12,7 @@ CDP.process({
   params: [
     {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'higher = narrower bands', init: 20, view: [1, 200]},
     {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', init: 1, common: 'gain'},
-    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail, maximum', unit: 's', range: [0, 20], note: 'output stops earlier once the tail falls below −96 dB', init: 1},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
     {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'}
   ],
   modules: [{use: 'filterBank', file: '/bank.txt', midiModes: [2], q: 'q', gain: 'gain', double: 'double',
@@ -22,7 +22,7 @@ CDP.process({
     {id: 'USERBANK-001', text: 'Pitch range. The usage text gives 0 Hz to sample rate / 3 and the HTML manual 10 Hz to sample rate / 3. The engine accepts 0.1 Hz to the nyquist frequency (mode 1) and −76.23 to 127 (mode 2); the editor uses the engine limits.'},
     {id: 'USERBANK-002', text: 'Q between breakpoints. CDP moves Q geometrically (by a constant ratio per 128-sample block), not linearly. The curve lane draws straight segments; between two breakpoints far apart in value, the engine’s Q runs below the drawn line.'},
     {id: 'USERBANK-003', text: 'Overflow. When a filtered sample exceeds ±1, CDP multiplies the gain by 0.9999 and counts an overflow (reported in the log). Many overflows lower the level progressively during the render; reduce the gain or the band levels instead.'},
-    {id: 'USERBANK-004', text: 'Decay tail. -t is accepted although neither the usage text nor the manual lists it. CDP default 1 s, range 0–20 s; the output ends where the tail falls below −96 dB.'},
+    {id: 'USERBANK-004', text: 'Decay tail. -t is accepted although neither the usage text nor the manual lists it. CDP default 1 s, range 0–20 s. A value above 0 adds exactly that many seconds after the source; 0 does not mean “no tail” but “until the output falls below −96 dB”, checked a buffer at a time.'},
     {id: 'USERBANK-005', text: 'Comments. CDP accepts comment lines that start with ; but not a comment after the values on the same line (“Too many values”). The editor writes comments on lines of their own.'}
   ],
   readout: (s, c) => { const n = c.module('filterBank').rows.filter(r => r.comment === undefined).length; return n + ' band' + (n === 1 ? '' : 's') + ' · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5); }
