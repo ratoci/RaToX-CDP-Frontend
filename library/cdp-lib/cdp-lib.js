@@ -235,7 +235,7 @@ function buildShell(def, needs) {
       '<label class="button">Load preset<input type="file" id="loadPreset" accept=".json" aria-label="Load preset"></label>' +
       '<button id="openManual">' + (def.manualLabel || 'CDP manual') + '</button> <span id="presetmsg" role="status" class="subtle"></span>'}),
     el('dialog', {id: 'manual', class: 'help', html: '<button id="closeManual">Close' + (def.manualHTML ? '' : ' manual') + '</button>' + (def.manualHTML || window.CDP_MANUAL?.[def.manual] || '<p>Manual entry missing.</p>')}));   // manualHTML: an RTX page's own process notes
-  const source = el('section', {class: 'section', html:
+  const source = el('section', {class: 'section', hidden: needs.generator, html:
     '<div class="head"><h2>Source</h2><select id="sourceView" aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select>' +
     '<label class="button">Load WAV<input type="file"' + (needs.bank ? ' multiple' : '') + ' id="file" accept=".wav,.wave,audio/wav" aria-label="Load source WAV"></label></div>' +
     '<div class="axis"><span id="filename">Load a WAV to begin</span><span id="srcinfo"></span></div>' +
@@ -245,7 +245,7 @@ function buildShell(def, needs) {
     '<audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
     '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>'});
   const params = el('section', {class: 'section', html:
-    '<div class="head"><h2>' + def.title + ' parameters</h2>' + (def.modes ? '<label>Mode <select id="mode"></select></label>' : '') + '</div>' +
+    '<div class="head"><h2>' + def.title + ' parameters</h2>' + (def.modes ? '<label>' + (def.modeLabel || 'Mode') + ' <select id="mode"></select></label>' : '') + '</div>' +
     '<p id="intro" class="process-intro"></p><div id="processModules"></div><div class="controls" id="fields"></div>' +
     '<div id="commonBlock" hidden><h3>Common settings</h3><div class="controls" id="commonFields"></div></div><div class="subtle" id="readout"></div>'});
   // A definition with its own layout (score editors) replaces the Source and parameter sections.
@@ -259,7 +259,7 @@ function buildShell(def, needs) {
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
       '<div class="head"><h2>Render &amp; audition</h2><div class="controls"><button id="render" class="primary" disabled>Render ' + def.title + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
-      '<div id="status" class="subtle" role="status">Load a source to render.</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio><div id="resultModules"></div>'}),
+      '<div id="status" class="subtle" role="status">' + (needs.generator ? 'Ready to render.' : 'Load a source to render.') + '</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio><div id="resultModules"></div>'}),
     el('details', {class: 'help', id: 'renderLog', html:
       '<summary>Render log · command &amp; output</summary><p>' + (def.logNote || 'Virtual filenames used by the browser engine. The command uses native CDP syntax.') + '</p><pre id="command">Render to see the command.</pre>' + (layout?.inputMap ? '<pre id="inputMap" aria-label="Source filenames at render"></pre>' : '') + '<div id="tableFiles"></div><b>stdout</b><pre id="stdout"></pre><b>stderr</b><pre id="stderr"></pre>'}),
     el('details', {class: 'help', id: 'engineNotes', hidden: !(def.notes?.length || def.notesHTML), html: def.notesHTML ||
@@ -309,7 +309,7 @@ function labelFor(p, mode = 1) {
 }
 
 // ---------------------------------------------------------------- the editor
-const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText}, timelineSection, timelineDialogs};
+const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText, download}, timelineSection, timelineDialogs};
 // A page that fails while it starts shows the error in place of a blank page.
 window.addEventListener('error', e => {
   if (document.querySelector('main') || document.getElementById('startError')) return;
@@ -325,6 +325,8 @@ CDP.process = function (def) {
   const modeCount = def.modes ? def.modes.length : 1;
   const modeInput = m => (def.modes?.[m - 1]?.input) || def.input || 'one';
   const needs = {
+    // A generator owns its output clock and has no source file to load or write.
+    generator: def.input === 'none',
     bank: Array.from({length: modeCount}, (_, i) => modeInput(i + 1)).some(x => x === 'bank'),
     curves: def.params.some(p => p.type === 'curve')
   };
@@ -343,7 +345,7 @@ CDP.process = function (def) {
     get source() { return source; }, get mode() { return mode; }, get bank() { return bank; }, state,
     get duration() { return curves?.duration; }, get d() { return source?.d ?? reference?.seconds ?? 1; },
     get rate() { return source?.rate ?? reference?.rate ?? 48000; },
-    get curves() { return curves; }, get slot() { return slot; },
+    get curves() { return curves; }, get slot() { return slot; }, generator: needs.generator,
     setMode: m => { mode = m; curves?.regroup(); markChanged(); syncFields(); },
     setSource: (bytes, name) => setSource(bytes, name), clearSource: text => clearSource(text),
     setBank: list => { bank = list; },
@@ -356,7 +358,7 @@ CDP.process = function (def) {
 
   // ------------------------------------------------------------ MODULE: source player
   function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
-  document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && (e.target === $('sourceSeek') || !e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))) { e.preventDefault(); play(); } });
+  if (!needs.generator) document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && (e.target === $('sourceSeek') || !e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))) { e.preventDefault(); play(); } });
   let anim = 0;
   function cursor() { if (!source) return; const t = audio.currentTime || 0; $('playline').style.left = clamp(t / source.d * 100, 0, 100) + '%'; $('sourceSeek').value = t; $('playread').textContent = seconds(t); }
   function tick() { cursor(); if (!audio.paused) anim = requestAnimationFrame(tick); }
@@ -390,7 +392,7 @@ CDP.process = function (def) {
   const SOURCE_LOCATION = def.timeline?.sourceLocation || null;
   function fitPending() { return !!((markers.length || SOURCE_CLOCK || SOURCE_LOCATION || (typeof def.sourceBound === 'function' ? def.sourceBound(ctx) : def.sourceBound)) && source && reference && Math.abs(reference.seconds - source.d) > 1e-10); }
   // def.sourceless(mode): a mode that renders from its own sources, not the main one (SHIFTER mode 2).
-  const haveSource = () => !!source || !!def.sourceless?.(mode);
+  const haveSource = () => needs.generator || !!source || !!def.sourceless?.(mode);
   function problem() {
     if (!haveSource()) { for (const m of modules) { const issue = m.noSourceProblem?.(); if (issue) return issue; } return ''; }
     { const issue = def.sourceCheck?.(state, ctx); if (issue) return issue; }   // checked before everything else (e.g. MCHITER mono)
@@ -465,7 +467,7 @@ CDP.process = function (def) {
         if (text) text.textContent = f.boolean ? ' ' + f.label : f.label + ' ';
       }
     }
-    $('commonBlock').hidden = !fieldDefs.some(f => f.common && active(f));
+    $('commonBlock').hidden = !def.timeline?.commonDuration && !fieldDefs.some(f => f.common && active(f));
     if (needs.bank) { $('bankControls').hidden = modeInput(mode) !== 'bank'; $('file').multiple = modeInput(mode) === 'bank'; }
     for (const m of modules) m.render?.();
     if (typeof def.intro === 'function') $('intro').textContent = def.intro(mode);
@@ -545,6 +547,7 @@ CDP.process = function (def) {
   }
   function inputFiles() {
     const own = modules.find(m => m.inputFiles); if (own) return own.inputFiles();
+    if (needs.generator) return {};
     if (modeInput(mode) !== 'bank') return {'/in.wav': source.bytes};
     return bank.length ? Object.fromEntries(bank.map((f, i) => ['/in' + i + '.wav', f.bytes])) : {'/in.wav': source.bytes};
   }
@@ -589,14 +592,14 @@ CDP.process = function (def) {
   function restore(p) {
     p = def.importPreset ? def.importPreset(p, ctx, preset) : p;
     if (p?.version !== 1 || p.process !== processId || !Number.isInteger(p.mode) || p.mode < 1 || p.mode > modeCount || typeof p.name !== 'string' ||
-      !Number.isFinite(p.reference?.seconds) || p.reference.seconds <= 0 || !Number.isFinite(p.reference?.rate) || p.reference.rate <= 0 ||
+      (!needs.generator && (!Number.isFinite(p.reference?.seconds) || p.reference.seconds <= 0 || !Number.isFinite(p.reference?.rate) || p.reference.rate <= 0)) ||
       !fieldDefs.every(f => f.boolean ? typeof p.parameters?.[f.id] === 'boolean' : (p.parameters?.[f.id] === null || (Number.isFinite(p.parameters?.[f.id]) && (!f.integer || Number.isInteger(p.parameters[f.id]))))) ||
       (curves && !curves.valid(p.automation)) || (SOURCE_CLOCK && p.automation.duration !== p.reference.seconds)) throw Error('Incompatible or incomplete ' + title + ' preset.');
     if (def.onlyModes && !def.onlyModes.includes(p.mode)) throw Error('This preset uses mode ' + p.mode + ', which this page does not offer.');
     if (needs.bank && p.bank?.length && p.bank.join('\n') !== bank.map(f => f.name).join('\n')) throw Error('Load sources in this order: ' + p.bank.join(', '));
     if (needs.bank && bank.length && Number.isInteger(p.sourceSlot) && p.sourceSlot >= 0 && p.sourceSlot < bank.length && p.sourceSlot !== slot) { slot = p.sourceSlot; showSlot(); }
     for (const m of modules) m.restore?.(p);
-    reference = {...p.reference}; mode = p.mode; $('presetName').value = p.name; for (const f of fieldDefs) state[f.id] = p.parameters[f.id];
+    reference = needs.generator ? null : {...p.reference}; mode = p.mode; $('presetName').value = p.name; for (const f of fieldDefs) state[f.id] = p.parameters[f.id];
     if (curves) curves.restore(p.automation); markChanged(); syncFields();
   }
   $('savePreset').onclick = () => { const p = preset(); download(p.name + '.' + key + '.json', JSON.stringify(p, null, 2), 'application/json'); $('presetmsg').textContent = 'Preset saved.'; };
@@ -629,7 +632,7 @@ CDP.process = function (def) {
     const own = modules.find(m => m.command); if (own) return own.command();   // an RTX page with no CDP command (RTX Ceracu)
     const tables = {};
     const args = argvOrder(mode).flatMap(t => { const a = argumentFor(t, tables); return Array.isArray(a) ? a : [a]; }).filter(a => a !== null && a !== undefined && a !== '');
-    const out = def.outputPath ? def.outputPath(mode) : (def.output || '') + '/out.wav';   // outputPath: SHRINK 5–6 writes a relative name
+    const out = def.outputPath ? def.outputPath(mode, state) : (def.output || '') + '/out.wav';   // outputPath: SHRINK 5–6 writes a relative name
     // argv0, program and engine may depend on the settings (ITERATE runs MCHITER when it scatters across channels).
     const argv0 = typeof def.argv0 === 'function' ? def.argv0(state, mode) : def.argv0;
     return {argv: [argv0, ...(def.modes ? [String(mode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), out, ...args.map(String)], tables};
@@ -661,7 +664,8 @@ CDP.process = function (def) {
           }
           const next = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
           if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').src = url; $('outAudio').hidden = false;
-          $('download').disabled = false; $('download').dataset.filename = (modules.find(m => m.downloadBase)?.downloadBase() ?? source.name.replace(/\.wav$/i, '')) + '-' + (def.downloadSuffix || key) + '.wav';
+          const base = modules.find(m => m.downloadBase)?.downloadBase() ?? (needs.generator ? null : source.name.replace(/\.wav$/i, ''));
+          $('download').disabled = false; $('download').dataset.filename = (base == null ? '' : base + '-') + (def.downloadSuffix || key) + '.wav';
           let status = null; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }   // a module may replace the status line
           $('resultend').textContent = seconds(result.d); $('status').textContent = status ?? 'Rendered · ' + seconds(result.d) + ' · ' + result.channels + ' ch · ' + result.rate + ' Hz'; draw();
         } catch (err) { fail(err.message); }
@@ -680,6 +684,7 @@ CDP.process = function (def) {
   $('presetName').value = title;
   $('intro').textContent = typeof def.intro === 'function' ? def.intro(mode) : def.intro || '';
   for (const f of [...fieldDefs].sort((a, b) => rank(a) - rank(b))) fieldControl(f);
+  if (def.timeline?.commonDuration) $('commonFields').prepend($('durationLabel'));
   for (const m of modules) m.mount?.($('processModules'));
   for (const m of modules) m.mountSource?.($('sourceModules'));
   for (const m of modules) m.mountResult?.($('resultModules'));
@@ -691,6 +696,7 @@ CDP.process = function (def) {
   }
   if (needs.curves) curves = CDP.curveEditor(def, curveDefs, ctx, {evalLimit, active, markChanged, update, drawSource, fitPending: () => fitPending(), title,
     timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); }});
+  if (needs.generator) curves?.fresh();
   if (SOURCE_CLOCK) { $('fitLoc').textContent = 'Fit curve times to source'; $('keepLoc').textContent = 'Keep curve times in seconds'; }
   syncFields(); new ResizeObserver(draw).observe($('source'));
   // Test hook: the equivalence tests read the command and drive presets through this object.
@@ -699,7 +705,7 @@ CDP.process = function (def) {
 
 // ---------------------------------------------------------------- MODULE: Type 1 curve editor
 // Fixed value or breakpoints per parameter, lane groups and overlays, Y view and scale, curve files,
-// optional Monophonic roll on the pitch lane (param.pitch: 'midi' | 'st').
+// optional Monophonic roll on the pitch lane (param.pitch: 'midi' | 'st' | 'hz') and Glissando (param.glissando).
 // Hooks from the definition: param.modes / activeWhen (lane visibility), param.view (initial Y view),
 // param.nearestModes (nearest-breakpoint reading), param.alwaysFile, param.startAsCurve,
 // def.timeline {init, range}, def.curveCheck(params, helpers).
@@ -708,7 +714,24 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // Pitch lanes offer a Monophonic roll. ROTOR has two (minp, maxp); the first keeps the ids 'pitchSnap' and 'rollHint'.
   const PITCHES = defs.filter(p => p.pitch).map(p => p.id), PITCH = PITCHES[0], rolls = {};
   const isPitch = id => PITCHES.includes(id), rollOn = id => isPitch(id) && !!rolls[id];
+  const hertzPitch = id => params[id].def.pitch === 'hz';
+  const pitchNumber = (id, value) => hertzPitch(id) ? 69 + 12 * Math.log2(value / 440) : value;
+  const pitchValue = (id, note) => hertzPitch(id) ? 440 * 2 ** ((note - 69) / 12) : note;
   const snapBox = id => $(id === PITCH ? 'pitchSnap' : id + 'PitchSnap'), hintId = id => id === PITCH ? 'rollHint' : id + 'RollHint';
+  const pitchStep = id => params[id].def.glissando ? Number(snapBox(id).value) : Number(snapBox(id).checked);
+  function snapPitch(id, value) {
+    const step = pitchStep(id);
+    return step ? pitchValue(id, Math.round(pitchNumber(id, value) / step) * step) : value;
+  }
+  const noteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  function pitchReadout(id, value) {
+    const midi = pitchNumber(id, value);
+    if (!Number.isFinite(midi)) return '';
+    if (params[id].def.pitch === 'st') return (midi > 0 ? '+' : '') + fmt(midi, 3) + ' st';
+    const note = Math.round(midi - 1e-10), cents = Math.round((midi - note) * 100);
+    const name = noteNames[(note % 12 + 12) % 12] + (Math.floor(note / 12) - 1);
+    return name + (cents ? ' ' + (cents > 0 ? '+' : '−') + Math.abs(cents) + '¢' : '') + ' · MIDI ' + fmt(midi, 3);
+  }
   const laneActive = id => host.active(defs.find(p => p.id === id));
   const palette = ['#315e91', '#ad502a', '#55711c', '#8c4085', '#317576', '#ba434b', '#855d1b', '#4e4b86', '#2f804e', '#8a5c4c', '#5b6d89', '#99486a', '#306953'];
   const params = Object.fromEntries(defs.map((d, i) => [d.id, {id: d.id, title: labelFor(d), unit: d.unit || '', color: palette[(d.colorIndex ?? i) % palette.length],
@@ -722,18 +745,26 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   const timeline = def.timeline || {};
   const durMin = timeline.range?.[0] ?? 0, durMax = timeline.range?.[1] ?? 32767;
-  let duration = 3, cursor = 0, bpm = 60, unit = 's', selected = null, drag = null, frame = 0;
+  let duration = 3, cursor = 0, bpm = 60, unit = 's', selected = null, selectedSegment = null, drag = null, frame = 0;
   const bounds = id => [evalLimit(params[id].lo), evalLimit(params[id].hi)];
   function changed() { markChanged(); sync(); }
   function sync() {
     $(P + 'cursorlabel').textContent = 'Cursor ' + timeText(cursor);
     for (const [id, p] of Object.entries(params)) {
       const field = $(id + 'val');
-      if (document.activeElement !== field) field.value = fmt(selected?.id === id ? selected.node.v : at(p, cursor), 8);
+      const value = selected?.id === id ? selected.node.v : at(p, cursor);
+      if (document.activeElement !== field) field.value = fmt(value, 8);
       $(id + 'dist').value = p.distribution?.kind || 'linear';
-      $(id + 'dist').disabled = !!stepKind(p);
-      $(id + 'mode').value = p.curve ? (rollOn(id) ? 'roll' : 'curve') : 'fixed';
-      if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = !on; $(id).style.height = on ? '320px' : ''; }
+      $(id + 'dist').disabled = !!stepKind(p) || glissOn(p);
+      $(id + 'mode').value = p.curve ? (rollOn(id) ? 'roll' : glissOn(p) ? 'glissando' : 'curve') : 'fixed';
+      if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = !on; $(id).style.height = on && !p.def.glissando ? '320px' : ''; }
+      if (p.def.glissando) {
+        const segment = currentSegment(p);
+        $(id + 'glissControls').hidden = !glissOn(p);
+        $(id + 'straighten').disabled = !segment;
+        $(id + 'segmentRange').textContent = segment ? timeText(segment[0].t) + ' → ' + timeText(segment[1].t) : '';
+        $(id + 'noteReadout').textContent = pitchReadout(id, document.activeElement === field ? field.valueAsNumber : value);
+      }
       $(id + 'del').hidden = selected?.id !== id || !p.curve || selected.node.t === 0;
       $(id + 'clear').disabled = !p.points.length;
       const [a, b] = axisRange(id);
@@ -764,8 +795,108 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const x = distribution(s, a), y = distribution(s, b);
     return clamp(distribution(s, x + (y - x) * w, true), Math.min(a, b), Math.max(a, b));
   }
+  // MODULE: Glissando curve. Set glissando: true on a Type 1 pitch lane.
+  // pitch selects the native units ('hz', 'midi', or 'st'). The editor draws in semitones;
+  // spline handles store a time fraction and semitone offset from the straight pitch line.
+  function glissOn(p) { return p.curve && p.glissando; }
+  const lerp = (a, b, t) => a + (b - a) * t;
+  function bezier(a, b, c, d, t) {
+    const w = 1 - t;
+    return w ** 3 * a + 3 * w * w * t * b + 3 * w * t * t * c + t ** 3 * d;
+  }
+  function splineFor(id, a, b) {
+    const start = pitchNumber(id, a.v), end = pitchNumber(id, b.v);
+    const [lo, hi] = bounds(id).map(v => pitchNumber(id, v)), bend = (end - start) * (a.bend ?? 0) / 3;
+    const handles = a.handles ?? [[1 / 3, bend], [2 / 3, bend]];
+    return [[0, start], ...handles.map(([x, offset]) => [x, clamp(lerp(start, end, x) + offset, lo, hi)]), [1, end]];
+  }
+  function splineCoord(spline, axis, t) {
+    return bezier(spline[0][axis], spline[1][axis], spline[2][axis], spline[3][axis], t);
+  }
+  function splineTime(spline, x) {
+    if (x <= 0 || x >= 1 || (spline[1][0] === 1 / 3 && spline[2][0] === 2 / 3)) return x;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 38; i++) {
+      const mid = (lo + hi) / 2;
+      if (splineCoord(spline, 0, mid) < x) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+  function glissValue(id, a, b, w, spline) {
+    if (w === 0) return a.v;
+    if (w === 1) return b.v;
+    if (!a.handles) {
+      if (a.v === b.v) return a.v;
+      const value = pitchValue(id, lerp(pitchNumber(id, a.v), pitchNumber(id, b.v), w + (a.bend ?? 0) * w * (1 - w)));
+      return clamp(value, Math.min(a.v, b.v), Math.max(a.v, b.v));
+    }
+    const s = spline ?? splineFor(id, a, b);
+    return clamp(pitchValue(id, splineCoord(s, 1, splineTime(s, w))), ...bounds(id));
+  }
+  function splitSpline(s, t) {
+    const mix = (a, b) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+    const ab = mix(s[0], s[1]), bc = mix(s[1], s[2]), cd = mix(s[2], s[3]);
+    const abc = mix(ab, bc), bcd = mix(bc, cd), pivot = mix(abc, bcd);
+    return [[s[0], ab, abc, pivot], [pivot, bcd, cd, s[3]]];
+  }
+  function splineHandles(s) {
+    const [x0, y0] = s[0], [x1, y1] = s[3];
+    return [s[1], s[2]].map(([x, y]) => {
+      const fraction = clamp((x - x0) / (x1 - x0), 0, 1);
+      return [fraction, y - lerp(y0, y1, fraction)];
+    });
+  }
+  // The same quadratic restricted to a subinterval, with its endpoints renormalized.
+  function partialBend(bend, from, to) {
+    return clamp(bend * (to - from) / (1 + bend * (1 - from - to)), -1, 1);
+  }
+  function glissPoints(p) {
+    const points = p.points.filter(n => n.t < duration);
+    const last = points.at(-1), next = p.points[points.length];
+    if ((last?.bend || last?.handles) && next?.t > duration) {
+      const w = (duration - last.t) / (next.t - last.t);
+      if (last.handles) {
+        const spline = splineFor(p.id, last, next);
+        points[points.length - 1] = {...last, handles: splineHandles(splitSpline(spline, splineTime(spline, w))[0])};
+      } else points[points.length - 1] = {...last, bend: partialBend(last.bend, 0, w)};
+    }
+    return [...points, {t: duration, v: at(p, duration)}];
+  }
+  function sampleGliss(p, points, step = 0) {
+    const {id} = p, rows = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i], span = b.t - a.t;
+      const spline = a.handles ? splineFor(id, a, b) : null;
+      const valueAt = t => glissValue(id, a, b, (t - a.t) / span, spline);
+      const varied = a.v !== b.v || a.handles;
+      if (varied && step) {
+        const first = Math.floor(a.t / step) + 1, last = Math.ceil(b.t / step) - 1;
+        if (rows.length + last - first > 250000) throw Error('Grid table too large for the editor. Choose a coarser grid or Adaptive sampling.');
+        for (let k = first; k <= last; k++) {
+          const t = k * step;
+          if (t > a.t + 1e-12 && t < b.t - 1e-12) rows.push({t, v: valueAt(t)});
+        }
+      } else if (varied) {
+        function subdivide(left, right, depth) {
+          const width = right.t - left.t;
+          // Checking off-centre as well catches bends whose errors cross zero near the midpoint.
+          const error = u => Math.abs(pitchNumber(id, valueAt(left.t + width * u)) -
+            pitchNumber(id, left.v + (right.v - left.v) * u));
+          if (depth < 18 && width > 1e-9 && [.25, .5, .75].some(u => error(u) > .01)) {
+            const t = left.t + width / 2, mid = {t, v: valueAt(t)};
+            subdivide(left, mid, depth + 1); subdivide(mid, right, depth + 1);
+          } else rows.push(right);
+        }
+        subdivide(a, b, 0);
+        continue;
+      }
+      rows.push(b);
+    }
+    return rows;
+  }
   // Breakpoint export: nonlinear segments are sampled at grid divisions or adaptively.
   function enginePoints(p) {
+    if (glissOn(p)) return sampleGliss(p, glissPoints(p), $(P + 'sampling').value === 'grid' ? gridSeconds() : 0);
     const points = activePoints(p);
     if (!p.distribution || points.length < 2) return points;
     if ($(P + 'sampling').value === 'grid') {
@@ -808,7 +939,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const right = low === points.length ? -1 : low;
     if (right === 0) return points[0].v;
     if (right === -1) return points[points.length - 1].v;
-    const a = points[right - 1], b = points[right]; return between(p.distribution, a.v, b.v, (t - a.t) / (b.t - a.t));
+    const a = points[right - 1], b = points[right], w = (t - a.t) / (b.t - a.t);
+    return glissOn(p) ? glissValue(p.id, a, b, w) : between(p.distribution, a.v, b.v, w);
   }
   function activePoints(p) {
     const pts = p.points.filter(n => n.t < duration);
@@ -837,10 +969,16 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     node.v = v; selected = {id, node}; return node;
   }
   function yScale(id, v) {
-    const s = params[id].distribution, [lo, hi] = axisRange(id), a = distribution(s, lo), b = distribution(s, hi);
+    const p = params[id], [lo, hi] = axisRange(id);
+    if (p.curve && (rollOn(id) || glissOn(p)) && hertzPitch(id)) return Math.log(v / lo) / Math.log(hi / lo);
+    const s = glissOn(p) ? null : p.distribution, a = distribution(s, lo), b = distribution(s, hi);
     return (distribution(s, v) - a) / (b - a);
   }
-  function yValue(id, y) { const [lo, hi] = axisRange(id); return between(params[id].distribution, lo, hi, y); }
+  function yValue(id, y) {
+    const [lo, hi] = axisRange(id);
+    if (params[id].curve && (rollOn(id) || glissOn(params[id])) && hertzPitch(id)) return lo * (hi / lo) ** y;
+    return between(glissOn(params[id]) ? null : params[id].distribution, lo, hi, y);
+  }
   const pad = 10;
   function laneY(id, v, h) { return h - pad - yScale(id, v) * (h - 2 * pad); }
   function grid(c, w, h, ruler) {
@@ -863,20 +1001,20 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       for (const q of [0, .5, 1]) line(c, 0, pad + q * (h - 2 * pad), w, pad + q * (h - 2 * pad), '#d6dbcf');
       const group = layouts[$(P + 'layout').value].find(g => g.includes(id));
       const roll = p.curve && rollOn(id);
-      if (roll) paintRollGrid(c, w, h, id);
+      if (roll || glissOn(p)) paintRollGrid(c, w, h, id);
       for (const other of group) if (other !== id && laneActive(other)) paintTrace(c, w, h, other, false);
       if (roll) paintRollNotes(c, w, h, p); else paintTrace(c, w, h, id, true);
       if (laneActive(id)) host.laneOverlay?.(c, w, h, id, {value: t => at(p, t), y: v => laneY(id, v, h), color: p.color, duration, integer: !!p.def.integer});
       line(c, cursor / duration * w, 0, cursor / duration * w, h, '#b96341');
-      if (roll) continue;
+      if (roll || glissOn(p)) continue;
       c.fillStyle = '#50625b'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(axisRange(id)[1], 4) + ' ' + p.unit, 6, 10); c.fillText(fmt(yValue(id, .5), 4) + ' ' + p.unit, 6, h / 2 - 3); c.fillText(fmt(axisRange(id)[0], 4) + ' ' + p.unit, 6, h - 2);
     }
   }
   function position(e) { const rect = e.currentTarget.getBoundingClientRect(); return {x: clamp((e.clientX - rect.left) / rect.width, 0, 1), y: clamp(1 - (e.clientY - rect.top - pad) / (rect.height - 2 * pad), 0, 1)}; }
   function interactive(canvas, onStart, onMove) {
-    canvas.onpointerdown = e => { if (e.button !== 0 || !ctx.source || fitPending()) return; canvas.setPointerCapture(e.pointerId); onStart(e); };
+    canvas.onpointerdown = e => { if (e.button !== 0 || (!ctx.source && !ctx.generator) || fitPending()) return; drag = null; canvas.setPointerCapture(e.pointerId); onStart(e); };
     canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) onMove(e); };
-    canvas.onlostpointercapture = () => { drag = null; };
+    canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = () => { drag = null; };
   }
   function axisRange(id) {
     const [lo, hi] = bounds(id);
@@ -899,7 +1037,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (start) {
       const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
       if (hit) { selected = {id: PITCH, node: hit}; drag = {kind: 'edge', node: hit}; cursor = hit.t; sync(); return; }
-      const raw = yValue(PITCH, y), v = clamp(snapBox(PITCH).checked ? Math.round(raw) : raw, ...bounds(PITCH));
+      const v = clamp(snapPitch(PITCH, yValue(PITCH, y)), ...bounds(PITCH));
       drag = {kind: 'draw', start: t, v, base: p.points.slice()};
     }
     if (!drag) return;
@@ -918,10 +1056,10 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     changed();
   }
   function paintRollGrid(c, w, h, PITCH) {
-    const [lo, hi] = axisRange(PITCH), midi = params[PITCH].def.pitch === 'midi';
+    const [lo, hi] = axisRange(PITCH).map(value => pitchNumber(PITCH, value)), midi = params[PITCH].def.pitch !== 'st';
     c.save();
     for (let n = Math.ceil(lo); n <= hi; n++) {
-      const y = laneY(PITCH, n, h), top = laneY(PITCH, n + .5, h), bottom = laneY(PITCH, n - .5, h);
+      const y = laneY(PITCH, pitchValue(PITCH, n), h), top = laneY(PITCH, pitchValue(PITCH, n + .5), h), bottom = laneY(PITCH, pitchValue(PITCH, n - .5), h);
       if ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12)) { c.fillStyle = 'rgba(38,55,68,.07)'; c.fillRect(0, top, w, bottom - top); }
       if (n % 12 === 0) { line(c, 0, y, w, y, '#acbdb7'); c.fillStyle = '#3c514b'; c.font = '10px ui-monospace,monospace'; c.fillText(midi ? 'C' + (n / 12 - 1) : (n > 0 ? '+' : '') + n + ' st', 4, y - 2); }
     }
@@ -933,7 +1071,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     for (let i = 0; i < points.length; i++) {
       const n = points[i]; if (n.t >= duration) break;
       const end = Math.min(duration, points[i + 1]?.t ?? duration), x = n.t / duration * w, y = laneY(p.id, n.v, h);
-      const height = clamp(Math.abs(laneY(p.id, n.v + .8, h) - y), 3, 16);
+      const height = clamp(Math.abs(laneY(p.id, pitchValue(p.id, pitchNumber(p.id, n.v) + .8), h) - y), 3, 16);
       c.fillRect(x, y - height / 2, Math.max(1, (end - n.t) / duration * w - 1), height);
       c.fillStyle = selected?.node === n ? '#a34728' : '#193d55'; c.fillRect(x, y - height / 2 - 2, 3, height + 4); c.fillStyle = p.color;
     }
@@ -941,8 +1079,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // Roll style 'frame-step' (ITERLINE pages): each change is a two-point step a quarter frame either side of
   // the frame boundary. The default style spreads the change over equal cubic pieces inside one frame.
   const FRAME_STEP = def.rollStyle === 'frame-step';
-  function frameStepRows(p) {
-    const rows = [{t: 0, v: p.points[0].v}], rate = ctx.source.rate, frames = new Map();
+  function frameStepRows(p, rate) {
+    const rows = [{t: 0, v: p.points[0].v}], frames = new Map();
     for (const n of p.points) if (n.t < duration) frames.set(Math.ceil(n.t * rate - 4 * Number.EPSILON * Math.max(1, n.t * rate)), n.v);
     for (const [frm, v] of frames) {
       const prev = rows[rows.length - 1].v; if (v === prev) continue;
@@ -953,7 +1091,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     rows.push({t: duration, v: rows[rows.length - 1].v}); return rows;
   }
   function rollRows(p) {
-    if (FRAME_STEP) return frameStepRows(p);
+    if (def.rollLookupRate) return frameStepRows(p, def.rollLookupRate(ctx));
+    if (FRAME_STEP) return frameStepRows(p, ctx.source.rate);
     const rate = ctx.source.rate, ticks = 2 ** Math.ceil(Math.log2(rate * 32));
     const frames = new Map();
     for (const n of p.points) {
@@ -999,33 +1138,141 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function paintTrace(c, w, h, id, isActive) {
     const p = params[id]; c.save(); c.globalAlpha = isActive ? 1 : .55; c.lineWidth = isActive ? 2.4 : 1.6;
     c.strokeStyle = p.color; c.beginPath();
-    const trace = p.curve && p.points.length ? (stepKind(p) ? stepTrace(p) : activePoints(p)) : [{t: 0, v: p.value}, {t: duration, v: p.value}];
+    const trace = p.curve && p.points.length ?
+      (stepKind(p) ? stepTrace(p) : glissOn(p) ? sampleGliss(p, glissPoints(p)) : activePoints(p)) :
+      [{t: 0, v: p.value}, {t: duration, v: p.value}];
     trace.forEach((n, i) => { const x = n.t / duration * w, y = laneY(id, n.v, h); if (i === 0) c.moveTo(x, y); else c.lineTo(x, y); });
     c.stroke(); c.fillStyle = p.color;
     if (p.curve) for (const n of p.points) {
       if (n.t > duration) break;
-      c.beginPath(); c.arc(clamp(n.t / duration * w, 3, w - 3), laneY(id, n.v, h), isActive ? 4 : 2, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(pointX(n.t, w), laneY(id, n.v, h), isActive ? 4 : 2, 0, Math.PI * 2); c.fill();
       if (isActive && selected?.node === n) { c.strokeStyle = '#172d31'; c.stroke(); }
+    }
+    const segment = isActive ? currentSegment(p) : null;
+    if (segment) {
+      const [a, b] = segment;
+      handlePositions(id, segment, w, h).forEach(([x, y], i) => {
+        const endpoint = i ? b : a;
+        line(c, pointX(endpoint.t, w), laneY(id, endpoint.v, h), x, y, '#8b6655');
+        c.fillStyle = '#fffef7'; c.strokeStyle = '#ad4b2e'; c.lineWidth = 2;
+        c.beginPath(); c.arc(x, y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
+      });
     }
     c.restore();
   }
+  const pointX = (time, width) => clamp(time / duration * width, 3, width - 3);
+  function handlePositions(id, [a, b], width, height) {
+    return splineFor(id, a, b).slice(1, 3).map(([u, v]) => [pointX(lerp(a.t, b.t, u), width), laneY(id, pitchValue(id, v), height)]);
+  }
+  function currentSegment(p) {
+    if (!glissOn(p) || selectedSegment?.id !== p.id) return null;
+    const index = p.points.indexOf(selectedSegment.node), node = p.points[index], next = p.points[index + 1];
+    return node && node.t < duration && next ? [node, next] : null;
+  }
+  function nearest(items, distance, radius) {
+    let match = null;
+    for (const item of items) {
+      const d = distance(item);
+      if (d < radius) { radius = d; match = item; }
+    }
+    return match;
+  }
   // MODULE: curve files (cdp.breakpoint-curve v1).
+  const bendsOf = points => points.map(n => n.bend ?? 0);
+  const handlesOf = points => points.some(n => n.handles) ? {handles: points.map(n => n.handles?.map(handle => handle.slice()) ?? null)} : {};
+  function validBends(bends, points) {
+    return bends === undefined || (Array.isArray(bends) && bends.length === points.length &&
+      bends.every(v => Number.isFinite(v) && v >= -1 && v <= 1));
+  }
+  function validHandles(handles, points) {
+    return handles === undefined || (Array.isArray(handles) && handles.length === points.length && handles.every(pair =>
+      pair === null || (Array.isArray(pair) && pair.length === 2 && pair.every(point =>
+        Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) &&
+        pair[0][0] >= 0 && pair[0][0] <= pair[1][0] && pair[1][0] <= 1)));
+  }
   function curveDocument(id) {
-    const p = params[id], points = activePoints({...p, curve: true});
+    const p = params[id], glide = glissOn(p), points = glide ? glissPoints(p) : activePoints({...p, curve: true});
     if (!p.points.length) points.unshift({t: 0, v: p.value});
     let [lo, hi] = axisRange(id); for (const n of points) { lo = Math.min(lo, n.v); hi = Math.max(hi, n.v); }
-    return {format: 'cdp.breakpoint-curve', version: 1, parameter: id, ...(rollOn(id) ? {interpolation: 'hold'} : {}), distribution: p.distribution ?? null, durationSeconds: duration, range: [lo, hi], points: points.map(n => [n.t, n.v])};
+    const interpolation = glide ? {interpolation: 'glissando', pitch: p.def.pitch, bends: bendsOf(points), ...handlesOf(points)} : rollOn(id) ? {interpolation: 'hold'} : {};
+    return {format: 'cdp.breakpoint-curve', version: 1, parameter: id, ...interpolation, distribution: glide ? null : p.distribution ?? null, durationSeconds: duration, range: [lo, hi], points: points.map(n => [n.t, n.v])};
   }
   function validCurve(s) {
     const finite = Number.isFinite;
     if (!validDistribution(s?.distribution) || s?.format !== 'cdp.breakpoint-curve' || s.version !== 1 || !finite(s.durationSeconds) || s.durationSeconds <= 0 ||
       !Array.isArray(s.range) || s.range.length !== 2 || !s.range.every(finite) || s.range[1] <= s.range[0] ||
-      !Array.isArray(s.points) || s.points.length < 2) return false;
+      !Array.isArray(s.points) || s.points.length < 2 || !validBends(s.bends, s.points) || !validHandles(s.handles, s.points)) return false;
     let prev = -1; for (const pair of s.points) {
       if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(finite) || pair[0] <= prev || pair[1] < s.range[0] || pair[1] > s.range[1]) return false;
       prev = pair[0];
     }
     return s.points[0][0] === 0 && prev === s.durationSeconds;
+  }
+  function pitchCrossings(spline, targets) {
+    const d0 = spline[1][1] - spline[0][1], d1 = spline[2][1] - spline[1][1], d2 = spline[3][1] - spline[2][1];
+    const a = d0 - 2 * d1 + d2, b = 2 * (d1 - d0), discriminant = b * b - 4 * a * d0;
+    const roots = Math.abs(a) < 1e-12 ? [-d0 / b] :
+      discriminant > 0 ? [(-b - Math.sqrt(discriminant)) / (2 * a), (-b + Math.sqrt(discriminant)) / (2 * a)] : [];
+    const stops = [0, ...roots.filter(t => t > 0 && t < 1).sort((a, b) => a - b), 1], crossings = [];
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1], to = stops[i], first = splineCoord(spline, 1, from), last = splineCoord(spline, 1, to);
+      for (const target of targets) {
+        if (!(target > Math.min(first, last) && target < Math.max(first, last))) continue;
+        let lo = from, hi = to;
+        for (let j = 0; j < 38; j++) {
+          const mid = (lo + hi) / 2;
+          if ((splineCoord(spline, 1, mid) < target) === (first < last)) lo = mid; else hi = mid;
+        }
+        crossings.push((lo + hi) / 2);
+      }
+    }
+    return crossings.sort((a, b) => a - b);
+  }
+  function clipSpline(id, a, b, lo, hi) {
+    const s = splineFor(id, a, b), bottom = pitchNumber(id, lo), top = pitchNumber(id, hi);
+    const cuts = pitchCrossings(s, [bottom, top]), edges = [0, ...cuts, 1];
+    if (!cuts.length && splineCoord(s, 1, .5) >= bottom && splineCoord(s, 1, .5) <= top) return [a];
+    return edges.slice(0, -1).map((from, i) => {
+      const to = edges[i + 1], first = splitSpline(s, to)[0];
+      const piece = from ? splitSpline(first, from / to)[1] : first;
+      const t = lerp(a.t, b.t, piece[0][0]), start = from ? pitchValue(id, piece[0][1]) : a.v;
+      const midpoint = splineCoord(piece, 1, .5), v = clamp(start, lo, hi);
+      return midpoint >= bottom && midpoint <= top ? {t, v, handles: splineHandles(piece)} : {t, v};
+    });
+  }
+  function remapGlissCurve(s, id, xMode, yMode) {
+    const [lo, hi] = axisRange(id), [from, to] = s.range.map(v => pitchNumber(id, v));
+    const bottom = pitchNumber(id, lo), top = pitchNumber(id, hi);
+    const points = s.points.map(([t, v], i) => ({
+      t: xMode === 'scale' ? t / s.durationSeconds * duration : t,
+      v: yMode === 'scale' ? clamp(pitchValue(id, bottom + (pitchNumber(id, v) - from) / (to - from) * (top - bottom)), lo, hi) : v,
+      bend: s.bends?.[i] ?? 0,
+      handles: s.handles?.[i]?.map(([x, offset]) => [x, yMode === 'scale' ? offset * (top - bottom) / (to - from) : offset])
+    }));
+    const within = glissPoints({id, points, curve: true, glissando: true});
+    if (yMode === 'scale') return within;
+    const clipped = [];
+    for (let i = 1; i < within.length; i++) {
+      const a = within[i - 1], b = within[i], bend = a.bend ?? 0;
+      if (a.handles) {
+        for (const point of clipSpline(id, a, b, lo, hi)) if (!clipped.length || point.t > clipped.at(-1).t) clipped.push(point);
+        continue;
+      }
+      const cuts = (a.v < b.v ? [lo, hi] : [hi, lo]).filter(v => v > Math.min(a.v, b.v) && v < Math.max(a.v, b.v));
+      const start = pitchNumber(id, a.v), span = pitchNumber(id, b.v) - start;
+      // Invert w + bend*w*(1-w) to insert exact intersections with the clipping limits.
+      const edges = [0, ...cuts.map(v => {
+        const u = (pitchNumber(id, v) - start) / span;
+        return 2 * u / (1 + bend + Math.sqrt((1 + bend) ** 2 - 4 * bend * u));
+      }), 1];
+      const values = [clamp(a.v, lo, hi), ...cuts, clamp(b.v, lo, hi)];
+      for (let j = 0; j < edges.length - 1; j++) {
+        const w = edges[j], t = a.t + (b.t - a.t) * w;
+        const c = values[j] === values[j + 1] ? 0 : partialBend(bend, w, edges[j + 1]);
+        if (!clipped.length || t > clipped.at(-1).t) clipped.push({t, v: values[j], bend: c});
+      }
+    }
+    return [...clipped, {t: duration, v: clamp(within.at(-1).v, lo, hi)}];
   }
   function remapCurve(s, id, xMode, yMode) {
     const [lo, hi] = axisRange(id), [from, to] = s.range;
@@ -1057,6 +1304,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const f = file.files[0]; file.value = ''; if (!f) return;
       try {
         const s = JSON.parse(await f.text()); if (!validCurve(s)) throw Error('Choose a CDP breakpoint curve file.');
+        if (s.interpolation === 'glissando' && (!params[id].def.glissando || s.pitch !== params[id].def.pitch || (hertzPitch(id) && s.range[0] <= 0))) throw Error('Choose a glissando curve in this lane’s pitch units.');
         if (fitPending()) throw Error('Resolve the source duration before importing a curve.');
         importCurve = {s, id}; $(P + 'curveInfo').textContent = f.name + ' → ' + params[id].title + ' · ' + fmt(s.durationSeconds) + ' s → ' + fmt(duration) + ' s · Y ' + s.range.map(v => fmt(v)).join('…') + ' → ' + axisRange(id).map(v => fmt(v)).join('…');
         $(P + 'curveDialog').showModal();
@@ -1064,17 +1312,25 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     };
   }
   $(P + 'curveImport').onclick = () => {
-    const {id, s} = importCurve; if (isPitch(id)) rolls[id] = s.interpolation === 'hold'; const p = params[id]; p.points = remapCurve(s, id, $(P + 'curveX').value, $(P + 'curveY').value); p.curve = true;
+    const {id, s} = importCurve, p = params[id], xMode = $(P + 'curveX').value, yMode = $(P + 'curveY').value;
+    if (isPitch(id)) rolls[id] = s.interpolation === 'hold';
+    if (p.def.glissando) p.glissando = s.interpolation === 'glissando';
+    p.points = (p.glissando ? remapGlissCurve : remapCurve)(s, id, xMode, yMode); p.curve = true;
     const [lo, hi] = axisRange(id); p.distribution = $(P + 'curveY').value === 'scale' ? affineScale(s.distribution, ...s.range, lo, hi) : (s.distribution ?? null);
-    selected = null; $(P + 'curveDialog').close(); changed();
+    selected = null; selectedSegment = null; $(P + 'curveDialog').close(); changed();
   };
   $(P + 'layout').onchange = () => { selected = null; regroup(); sync(); };
   // MODULE: Y view and scale. Graph-space scale and physical values have distinct contracts.
   function setupAxis(id, track) {
     const row = el('div', {class: 'axes', html:
       '<label title="Straight segments follow the selected scale. On an ascending ramp, exponential rises slowly first and logarithmic rises quickly first.">Scale <select id="' + id + 'dist"><option value="linear">Linear</option><option value="exp">Exponential</option><option value="log">Logarithmic</option></select></label> <span id="' + id + 'allowed"></span> <label>Y min <input id="' + id + 'lo" type="text" inputmode="decimal" size="8"></label> <label>Y max <input id="' + id + 'hi" type="text" inputmode="decimal" size="8"></label> <button id="' + id + 'apply" title="Change the displayed range and preserve every value">Set (no rescaling)</button> <button id="' + id + 'scale" title="Map the lowest and highest breakpoints to the new Y limits">Rescale</button> <button id="' + id + 'full">Full range</button> <span id="' + id + 'outside"></span><span role="status" class="subtle" id="' + id + 'rangeError"></span>'});
-    if (isPitch(id)) {
-      const toggle = el('input', {id: id === PITCH ? 'pitchSnap' : id + 'PitchSnap', type: 'checkbox'}); toggle.checked = true;
+    const snapId = id === PITCH ? 'pitchSnap' : id + 'PitchSnap';
+    if (params[id].def.glissando) {
+      const choice = el('select', {id: snapId, onchange: sync});
+      choice.add(new Option('Off', 0)); choice.add(new Option('Semitone', 1)); choice.add(new Option('Quarter tone', .5)); choice.value = '1';
+      row.append(el('label', {}, 'Pitch snap ', choice));
+    } else if (isPitch(id)) {
+      const toggle = el('input', {id: snapId, type: 'checkbox'}); toggle.checked = true;
       row.append(el('label', {}, toggle, ' Snap pitch to semitones'));
     }
     track.insertBefore(row, $(id));
@@ -1123,30 +1379,90 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const menu = $(id + 'mode'), label = el('label', {for: menu.id, text: 'Pitch editor '}); menu.parentNode.insertBefore(label, menu);
       menu.add(new Option('Monophonic roll', 'roll'));
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.'}), $(id));
+      if (p.def.glissando) {
+        menu.add(new Option('Glissando', 'glissando'));
+        const note = el('output', {id: id + 'noteReadout', class: 'pitch-note', for: id + 'val'});
+        $(id + 'unit').after(note);
+        $(id + 'val').oninput = e => { note.textContent = pitchReadout(id, e.target.valueAsNumber); };
+        $(id).setAttribute('class', 'canvas lane pitch-workspace');
+        const straighten = el('button', {id: id + 'straighten', text: 'Straighten segment', disabled: true});
+        straighten.onclick = () => {
+          const segment = currentSegment(p);
+          if (segment) { delete segment[0].bend; delete segment[0].handles; changed(); }
+        };
+        track.insertBefore(el('div', {id: id + 'glissControls', class: 'controls', hidden: true},
+          straighten, el('output', {id: id + 'segmentRange'}),
+          el('span', {class: 'subtle', text: 'Alt/Option-click a segment and drag either handle. Shift-drag gives a handle priority over an overlapping pitch point.'})), $(id));
+      }
     }
     $(id + 'mode').onchange = e => {
       if (isPitch(id)) rolls[id] = e.target.value === 'roll';
+      if (p.def.glissando) p.glissando = e.target.value === 'glissando';
       p.curve = e.target.value !== 'fixed';
       if (p.curve && !p.points.length) p.points = [{t: 0, v: p.value}];
-      selected = null; changed();
+      selected = null; selectedSegment = null; changed();
     };
     $(id + 'val').onchange = e => {
       const v = e.target.valueAsNumber; if (Number.isFinite(v)) setPoint(id, cursor, v);
       e.target.value = fmt(at(p, cursor), 9); changed();
     };
-    $(id + 'clear').onclick = () => { p.value = at(p, cursor); p.points = []; if (selected?.id === id) selected = null; changed(); };
+    $(id + 'clear').onclick = () => { p.value = at(p, cursor); p.points = []; if (selected?.id === id) selected = null; if (selectedSegment?.id === id) selectedSegment = null; changed(); };
     $(id + 'del').onclick = () => { if (selected?.id === id && selected.node.t > 0) p.points = p.points.filter(n => n !== selected.node); selected = null; changed(); };
     const edit = (e, start) => {
       if (p.curve && rollOn(id)) { editRoll(e, start, id); return; }
-      const {x, y} = position(e), t = snapTime(x * duration, id), raw = yValue(id, y), v = isPitch(id) && snapBox(id).checked || p.def.integer ? Math.round(raw) : raw, canvas = $(id);
+      const {x, y} = position(e), t = snapTime(x * duration, id), raw = yValue(id, y), canvas = $(id);
+      let v = isPitch(id) && pitchStep(id) ? snapPitch(id, raw) : p.def.integer ? Math.round(raw) : raw;
+      if (p.def.glissando) v = clamp(v, ...bounds(id));
       if (start && p.curve) {
-        const hit = p.points.find(n => n.t <= duration && Math.hypot((n.t / duration - x) * canvas.clientWidth, (yScale(id, n.v) - y) * (canvas.clientHeight - 2 * pad)) < 10);
-        if (hit) { cursor = hit.t; selected = {id, node: hit}; drag = hit; sync(); return; }
+        const w = canvas.clientWidth, h = canvas.clientHeight, px = x * w;
+        const py = e.clientY - canvas.getBoundingClientRect().top;
+        const distance = (x, y) => Math.hypot(x - px, y - py);
+        const hit = glissOn(p) ? nearest(p.points.filter(n => n.t <= duration), n => distance(pointX(n.t, w), laneY(id, n.v, h)), 10) :
+          p.points.find(n => n.t <= duration && Math.hypot((n.t / duration - x) * w, (yScale(id, n.v) - y) * (h - 2 * pad)) < 10);
+        if (glissOn(p)) {
+          if (e.altKey) {
+            const time = x * duration;
+            const index = p.points.findIndex(n => n.t > time);
+            selected = null; selectedSegment = index > 0 ? {id, node: p.points[index - 1]} : null;
+            cursor = time; sync(); return;
+          }
+          const segment = currentSegment(p);
+          // The nearest pitch point owns the drag. A spline handle overrides it only with Shift.
+          if (segment && (!hit || e.shiftKey)) {
+            const positions = handlePositions(id, segment, w, h);
+            const handle = nearest([0, 1], i => distance(...positions[i]), 9);
+            if (handle !== null) { drag = {segment, handle}; return; }
+          }
+          selectedSegment = null;
+        }
+        if (hit) {
+          cursor = hit.t; selected = {id, node: hit};
+          drag = glissOn(p) ? {point: hit, origin: x * duration, time: hit.t} : hit;
+          sync(); return;
+        }
+      }
+      if (!start && drag?.segment) {
+        const [a, b] = drag.segment, i = drag.handle;
+        const spline = splineFor(id, a, b), handles = splineHandles(spline);
+        const u = clamp((x * duration - a.t) / (b.t - a.t), i ? handles[0][0] : 0, i ? 1 : handles[1][0]);
+        handles[i] = [u, pitchNumber(id, raw) - lerp(spline[0][1], spline[3][1], u)];
+        a.handles = handles; delete a.bend; cursor = lerp(a.t, b.t, u); changed(); return;
       }
       if (!start && drag && p.curve) {
-        const i = p.points.indexOf(drag), eps = 1e-8;
-        if (i > 0) drag.t = clamp(t, p.points[i - 1].t + eps, Math.min(duration, (p.points[i + 1]?.t ?? Infinity) - eps));
-        drag.v = v; cursor = drag.t;
+        const point = drag.point ?? drag, i = p.points.indexOf(point), eps = 1e-8;
+        if (i > 0) {
+          const lo = p.points[i - 1].t, hi = p.points[i + 1]?.t ?? Infinity;
+          if (glissOn(p)) {
+            // Leave the time in place when a snapped move would land on a neighbour.
+            let time = t;
+            if (drag.point) {
+              const delta = x * duration - drag.origin;
+              time = delta ? snapTime(drag.time + delta, id) : drag.time;
+            }
+            if (time > lo && time < hi) point.t = time;
+          } else point.t = clamp(t, lo + eps, Math.min(duration, hi - eps));
+        }
+        point.v = v; cursor = point.t;
       } else { cursor = t; drag = setPoint(id, t, v); }
       changed();
     };
@@ -1210,12 +1526,21 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   $(P + 'clearCurves').onclick = () => {
     for (const p of Object.values(params)) { p.value = at(p, cursor); if (p.def.clearRounds) p.value = Math.round(p.value); p.curve = false; p.points = []; }
-    selected = null; drag = null; changed();
+    selected = null; selectedSegment = null; drag = null; changed();
   };
   function snapshot() {
-    const more = PITCHES.slice(1), extra = more.length ? {rolls: Object.fromEntries(more.map(id => [id, !!rolls[id]])), pitchSnaps: Object.fromEntries(more.map(id => [id, snapBox(id).checked]))} : {};
-    return {duration, bpm, unit, pitchRoll: !!rolls[PITCH], pitchSnap: $('pitchSnap')?.checked ?? true, ...extra, grid: tgOn() ? TG.value : Number($(P + 'grid').value), snap: $(P + 'snap').checked, sampling: $(P + 'sampling').value, layout: $(P + 'layout').value,
-      parameters: Object.fromEntries(ids.map(id => { const p = params[id]; return [id, {value: p.value, curve: p.curve, points: p.points.map(n => [n.t, n.v]), axis: p.axis || null, distribution: p.distribution || null}]; }))};
+    const more = PITCHES.slice(1), extra = more.length ? {rolls: Object.fromEntries(more.map(id => [id, !!rolls[id]])), pitchSnaps: Object.fromEntries(more.map(id => [id, !!pitchStep(id)]))} : {};
+    return {duration, bpm, unit, pitchRoll: !!rolls[PITCH], pitchSnap: PITCH ? !!pitchStep(PITCH) : true, ...extra, grid: tgOn() ? TG.value : Number($(P + 'grid').value), snap: $(P + 'snap').checked, sampling: $(P + 'sampling').value, layout: $(P + 'layout').value,
+      parameters: Object.fromEntries(ids.map(id => {
+        const p = params[id], data = {value: p.value, curve: p.curve, points: p.points.map(n => [n.t, n.v]), axis: p.axis || null, distribution: p.distribution || null};
+        if (p.def.glissando) {
+          if (p.glissando) data.glissando = true;
+          if (p.points.some(n => n.bend)) data.bends = bendsOf(p.points);
+          Object.assign(data, handlesOf(p.points));
+          if (pitchStep(id) === .5) data.pitchStep = .5;
+        }
+        return [id, data];
+      }))};
   }
   function valid(doc) {
     if (!doc || !Number.isFinite(doc.duration) || doc.duration <= 0 || (!timeline.sourceClock && doc.duration > 32767) || !Number.isFinite(doc.bpm) || doc.bpm <= 0 ||
@@ -1225,14 +1550,24 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const p = doc.parameters?.[id];
       return p && Number.isFinite(p.value) && typeof p.curve === 'boolean' && validDistribution(p.distribution) &&
         (p.axis === null || (Array.isArray(p.axis) && p.axis.length === 2 && p.axis.every(Number.isFinite) && p.axis[1] > p.axis[0])) &&
-        Array.isArray(p.points) && p.points.every((pt, i) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite) && (i === 0 ? pt[0] === 0 : pt[0] > p.points[i - 1][0]));
+        Array.isArray(p.points) && p.points.every((pt, i) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite) && (i === 0 ? pt[0] === 0 : pt[0] > p.points[i - 1][0])) &&
+        (!params[id].def.glissando || (validBends(p.bends, p.points) && validHandles(p.handles, p.points)));
     });
   }
   function restore(doc) {
-    rolls[PITCH] = doc.pitchRoll === true; if ($('pitchSnap')) $('pitchSnap').checked = doc.pitchSnap ?? true;
-    for (const id of PITCHES.slice(1)) { rolls[id] = doc.rolls?.[id] === true; snapBox(id).checked = doc.pitchSnaps?.[id] ?? true; }
-    for (const id of ids) { const p = doc.parameters[id]; Object.assign(params[id], p, {points: p.points.map(([t, v]) => ({t, v}))}); }
-    duration = doc.duration; bpm = doc.bpm; unit = doc.unit; cursor = 0; selected = null; drag = null;
+    for (const id of PITCHES) {
+      const first = id === PITCH, snap = (first ? doc.pitchSnap : doc.pitchSnaps?.[id]) ?? true;
+      rolls[id] = (first ? doc.pitchRoll : doc.rolls?.[id]) === true;
+      if (params[id].def.glissando) snapBox(id).value = String(doc.parameters[id].pitchStep === .5 ? .5 : Number(!!snap));
+      else snapBox(id).checked = snap;
+    }
+    for (const id of ids) {
+      const p = doc.parameters[id], target = params[id], glide = target.def.glissando;
+      Object.assign(target, p, {glissando: !!(glide && p.glissando && !rollOn(id)),
+        points: p.points.map(([t, v], i) => ({t, v, ...(glide && p.bends ? {bend: p.bends[i]} : {}),
+          ...(glide && p.handles?.[i] ? {handles: p.handles[i].map(pair => pair.slice())} : {})}))});
+    }
+    duration = doc.duration; bpm = doc.bpm; unit = doc.unit; cursor = 0; selected = null; selectedSegment = null; drag = null;
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'unit').value = unit; $(P + 'bpm').value = bpm; setGrid(); $(P + 'grid').value = String(doc.grid);
     $(P + 'sampling').value = doc.sampling; $(P + 'snap').checked = doc.snap; $(P + 'layout').value = doc.layout; regroup(); refreshAxes(); sync();
   }
@@ -1514,6 +1849,59 @@ CDP.modules.sourceCuts = function (ctx, opts) {
   function save() { return {list: $('list').value}; }
   function restore(p) { $('list').value = p.list ?? ''; }
   return {mountSource, render, drawSource, ...(opts.early ? {earlyProblem: problem} : {problem}), argument, slotChange, sourceReplaced, sourceLoaded, save, restore, numbers};
+};
+
+// ---------------------------------------------------------------- MODULE: File or auxiliary table (plain text)
+// opts: {file, label, init, rows}. The authored text is both the preset value and the CDP file.
+function textFileControls(loadId, saveId) {
+  return '<label class="button">Load TXT<input id="' + loadId + '" type="file" accept=".txt,text/plain"></label>' +
+    '<button id="' + saveId + '">Save TXT</button>';
+}
+
+function wireTextLoad(input, accept, onError) {
+  let ticket = 0;
+  input.onchange = async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    const request = ++ticket;
+    try { const text = await file.text(); if (request === ticket) accept(text); }
+    catch (err) { if (request === ticket) onError(err.message); }
+  };
+  return () => { ticket++; };
+}
+
+function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
+  $(saveId).onclick = () => {
+    try { download(filename, exportText(), 'text/plain'); }
+    catch (err) { onError(err.message); }
+  };
+  return wireTextLoad($(loadId), accept, onError);
+}
+
+CDP.modules.textFile = function (ctx, opts) {
+  const {file, label, init = '', rows = 6} = opts;
+  let input, message, invalidateLoad;
+  const fileName = file.split('/').at(-1);
+  const text = () => input.value;
+  function changed() { message.textContent = ''; ctx.markChanged(); ctx.update(); }
+  function mount(holder) {
+    input = el('textarea', {id: 'dataText', rows, spellcheck: 'false'});
+    input.value = init;
+    input.oninput = () => { invalidateLoad(); changed(); };
+    message = el('div', {class: 'msg', role: 'status'});
+    holder.append(el('div', {class: 'data-text'},
+      el('label', {for: input.id, text: label}), input,
+      el('div', {class: 'controls', html: textFileControls('loadDataText', 'saveDataText')}), message));
+    invalidateLoad = wireTextFile('loadDataText', 'saveDataText',
+      value => { input.value = value; changed(); }, text, fileName,
+      error => { message.textContent = error; });
+  }
+  function argument(tables) { tables[file] = text(); return file; }
+  return {mount, text, argument, save: () => ({dataText: text()}),
+    restore(preset) {
+      if (typeof preset.dataText !== 'string') throw Error('Invalid text-file preset.');
+      invalidateLoad(); input.value = preset.dataText; message.textContent = '';
+    }};
 };
 
 // ---------------------------------------------------------------- MODULE: Source sequence (ordered bank slots)
@@ -2596,7 +2984,7 @@ CDP.score = function (def) {
       '<p class="subtle">' + S.help + '</p>' +
       '<div class="controls"><label>Event <select id="eventSelect"></select></label><label>Event source <select id="eventSource"></select></label><label>Time <input id="eventTime" type="number" min="0" step="any" value="0"></label><label>Target MIDI pitch (0–127) <input id="pitch" type="number" min="0" max="127" step="any" value="60"></label><label>Gain (≥ 0) <input id="gain" type="number" min="0" step="any" value="1"></label><label>Limit to (s) <input id="limit" type="number" placeholder="Full length" title="Leave empty for the full transposed source. Enter seconds to shorten." min="0.002" step="any"></label><button id="add">Add event</button><button id="apply">Update selected</button><button id="remove">Remove</button><button id="clear">Clear all</button><button id="audition">Audition from event</button></div>' +
       '<details class="scorePanel" id="scorePanel"><summary>Event table</summary><div class="scoreWrap"><table class="score"><thead><tr><th>Event</th><th>Source</th><th>Output time (s)</th><th>MIDI pitch</th><th>Gain</th><th>Duration limit (s)</th></tr></thead><tbody id="rows"></tbody></table></div>' +
-      '<details><summary>Paste or load score</summary><textarea id="scoreText" rows="4" aria-label="CDP score: reference pitches, followed by source number, seconds, target MIDI pitch, gain and duration"></textarea><div class="controls"><button id="pasteScore">Apply text</button><label class="button">Load TXT<input id="loadScore" type="file" accept=".txt,text/plain"></label><button id="saveScore">Save TXT</button></div></details></details>' +
+      '<details><summary>Paste or load score</summary><textarea id="scoreText" rows="4" aria-label="CDP score: reference pitches, followed by source number, seconds, target MIDI pitch, gain and duration"></textarea><div class="controls"><button id="pasteScore">Apply text</button>' + textFileControls('loadScore', 'saveScore') + '</div></details></details>' +
       '<div class="controls"><label>' + S.splice.label + ' <input id="splice" type="number" value="' + S.splice.init + '" min="' + spliceLo + '" max="' + spliceHi + '" step="any"></label><label>' + S.attenuation.label + ' <input id="atten" type="number" value="' + S.attenuation.init + '" min="' + attenLo + '" max="' + attenHi + '" step="any"></label></div>' +
       '<div class="msg" id="validation" role="alert"></div><div class="msg" id="feedback" role="status"></div>'],
     dialogs: ['<dialog id="spanDialog"><h2>Change timeline span</h2><div class="controls"><button id="keepSpan">Keep onset times</button><button id="fitSpan">Rescale onsets</button><button id="cancelSpan">Cancel</button></div></dialog>']}});
@@ -2776,13 +3164,8 @@ CDP.score = function (def) {
     commit(list, list[0].id);
   }
   function run(fn) { try { fn(); } catch (err) { note(err.message); } }
-  function fileInput(id, fn) {
-    let ticket = 0;
-    $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-      const n = ++ticket; try { const text = await f.text(); if (n === ticket) fn(text); } catch (err) { if (n === ticket) note(err.message); } };
-  }
-  $('pasteScore').onclick = () => run(() => importScore($('scoreText').value)); fileInput('loadScore', importScore);
-  $('saveScore').onclick = () => run(() => download(key + '-score.txt', scoreText(), 'text/plain'));
+  $('pasteScore').onclick = () => run(() => importScore($('scoreText').value));
+  wireTextFile('loadScore', 'saveScore', importScore, scoreText, key + '-score.txt', note);
 
   // ------------------------------------------------------------ timeline view settings
   function gridOptions(value) {
@@ -3024,7 +3407,7 @@ CDP.score = function (def) {
     $('snap').checked = !!ed.snap; $('pitchSnap').checked = !!ed.pitchSnap; gridOptions(ed.grid); commit(list, list[0]?.id); showSource(activeId);
   }
   $('savePreset').onclick = () => { const p = preset(); download(p.name + '.' + key + '.json', JSON.stringify(p, null, 2), 'application/json'); };
-  fileInput('loadPreset', text => restore(JSON.parse(text)));
+  wireTextLoad($('loadPreset'), text => restore(JSON.parse(text)), note);
 
   // ------------------------------------------------------------ command and render
   // CDP reads the score in chunks of 199 characters. Long rows break only between values.

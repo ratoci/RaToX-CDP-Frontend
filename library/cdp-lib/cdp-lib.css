@@ -8,3 +8,10 @@
 .filterbank h3{font:600 14px system-ui,sans-serif;margin:10px 0 4px}.bankplot{height:190px;background:#172e31;cursor:crosshair}.banktable{border-collapse:collapse;font-size:13px;margin:4px 0}.banktable th{text-align:left;font-weight:600;padding:2px 8px 2px 0;border-bottom:1px solid var(--line)}.banktable td{padding:2px 8px 2px 0}.banktable tr.on{background:#dbe2d5}.banktable input[type=number]{width:7.5em}.banktable input[type=text]{width:24em;font:13px ui-monospace,monospace}
 .filterbank h4{font:600 13px system-ui,sans-serif;margin:10px 0 4px}.chordplot{height:260px;background:#172e31;cursor:crosshair;touch-action:none}.bankplot{touch-action:none}.readout{min-height:1.3em;font-size:12px;margin:2px 0}
 .banklist pre{max-height:16em;overflow:auto;background:#e8ebe4;padding:6px;font-size:12px;margin:4px 0}.textresult{max-height:18em;overflow:auto;background:#e8ebe4;padding:6px;font-size:12px}
+
+main:has(.pitch-workspace){max-width:1440px}
+.canvas.pitch-workspace{height:clamp(300px,50vh,520px);width:100%}
+.pitch-note{font-weight:650;color:var(--blue);white-space:nowrap;margin-inline:4px}
+
+/* Plain text datafile. */
+.data-text textarea{display:block;width:min(100%,60em);resize:vertical;border:1px solid #9ea99d;border-radius:4px;background:#fffef7;color:inherit;padding:6px 8px;font:13px/1.45 ui-monospace,monospace}

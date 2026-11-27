@@ -45,7 +45,9 @@ async function controls(pg) {
     for (const e of document.querySelectorAll('[id^="f-"]')) if (vis(e)) out[e.id] = {min: e.tagName === 'SELECT' ? undefined : e.min, max: e.tagName === 'SELECT' ? undefined : e.max, value: e.type === 'checkbox' ? e.checked : e.value, label: e.closest('label')?.textContent.trim().replace(/\s+/g, ' ')};
     if (!document.querySelector('[id^="f-"]')) for (const e of document.querySelectorAll('main input[id], main select[id]')) if (vis(e)) out[e.id] = {min: e.min, max: e.max, value: e.type === 'checkbox' ? e.checked : e.value, label: e.closest('label')?.textContent.trim().replace(/\s+/g, ' ')};
     for (const e of document.querySelectorAll('select[id$="mode"]')) if (e.id !== 'mode' && vis(e)) out['lane:' + e.id.slice(0, -4)] = {label: e.getAttribute('aria-label'), value: e.value};
-    const d = document.getElementById('durationLabel'); if (d && vis(d)) out.duration = {label: d.firstChild.textContent.trim(), value: document.getElementById('dur').value};
+    const d = document.getElementById('durationLabel');
+    const durationInput = document.getElementById('dur') || d?.closest('label')?.querySelector('input');
+    if (d && vis(d) && durationInput) out.duration = {label: d.firstChild.textContent.trim(), value: durationInput.value};
     return out;
   });
 }
