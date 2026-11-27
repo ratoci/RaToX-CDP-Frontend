@@ -635,7 +635,7 @@ CDP.process = function (def) {
     const out = def.outputPath ? def.outputPath(mode, state) : (def.output || '') + '/out.wav';   // outputPath: SHRINK 5–6 writes a relative name
     // argv0, program and engine may depend on the settings (ITERATE runs MCHITER when it scatters across channels).
     const argv0 = typeof def.argv0 === 'function' ? def.argv0(state, mode) : def.argv0;
-    return {argv: [argv0, ...(def.modes ? [String(mode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), out, ...args.map(String)], tables};
+    return {argv: [argv0, ...(def.modes ? [String(def.engineMode ? def.engineMode(mode, state) : mode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), out, ...args.map(String)], tables};
   }
   const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP)], 'text/javascript');
   // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
@@ -2535,7 +2535,12 @@ const freqPlot = {
 // gain(ctx) → overall gain (shown in the caption, not drawn), markers(ctx) → [{f, label}], info(ctx) → caption, label}.
 // The process definition supplies the engine's filter equations.
 CDP.modules.responsePlot = function (ctx, opts) {
-  const view = freqPlot.view();
+  // opts.handles: [{id (or id(ctx)), name, toHz(v), fromHz(hz)}]: number fields drawn as dashed lines that can be dragged
+  // on the plot (snap optional); toHz/fromHz convert a field that is not in Hz.
+  const view = freqPlot.view(), handles = opts.handles || [], toMidi = f => 69 + 12 * Math.log2(f / 440);
+  let drag = null;
+  const idOf = hd => typeof hd.id === 'function' ? hd.id(ctx) : hd.id;
+  const hzOf = hd => hd.toHz ? hd.toHz(ctx.state[idOf(hd)], ctx) : ctx.state[idOf(hd)];
   function draw() {
     const box = surface('respPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2, t = ctx.curves ? ctx.curves.cursor : 0;
     freqPlot.backdrop(c, w, h, ctx.source, nyq, view, t);
@@ -2545,14 +2550,41 @@ CDP.modules.responsePlot = function (ctx, opts) {
       if (!(m.f > 0)) continue; const x = freqPlot.x(clamp(m.f, 20, nyq), w, nyq); line(c, x, 0, x, h, '#d8ffff', 1);
       c.fillStyle = '#d8ffff'; c.fillText(m.label, Math.min(x + 3, w - 60), 12);
     }
-    $('respInfo').textContent = issue ? '' : (opts.info?.(ctx) || '') + ' ' + freqPlot.caption(view, t, opts.gain?.(ctx));
+    for (const hd of handles) {
+      const v = hzOf(hd); if (!(v > 0)) continue; const x = freqPlot.x(clamp(v, 20, nyq), w, nyq), on = drag === hd;
+      c.save(); c.setLineDash([5, 4]); line(c, x, 0, x, h, on ? '#fff2a8' : '#e8c95a', on ? 2 : 1.2); c.restore();
+      c.fillStyle = '#e8c95a'; c.font = '11px ui-monospace, monospace'; c.textAlign = x > w - 80 ? 'right' : 'left'; c.fillText(hd.name, x + (x > w - 80 ? -4 : 4), 24);
+    }
+    $('respInfo').textContent = issue ? '' : (opts.info?.(ctx) || '') + (handles.length ? ' Yellow dashed lines: ' + handles.map(hd => hd.name).join(' and ') + '; drag them to change the values.' : '') + ' ' + freqPlot.caption(view, t, opts.gain?.(ctx), opts.gainLabel);
+  }
+  const handleAt = (x, w) => { let best = null, d = 8; for (const hd of handles) { const v = hzOf(hd); if (!(v > 0)) continue; const dx = Math.abs(freqPlot.x(clamp(v, 20, ctx.rate / 2), w, ctx.rate / 2) - x); if (dx < d) { d = dx; best = hd; } } return best; };
+  function dragTo(hd, x, w) {
+    const nyq = ctx.rate / 2, snap = $('respSnap')?.checked; let f = clamp(freqPlot.f(x, w, nyq), .1, nyq);
+    if (snap) f = clamp(440 * 2 ** ((Math.round(toMidi(f)) - 69) / 12), .1, nyq);
+    const v = hd.fromHz ? hd.fromHz(f, ctx) : f, id = idOf(hd);
+    ctx.state[id] = Number(v.toFixed(snap ? 4 : 2)); ctx.touch?.(id); ctx.sync(); ctx.markChanged(); ctx.update();
+    $('respReadout').textContent = hd.name + ' ' + fmt(ctx.state[id], 6) + (hd.toHz ? ' (' + fmt(hzOf(hd), 6) + ' Hz)' : ' Hz') + ' · ' + freqPlot.noteName(toMidi(hzOf(hd)));
   }
   function mount(holder) {
-    holder.append(el('div', {class: 'filterbank', html: '<h3>' + (opts.label || 'Filter response') + '</h3><canvas id="respPlot" class="canvas bankplot" aria-label="Filter response"></canvas><div class="subtle" id="respInfo"></div>' + freqPlot.controls('resp')}));
-    freqPlot.wire('resp', $('respPlot'), view, draw);
-    new ResizeObserver(draw).observe($('respPlot'));
+    holder.append(el('div', {class: 'filterbank', html: '<h3>' + (opts.label || 'Filter response') + '</h3><canvas id="respPlot" class="canvas bankplot" aria-label="Filter response"></canvas><div class="subtle" id="respInfo"></div>' + freqPlot.controls('resp') +
+      (handles.length ? '<label><input type="checkbox" id="respSnap"> Snap ' + handles.map(hd => hd.name).join(' and ') + ' to semitones (off = free)</label><div class="mono readout" id="respReadout" role="status"></div>' : '')}));
+    const plot = $('respPlot');
+    freqPlot.wire('resp', plot, view, draw);
+    if (handles.length) {
+      plot.addEventListener('pointermove', e => {
+        const r = plot.getBoundingClientRect(), x = e.clientX - r.left;
+        if (drag) { dragTo(drag, x, r.width); return; }
+        const hd = handleAt(x, r.width); plot.style.cursor = hd ? 'ew-resize' : '';
+        $('respReadout').textContent = (hd ? 'Drag ' + hd.name + ' · ' : '') + 'Pointer: ' + freqPlot.describe(toMidi(freqPlot.f(x, r.width, ctx.rate / 2)), freqPlot.db(e.clientY - r.top, r.height, view));
+      });
+      plot.addEventListener('pointerdown', e => { const r = plot.getBoundingClientRect(), hd = handleAt(e.clientX - r.left, r.width); if (hd) { drag = hd; plot.setPointerCapture(e.pointerId); e.preventDefault(); draw(); } });
+      const end = () => { if (drag) { drag = null; draw(); } };
+      plot.addEventListener('pointerup', end); plot.addEventListener('pointercancel', end);
+      plot.addEventListener('pointerleave', () => { if (!drag) $('respReadout').textContent = ''; });
+    }
+    new ResizeObserver(draw).observe(plot);
   }
-  const gainOf = () => opts.gain ? opts.gain(ctx) : 1;
+  const gainOf = () => opts.gain?.(ctx) ?? 1;
   return {mount, render: draw, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(), responseAt: f => opts.response(f, ctx) * gainOf(), view};
 };
 // Shared pitch text and the filter-bank equations (CDP get_coeffs2() and filtering(); squared with double filtering).
@@ -2574,8 +2606,8 @@ freqPlot.bankResponse = (bands, f, q, gain, dbl, sr) => {
   return Math.hypot(re, im) * gain;
 };
 // Caption text shared by the FILTER plots: which spectrum is drawn, and the overall gain kept off the curve.
-freqPlot.caption = (v, t, gain) => 'Green: ' + (v.spec === 'cursor' ? 'source spectrum at ' + seconds(t) + ' (one 4096-sample frame)' : 'average source spectrum') + '.' +
-  (gain === undefined ? '' : ' Overall gain ' + fmt(gain, 5) + ' (' + (gain > 0 ? (20 * Math.log10(gain) >= 0 ? '+' : '') + fmt(20 * Math.log10(gain), 2) + ' dB' : '−∞ dB') + ') is applied after the filter and is not drawn.');
+freqPlot.caption = (v, t, gain, label) => 'Green: ' + (v.spec === 'cursor' ? 'source spectrum at ' + seconds(t) + ' (one 4096-sample frame)' : 'average source spectrum') + '.' +
+  (gain === undefined ? '' : ' ' + (label || 'Overall gain') + ' ' + fmt(gain, 5) + ' (' + (gain > 0 ? (20 * Math.log10(gain) >= 0 ? '+' : '') + fmt(20 * Math.log10(gain), 2) + ' dB' : gain < 0 ? 'inverted, ' + fmt(20 * Math.log10(-gain), 2) + ' dB' : '−∞ dB') + ') ' + (label ? 'scales the whole output' : 'is applied after the filter') + ' and is not drawn.');
 // ---------------------------------------------------------------- MODULE: Chord view (simultaneous notes: pitch and level)
 // A vertical piano-roll view of a set of simultaneous notes, such as the bands of a filter bank. Pitch runs up the
 // canvas on a MIDI scale with a keyboard at the left; each note is a bar whose length is its level in dB.

@@ -1,0 +1,357 @@
+{
+ "page": "Sweeping",
+ "date": "2026-11-27T15:19:49.151Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 2 band-pass defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.05",
+    "1",
+    "200",
+    "3000",
+    "0.5",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 3 low-pass, curves, phase 0",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "3",
+    "/in.wav",
+    "-f/out.wav",
+    "/acuity.txt",
+    "0.5",
+    "/lof.txt",
+    "/hif.txt",
+    "/swp.txt",
+    "-t1",
+    "-p0"
+   ],
+   "tables": {
+    "/acuity.txt": "0 0.05\n2 0.3\n",
+    "/lof.txt": "0 100\n2 400\n",
+    "/hif.txt": "0 1000\n2 6000\n",
+    "/swp.txt": "0 0.1\n2 2\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "sweep frequency 0 (CDP uses 0.0001)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.05",
+    "1",
+    "200",
+    "3000",
+    "0",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "SWEEPING-003 unstable sweep blocked",
+   "problem": "CDP fault SWEEPING-003: at 0.33669 s the sweep reaches 14047.240971 Hz, above the stable limit of 14036 Hz for acuity 0.0001 (VARIABLE-002). CDP would write invalid samples. Lower hifrq or the acuity.",
+   "errors": []
+  },
+  {
+   "name": "response mode 1 notch at 1000 Hz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "1000",
+    "0.5",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.10236 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.10235827664399,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -0.01,
+     "predictedDb": -0.01
+    },
+    {
+     "f": 300,
+     "measuredDb": -0.06,
+     "predictedDb": -0.06
+    },
+    {
+     "f": 600,
+     "measuredDb": -0.4,
+     "predictedDb": -0.4
+    },
+    {
+     "f": 900,
+     "measuredDb": -3.68,
+     "predictedDb": -3.67
+    },
+    {
+     "f": 1000,
+     "measuredDb": -6.48,
+     "predictedDb": -6.48
+    },
+    {
+     "f": 1100,
+     "measuredDb": -2.88,
+     "predictedDb": -2.88
+    },
+    {
+     "f": 1500,
+     "measuredDb": 0.05,
+     "predictedDb": 0.05
+    },
+    {
+     "f": 3000,
+     "measuredDb": 0.27,
+     "predictedDb": 0.27
+    },
+    {
+     "f": 8000,
+     "measuredDb": 0.28,
+     "predictedDb": 0.28
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 2 band-pass at 1000 Hz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "1000",
+    "0.5",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.10429 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.104285714285714,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -19.93,
+     "predictedDb": -19.92
+    },
+    {
+     "f": 300,
+     "measuredDb": -9.7,
+     "predictedDb": -9.7
+    },
+    {
+     "f": 600,
+     "measuredDb": -0.99,
+     "predictedDb": -0.99
+    },
+    {
+     "f": 900,
+     "measuredDb": 8.44,
+     "predictedDb": 8.44
+    },
+    {
+     "f": 1000,
+     "measuredDb": 10.45,
+     "predictedDb": 10.45
+    },
+    {
+     "f": 1100,
+     "measuredDb": 9.34,
+     "predictedDb": 9.33
+    },
+    {
+     "f": 1500,
+     "measuredDb": 1.4,
+     "predictedDb": 1.4
+    },
+    {
+     "f": 3000,
+     "measuredDb": -8.28,
+     "predictedDb": -8.28
+    },
+    {
+     "f": 8000,
+     "measuredDb": -17.25,
+     "predictedDb": -17.25
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 3 low-pass at 1000 Hz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "3",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "1000",
+    "0.5",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.10449 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.104489795918367,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": 0.08,
+     "predictedDb": 0.08
+    },
+    {
+     "f": 300,
+     "measuredDb": 0.76,
+     "predictedDb": 0.76
+    },
+    {
+     "f": 600,
+     "measuredDb": 3.45,
+     "predictedDb": 3.45
+    },
+    {
+     "f": 900,
+     "measuredDb": 9.36,
+     "predictedDb": 9.36
+    },
+    {
+     "f": 1000,
+     "measuredDb": 10.46,
+     "predictedDb": 10.46
+    },
+    {
+     "f": 1100,
+     "measuredDb": 8.52,
+     "predictedDb": 8.51
+    },
+    {
+     "f": 1500,
+     "measuredDb": -2.11,
+     "predictedDb": -2.11
+    },
+    {
+     "f": 3000,
+     "measuredDb": -17.76,
+     "predictedDb": -17.76
+    },
+    {
+     "f": 8000,
+     "measuredDb": -34.83,
+     "predictedDb": -34.83
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 4 high-pass at 1000 Hz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "sweeping",
+    "4",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "1000",
+    "0.5",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.10449 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.104489795918367,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -39.95,
+     "predictedDb": -39.92
+    },
+    {
+     "f": 300,
+     "measuredDb": -20.16,
+     "predictedDb": -20.16
+    },
+    {
+     "f": 600,
+     "measuredDb": -5.42,
+     "predictedDb": -5.43
+    },
+    {
+     "f": 900,
+     "measuredDb": 7.52,
+     "predictedDb": 7.52
+    },
+    {
+     "f": 1000,
+     "measuredDb": 10.44,
+     "predictedDb": 10.45
+    },
+    {
+     "f": 1100,
+     "measuredDb": 10.16,
+     "predictedDb": 10.14
+    },
+    {
+     "f": 1500,
+     "measuredDb": 4.9,
+     "predictedDb": 4.9
+    },
+    {
+     "f": 3000,
+     "measuredDb": 1.2,
+     "predictedDb": 1.2
+    },
+    {
+     "f": 8000,
+     "measuredDb": 0.34,
+     "predictedDb": 0.34
+    }
+   ],
+   "responseMaxErrorDb": 0.03
+  }
+ ]
+}

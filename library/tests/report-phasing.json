@@ -1,0 +1,231 @@
+{
+ "page": "Phasing",
+ "date": "2026-11-27T15:21:19.258Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 2 defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasing",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.5",
+    "5",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 1, delay curve, linear, prescale −0.5",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasing",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0.5",
+    "/delay.txt",
+    "-t1",
+    "-s-0.5",
+    "-l"
+   ],
+   "tables": {
+    "/delay.txt": "0 1\n2 12\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "delay above half the source rejected",
+   "problem": "Delay (delay, one sample to half the source duration, rounded to whole samples (PHASING-002)) must be between 0.0226757 and 1000 ms.",
+   "errors": []
+  },
+  {
+   "name": "response mode 1 is flat",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasing",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0.5",
+    "2",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.29444 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.294444444444444,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -0.01,
+     "predictedDb": 0
+    },
+    {
+     "f": 300,
+     "measuredDb": 0,
+     "predictedDb": 0
+    },
+    {
+     "f": 1000,
+     "measuredDb": -0.01,
+     "predictedDb": 0
+    },
+    {
+     "f": 3000,
+     "measuredDb": 0,
+     "predictedDb": 0
+    },
+    {
+     "f": 10000,
+     "measuredDb": -0.01,
+     "predictedDb": 0
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 2 gain 0.5, 2 ms",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasing",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.5",
+    "2",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.29245 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.292448979591837,
+   "response": [
+    {
+     "f": 50,
+     "measuredDb": -2.91,
+     "predictedDb": -2.89
+    },
+    {
+     "f": 100,
+     "measuredDb": -7.57,
+     "predictedDb": -7.58
+    },
+    {
+     "f": 200,
+     "measuredDb": -19.25,
+     "predictedDb": -19.27
+    },
+    {
+     "f": 400,
+     "measuredDb": -7.7,
+     "predictedDb": -7.68
+    },
+    {
+     "f": 1000,
+     "measuredDb": -0.01,
+     "predictedDb": -0.01
+    },
+    {
+     "f": 1500,
+     "measuredDb": -0.03,
+     "predictedDb": -0.02
+    },
+    {
+     "f": 3000,
+     "measuredDb": -0.07,
+     "predictedDb": -0.07
+    },
+    {
+     "f": 5000,
+     "measuredDb": -0.19,
+     "predictedDb": -0.19
+    },
+    {
+     "f": 8000,
+     "measuredDb": -0.5,
+     "predictedDb": -0.48
+    },
+    {
+     "f": 12000,
+     "measuredDb": -1.06,
+     "predictedDb": -1.03
+    }
+   ],
+   "responseMaxErrorDb": 0.03
+  },
+  {
+   "name": "response mode 2 gain −0.7, 0.5 ms, prescale 0.8",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasing",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "-0.7",
+    "0.5",
+    "-t0",
+    "-s0.8"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.14098 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.140975056689342,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 400,
+     "measuredDb": -0.98,
+     "predictedDb": -0.98
+    },
+    {
+     "f": 700,
+     "measuredDb": -1.4,
+     "predictedDb": -1.4
+    },
+    {
+     "f": 1500,
+     "measuredDb": -1.05,
+     "predictedDb": -1.05
+    },
+    {
+     "f": 2000,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 5000,
+     "measuredDb": -17.46,
+     "predictedDb": -17.43
+    },
+    {
+     "f": 8000,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 12000,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    }
+   ],
+   "responseMaxErrorDb": 0.03
+  }
+ ]
+}
