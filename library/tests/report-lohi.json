@@ -1,0 +1,500 @@
+{
+ "page": "Lohi",
+ "date": "2026-11-27T16:27:43.198Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 defaults (low-pass)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-60",
+    "1000",
+    "1500",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 2 MIDI notes are sent as Hz in mode 1 (LOHI-001)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-60",
+    "440",
+    "220",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "high-pass, prescale 1, stereo",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-60",
+    "2000",
+    "1000",
+    "-t1",
+    "-s1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3.5 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3.5
+  },
+  {
+   "name": "response low-pass −60 dB 1000/1500 (order 16 reported)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-60",
+    "1000",
+    "1500",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.01546 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.01546485260771,
+   "response": [
+    {
+     "f": 50,
+     "measuredDb": -0.94,
+     "predictedDb": -0.94
+    },
+    {
+     "f": 100,
+     "measuredDb": -1,
+     "predictedDb": -1
+    },
+    {
+     "f": 200,
+     "measuredDb": -1.25,
+     "predictedDb": -1.25
+    },
+    {
+     "f": 400,
+     "measuredDb": -2.18,
+     "predictedDb": -2.18
+    },
+    {
+     "f": 700,
+     "measuredDb": -4.34,
+     "predictedDb": -4.34
+    },
+    {
+     "f": 1000,
+     "measuredDb": -6.89,
+     "predictedDb": -6.89
+    },
+    {
+     "f": 1500,
+     "measuredDb": -11.14,
+     "predictedDb": -11.14
+    },
+    {
+     "f": 2000,
+     "measuredDb": -14.94,
+     "predictedDb": -14.94
+    },
+    {
+     "f": 3000,
+     "measuredDb": -21.11,
+     "predictedDb": -21.11
+    },
+    {
+     "f": 5000,
+     "measuredDb": -29.91,
+     "predictedDb": -29.91
+    },
+    {
+     "f": 8000,
+     "measuredDb": -39.15,
+     "predictedDb": -39.15
+    },
+    {
+     "f": 12000,
+     "measuredDb": -49.23,
+     "predictedDb": -49.23
+    },
+    {
+     "f": 16000,
+     "measuredDb": -60.28,
+     "predictedDb": -60.28
+    }
+   ],
+   "responseMaxErrorDb": 0
+  },
+  {
+   "name": "response high-pass −60 dB 2000/1000",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-60",
+    "2000",
+    "1000",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.00791 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.007913832199547,
+   "response": [
+    {
+     "f": 50,
+     "measuredDb": -65.08,
+     "predictedDb": -65.12
+    },
+    {
+     "f": 100,
+     "measuredDb": -53.12,
+     "predictedDb": -53.09
+    },
+    {
+     "f": 200,
+     "measuredDb": -41.12,
+     "predictedDb": -41.11
+    },
+    {
+     "f": 400,
+     "measuredDb": -29.32,
+     "predictedDb": -29.31
+    },
+    {
+     "f": 700,
+     "measuredDb": -20.21,
+     "predictedDb": -20.21
+    },
+    {
+     "f": 1000,
+     "measuredDb": -14.9,
+     "predictedDb": -14.9
+    },
+    {
+     "f": 1500,
+     "measuredDb": -9.72,
+     "predictedDb": -9.72
+    },
+    {
+     "f": 2000,
+     "measuredDb": -6.83,
+     "predictedDb": -6.83
+    },
+    {
+     "f": 3000,
+     "measuredDb": -3.97,
+     "predictedDb": -3.97
+    },
+    {
+     "f": 5000,
+     "measuredDb": -2.07,
+     "predictedDb": -2.07
+    },
+    {
+     "f": 8000,
+     "measuredDb": -1.32,
+     "predictedDb": -1.32
+    },
+    {
+     "f": 12000,
+     "measuredDb": -1.04,
+     "predictedDb": -1.04
+    },
+    {
+     "f": 16000,
+     "measuredDb": -0.95,
+     "predictedDb": -0.95
+    }
+   ],
+   "responseMaxErrorDb": 0.04
+  },
+  {
+   "name": "response −96 dB 3000/3300 (order 112 reported)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-96",
+    "3000",
+    "3300",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.00537 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.005374149659865,
+   "response": [
+    {
+     "f": 50,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 100,
+     "measuredDb": -0.93,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 200,
+     "measuredDb": -0.95,
+     "predictedDb": -0.95
+    },
+    {
+     "f": 400,
+     "measuredDb": -1.06,
+     "predictedDb": -1.06
+    },
+    {
+     "f": 700,
+     "measuredDb": -1.36,
+     "predictedDb": -1.36
+    },
+    {
+     "f": 1000,
+     "measuredDb": -1.81,
+     "predictedDb": -1.81
+    },
+    {
+     "f": 1500,
+     "measuredDb": -2.81,
+     "predictedDb": -2.81
+    },
+    {
+     "f": 2000,
+     "measuredDb": -4.06,
+     "predictedDb": -4.06
+    },
+    {
+     "f": 3000,
+     "measuredDb": -6.93,
+     "predictedDb": -6.93
+    },
+    {
+     "f": 5000,
+     "measuredDb": -12.82,
+     "predictedDb": -12.82
+    },
+    {
+     "f": 8000,
+     "measuredDb": -20.67,
+     "predictedDb": -20.67
+    },
+    {
+     "f": 12000,
+     "measuredDb": -30.18,
+     "predictedDb": -30.18
+    },
+    {
+     "f": 16000,
+     "measuredDb": -41.04,
+     "predictedDb": -41.04
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 2: A5 to C6 low-pass",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "-60",
+    "880",
+    "1046.5022612023945",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.01816 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.018163265306123,
+   "response": [
+    {
+     "f": 50,
+     "measuredDb": -0.95,
+     "predictedDb": -0.94
+    },
+    {
+     "f": 100,
+     "measuredDb": -1.03,
+     "predictedDb": -1.03
+    },
+    {
+     "f": 200,
+     "measuredDb": -1.35,
+     "predictedDb": -1.35
+    },
+    {
+     "f": 400,
+     "measuredDb": -2.54,
+     "predictedDb": -2.54
+    },
+    {
+     "f": 700,
+     "measuredDb": -5.17,
+     "predictedDb": -5.16
+    },
+    {
+     "f": 1000,
+     "measuredDb": -8.11,
+     "predictedDb": -8.11
+    },
+    {
+     "f": 1500,
+     "measuredDb": -12.78,
+     "predictedDb": -12.78
+    },
+    {
+     "f": 2000,
+     "measuredDb": -16.79,
+     "predictedDb": -16.79
+    },
+    {
+     "f": 3000,
+     "measuredDb": -23.16,
+     "predictedDb": -23.16
+    },
+    {
+     "f": 5000,
+     "measuredDb": -32.07,
+     "predictedDb": -32.07
+    },
+    {
+     "f": 8000,
+     "measuredDb": -41.36,
+     "predictedDb": -41.36
+    },
+    {
+     "f": 12000,
+     "measuredDb": -51.45,
+     "predictedDb": -51.45
+    },
+    {
+     "f": 16000,
+     "measuredDb": -62.51,
+     "predictedDb": -62.51
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response attenuation 0",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "lohi",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0",
+    "1000",
+    "1500",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 8.02234 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 8.022335600907029,
+   "response": [
+    {
+     "f": 50,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 100,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 200,
+     "measuredDb": -0.92,
+     "predictedDb": -0.92
+    },
+    {
+     "f": 400,
+     "measuredDb": -1.02,
+     "predictedDb": -1.02
+    },
+    {
+     "f": 700,
+     "measuredDb": -1.85,
+     "predictedDb": -1.85
+    },
+    {
+     "f": 1000,
+     "measuredDb": -3.93,
+     "predictedDb": -3.93
+    },
+    {
+     "f": 1500,
+     "measuredDb": -8.77,
+     "predictedDb": -8.77
+    },
+    {
+     "f": 2000,
+     "measuredDb": -13.3,
+     "predictedDb": -13.3
+    },
+    {
+     "f": 3000,
+     "measuredDb": -20.29,
+     "predictedDb": -20.29
+    },
+    {
+     "f": 5000,
+     "measuredDb": -29.61,
+     "predictedDb": -29.61
+    },
+    {
+     "f": 8000,
+     "measuredDb": -39.05,
+     "predictedDb": -39.05
+    },
+    {
+     "f": 12000,
+     "measuredDb": -49.2,
+     "predictedDb": -49.2
+    },
+    {
+     "f": 16000,
+     "measuredDb": -60.27,
+     "predictedDb": -60.27
+    }
+   ],
+   "responseMaxErrorDb": 0
+  }
+ ]
+}

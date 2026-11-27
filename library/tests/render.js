@@ -78,7 +78,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     const row = {name: sc.name, problem: applied.problem ?? applied.error, errors};
     const fail = msg => { row.fail = (row.fail ? row.fail + '; ' : '') + msg; };
     if (applied.error) fail('preset: ' + applied.error);
-    else if ((sc.problem || '') !== applied.problem) fail('validation “' + applied.problem + '”, expected “' + (sc.problem || '') + '”');
+    else if (sc.problem instanceof RegExp ? !sc.problem.test(applied.problem || '') : (sc.problem || '') !== applied.problem) fail('validation “' + applied.problem + '”, expected “' + (sc.problem || '') + '”');
     if (!row.fail && !sc.problem) {
       const {argv, tables} = applied.command; row.argv = argv; row.tables = tables;
       if (sc.argv && JSON.stringify(sc.argv) !== JSON.stringify(argv)) fail('argv ' + JSON.stringify(argv));
