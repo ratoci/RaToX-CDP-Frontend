@@ -31,9 +31,10 @@ CDP.process({
     {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail, maximum', unit: 's', range: [0, 20], note: 'output stops earlier once the tail falls below −96 dB', init: 1}
   ],
   modules: [{use: 'responsePlot', label: 'Filter response at the timeline cursor',
-    response: (f, ctx) => window.VARIABLE_RESPONSE(ctx.mode, f, ctx.curves.atCursor('acuity'), ctx.curves.atCursor('frq'), ctx.state.gain, ctx.rate),
+    response: (f, ctx) => window.VARIABLE_RESPONSE(ctx.mode, f, ctx.curves.atCursor('acuity'), ctx.curves.atCursor('frq'), 1, ctx.rate),
+    gain: ctx => ctx.state.gain,
     markers: ctx => [{f: ctx.curves.atCursor('frq'), label: 'frq ' + CDP.util.fmt(ctx.curves.atCursor('frq'), 5) + ' Hz'}],
-    info: ctx => 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (acuity ' + CDP.util.fmt(ctx.curves.atCursor('acuity'), 4) + ', gain ' + CDP.util.fmt(ctx.state.gain, 5) + '), from the CDP filter equations. Green: average source spectrum. 0 dB = unchanged level. Stable up to ' + Math.floor(window.VARIABLE_FAULTS ? window.VARIABLE_FAULTS.limitHz(ctx.curves.atCursor('acuity'), ctx.rate) : ctx.rate / 2) + ' Hz at this acuity (VARIABLE-002).'}],
+    info: ctx => 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (acuity ' + CDP.util.fmt(ctx.curves.atCursor('acuity'), 4) + '), from the CDP filter equations. 0 dB = unchanged level. Stable up to ' + Math.floor(window.VARIABLE_FAULTS ? window.VARIABLE_FAULTS.limitHz(ctx.curves.atCursor('acuity'), ctx.rate) : ctx.rate / 2) + ' Hz at this acuity (VARIABLE-002).'}],
   argv: ['acuity', 'gain', 'frq', 'tail'],
   check: (s, c) => window.VARIABLE_FAULTS ? window.VARIABLE_FAULTS.check(c) : '',
   notes: [
