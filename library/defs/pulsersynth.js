@@ -33,6 +33,7 @@ window.definePulserSynth = function (rtx = false) {
     ],
     argv: [tableArg('fixed'), tableArg('spectra'), '@duration', 'pitch', ...bounds.map(p => p.id), 'speed', 'scatter',
       'riseExp', 'decayExp', 'pitchScatter', 'ampScatter', 'octave', 'bend', 'seed', 'sr', 'partialCount'],
+    rollLookupRate: ({state}) => state.sr,
     check(_s, ctx) {
       if (ctx.duration < .02) return 'Enter at least 0.02 seconds of output.';
       if (ctx.mode === 1) return PULSERSYNTH_FAULTS.fixedProblem(ctx);
