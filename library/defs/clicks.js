@@ -25,7 +25,7 @@
     argv: mode => ['@module:textFile', ...(mode === 1 ? ['startTime', 'endTime'] : ['startLine', 'endLine']), 'zero', 'lineTimes'],
     check(state, ctx) {
       const text = ctx.module('textFile').text();
-      const fault = CLICKS_FAULTS.check(text, state.zero);
+      const fault = CLICKS_FAULTS.check(text, state, ctx.mode);
       if (fault) return fault;
       if (ctx.mode === 1 && (state.startTime ?? 0) >= (state.endTime ?? limit)) return 'End time must be later than start time.';
       if (ctx.mode === 2 && (state.startLine ?? 1) > (state.endLine ?? limit)) return 'End line must be at or after start line.';
@@ -45,7 +45,7 @@
     },
     notes: [
       {id: 'CLICKS-001', text: 'An empty or comment-only score can crash the CDP reader. The editor requires a data line.'},
-      {id: 'CLICKS-002', text: 'Some nonzero start positions fail with a WebAssembly memory access error. The native renderer advances its click-data pointer when discarding early clicks. The render log identifies this fault when it occurs. The -t flag can also fail when the selected start is after the last score line begins.'},
+      {id: 'CLICKS-002', text: 'Skipping early clicks can cause a WebAssembly memory trap. Use start time 0 or start line 1. The end boundary and music-start reference remain available.'},
       {id: 'CLICKS-003', text: 'In line mode, the end line normally marks the boundary before that line; the last score line is included when selected as end. CDP can also drop the final intended click if the end line begins with a rest. In time mode an end before the first click may leave the full track in the output.'},
       {id: 'CLICKS-004', text: 'CDP uses fixed-size score buffers and does not check the music-start offset against the score length. The editor checks these inputs before rendering.'},
       {id: 'CLICKS-005', text: 'CDP generates one random pulse and scales it for each accent. In the bundled engine, PCM conversion can wrap these amplitudes. Forcing float output produces invalid samples. This page renders 16-bit PCM.'}

@@ -1,14 +1,19 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
-const {execFileSync} = require('node:child_process');
+const {execFileSync, spawnSync} = require('node:child_process');
+const {midiHz, pitchWindows, checkPitchWindows} = require('../pitch-windows');
+const notes = [[0, 55], [.4, 64], [.8, 72]];
 
 function runScript(dir, script) {
   assert.match(script, /^#!\/bin\/sh\n/);
   const file = path.join(dir, 'render.sh');
   fs.writeFileSync(file, script);
   execFileSync('sh', ['-n', file]);
-  const output = execFileSync('sh', [file], {timeout: 30000, encoding: 'utf8'});
-  const wav = fs.readFileSync(output.match(/^WAV: (.+)$/m)[1]);
+  const result = spawnSync('sh', [file], {timeout: 30000, encoding: 'utf8'});
+  if (result.error) throw result.error;
+  if (result.status === 127 && result.stderr.trim() === 'Install CDP SYNFILT and add it to PATH.') return null;
+  assert.equal(result.status, 0, result.stderr || result.stdout || result.signal);
+  const wav = fs.readFileSync(result.stdout.match(/^WAV: (.+)$/m)[1]);
   assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
   assert(wav.length > 1000 && wav.subarray(200).some(v => v), 'native render contains signal');
   return wav;
@@ -73,6 +78,12 @@ module.exports = {
     const dir = fs.mkdtempSync(path.resolve('test-results/synfilt-'));
     try {
       const wav = runScript(dir, script);
+      if (!wav) return 'desktop SYNFILT is unavailable';
+      if (scenario.pitchWindows) {
+        const pcm = monoPcm16(wav, Math.round(scenario.duration * 44100));
+        const samples = Float32Array.from({length: pcm.length / 2}, (_, i) => pcm.readInt16LE(2 * i) / 32768);
+        checkPitchWindows(samples, 44100, scenario.pitchWindows);
+      }
       if (scenario.compareFixedQ) {
         // Compare the signal before the tail and account for CDP's level-matching gain.
         const frames = Math.round(scenario.duration * 44100);
@@ -100,6 +111,9 @@ module.exports = {
     {name: 'variable filter bank native render', mode: 2, parameters: {chans: 2}, automation: {Q: {curve: true, points: [[0, 12], [.5, 18]]}},
       argv: ['synfilt', '2', '/out.wav', '/bank.txt', '44100', '2', '/Q.txt', '1', '-6', '1'],
       tables: {'/Q.txt': '0 12\n0.5 18\n'}, qNotice: 'SYNFILT-003 · Expected render Q 18'},
+    {name: 'native filtered noise follows three held pitches', duration: 1.2,
+      timeline: {pitchRoll: true}, automation: {pitch: {curve: true, points: notes}, Q: {value: 200}},
+      pitchWindows: pitchWindows(notes, 1.2, midiHz)},
     {name: 'SYNFILT-003 compares the plain Q curve with fixed Q 5, 200 and 20', duration: .5,
       automation: {Q: {curve: true, points: [[0, 5], [.25, 200], [.5, 20]]}},
       argv: ['synfilt', '1', '/out.wav', '/pitch.txt', '44100', '1', '/Q.txt', '1', '-6', '1'],

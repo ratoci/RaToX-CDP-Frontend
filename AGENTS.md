@@ -32,7 +32,8 @@ All pages are thin pages on the shared library in `library/`. Do not build new s
 
 - A page named after a CDP process (EnvSpeak, IterlineF …) stays historically faithful: it exposes what the CDP engine does, including its faults.
 - When the engine has a bug, flag it clearly inside the faithful editor: an entry in the page's Engine notes with an ID (for example ENVSPEAK-001), and, where the editor must adapt to it, a separate, marked fault layer (see `defs/envspeak-faults.js`). Record the fault in `docs/CDP-interface-modules.md`.
-- Workarounds and extensions go in a separate RTX page (`RTX<Name>.html`, for example RTXEnvSpeak, RTXIterlineF). Mark an RTX editor as modified to work around the bug, and say which fault it works around. An RTX page keeps the processId of its CDP page, so presets move between the two.
+- A workaround using a CDP-supported mode, option or data format belongs in the faithful page as a marked fault-layer option. State which fault it handles and what command the editor sends.
+- RTX pages (`RTX<Name>.html`, for example RTXEnvSpeak and RTXIterlineF) are for extensions beyond what CDP supports. Describe the extension and identify any engine faults it addresses. An RTX page keeps the processId of its CDP page, so presets move between the two.
 - Keep the good editor. Never remove or degrade a working interface module to work around an engine bug; put the adaptation in a layer on top of it.
 
 ## Page conventions

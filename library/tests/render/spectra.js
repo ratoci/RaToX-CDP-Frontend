@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const {pitchWindows} = require('../pitch-windows');
+const notes = [[0, 440], [.219, 550], [.431, 660]];
 module.exports = {
   program: 'synth', generator: true,
   compareAudio(a, b) { return a.length === b.length && a.some(v => v) && b.some(v => v); },
@@ -21,8 +23,9 @@ module.exports = {
     {name: 'ratio spread and centre-frequency curve', duration: .25, parameters: {ratio: true, sr: 48000},
       automation: {frq: {curve: true, points: [[0, 440], [.25, 660]]}, spread: {value: 1.2}},
       tables: {'/frq.txt': '0 440\n0.25 660\n'}},
-    {name: 'held frequencies without a source WAV', duration: .25, parameters: {sr: 48000},
-      timeline: {pitchRoll: true}, automation: {frq: {curve: true, points: [[0, 440], [.049, 550], [.131, 660]]}},
-      argv: ['spectra', '/out.wav', '0.25', '/frq.txt', '100', '0.8', '0.2', '0.4', '48000']}
+    {name: 'three held centre frequencies without a source WAV', duration: .65, parameters: {sr: 48000},
+      timeline: {pitchRoll: true}, automation: {frq: {curve: true, points: notes}, spread: {value: 0}, timevar: {value: 0}},
+      argv: ['spectra', '/out.wav', '0.65', '/frq.txt', '0', '0.8', '0.2', '0', '48000'],
+      pitchWindows: pitchWindows(notes, .65)}
   ]
 };

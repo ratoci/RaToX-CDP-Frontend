@@ -1,21 +1,21 @@
-window.definePulserSynth = function (rtx = false) {
+(function () {
   const {number, integer, curve, pitch, duration, option, text, tableArg, rowsIn, process} = SYNTH_FIELDS;
   const limits = {rise: [.002, .2, .01], sus: [0, .2, .02], decay: [.02, 2, .08]};
   const bounds = Object.entries(limits).flatMap(([id, [lo, hi, init]]) => ['min', 'max'].map(end =>
     number(end + id, (end === 'min' ? 'Minimum ' : 'Maximum ') + (id === 'sus' ? 'sustain' : id), [lo, hi], init, 's')));
-  process(rtx ? 'RTXPulserSynth' : 'PulserSynth', 'pulser', 'synth', {
-    manual: 'pulsersynth', title: rtx ? 'RTX PULSER SYNTH' : 'PULSER SYNTH', legacyName: 'PulserSynth',
+  process('PulserSynth', 'pulser', 'synth', {
+    title: 'PULSER SYNTH',
     paths: {cdp: 'Time domain › SYNTH › PULSER SYNTH', soundshaper: 'not yet verified', command: 'pulser synth'},
-    intro: rtx ? 'RTX workaround for PULSERSYNTH-001. Fixed spectra render as two identical rows in CDP mode 2.' :
-      'Generate a stream of wave packets from fixed, time-varying or randomly selected spectra.',
-    ...(rtx ? {transformCommand: (cmd, ctx) => PULSERSYNTH_FAULTS.transform(cmd, ctx)} : {}),
-    firstMode: rtx ? 1 : 2,
-    modes: [rtx ? 'Fixed spectrum' : 'Fixed spectrum (browser engine fault)', 'Time-varying spectra', 'Random spectra'].map(label => ({label})),
+    intro: 'Generate a stream of wave packets from fixed, time-varying or randomly selected spectra.',
+    transformCommand: (cmd, ctx) => PULSERSYNTH_FAULTS.transform(cmd, ctx),
+    firstMode: 2,
+    modes: ['Fixed spectrum', 'Time-varying spectra', 'Random spectra'].map(label => ({label})),
     timeline: duration([.02, 32767]),
     modules: [
       text('fixed', 'partials-data', 'Packet partials', 'partial 1–64 and signed level −1 to 1 per pair', '1 1\n2 .4\n', {modes: [1]}),
       text('spectra', 'partials-data', 'Packet spectra', 'ascending times from 0 s, then partial 1–64 and signed level −1 to 1 pairs',
-        '0 1 1 2 .4\n1 1 1 3 .3\n', {modes: [2, 3]})
+        '0 1 1 2 .4\n1 1 1 3 .3\n', {modes: [2, 3]}),
+      {use: 'pulserFixedSpectrum'}
     ],
     params: [
       pitch('pitch', 'Packet pitch', [24, 96], 60, 'MIDI'), ...bounds,
@@ -33,7 +33,7 @@ window.definePulserSynth = function (rtx = false) {
     ],
     argv: [tableArg('fixed'), tableArg('spectra'), '@duration', 'pitch', ...bounds.map(p => p.id), 'speed', 'scatter',
       'riseExp', 'decayExp', 'pitchScatter', 'ampScatter', 'octave', 'bend', 'seed', 'sr', 'partialCount'],
-    rollLookupRate: ({state}) => state.sr,
+    rollRate: ({state}) => state.sr,
     check(_s, ctx) {
       if (ctx.duration < .02) return 'Enter at least 0.02 seconds of output.';
       if (ctx.mode === 1) return PULSERSYNTH_FAULTS.fixedProblem(ctx);
@@ -46,9 +46,11 @@ window.definePulserSynth = function (rtx = false) {
       if (values('partialCount').some(v => v < 1 && (required || v > 0))) return 'Use zero for a fixed count of all partials, or values from 1 to 64.';
       return '';
     },
-    errorHint: (_s, ctx, error) => rtx ? '' : PULSERSYNTH_FAULTS.errorHint(ctx.mode, error),
-    notes: [{id: 'PULSERSYNTH-001', text: rtx ?
-      'This RTX page sends two identical spectra to mode 2 when Fixed spectrum is selected. The score and preset keep the original fixed partial list.' :
-      'The bundled WebAssembly engine can trap in mode 1. Use <a href="RTXPulserSynth.html">RTX Pulser Synth</a> to render a fixed spectrum in the browser.'}]
+    errorHint: (_s, ctx, error) => PULSERSYNTH_FAULTS.errorHint(ctx, error),
+    notes: [
+      {id: 'PULSERSYNTH-001', text: 'The bundled WebAssembly engine can trap in mode 1. The fixed-spectrum option sends two identical rows to CDP mode 2. The editor and preset keep the fixed partial list. The option is enabled by default.'},
+      {id: 'PULSERSYNTH-002', text: 'CDP interpolates the pitch table with a cubic spline. The Monophonic roll writes smooth steps so the spline holds each note.'},
+      {id: 'PULSERSYNTH-003', text: 'CDP generates packets on a 44100 Hz clock and writes the selected sample rate in the WAV header. Select 44100 Hz for the intended playback pitch and timing.'}
+    ]
   });
-};
+})();

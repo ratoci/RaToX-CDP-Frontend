@@ -15,6 +15,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const ORIG = process.env.EQUIV_ORIG || (fs.existsSync(path.join(ROOT, 'reference', 'originals')) ? path.join(ROOT, 'reference', 'originals') : ROOT);
 const page = process.argv[2];
 const doRender = process.argv.includes('--render');
+const {checkPagePitches} = require('./pitch-windows');
 const outIdx = process.argv.indexOf('--out');
 const scenarios = require(path.join(__dirname, 'scenarios', page.toLowerCase() + '.js'));
 
@@ -168,6 +169,7 @@ function captureArgv(reset) {
           const again = await renderBytes(A.pg, false);
           if (!again.error && again.hash !== entry.render.old) { entry.renderSame = null; entry.render.note = 'original differs from itself between runs (unseeded random); compared by command only'; }
         }
+        if (sc.pitchWindows) entry.pitchesHz = await checkPagePitches(B.pg, sc.pitchWindows);
       }
     } catch (e) { entry.error = String(e); }
     entry.pageErrors = [...A.errors.map(e => 'old: ' + e), ...B.errors.map(e => 'new: ' + e)];

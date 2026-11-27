@@ -19,12 +19,17 @@
       const values = numberData(ctx, ['midi', 'hertz', 'chords'][ctx.mode - 1]);
       const [lo, hi] = ctx.mode === 2 ? [minHz, maxHz] : [minMidi, 127];
       if (!values.length || values.some(v => !(v >= lo && v <= hi) && !(ctx.mode === 3 && v < -99))) return 'Enter pitches within the chosen datafile range.';
-      if (ctx.mode === 3 && (values[0] < -99 || values.at(-1) < -99 || values.some((v, i) => v < -99 && values[i - 1] < -99))) return 'Put at least one pitch in every chord.';
+      if (ctx.mode === 3) {
+        if (values[0] < -99 || values.at(-1) < -99 || values.some((v, i) => v < -99 && values[i - 1] < -99)) return 'Put at least one pitch in every chord.';
+        const fault = CHORD_FAULTS.checkSequence(values);
+        if (fault) return fault;
+      }
       return SYNTH_FAULTS.check(state, state.dur);
     },
     notes: [
       {id: 'WAVE-001', text: 'CHORD shares the signed sample-count limit with WAVE.'},
-      {id: 'CHORD-001', text: 'The bundled engine also accepts mode 3, MIDI chord sequences with separators below −99.'}
+      {id: 'CHORD-001', text: 'Mode 3 accepts a sequence of up to two MIDI chords with a separator below −99.'},
+      {id: 'CHORD-002', text: 'When a mode 3 file contains more than two chords, CDP plays only the first and last. The editor blocks longer sequences before rendering.'}
     ]
   });
 })();

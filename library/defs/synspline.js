@@ -19,6 +19,7 @@
       ...extra, toggle('normalise', '-n', 'Normalise wavecycles')
     ],
     argv: ['sr', '@duration', 'frq', 'splinecnt', 'interpval', 'seed', ...extra.map(p => p.id), 'normalise'],
+    // The spline shapes the waveform. Frequency uses CDP's linear breakpoint reader.
     rollLookupRate: ({state}) => state.sr,
     check: (_s, ctx) => ctx.duration > 0 ? '' : 'Enter a positive output duration.',
     curveCheck({values, ctx}) {

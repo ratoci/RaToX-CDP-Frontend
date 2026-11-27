@@ -1,5 +1,7 @@
 // SYNTH WAVE render scenarios (tests/render.js).
 const assert = require('node:assert/strict');
+const {pitchWindows} = require('../pitch-windows');
+const notes = [[0, 220], [.181, 330], [.401, 440]];
 
 async function checkWaveEditing(page, scenario) {
   if (scenario.timeline?.pitchRoll) {
@@ -50,9 +52,9 @@ module.exports = {
       automation: {freq: {curve: true, points: [[0, 440], [.1, 660]]}, amp: {curve: true, points: [[0, .1], [.2, .5]]}},
       argv: ['wave', '2', '-f/out.wav', '48000', '2', '0.2', '/freq.txt', '-a/amp.txt', '-t256'],
       tables: {'/freq.txt': '0 440\n0.1 660\n0.2 660\n', '/amp.txt': '0 0.1\n0.2 0.5\n'}},
-    {name: 'triangle, held pitches at 22,050 Hz', mode: 3, duration: .2,
-      parameters: {sr: 22050}, automation: {freq: {curve: true, points: [[0, 220], [.031, 330], [.101, 440]]}},
-      timeline: {pitchRoll: true}},
+    {name: 'triangle, three held pitches at 22,050 Hz', mode: 3, duration: .6,
+      parameters: {sr: 22050}, automation: {freq: {curve: true, points: notes}},
+      timeline: {pitchRoll: true}, pitchWindows: pitchWindows(notes, .6)},
     {name: 'ramp, adaptive glissando with two time and pitch handles', mode: 4, duration: .2, editAfterRender: true,
       parameters: {float: true},
       automation: {freq: {curve: true, glissando: true, points: [[0, 220], [.2, 660]],

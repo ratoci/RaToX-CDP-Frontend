@@ -8,7 +8,8 @@ window.CLICKS_FAULTS = {
     if (offset && memoryTrap) return '\nCDP fault CLICKS-002: render from the beginning of the score.';
     return '';
   },
-  check(text, zero) {
+  check(text, state, mode) {
+    const {zero} = state;
     const lines = text.split('\n');
     const rows = lines.filter(line => line.trim() && !line.trimStart().startsWith(';'));
     // CLICKS-001: the reader dereferences an unallocated array when it finds no data.
@@ -23,6 +24,10 @@ window.CLICKS_FAULTS = {
     }
     // CLICKS-004: line offsets index the score time array without a bounds check.
     if (zero !== null && zero > rows.length) return 'Music start (-z zero) must refer to a numbered line in this score.';
+    // CLICKS-002: gen_clicktrack advances the allocated click-data pointer when skipping early clicks.
+    if (mode === 1 ? state.startTime > 0 : state.startLine > 1) {
+      return 'CDP fault CLICKS-002: use start time 0 or start line 1 to avoid a memory trap.';
+    }
     return '';
   }
 };

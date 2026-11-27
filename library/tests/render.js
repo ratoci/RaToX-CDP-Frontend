@@ -14,6 +14,7 @@
 //   7. a page with a text result (textResult in the definition, BANKFRQS): compare the text file with the direct run,
 //      and with `expectText` or `expectFrom: 'bankPreview'` (the page's own preview, printed as CDP prints it, %lf).
 const {chromium} = require('playwright');
+const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const page = process.argv[2];
@@ -92,7 +93,10 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       } else if (scenarios.native) {
         if (!status.startsWith('Prepared')) fail(status);
         else {
-          try { await scenarios.afterRender(pg, sc); } catch (e) { fail('native render: ' + e.message); }
+          try {
+            const skipped = await scenarios.afterRender(pg, sc);
+            if (skipped) row.skipped = skipped;
+          } catch (e) { fail('native render: ' + e.message); }
         }
       } else if (!status.startsWith('Rendered')) fail(status);
       else if (textPage || scenarios.numberedWavs) {
@@ -158,12 +162,16 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             try { await scenarios.afterRender(pg, sc); }
             catch (e) { fail('editor interaction: ' + e.message); }
           }
+          if (sc.pitchWindows) {
+            try { row.pitchesHz = await checkPagePitches(pg, sc.pitchWindows); }
+            catch (e) { fail('pitch roll: ' + e.message); }
+          }
         }
       }
     }
     if (errors.length) fail('page errors: ' + errors.join(' | '));
     if (row.fail) failures++;
-    console.log((row.fail ? 'FAIL ' : 'ok   ') + sc.name + (row.fail ? ' · ' + row.fail : row.problem ? ' · “' + row.problem + '”' : ' · ' + (row.seconds ? row.seconds.toFixed(3) + ' s' : '') + (row.responseMaxErrorDb !== undefined ? ' · response within ' + row.responseMaxErrorDb + ' dB' : '')));
+    console.log((row.fail ? 'FAIL ' : row.skipped ? 'skip ' : 'ok   ') + sc.name + (row.fail ? ' · ' + row.fail : row.skipped ? ' · ' + row.skipped : row.problem ? ' · “' + row.problem + '”' : ' · ' + (row.seconds ? row.seconds.toFixed(3) + ' s' : '') + (row.responseMaxErrorDb !== undefined ? ' · response within ' + row.responseMaxErrorDb + ' dB' : '')));
     report.push(row); await ctx.close();
   }
   await browser.close();

@@ -66,7 +66,7 @@ CDP.process({
 
 The library's features available to definitions (modes, curve domains, modules, custom worker jobs, second timelines, preset converters) are listed in `library/PILOTS.md` under "Library additions".
 
-Engine faults: a faithful page documents CDP's behaviour in its Engine notes and, where needed, adapts to a fault in a separate layer (`defs/envspeak-faults.js`). The RTX page (`RTXEnvSpeak.html`, `defs/envspeak-rtx.js`) holds the workaround. See AGENTS.md.
+Engine faults: a faithful page documents CDP's behaviour in its Engine notes and, where needed, adapts to a fault in a separate layer (`defs/envspeak-faults.js`). Workarounds using CDP-supported modes or data belong in the faithful page as marked options. RTX pages extend CDP behaviour, for example by stitching ENVSPEAK renders at the syllable joins. See AGENTS.md.
 
 ## Opening the pages
 
@@ -129,7 +129,7 @@ node library/tests/render.js Userbank --out library/tests/report-userbank.json
 node library/tests/render.js Wave
 ```
 
-For each scenario in `library/tests/render/<page>.js` it loads the scenario into the page through its preset, checks the validation message, the argument list and table files, renders in the page and runs the same command directly in cdp-wasm 0.7.0 under Node (`npm install` provides it). The tests compare the audio byte for byte for repeatable processes. For Clicknew and Clicks they verify the onset positions, pulse lengths and silence between clicks in both runs. The runner also compares TSCONVERT text and NEWSCALES numbered WAVs. The SYNFILT test prepares a script in the browser and runs it with the installed desktop executable. Scenarios with `response` render white noise and compare the measured magnitude response with the page's computed one.
+For each scenario in `library/tests/render/<page>.js` it loads the scenario into the page through its preset, checks the validation message, the argument list and table files, renders in the page and runs the same command directly in cdp-wasm 0.7.0 under Node (`npm install` provides it). The tests compare the audio byte for byte for repeatable processes. For Clicknew and Clicks they verify the onset positions, pulse lengths and silence between clicks in both runs. The runner also compares TSCONVERT text and NEWSCALES numbered WAVs. The SYNFILT test prepares a script in the browser and runs it with the installed desktop executable when available. Without it, the suite verifies the script export and reports the native run as skipped. Scenarios with `response` render white noise and compare the measured magnitude response with the page's computed one.
 
 Documentation lint: `node library/tools/doc-lint.js`.
 

@@ -127,7 +127,7 @@ These may be intended (the parameter means different things in different process
 - `outdur`: "Output duration" (Ceracu); "Target output" (Scramble); "Breakpoint duration" (Tsconvert)
 - `param`: "Offset added to each harmonic" (Bank, Bankfrqs); "Number of filters" (Bank, Bankfrqs); "Interval between filters" (Bank, Bankfrqs)
 - `scat`: "Random scatter of the frequencies" (Bank); "Step scatter" (Loop)
-- `seed`: "Random seed" (Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Motor, Pulser, PulserMulti, PulserSynth, RTXIterlineF, RTXPulserSynth, Scramble, Sorter, Stutter, Synfilt, Synspline, ZigZag); "Deletion seed" (Madrid)
+- `seed`: "Random seed" (Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Motor, Pulser, PulserMulti, PulserSynth, RTXIterlineF, Scramble, Sorter, Stutter, Synfilt, Synspline, ZigZag); "Deletion seed" (Madrid)
 - `splice`: "Splice" (EnvSpeak, Hover, RTXEnvSpeak); "Splice length" (Newsynth)
 - `start`: "Start time" (Clicks); "Start line" (Clicks); "Source start" (Loop); "Early turn boundary" (Scrub); "Start" (ZigZag)
 - `time`: "Emergence duration" (Newsynth); "Convergence duration" (Newsynth); "Shrink centre" (Shrink)

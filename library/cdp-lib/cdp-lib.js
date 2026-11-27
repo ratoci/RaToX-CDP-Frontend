@@ -1109,7 +1109,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function rollRows(p) {
     if (def.rollLookupRate) return frameStepRows(p, def.rollLookupRate(ctx));
     if (FRAME_STEP) return frameStepRows(p, ctx.source.rate);
-    const rate = ctx.source.rate, ticks = 2 ** Math.ceil(Math.log2(rate * 32));
+    const rate = ctx.source?.rate ?? def.rollRate?.(ctx), ticks = 2 ** Math.ceil(Math.log2(rate * 32));
     const frames = new Map();
     for (const n of p.points) {
       if (n.t >= duration) break;

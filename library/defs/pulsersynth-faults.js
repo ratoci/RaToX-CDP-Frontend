@@ -1,11 +1,11 @@
 // PULSERSYNTH-001 · Mode 1 in the shipped WebAssembly engine divides by zero.
 window.PULSERSYNTH_FAULTS = {
-  errorHint(mode, error) {
-    return mode === 1 && /divide by zero|memory|bounds|unreachable/i.test(error) ?
-      '\nCDP fault PULSERSYNTH-001: use RTX Pulser Synth for browser rendering with a fixed spectrum.' : '';
+  errorHint(ctx, error) {
+    return ctx.mode === 1 && !ctx.module('pulserFixedSpectrum').enabled && /divide by zero|memory|bounds|unreachable/i.test(error) ?
+      '\nCDP fault PULSERSYNTH-001: enable Render fixed spectrum through mode 2.' : '';
   },
   transform({argv, tables}, ctx) {
-    if (ctx.mode !== 1) return null;
+    if (ctx.mode !== 1 || !ctx.module('pulserFixedSpectrum').enabled) return null;
     const {rowsIn, cdpNumber} = SYNTH_FIELDS;
     const spectrum = rowsIn(ctx, 'fixed').map(line => line.split(/\s+/).join(' ')).join(' ');
     const file = '/fixed.txt';
@@ -20,4 +20,18 @@ window.PULSERSYNTH_FAULTS = {
     }
     return '';
   }
+};
+
+CDP.modules.pulserFixedSpectrum = function (ctx) {
+  const {el} = CDP.util;
+  const input = el('input', {type: 'checkbox', checked: true});
+  const label = el('label', {}, input, ' Render fixed spectrum through mode 2 · PULSERSYNTH-001');
+  input.onchange = () => { ctx.markChanged(); ctx.update(); };
+  return {
+    mount(holder) { holder.append(label); },
+    update() { label.hidden = ctx.mode !== 1; },
+    get enabled() { return input.checked; },
+    save: () => ({fixedSpectrumThroughMode2: input.checked}),
+    restore(preset) { input.checked = preset.fixedSpectrumThroughMode2 !== false; }
+  };
 };

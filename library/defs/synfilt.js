@@ -21,7 +21,7 @@
         '  synth_bin=$(command -v synfilt)',
         'elif [ -x "$HOME/cdpr8/_cdp/_cdprogs/synfilt" ]; then',
         '  synth_bin="$HOME/cdpr8/_cdp/_cdprogs/synfilt"',
-        'else', '  echo "Install CDP SYNFILT and add it to PATH." >&2', '  exit 1', 'fi',
+        'else', '  echo "Install CDP SYNFILT and add it to PATH." >&2', '  exit 127', 'fi',
         'run=$(mktemp -d "$base/Synfilt-render.XXXXXX")', 'cd "$run"', ...commands,
         '"$synth_bin" ' + argv.map(nativePath).map(quoted).join(' '), 'printf "WAV: %s/out.wav\\n" "$run"', ''
       ].join('\n');

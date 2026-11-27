@@ -1,3 +1,6 @@
+const {pitchWindows} = require('../pitch-windows');
+const notes = [[0, 220], [.25, 294], [.5, 392]];
+
 module.exports = {
   program: 'synspline', generator: true,
   list: [
@@ -5,10 +8,10 @@ module.exports = {
     {name: 'point-count curve and normalisation', duration: .2, parameters: {normalise: true},
       automation: {splinecnt: {curve: true, points: [[0, 4], [.2, 6]]}},
       argv: ['synspline', '/out.wav', '44100', '0.2', '220', '/splinecnt.txt', '3', '1', '-n']},
-    {name: 'held frequencies at 16 kHz without a source WAV', duration: .16, parameters: {sr: 16000},
-      timeline: {pitchRoll: true}, automation: {frq: {curve: true, points: [[0, 220], [.05, 330], [.1, 440]]}},
-      argv: ['synspline', '/out.wav', '16000', '0.16', '/frq.txt', '4', '3', '1'],
-      tables: {'/frq.txt': '0 220\n0.049953125 220\n0.049984375 330\n0.099953125 330\n0.099984375 440\n0.16 440\n'}},
+    {name: 'three held frequencies at 16 kHz without a source WAV', duration: .75, parameters: {sr: 16000},
+      timeline: {pitchRoll: true}, automation: {frq: {curve: true, points: notes}},
+      argv: ['synspline', '/out.wav', '16000', '0.75', '/frq.txt', '4', '3', '1'],
+      pitchWindows: pitchWindows(notes, .75)},
     {name: 'maximum of three native options', duration: .2,
       automation: {maxPoints: {value: 6}, maxInterp: {value: 6}, drift: {value: .2}, vel: {value: 100}},
       problem: 'CDP fault SYNSPLINE-001: the engine accepts at most three optional arguments.'}
