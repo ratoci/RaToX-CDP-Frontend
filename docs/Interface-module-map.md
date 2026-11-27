@@ -77,7 +77,7 @@ The page shell supplies these to all 59 transformations.
 | **Chord view** *(new)*<br>notes with pitch and level, snap or microtonal | Userbank (filter bands), Bank and Bankfrqs (read-only) |
 | **Filter bank preview** *(new)*<br>computed bands, read-only | Bank, Bankfrqs |
 | **Filter response plot** *(new)*<br>computed from the CDP filter equations; level zoom, source spectrum average or at the cursor | Userbank, Variable |
-| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -002, -004), Chord, Impulse, Multiosc, Newscales, Newsynth, PulserSynth, RTX Pulser Synth, Synspline, Tsconvert, TsOscil (TSOSCIL-001), Bank (BANK-003) |
+| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -002, -004), Chord, Impulse, Multiosc, Newscales, Newsynth, PulserSynth, RTX Pulser Synth, Synfilt (SYNFILT-003), Synspline, Tsconvert, TsOscil (TSOSCIL-001), Bank (BANK-003) |
 
 ## By transformation
 
@@ -139,7 +139,7 @@ Shell modules are left out.
 | **PulserSynth** | Fixed number · Integer · Choice · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Engine-fault layer |
 | **RTX Pulser Synth** | Fixed number · Integer · Choice · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Engine-fault layer |
 | **Spectra** | Fixed number · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve |
-| **Synfilt** | Fixed number · Integer · Choice · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Text result |
+| **Synfilt** | Fixed number · Integer · Choice · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Text result · Engine-fault layer (SYNFILT-003) |
 | **Synspline** | Integer · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · Engine-fault layer |
 | **Tsconvert** | Fixed number · Boolean · File or auxiliary table · Text result · Engine-fault layer |
 | **TsOscil** | Fixed number · Boolean · Type 1 curve · numeric · Output timeline · File or auxiliary table · Engine-fault layer (TSOSCIL-001) |

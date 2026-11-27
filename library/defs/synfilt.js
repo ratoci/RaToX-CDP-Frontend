@@ -47,6 +47,7 @@
     modules: [
       text('bank', 'data', 'Filter bank', 'time in s, MIDI pitch and level pairs, constant number of bands',
         '0 60 1 67 .5\n.5 62 1 69 .5\n', {modes: [2]}),
+      {use: 'synfiltQFault'},
       {use: 'synfiltScript'},
       {use: 'textResult', label: 'Native render script', name: 'Synfilt-render.sh', summary: () => 'Prepared · run the downloaded file with sh and CDP SYNFILT.'}
     ],
@@ -60,6 +61,7 @@
       return p;
     },
     notes: [{id: 'SYNFILT-001', text: 'The bundled cdp-wasm release has no SYNFILT engine. The editor exports a script with the native arguments and text data. The final pitch or bank row sets the nominal duration; CDP can write a filter tail after it.'},
-      {id: 'SYNFILT-002', text: 'Some native builds print an EXPLODING TAIL warning whenever they take the tail-handling path. They apply gain reduction only when the measured tail exceeds the earlier peak.'}]
+      {id: 'SYNFILT-002', text: 'Some native builds print an EXPLODING TAIL warning whenever they take the tail-handling path. They apply gain reduction only when the measured tail exceeds the earlier peak.'},
+      {id: 'SYNFILT-003', text: 'Native SYNFILT advances the Q curve during level analysis and starts the final filtering pass without rewinding it. The extra analysis pass and the tail lengths depend on the signal. The script writes the plain curve. When the last Q change is within the pitch or bank duration, the Q lane shows the final value expected during the render.'}]
   });
 })();
