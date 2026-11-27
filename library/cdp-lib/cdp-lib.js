@@ -1594,6 +1594,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const domain = def.curveDomain?.(id, ctx);   // SORTER: CDP interpolates esiz (Hz) and opch as periods, so lines are densified there
     if (domain && !stepKind(p)) rows = densify(rows, domain);
     if (p.def.flatAsValue && rows.every(n => n.v === rows[0].v)) return cdpNumber(rows[0].v);   // a flat curve as a number (ITERATE fade)
+    if (p.def.tableRows) rows = p.def.tableRows(rows, ctx.state, ctx);   // tableRows: a page rewrites the table CDP reads (BANK-007: one copy per pass)
     const hold = p.def.holdUntil?.(ctx.state, ctx);   // holdUntil: repeat the last value at this time (BANK-008: CDP would run off the end of the table)
     if (hold > rows.at(-1).t) rows = [...rows, {t: hold, v: rows.at(-1).v}];
     const path = '/' + id + '.txt';
@@ -2870,7 +2871,7 @@ CDP.modules.bankPreview = function (ctx, opts) {
   let selected = 0, cache = null;
   const bands = () => { if (!cache) { try { cache = opts.bands(ctx); } catch (e) { cache = {hz: [], problem: e.message}; } } return cache; };
   const varies = () => { if (!opts.q || !ctx.curves) return false; const r = ctx.curves.rows(opts.q); return r.some(n => n.v !== r[0].v); };
-  const qAtEnd = () => opts.qAtEnd && varies() ? ctx.curves.valueAt(opts.q, ctx.d) : null;
+  const qAtEnd = () => opts.qAtEnd && (!opts.qAtEndWhen || opts.qAtEndWhen(ctx)) && varies() ? ctx.curves.valueAt(opts.q, ctx.d) : null;
   const settings = () => ({q: opts.q && ctx.curves ? qAtEnd() ?? ctx.curves.atCursor(opts.q) : null, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0});
   const handles = opts.handles || [];
   let drag = null;
@@ -2905,7 +2906,7 @@ CDP.modules.bankPreview = function (ctx, opts) {
       c.save(); c.setLineDash([5, 4]); line(c, x, 0, x, h, on ? '#fff2a8' : '#e8c95a', on ? 2 : 1.2); c.restore();
       c.fillStyle = '#e8c95a'; c.font = '11px ui-monospace, monospace'; c.textAlign = x > w - 60 ? 'right' : 'left'; c.fillText(hd.name, x + (x > w - 60 ? -4 : 4), 12);
     }
-    const qNote = qAtEnd() !== null ? 'Q changes over time, but ' + opts.qAtEnd.split('-')[0] + ' uses one Q for the whole output: the value at the end of the source, ' + fmt(s.q, 5) + ' (' + opts.qAtEnd + '). The plot shows that Q. ' : '';
+    const qNote = qAtEnd() !== null ? 'Q changes over time, but with these settings ' + opts.qAtEnd.split('-')[0] + ' uses one Q for the whole output: the value at the end of the source, ' + fmt(s.q, 5) + ' (' + opts.qAtEnd + '). The plot shows that Q. ' + (opts.qAtEndHint || '') : '';
     $('previewInfo').textContent = (b.problem ? '' : (s.q !== null ? 'Orange: ' + (opts.relative ? 'shape of the bank response' : 'response of the bank') + ' at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + (s.dbl ? ', double filtering' : '') + ')' + (opts.relative ? '; 0 dB = its maximum' : '') + ', from the CDP filter equations. ' : '') +
       'Blue: the ' + b.hz.length + ' band' + (b.hz.length === 1 ? '' : 's') + ', each at level 1. ') + (handles.length ? 'Yellow dashed lines: ' + handles.map(hd => hd.name).join(' and ') + '; drag them to change the values. ' : '') + qNote + (opts.caption?.(ctx) || '') + ' ' + freqPlot.caption(view, s.t);
     const list = $('previewList'); list.textContent = b.problem ? '' : b.hz.map((hz, i) => String(i + 1).padStart(4) + '  ' + hz.toFixed(6).padStart(14) + ' Hz  ' + (hz > 0 ? freqPlot.noteName(toMidi(hz)) : '(no pitch)')).join('\n');

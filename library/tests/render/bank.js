@@ -26,6 +26,8 @@ module.exports = {
       automation: {q: {curve: false, value: 8}}, response: [100, 200, 400, 585, 1000, 1710, 3000, 6000, 12000]},
     {name: 'BANK-007 Q curve 200 → 5: output and plot use Q 5', noise: 12, mode: 1, relative: true, parameters: {lof: 300, hif: 2000, tail: 0},
       automation: {q: {curve: true, points: [[0, 200], [.5, 5]]}}, response: [150, 300, 450, 600, 750, 900, 1200, 1500, 1800, 3000, 6000]},
+    {name: 'BANK-007 Q curve 200 → 5 with tail 1: the page writes one copy per pass', mode: 1, parameters: {lof: 300, hif: 2000, tail: 1},
+      automation: {q: {curve: true, points: [[0, 200], [2, 5]]}}},
     {name: 'BANK-008 Q curve with a 9 s tail renders (the plain table runs out)', mode: 1, parameters: {tail: 9},
       automation: {q: {curve: true, points: [[0, 200], [.5, 5]]}}}
   ]

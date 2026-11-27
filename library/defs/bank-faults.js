@@ -10,3 +10,25 @@ window.BANK_FAULTS = {
     return 'CDP fault BANK-003: band ' + (i + 1) + ' would lie at ' + CDP.util.fmt(hz[i], 4) + ' Hz (lofrq × ' + (i + 1) + ' + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least ' + CDP.util.fmt(-2 * lof, 4) + ' Hz (−2 × lofrq).';
   }
 };
+// BANK-007: CDP reads the Q breakpoint table on three passes (input level, output level, the real pass) and never
+// rewinds it. Measured with cdp-wasm 0.7.0: the real pass starts at table time 2 × duration + tail when the tail is
+// above 0. Writing the curve once per pass makes every pass, including the real one, follow it. With -t0 the second
+// pass runs until the output dies away, a length that depends on the sound, so the table cannot be placed: the page
+// then writes the plain curve and shows the single Q CDP will use.
+window.BANK_Q_PASSES = function (rows, s, c) {
+  const sr = c.rate, B = 128 / sr, M = 256 / sr, frames = Math.round(c.d * sr), tailFrames = Math.round(s.tail * sr);
+  const L1 = frames / sr, L2 = (2 * frames + tailFrames) / sr;
+  if (!(tailFrames > 0) || rows.every(n => n.v === rows[0].v) || L1 <= 2 * (M + B)) return rows;
+  const valueAt = t => {
+    const i = rows.findIndex(n => n.t >= t); if (i < 0) return rows.at(-1).v; if (i === 0) return rows[0].v;
+    const a = rows[i - 1], b = rows[i]; return b.t === a.t ? b.v : a.v * (b.v / a.v) ** ((t - a.t) / (b.t - a.t));   // CDP: constant ratio per block
+  };
+  // A pass starts with the filter coefficients of the previous pass's last 128-sample block, so every copy after the
+  // first is preceded by its start value, held for two blocks (M) and reached by a one-block step (B).
+  const copy = (offset, len) => {
+    const head = offset > 0 ? [{t: offset - M, v: rows[0].v}] : [];
+    const body = len === undefined ? rows : [...rows.filter(n => n.t < len - M - B - 1e-9), {t: len - M - B, v: valueAt(len - M - B)}];
+    return [...head, ...body.map(n => ({t: n.t + offset, v: n.v}))];
+  };
+  return [...copy(0, L1), ...copy(L1, L2 - L1), ...copy(L2)];
+};
