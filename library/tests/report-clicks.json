@@ -1,0 +1,123 @@
+{
+ "page": "Clicks",
+ "date": "2026-11-27T14:05:28.008Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "default two-bar score",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "1",
+    "/out.wav",
+    "/clickfile.txt"
+   ],
+   "tables": {
+    "/clickfile.txt": "1 1=120 4:4 1\n2 1=120 4:4 1\n"
+   },
+   "status": "Rendered · 3.50048 s · 1 ch · 44100 Hz",
+   "identical": false,
+   "signalMatches": true,
+   "seconds": 3.5004761904761903
+  },
+  {
+   "name": "native score with comments, accents, a rest, GP, TIME and tempo ramp",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "1",
+    "/out.wav",
+    "/clickfile.txt"
+   ],
+   "tables": {
+    "/clickfile.txt": "; Meter, rests, pause, time jump, and tempo ramp\n1 1=120 4:4 1 1.10\n2 GP 0 0.5\n3 TIME 3\n4 0.5=120to90 6:8 1 100100\n"
+   },
+   "status": "Rendered · 4.5356 s · 1 ch · 44100 Hz",
+   "identical": false,
+   "signalMatches": true,
+   "seconds": 4.535600907029479
+  },
+  {
+   "name": "time selection and line timing flags",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "1",
+    "/out.wav",
+    "/clickfile.txt",
+    "-s0.5",
+    "-e1",
+    "-z2",
+    "-t"
+   ],
+   "tables": {
+    "/clickfile.txt": "1 1=120 4:4 1\n2 1=120 4:4 1\n3 . . 1\n"
+   },
+   "status": "Rendered · 0.50048 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "signalMatches": true,
+   "seconds": 0.5004761904761905
+  },
+  {
+   "name": "line selection stops at an interior boundary",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "2",
+    "/out.wav",
+    "/clickfile.txt",
+    "-s1",
+    "-e2",
+    "-t"
+   ],
+   "tables": {
+    "/clickfile.txt": "1 1=120 4:4 1\n2 1=120 4:4 1\n3 . . 1\n"
+   },
+   "status": "Rendered · 1.50048 s · 1 ch · 44100 Hz",
+   "identical": false,
+   "signalMatches": true,
+   "seconds": 1.5004761904761905
+  },
+  {
+   "name": "original Clicks preset restores its zero-based line mode",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "2",
+    "/out.wav",
+    "/clickfile.txt",
+    "-s1",
+    "-e2",
+    "-z1",
+    "-t"
+   ],
+   "tables": {
+    "/clickfile.txt": "1 1=120 4:4 1\n2 1=120 4:4 1\n"
+   },
+   "status": "Rendered · 3.50048 s · 1 ch · 44100 Hz",
+   "identical": false,
+   "signalMatches": true,
+   "seconds": 3.5004761904761903
+  },
+  {
+   "name": "comments alone do not reach the unsafe native parser",
+   "problem": "Enter at least one numbered score line.",
+   "errors": []
+  },
+  {
+   "name": "music start line must exist",
+   "problem": "Music start (-z zero) must refer to a numbered line in this score.",
+   "errors": []
+  },
+  {
+   "name": "overlong lines are blocked before fgets splits them",
+   "problem": "CDP fault CLICKS-004: use at most 198 bytes per score line and omit NUL characters.",
+   "errors": []
+  }
+ ]
+}

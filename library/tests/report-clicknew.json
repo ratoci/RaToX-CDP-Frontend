@@ -1,0 +1,63 @@
+{
+ "page": "Clicknew",
+ "date": "2026-11-27T14:05:19.576Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "four onsets at 44.1 kHz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "/out.wav",
+    "/click-times.txt",
+    "44100"
+   ],
+   "tables": {
+    "/click-times.txt": "0\n0.25\n0.5\n0.75\n"
+   },
+   "status": "Rendered · 0.75048 s · 1 ch · 44100 Hz",
+   "identical": false,
+   "signalMatches": true,
+   "seconds": 0.7504761904761905
+  },
+  {
+   "name": "delayed single onset at 48 kHz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "clicks",
+    "/out.wav",
+    "/click-times.txt",
+    "48000"
+   ],
+   "tables": {
+    "/click-times.txt": "0.1\n"
+   },
+   "status": "Rendered · 0.10044 s · 1 ch · 48000 Hz",
+   "identical": true,
+   "signalMatches": true,
+   "seconds": 0.1004375
+  },
+  {
+   "name": "no onsets",
+   "problem": "Enter at least one click onset.",
+   "errors": []
+  },
+  {
+   "name": "descending onsets rejected before the native parser",
+   "problem": "Click onsets must be strictly increasing and between 0 and 32767 seconds (upper limit excluded).",
+   "errors": []
+  },
+  {
+   "name": "overlapping clicks blocked",
+   "problem": "CDP fault CLICKNEW-002: consecutive clicks need at least 21 frames between them at the selected sample rate.",
+   "errors": []
+  },
+  {
+   "name": "invalid float output blocked",
+   "problem": "CDP fault CLICKNEW-001: float output contains invalid samples. Choose 16-bit PCM.",
+   "errors": []
+  }
+ ]
+}

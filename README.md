@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound or generates one, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 43 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), four RTX pages that work around engine faults or extend a process, the first FILTER-group pages, Userbank (FILTER USERBANK) and Variable (FILTER VARIABLE), and five SYNTH-group pages, Wave, Noise, Silence, Clicknew and Clicks. Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
+There are 45 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), four RTX pages that work around engine faults or extend a process, four FILTER-group pages, Userbank, Variable, Bank and Bankfrqs (FILTER USERBANK, VARIABLE, BANK, BANKFRQS), and five SYNTH-group pages, Wave, Noise, Silence, Clicknew and Clicks. Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
@@ -70,12 +70,14 @@ Engine faults: a faithful page documents CDP's behaviour in its Engine notes and
 
 ## Opening the pages
 
-Serve the `library/` folder from a local web server and open a page in Chrome, Firefox or Safari:
+Serve the repository from a local web server and open a page in Chrome, Firefox or Safari:
 
 ```
-python3 -m http.server 8000 --directory library
-# then open http://localhost:8000/Loop.html
+python3 library/tools/serve.py
+# then open http://localhost:8000/library/Loop.html
 ```
+
+`serve.py` turns browser caching off. With `python3 -m http.server`, Safari can keep an old `cdp-lib.js` after you pull or switch branches, and a page that needs the newer library stays blank (empty the cache with Develop › Empty Caches, or Option-Command-E, then reload). If a page cannot start, it now shows the error in place of the editor.
 
 Opening a thin page directly from disk (`file://`) can fail, because the render Worker is blocked there. The self-contained copies in `library/single/` open from disk. Build them with:
 

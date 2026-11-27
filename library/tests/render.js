@@ -7,7 +7,12 @@
 //   4. render in the page, run the same command directly in cdp-wasm 0.7.0 under Node, and compare
 //      the fmt and data chunks byte for byte, or use the process's signal check for unseeded audio,
 //   5. optional `response`: render white noise and compare the measured magnitude response with the
-//      page's computed response (responseAt of the filterBank or responsePlot module) at the listed frequencies.
+//      page's computed response (responseAt of the filterBank, responsePlot or bankPreview module) at the listed
+//      frequencies; `relative: true` compares the shape only (the mean difference is removed), for a process that
+//      rescales its output (FILTER BANK),
+//   6. `random: true` (a process that draws random values each run, such as BANK -s): compare length and format only,
+//   7. a page with a text result (textResult in the definition, BANKFRQS): compare the text file with the direct run,
+//      and with `expectText` or `expectFrom: 'bankPreview'` (the page's own preview, printed as CDP prints it, %lf).
 const {chromium} = require('playwright');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -81,8 +86,19 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       await pg.click('#render');
       await pg.waitForFunction(() => /^Rendered|^Render failed/.test(document.getElementById('status').textContent), null, {timeout: 120000});
       const status = await pg.textContent('#status'); row.status = status;
+      const textPage = await pg.evaluate(() => !!CDP.page.module('textResult'));
       if (!status.startsWith('Rendered')) fail(status);
-      else {
+      else if (textPage) {
+        const pageText = await pg.evaluate(() => CDP.page.module('textResult').text);
+        const inputs = {'/in.wav': new Uint8Array(wavBytes)}; for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
+        const outPath = argv.find(a => /^\/out\.txt$/.test(a));
+        const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+        const nodeText = r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
+        row.identical = nodeText === pageText; row.lines = pageText.split('\n').filter(Boolean).length;
+        if (!row.identical) fail('page text differs from direct cdp-wasm run');
+        const expected = sc.expectText ?? (sc.expectFrom ? await pg.evaluate(id => CDP.page.module(id).hz.map(h => h.toFixed(6)).join('\n') + '\n', sc.expectFrom) : null);
+        if (expected !== null && expected !== pageText) fail('text differs from the expected list: ' + JSON.stringify(pageText.slice(0, 120)));
+      } else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
         const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
         for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
@@ -93,17 +109,21 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         if (!r.outputs[outPath]) fail('node run failed: ' + (r.stderr + r.stdout).slice(-200));
         else {
           const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
-          row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
-          if (scenarios.compareAudio) {
-            row.signalMatches = a.fmt.equals(b.fmt) && scenarios.compareAudio(a.data, b.data, sc);
-            if (!row.signalMatches) fail('page or direct cdp-wasm render fails the signal check');
-          } else if (!row.identical) fail('page render differs from direct cdp-wasm run');
+          if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || a.data.length !== b.data.length) fail('format or length differs from direct cdp-wasm run'); const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); }
+          else {
+            row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
+            if (scenarios.compareAudio) {
+              row.signalMatches = a.fmt.equals(b.fmt) && scenarios.compareAudio(a.data, b.data, sc);
+              if (!row.signalMatches) fail('page or direct cdp-wasm render fails the signal check');
+            } else if (!row.identical) fail('page render differs from direct cdp-wasm run');
+          }
           row.seconds = a.data.length / a.fmt.readUInt16LE(12) / a.fmt.readUInt32LE(4);
           if (sc.response) {
             const rate = 44100, input = floats(wavBytes), output = floats(pageOut).subarray(0, input.length);
             const inM = magnitudes(input, rate, sc.response), outM = magnitudes(output, rate, sc.response);
-            const predicted = await pg.evaluate(fs => { const m = CDP.page.module('filterBank') || CDP.page.module('responsePlot'); return fs.map(f => m.responseAt(f)); }, sc.response);
+            const predicted = await pg.evaluate(fs => { const m = CDP.page.module('filterBank') || CDP.page.module('responsePlot') || CDP.page.module('bankPreview'); return fs.map(f => m.responseAt(f)); }, sc.response);
             row.response = sc.response.map((f, i) => ({f, measuredDb: +(20 * Math.log10(outM[i] / inM[i])).toFixed(2), predictedDb: +(20 * Math.log10(predicted[i])).toFixed(2)}));
+            if (sc.relative) { const shift = row.response.reduce((s, x) => s + x.measuredDb - x.predictedDb, 0) / row.response.length; row.levelShiftDb = +shift.toFixed(2); for (const x of row.response) x.predictedDb = +(x.predictedDb + shift).toFixed(2); }
             const worst = Math.max(...row.response.map(x => Math.abs(x.measuredDb - x.predictedDb)));
             row.responseMaxErrorDb = +worst.toFixed(2);
             if (worst > (sc.toleranceDb ?? .25)) fail('response differs by ' + worst.toFixed(2) + ' dB');

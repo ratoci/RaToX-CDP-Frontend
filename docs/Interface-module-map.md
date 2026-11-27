@@ -4,7 +4,7 @@ Each interface module (parameter editor) from the Named modules table in `CDP-in
 
 ## On every page
 
-The page shell supplies these to all 42 transformations.
+The page shell supplies these to all 45 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -19,21 +19,21 @@ The page shell supplies these to all 42 transformations.
 
 | Module | Used by |
 |---|---|
-| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag, Userbank, Variable, Wave (duration), Silence (duration), Clicks (time selection) |
-| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag, Wave, Noise, Silence, Clicks (line selection and music start) |
-| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes), Userbank (Hz or MIDI), Variable (4 modes), Wave (waveform, sample rate), Clicknew, Noise, Silence (sample rate), Clicks (selection mode) |
-| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter, Userbank, Wave (output format), Clicknew, Noise, Silence (output format), Clicks (print line times) |
+| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag, Userbank, Variable, Wave (duration), Silence (duration), Clicks (time selection), Bank, Bankfrqs |
+| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag, Wave, Noise, Silence, Clicks (line selection and music start), Bank (count, mode 5), Bankfrqs (count, mode 5) |
+| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes), Userbank (Hz or MIDI), Variable (4 modes), Wave (waveform, sample rate), Clicknew, Noise, Silence (sample rate), Clicks (selection mode), Bank (6 modes), Bankfrqs (6 modes) |
+| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter, Userbank, Wave (output format), Clicknew, Noise, Silence (output format), Clicks (print line times), Bank |
 | **Ordered list** | Ceracu (cycle counts), Madrid (source sequence, mode 2), ZigZag (route, mode 2) |
 
 ### Curves
 
 | Module | Used by |
 |---|---|
-| **Type 1 curve · numeric**<br>fixed value or breakpoints | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Noise (amplitude) |
+| **Type 1 curve · numeric**<br>fixed value or breakpoints | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Noise (amplitude), Bank (Q, source clock) |
 | **Type 2 curve · source point** | Drunk (loc), Hover (loc), Hover2 (loc) |
 | **Type 3 curve · source span** | Drunk (ambitus around loc), Hover (frq as read width), Hover2 (frq as read width) |
-| **Monophonic roll** *(new)*<br>option of a Type 1 pitch lane | Iterline (pitch, st), IterlineF (pitch, st), Pulser (pitch, MIDI), PulserMulti (pitch, MIDI), Rotor (minp and maxp, MIDI), RTX IterlineF (pitch, st), Wave (frequency in Hz) |
-| **Glissando curve**<br>option of a Type 1 pitch lane | Wave (frequency) |
+| **Monophonic roll** *(new)*<br>option of a Type 1 pitch lane | Iterline (pitch, st), IterlineF (pitch, st), Pulser (pitch, MIDI), PulserMulti (pitch, MIDI), Rotor (minp and maxp, MIDI), RTX IterlineF (pitch, st), Wave (frequency in Hz), Variable (frq in Hz, step at 128-sample blocks) |
+| **Glissando curve**<br>option of a Type 1 pitch lane | Wave (frequency), Variable (frq) |
 | **Per-segment curve reading** | EnvSpeak, RTX EnvSpeak |
 | **Event envelope** *(new)*<br>curve on the event clock | Rotor (env) |
 | **Output timeline** | Drunk, Freeze, Hover, Hover2, Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repetitions, Rotor, RTX IterlineF, Sequence, Sequence2, SFEcho, Sorter (second timeline for opch), Stutter, ZigZag (mode 2), Wave, Noise |
@@ -71,11 +71,13 @@ The page shell supplies these to all 42 transformations.
 |---|---|
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile) |
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
-| **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time) |
+| **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Bank, Bankfrqs |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP) |
-| **Chord view** *(new)*<br>notes with pitch and level, snap or microtonal | Userbank (filter bands) |
+| **Chord view** *(new)*<br>notes with pitch and level, snap or microtonal | Userbank (filter bands), Bank, Bankfrqs (read-only) |
+| **Filter bank preview** *(new)*<br>computed bands, read-only | Bank, Bankfrqs |
+| **Text result** *(new)*<br>a text file as the render result | Bankfrqs |
 | **Filter response plot** *(new)*<br>computed from the CDP filter equations; level zoom, source spectrum average or at the cursor | Userbank, Variable |
-| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -004) |
+| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -004), Bank (BANK-003) |
 
 ## By transformation
 
@@ -84,6 +86,8 @@ Shell modules are left out.
 | Transformation | Modules |
 |---|---|
 | **Baktobak** | Fixed number · Source interval (join, one handle) · Derived readout |
+| **Bank** | Fixed number · Integer (count, mode 5) · Choice (6 modes) · Boolean · Type 1 curve · numeric (Q, source clock) · Filter bank preview · Chord view (read-only) · Engine-fault layer (BANK-003) · Derived readout |
+| **Bankfrqs** | Fixed number · Integer (count, mode 5) · Choice (6 modes) · Filter bank preview · Chord view (read-only) · Text result · Derived readout |
 | **Bounce** | Fixed number · Integer · Boolean · Derived readout |
 | **Ceracu** | Fixed number · Integer · Boolean · Ordered list (cycle counts) · File or auxiliary table (counts) · Derived readout |
 | **Clicknew** | Choice (sample rate) · Boolean (output format) · Click onset table · File or auxiliary table · Engine-fault layer |
@@ -123,7 +127,7 @@ Shell modules are left out.
 | **Stutter** | Fixed number · Integer · Boolean · Type 1 curve · numeric · Output timeline · Segment boundaries (source cuts) · File or auxiliary table (cuts) |
 | **Tesselate** | Fixed number · Choice (routing type) · Ordered source bank · Cycle phase editor · File or auxiliary table (datafile) |
 | **Userbank** | Fixed number · Choice (Hz or MIDI) · Boolean · Type 1 curve · numeric (Q, source clock) · Filter-bank table (datafile) · Chord view (filter bands) · Filter response plot · File or auxiliary table (datafile) |
-| **Variable** | Fixed number · Choice (4 modes) · Type 1 curve · numeric (acuity, frq, source clock) · Filter response plot · Engine-fault layer (VARIABLE-002) |
+| **Variable** | Fixed number · Choice (4 modes) · Type 1 curve · numeric (acuity, frq, source clock) · Monophonic roll (frq, Hz) · Glissando curve (frq) · Filter response plot · Engine-fault layer (VARIABLE-002) |
 | **Wave** | Fixed number (duration) · Integer · Choice (waveform, sample rate) · Boolean (output format) · Type 1 curve · Monophonic roll · Glissando curve · Output timeline · Engine-fault layer (WAVE-001) |
 | **ZigZag** | Fixed number · Integer · Choice (modes) · Ordered list (route, mode 2) · Output timeline (mode 2) · Source interval (start, end, mode 1) · Marker sequence (mode 2) · File or auxiliary table (timefile) · Derived readout (travel time) |
 
