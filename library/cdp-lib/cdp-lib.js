@@ -1834,6 +1834,59 @@ CDP.modules.sourceCuts = function (ctx, opts) {
   return {mountSource, render, drawSource, ...(opts.early ? {earlyProblem: problem} : {problem}), argument, slotChange, sourceReplaced, sourceLoaded, save, restore, numbers};
 };
 
+// ---------------------------------------------------------------- MODULE: File or auxiliary table (plain text)
+// opts: {file, label, init, rows}. The authored text is both the preset value and the CDP file.
+function textFileControls(loadId, saveId) {
+  return '<label class="button">Load TXT<input id="' + loadId + '" type="file" accept=".txt,text/plain"></label>' +
+    '<button id="' + saveId + '">Save TXT</button>';
+}
+
+function wireTextLoad(input, accept, onError) {
+  let ticket = 0;
+  input.onchange = async e => {
+    const file = e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    const request = ++ticket;
+    try { const text = await file.text(); if (request === ticket) accept(text); }
+    catch (err) { if (request === ticket) onError(err.message); }
+  };
+  return () => { ticket++; };
+}
+
+function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
+  $(saveId).onclick = () => {
+    try { download(filename, exportText(), 'text/plain'); }
+    catch (err) { onError(err.message); }
+  };
+  return wireTextLoad($(loadId), accept, onError);
+}
+
+CDP.modules.textFile = function (ctx, opts) {
+  const {file, label, init = '', rows = 6} = opts;
+  let input, message, invalidateLoad;
+  const fileName = file.split('/').at(-1);
+  const text = () => input.value;
+  function changed() { message.textContent = ''; ctx.markChanged(); ctx.update(); }
+  function mount(holder) {
+    input = el('textarea', {id: 'dataText', rows, spellcheck: 'false'});
+    input.value = init;
+    input.oninput = () => { invalidateLoad(); changed(); };
+    message = el('div', {class: 'msg', role: 'status'});
+    holder.append(el('div', {class: 'data-text'},
+      el('label', {for: input.id, text: label}), input,
+      el('div', {class: 'controls', html: textFileControls('loadDataText', 'saveDataText')}), message));
+    invalidateLoad = wireTextFile('loadDataText', 'saveDataText',
+      value => { input.value = value; changed(); }, text, fileName,
+      error => { message.textContent = error; });
+  }
+  function argument(tables) { tables[file] = text(); return file; }
+  return {mount, text, argument, save: () => ({dataText: text()}),
+    restore(preset) {
+      if (typeof preset.dataText !== 'string') throw Error('Invalid text-file preset.');
+      invalidateLoad(); input.value = preset.dataText; message.textContent = '';
+    }};
+};
+
 // ---------------------------------------------------------------- MODULE: Source sequence (ordered bank slots)
 // A sequence of bank slot numbers, with repeats, edited as text or step buttons. Moving or removing a bank slot
 // renumbers the sequence. opts: {modes, file, label, init, rotate (steps to rotate the written file)}. From Madrid.html.
@@ -2804,7 +2857,7 @@ CDP.score = function (def) {
       '<p class="subtle">' + S.help + '</p>' +
       '<div class="controls"><label>Event <select id="eventSelect"></select></label><label>Event source <select id="eventSource"></select></label><label>Time <input id="eventTime" type="number" min="0" step="any" value="0"></label><label>Target MIDI pitch (0–127) <input id="pitch" type="number" min="0" max="127" step="any" value="60"></label><label>Gain (≥ 0) <input id="gain" type="number" min="0" step="any" value="1"></label><label>Limit to (s) <input id="limit" type="number" placeholder="Full length" title="Leave empty for the full transposed source. Enter seconds to shorten." min="0.002" step="any"></label><button id="add">Add event</button><button id="apply">Update selected</button><button id="remove">Remove</button><button id="clear">Clear all</button><button id="audition">Audition from event</button></div>' +
       '<details class="scorePanel" id="scorePanel"><summary>Event table</summary><div class="scoreWrap"><table class="score"><thead><tr><th>Event</th><th>Source</th><th>Output time (s)</th><th>MIDI pitch</th><th>Gain</th><th>Duration limit (s)</th></tr></thead><tbody id="rows"></tbody></table></div>' +
-      '<details><summary>Paste or load score</summary><textarea id="scoreText" rows="4" aria-label="CDP score: reference pitches, followed by source number, seconds, target MIDI pitch, gain and duration"></textarea><div class="controls"><button id="pasteScore">Apply text</button><label class="button">Load TXT<input id="loadScore" type="file" accept=".txt,text/plain"></label><button id="saveScore">Save TXT</button></div></details></details>' +
+      '<details><summary>Paste or load score</summary><textarea id="scoreText" rows="4" aria-label="CDP score: reference pitches, followed by source number, seconds, target MIDI pitch, gain and duration"></textarea><div class="controls"><button id="pasteScore">Apply text</button>' + textFileControls('loadScore', 'saveScore') + '</div></details></details>' +
       '<div class="controls"><label>' + S.splice.label + ' <input id="splice" type="number" value="' + S.splice.init + '" min="' + spliceLo + '" max="' + spliceHi + '" step="any"></label><label>' + S.attenuation.label + ' <input id="atten" type="number" value="' + S.attenuation.init + '" min="' + attenLo + '" max="' + attenHi + '" step="any"></label></div>' +
       '<div class="msg" id="validation" role="alert"></div><div class="msg" id="feedback" role="status"></div>'],
     dialogs: ['<dialog id="spanDialog"><h2>Change timeline span</h2><div class="controls"><button id="keepSpan">Keep onset times</button><button id="fitSpan">Rescale onsets</button><button id="cancelSpan">Cancel</button></div></dialog>']}});
@@ -2984,13 +3037,8 @@ CDP.score = function (def) {
     commit(list, list[0].id);
   }
   function run(fn) { try { fn(); } catch (err) { note(err.message); } }
-  function fileInput(id, fn) {
-    let ticket = 0;
-    $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-      const n = ++ticket; try { const text = await f.text(); if (n === ticket) fn(text); } catch (err) { if (n === ticket) note(err.message); } };
-  }
-  $('pasteScore').onclick = () => run(() => importScore($('scoreText').value)); fileInput('loadScore', importScore);
-  $('saveScore').onclick = () => run(() => download(key + '-score.txt', scoreText(), 'text/plain'));
+  $('pasteScore').onclick = () => run(() => importScore($('scoreText').value));
+  wireTextFile('loadScore', 'saveScore', importScore, scoreText, key + '-score.txt', note);
 
   // ------------------------------------------------------------ timeline view settings
   function gridOptions(value) {
@@ -3232,7 +3280,7 @@ CDP.score = function (def) {
     $('snap').checked = !!ed.snap; $('pitchSnap').checked = !!ed.pitchSnap; gridOptions(ed.grid); commit(list, list[0]?.id); showSource(activeId);
   }
   $('savePreset').onclick = () => { const p = preset(); download(p.name + '.' + key + '.json', JSON.stringify(p, null, 2), 'application/json'); };
-  fileInput('loadPreset', text => restore(JSON.parse(text)));
+  wireTextLoad($('loadPreset'), text => restore(JSON.parse(text)), note);
 
   // ------------------------------------------------------------ command and render
   // CDP reads the score in chunks of 199 characters. Long rows break only between values.

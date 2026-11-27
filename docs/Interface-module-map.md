@@ -8,7 +8,7 @@ The page shell supplies these to all 42 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
-- **Source player**: waveform, spectrogram, transport. Bank pages show it for the inspected slot; Shifter mode 2 has a source per stream. Wave, Noise, Silence and Clicknew generate their own output.
+- **Source player**: waveform, spectrogram, transport. Bank pages show it for the inspected slot; Shifter mode 2 has a source per stream. Wave, Noise, Silence, Clicknew and Clicks generate their own output.
 - **Result player**: rendered audio, duration, waveform, WAV download.
 - **Process preset**: version 1 preset format.
 - **Render record**: command line, auxiliary tables, engine messages. RTX Ceracu pages record their own renderer's settings instead of a CDP command.
@@ -19,10 +19,10 @@ The page shell supplies these to all 42 transformations.
 
 | Module | Used by |
 |---|---|
-| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag, Userbank, Variable, Wave (duration), Silence (duration) |
-| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag, Wave, Noise, Silence |
-| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes), Userbank (Hz or MIDI), Variable (4 modes), Wave (waveform, sample rate), Clicknew, Noise, Silence (sample rate) |
-| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter, Userbank, Wave (output format), Clicknew, Noise, Silence (output format) |
+| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag, Userbank, Variable, Wave (duration), Silence (duration), Clicks (time selection) |
+| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag, Wave, Noise, Silence, Clicks (line selection and music start) |
+| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes), Userbank (Hz or MIDI), Variable (4 modes), Wave (waveform, sample rate), Clicknew, Noise, Silence (sample rate), Clicks (selection mode) |
+| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter, Userbank, Wave (output format), Clicknew, Noise, Silence (output format), Clicks (print line times) |
 | **Ordered list** | Ceracu (cycle counts), Madrid (source sequence, mode 2), ZigZag (route, mode 2) |
 
 ### Curves
@@ -69,13 +69,13 @@ The page shell supplies these to all 42 transformations.
 
 | Module | Used by |
 |---|---|
-| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets) |
+| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile) |
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time) |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP) |
 | **Chord view** *(new)*<br>notes with pitch and level, snap or microtonal | Userbank (filter bands) |
 | **Filter response plot** *(new)*<br>computed from the CDP filter equations; level zoom, source spectrum average or at the cursor | Userbank, Variable |
-| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001) |
+| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -004) |
 
 ## By transformation
 
@@ -87,6 +87,7 @@ Shell modules are left out.
 | **Bounce** | Fixed number · Integer · Boolean · Derived readout |
 | **Ceracu** | Fixed number · Integer · Boolean · Ordered list (cycle counts) · File or auxiliary table (counts) · Derived readout |
 | **Clicknew** | Choice (sample rate) · Boolean (output format) · Click onset table · File or auxiliary table · Engine-fault layer |
+| **Clicks** | Choice (selection mode) · Fixed number (time selection) · Integer (line selection and music start) · Boolean (print line times) · File or auxiliary table (plain-text clickfile) · Engine-fault layer |
 | **RTX Ceracu** (RTX) | Fixed number · Integer · Choice (layout) · Repetition stream table · Seeded event lanes |
 | **RTX Ceracu 2** (RTX) | Fixed number · Integer · Choice (layout) · Repetition stream table · Seeded event lanes |
 | **Doublets** | Integer · Boolean · Type 1 curve · numeric (segdur, source clock) · Segment boundaries (segment starts) · File or auxiliary table (segdur from markers) |

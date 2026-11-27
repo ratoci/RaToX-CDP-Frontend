@@ -124,3 +124,7 @@ Library additions: `input: 'none'` gives a generator its own output timeline. A 
 ## SYNTH NOISE, SYNTH SILENCE and CLICKNEW
 
 `node library/tests/render.js <Page>` covers 13 scenarios across Noise, Silence and Clicknew. Noise tests both amplitude forms, PCM16 and float output, and the sample-count guard. Silence tests both output formats, a one-frame file, and the zero-frame guard. Clicknew tests both accepted rates, single and multiple onsets, and its timing and format guards. Its unseeded pulse is checked for 21-frame length, placement and silence between onsets in both the page and direct engine renders.
+
+## SYNTH CLICKS
+
+`node library/tests/render.js Clicks` checks both native modes, the original Clicks preset, raw score text, flags and preflight validation. The page and direct engine renders are checked for onset frames, pulse length, silence between clicks and repeatability within each accent level. The pulse itself can vary between renders.
