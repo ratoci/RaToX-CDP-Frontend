@@ -136,7 +136,7 @@ Documentation lint: `node library/tools/doc-lint.js`.
 2. **Manual.** Add `library/cdp-lib/manual/<key>.js` with `CDP_MANUAL['<key>']="…"`: the HTML of the process's page in the CDP Release 8 documentation.
 3. **Definition.** Write `library/defs/<key>.js`. Take the argument order, flags, ranges and modes from the CDP usage text, and check them against the engine (render the limits; the manual is not always right). Follow the label and layout rules in AGENTS.md.
 4. **Page.** Copy a thin page (for example `library/Bounce.html`), change the title, the side module, the manual and the definition script.
-5. **Interface modules.** If the page needs a new reusable editor, add it to `cdp-lib.js` and register it in `docs/CDP-interface-modules.md` and `docs/Interface-module-map.md`/`.html`.
+5. **Interface modules.** First look for an existing module in `docs/CDP-interface-modules.md` ("Using a module in a definition" has an example for each). If the page needs a new reusable editor, add it to `cdp-lib.js` and register it in the catalogue and in `docs/Interface-module-map.md`/`.html` in the same pull request (see AGENTS.md).
 6. **Checks.** Run `doc-lint.js`. `equiv.js` needs an original editor to compare with, so it does not cover a new page; check the generated commands and renders by hand (or against native CDP) and record the checks in `library/PILOTS.md`.
 
 ## Licences

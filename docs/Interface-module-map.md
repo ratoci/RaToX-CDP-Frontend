@@ -1,6 +1,6 @@
 # Interface module map
 
-Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. Built from `library/defs/*.js` and `library/cdp-lib/cdp-lib.js` on 26 November 2026. *(new)* marks modules named in this revision. RTX pages are modified pages.
+Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see "Using a module in a definition" in `CDP-interface-modules.md`. Built from `library/defs/*.js` and `library/cdp-lib/cdp-lib.js` on 27 November 2026. *(new)* marks modules named in this revision. RTX pages are modified pages.
 
 ## On every page
 
@@ -72,7 +72,7 @@ The page shell supplies these to all 38 transformations.
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time) |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP) |
 | **Chord view** *(new)*<br>notes with pitch and level, snap or microtonal | Userbank (filter bands) |
-| **Filter response plot** *(new)*<br>computed from the CDP filter equations | Userbank, Variable |
+| **Filter response plot** *(new)*<br>computed from the CDP filter equations; level zoom, source spectrum average or at the cursor | Userbank, Variable |
 | **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002) |
 
 ## By transformation
