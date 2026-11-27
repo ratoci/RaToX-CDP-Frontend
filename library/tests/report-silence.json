@@ -1,0 +1,60 @@
+{
+ "page": "Silence",
+ "date": "2026-11-27T14:05:16.049Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "PCM16 silence",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "silence",
+    "/out.wav",
+    "44100",
+    "1",
+    "0.1"
+   ],
+   "tables": {},
+   "status": "Rendered · 0.1 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 0.1
+  },
+  {
+   "name": "four-channel float silence",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "silence",
+    "-f/out.wav",
+    "96000",
+    "4",
+    "0.1"
+   ],
+   "tables": {},
+   "status": "Rendered · 0.1 s · 4 ch · 96000 Hz",
+   "identical": true,
+   "seconds": 0.1
+  },
+  {
+   "name": "one-frame silence",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "silence",
+    "/out.wav",
+    "16000",
+    "1",
+    "0.00003125"
+   ],
+   "tables": {},
+   "status": "Rendered · 0.00006 s · 1 ch · 16000 Hz",
+   "identical": true,
+   "seconds": 0.0000625
+  },
+  {
+   "name": "zero-frame native bug blocked",
+   "problem": "CDP fault SILENCE-001: the duration rounds to zero output frames. Use at least 0.00003125 s at this sample rate.",
+   "errors": []
+  }
+ ]
+}
