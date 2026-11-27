@@ -1,0 +1,84 @@
+{
+ "page": "Vfilters",
+ "date": "2026-11-27T23:15:09.453Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "two chords in MIDI",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "vfilters",
+    "/pitches.txt",
+    "/out.txt"
+   ],
+   "tables": {
+    "/pitches.txt": "48 55 60 64\n50 57 62 65\n"
+   },
+   "status": "Rendered · 2 datafiles",
+   "files": [
+    "out0.txt",
+    "out1.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "three single pitches",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "vfilters",
+    "/pitches.txt",
+    "/out.txt"
+   ],
+   "tables": {
+    "/pitches.txt": "60\n64\n67\n"
+   },
+   "status": "Rendered · 3 datafiles",
+   "files": [
+    "out0.txt",
+    "out1.txt",
+    "out2.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "lines of different length",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "vfilters",
+    "/pitches.txt",
+    "/out.txt"
+   ],
+   "tables": {
+    "/pitches.txt": "60 64\n72\n"
+   },
+   "status": "Rendered · 2 datafiles",
+   "files": [
+    "out0.txt",
+    "out1.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "VFILTERS-001 list taken for a breakpoint file",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "vfilters",
+    "/pitches.txt",
+    "/out.txt"
+   ],
+   "tables": {
+    "/pitches.txt": "60 50\n70 40\n"
+   },
+   "status": "Render failed · Application doesn't work with this type of infile.\n\n"
+  },
+  {
+   "name": "text rejected",
+   "problem": "Line 1: use numbers only, separated by spaces.",
+   "errors": []
+  }
+ ]
+}

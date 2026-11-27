@@ -1,6 +1,6 @@
 {
  "page": "Variable",
- "date": "2026-11-27T14:25:47.823Z",
+ "date": "2026-11-27T23:20:48.388Z",
  "failures": 0,
  "scenarios": [
   {
@@ -429,7 +429,7 @@
    "responseMaxErrorDb": 0.01
   },
   {
-   "name": "mode 2 band-pass, note roll on frq (VARIABLE-007)",
+   "name": "mode 2 band-pass, four filter frequencies on the note roll (VARIABLE-007)",
    "problem": "",
    "errors": [],
    "argv": [
@@ -437,17 +437,23 @@
     "2",
     "/in.wav",
     "-f/out.wav",
-    "0.05",
-    "1",
+    "0.002",
+    "0.03",
     "/frq.txt",
     "-t0.2"
    ],
    "tables": {
-    "/frq.txt": "0 220\n0.3983673469387755 220\n0.39981859410430837 330\n0.7089342403628118 330\n0.7103854875283446 440\n1.1994557823129253 440\n1.200907029478458 293.66\n1.6 293.66\n1.6014512471655329 523.25\n2 523.25\n"
+    "/frq.txt": "0 220\n0.4796371882086168 220\n0.48108843537414964 660\n1.1094784580498867 660\n1.1109297052154194 1200\n1.6290249433106576 1200\n1.6304761904761904 440\n2 440\n"
    },
    "status": "Rendered · 2.2 s · 1 ch · 44100 Hz",
    "identical": true,
-   "seconds": 2.2
+   "seconds": 2.2,
+   "pitchesHz": [
+    220,
+    660,
+    1200,
+    440
+   ]
   },
   {
    "name": "mode 2 band-pass, glissando curve on frq",

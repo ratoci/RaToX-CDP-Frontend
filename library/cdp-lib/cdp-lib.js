@@ -1936,14 +1936,15 @@ CDP.modules.textFile = function (ctx, opts) {
 };
 
 // ---------------------------------------------------------------- MODULE: Text result
-// opts: {label, name, summary(text), userbank}. The worker returns a text file as its first output.
+// opts: {label, name, summary(text), userbank, set}. The worker returns a text file as its first output (all of them with set).
 CDP.modules.textResult = function (_ctx, opts) {
   let text = null, preview, save;
   function mountResult(holder) {
     preview = el('pre', {id: 'textOut', class: 'textresult', text: 'Render to see the file CDP writes.'});
     save = el('button', {id: 'textSave', text: 'Save text file', disabled: true,
-      onclick: () => download(opts.name || 'cdp-output.txt', text, 'text/plain')});
+      onclick: () => download(opts.set ? files[Number(menu.value) || 0].name : opts.name || 'cdp-output.txt', text, 'text/plain')});
     const buttons = el('div', {class: 'controls'}, save);
+    if (opts.set) { menu = el('select', {id: 'textFile', onchange: () => show(Number(menu.value))}); buttons.prepend(el('label', {hidden: true}, 'File ', menu)); }
     if (opts.userbank) {
       buttons.append(el('button', {id: 'textUserbank', disabled: true, text: 'Save as USERBANK datafile (level 1 per band)',
         onclick: () => download((opts.name || 'bank').replace(/\.txt$/, '') + '-userbank.txt',
@@ -1951,14 +1952,18 @@ CDP.modules.textResult = function (_ctx, opts) {
     }
     holder.append(el('h3', {text: opts.label || 'Text file written by CDP'}), preview, buttons);
   }
+  // opts.set: the process writes several text files (all outputs matching outPattern); a menu picks the one shown.
+  let files = [], menu = null;
+  function show(i) { const f = files[i]; text = new TextDecoder().decode(f.bytes); preview.textContent = text || '(empty file)'; if (opts.set) save.textContent = 'Save ' + f.name; }
   function rendered(data) {
-    text = new TextDecoder().decode(data.out);
-    preview.textContent = text || '(empty file)';
+    files = (opts.set ? data.outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})) : [{name: opts.name || 'out.txt', bytes: data.out}]);
+    if (menu) { menu.replaceChildren(...files.map((f, i) => new Option(f.name, i))); menu.parentElement.hidden = files.length < 2; }
+    show(0);
     save.disabled = false;
     if ($('textUserbank')) $('textUserbank').disabled = false;
-    return opts.summary ? opts.summary(text) : 'Rendered · ' + text.split(/\r?\n/).filter(line => line.trim()).length + ' lines';
+    return opts.summary ? opts.summary(text, files) : 'Rendered · ' + text.split(/\r?\n/).filter(line => line.trim()).length + ' lines';
   }
-  return {mountResult, rendered, get text() { return text; }, hasData: () => text !== null};
+  return {mountResult, rendered, get text() { return text; }, files: () => files, hasData: () => text !== null};
 };
 
 // ---------------------------------------------------------------- MODULE: Result file set (numbered audio)
@@ -2978,6 +2983,239 @@ CDP.modules.filterBank = function (ctx, opts) {
   }
   return {mount, render, problem, argument, save, restore, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, response, view, chord, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
+};
+// ---------------------------------------------------------------- MODULE: Time-varying filter-bank table (FILTER VARIBANK, VARIBANK2)
+// Lines of filter settings at successive times, written as the CDP datafile: "time pitch1 amp1 pitch2 amp2 ...",
+// the same number of bands on every line; pitch in Hz or MIDI by mode, amp as gain (dB accepted on loading);
+// comment lines start with ';'. With opts.partials (VARIBANK2) a line "#" follows, then lines of
+// "time partial1 amp1 partial2 amp2 ...", the partial numbers multiplying each pitch.
+// Views: the bands over time (log frequency against the source clock; drag a point to change its pitch), the
+// response of the bank at the timeline cursor (from freqPlot.bankResponse, the CDP resonator equations), a Chord view
+// of the selected line, and the tables. Between lines CDP moves each value by a constant ratio per 128-sample block
+// (opts.interp 'geometric', VARIBANK) or linearly (opts.interp 'linear', VARIBANK2).
+// opts: {file, midiModes ([2]), q (curve id), gain (field id), double (switch id), label, interp, partials,
+// firstAtZero (the first time must be 0), pitchRange(ctx, midi) → [lo, hi], partialRange(ctx) → [lo, hi],
+// expand(bands, partials, ctx) → [{hz, gain}] (the filters CDP builds from the bands at one time: harmonics,
+// partials), note(ctx) → extra caption text, init: {frames, partials}}
+CDP.modules.timedBank = function (ctx, opts) {
+  const MIDI_LO = 69 + 12 * Math.log2(.1 / 440);
+  const midi = (m = ctx.mode) => (opts.midiModes || [2]).includes(m);
+  const toHz = m => 440 * 2 ** ((m - 69) / 12), toMidi = f => 69 + 12 * Math.log2(f / 440);
+  const clean = v => Number(Number(v).toFixed(6));
+  const geometric = (opts.interp || 'geometric') === 'geometric';
+  const copy = list => list.map(f => ({t: f.t, b: f.b.map(x => ({p: x.p, a: x.a}))}));
+  let frames = copy(opts.init?.frames || [{t: 0, b: [{p: 220, a: 1}, {p: 330, a: .5}]}, {t: 2, b: [{p: 247, a: 1}, {p: 392, a: .5}]}]);
+  let parts = opts.partials ? copy(opts.init?.partials || [{t: 0, b: [{p: 1, a: 1}, {p: 2, a: .5}, {p: 3, a: .25}]}]) : null;
+  let sel = {f: 0, k: 0}, psel = 0, lastMode = null, drag = null;
+  const nyquist = () => ctx.rate / 2;
+  const hzOf = p => midi() ? toHz(p) : p;
+  const pitchRange = () => opts.pitchRange ? opts.pitchRange(ctx, midi()) : midi() ? [MIDI_LO, 127] : [.1, nyquist()];
+  const cursor = () => ctx.curves ? ctx.curves.cursor : 0;
+  // Values at time t: held before the first and after the last line.
+  function at(list, t, toVal) {
+    if (!list.length) return [];
+    if (t <= list[0].t) return list[0].b.map(x => ({p: toVal(x.p), a: x.a}));
+    const i = list.findIndex(f => f.t > t); if (i < 0) return list.at(-1).b.map(x => ({p: toVal(x.p), a: x.a}));
+    const A = list[i - 1], B = list[i], w = (t - A.t) / (B.t - A.t);
+    return A.b.map((x, k) => {
+      const p0 = toVal(x.p), p1 = toVal(B.b[k].p), a0 = Math.max(x.a, .001), a1 = Math.max(B.b[k].a, .001);
+      return geometric && p0 > 0 && p1 > 0 ? {p: p0 * (p1 / p0) ** w, a: a0 * (a1 / a0) ** w} : {p: p0 + (p1 - p0) * w, a: a0 + (a1 - a0) * w};
+    });
+  }
+  const bandsAt = t => at(frames, t, hzOf);   // {p: Hz, a: gain}
+  const partsAt = t => parts ? at(parts, t, v => v) : null;
+  const filtersAt = t => { const b = bandsAt(t); return opts.expand ? opts.expand(b, partsAt(t), ctx) : b.map(x => ({hz: x.p, gain: Math.max(x.a, .001)})); };
+  function tableProblem(list, name, range, unit, first) {
+    if (!list.length) return 'Enter at least one ' + name + ' line.';
+    if (!list[0].b.length) return 'Enter at least one ' + (name === 'filter' ? 'band' : 'partial') + '.';
+    if (first && list[0].t !== 0) return 'The first ' + name + ' line must be at time 0 (CDP: “first time value … must be zero”).';
+    for (const [i, f] of list.entries()) {
+      if (!Number.isFinite(f.t) || f.t < 0) return capital(name) + ' line ' + (i + 1) + ': time must be 0 or more.';
+      if (i && !(f.t > list[i - 1].t)) return capital(name) + ' line ' + (i + 1) + ': times must increase.';
+      for (const [k, x] of f.b.entries()) {
+        if (!Number.isFinite(x.p) || x.p < range[0] - 1e-9 || x.p > range[1] + 1e-9) return capital(name) + ' line ' + (i + 1) + ', ' + (name === 'filter' ? 'band ' : 'partial ') + (k + 1) + ': ' + unit + ' ' + Number(range[0].toFixed(2)) + ' to ' + Number(range[1].toFixed(2)) + '.';
+        if (!Number.isFinite(x.a) || x.a < 0 || x.a > 10000) return capital(name) + ' line ' + (i + 1) + ', ' + (name === 'filter' ? 'band ' : 'partial ') + (k + 1) + ': amplitude 0 to 10000.';
+      }
+    }
+    return '';
+  }
+  const capital = s => s[0].toUpperCase() + s.slice(1);
+  function problem() {
+    const r = pitchRange();
+    return tableProblem(frames, 'filter', r, midi() ? 'pitch (MIDI)' : 'pitch (Hz)', opts.firstAtZero) ||
+      (parts ? tableProblem(parts, 'partials', opts.partialRange ? opts.partialRange(ctx) : [1, ctx.rate / .2], 'partial number', true) : '');
+  }
+  const lineText = f => [clean(f.t), ...f.b.flatMap(x => [clean(x.p), clean(x.a)])].join(' ');
+  function text() { return frames.map(lineText).join('\n') + '\n' + (parts ? '#\n' + parts.map(lineText).join('\n') + '\n' : ''); }
+  function argument(tables) { tables[opts.file] = text(); return opts.file; }
+  function parse(src) {
+    const out = [[], []]; let part = 0;
+    for (const raw of src.split(/\r?\n/)) {
+      const s = raw.trim(); if (!s || s.startsWith(';')) continue;
+      if (s.startsWith('#')) { if (!opts.partials) throw Error('A “#” line belongs to a VARIBANK2 file.'); part = 1; continue; }
+      const w = s.split(/\s+/).map(v => { const db = /d[bB]$/.test(v), n = Number(db ? v.slice(0, -2) : v); if (!Number.isFinite(n)) throw Error('Cannot read “' + s + '”.'); return db ? 10 ** (n / 20) : n; });
+      if (w.length < 3 || w.length % 2 === 0) throw Error('Each line needs a time and pairs of values: “' + s + '”.');
+      const f = {t: w[0], b: []}; for (let i = 1; i < w.length; i += 2) f.b.push({p: w[i], a: w[i + 1]});
+      if (out[part].length && f.b.length !== out[part][0].b.length) throw Error('Every line needs the same number of pairs: “' + s + '”.');
+      out[part].push(f);
+    }
+    if (!out[0].length) throw Error('The file holds no filter lines.');
+    if (opts.partials && !out[1].length) throw Error('The file has no partials section (a “#” line followed by partial lines).');
+    return out;
+  }
+  // ---- views
+  const view = freqPlot.view();
+  const T = () => Math.max(ctx.source?.d ?? ctx.d ?? 1, frames.at(-1)?.t ?? 0, .1);
+  let fLo = 50, fHi = 5000;
+  function fitPitch() {
+    const all = frames.flatMap(f => f.b.map(x => hzOf(x.p))).filter(v => v > 0);
+    if (!all.length) return; fLo = Math.max(5, Math.min(...all) / 2); fHi = Math.min(nyquist(), Math.max(...all) * 2); if (fHi <= fLo * 2) fHi = fLo * 4;
+  }
+  const tx = (t, w) => t / T() * w, ty = (f, h) => h - 6 - (Math.log(f / fLo) / Math.log(fHi / fLo)) * (h - 12);
+  const fy = (y, h) => fLo * (fHi / fLo) ** ((h - 6 - y) / (h - 12));
+  const dbLevel = a => 20 * Math.log10(Math.max(a, 1e-6));
+  function drawTime() {
+    const box = surface('tbTime'); if (!box) return; const {ctx: c, w, h} = box;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '10px ui-monospace, monospace';
+    for (let m = Math.ceil(toMidi(fLo) / 12) * 12; toHz(m) < fHi; m += 12) { const y = ty(toHz(m), h); line(c, 0, y, w, y, '#2c4a4e'); c.fillStyle = '#7fa3a8'; c.fillText(freqPlot.noteName(m) + ' ' + fmt(toHz(m), 4) + ' Hz', 4, y - 2); }
+    if (ctx.source) { const x = tx(ctx.source.d, w); c.fillStyle = 'rgba(255,255,255,.05)'; c.fillRect(x, 0, w - x, h); }
+    for (const [i, f] of frames.entries()) line(c, tx(f.t, w), 0, tx(f.t, w), h, i === sel.f ? '#d8ffff' : '#3d6166', i === sel.f ? 1.5 : 1);
+    const n = frames[0]?.b.length || 0, steps = 160;
+    for (let k = 0; k < n; k++) {
+      for (let s = 0; s < steps; s++) {
+        const t0 = s / steps * T(), t1 = (s + 1) / steps * T(), a = bandsAt(t0)[k], b = bandsAt(t1)[k];
+        if (!(a.p > 0 && b.p > 0)) continue;
+        c.globalAlpha = clamp(.25 + (dbLevel(a.a) + 40) / 50, .2, 1);
+        line(c, tx(t0, w), ty(a.p, h), tx(t1, w), ty(b.p, h), k === sel.k ? '#ffb178' : '#9cc5d6', k === sel.k ? 2.5 : 1.8);
+      }
+      c.globalAlpha = 1;
+      for (const [i, f] of frames.entries()) {
+        const x = tx(f.t, w), v = hzOf(f.b[k].p); if (!(v > 0)) continue; const on = i === sel.f && k === sel.k;
+        c.fillStyle = on ? '#fff2a8' : '#d8ffff'; c.beginPath(); c.arc(x, ty(v, h), on ? 5 : 3.5, 0, 7); c.fill();
+      }
+    }
+    const xc = tx(cursor(), w); line(c, xc, 0, xc, h, '#ffb178', 1.5);
+  }
+  function drawResp() {
+    const box = surface('tbResp'); if (!box) return; const {ctx: c, w, h} = box, nyq = nyquist(), t = cursor();
+    const q = ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20, dbl = !!ctx.state[opts.double], fl = filtersAt(t);
+    freqPlot.backdrop(c, w, h, ctx.source, nyq, view, t);
+    if (!problem()) {
+      freqPlot.curve(c, w, h, nyq, view, f => freqPlot.bankResponse(fl, f, q, 1, dbl, ctx.rate));
+      for (const x of fl) if (x.hz > 0 && x.hz < nyq) { const X = freqPlot.x(clamp(x.hz, freqPlot.F_LO, nyq), w, nyq); line(c, X, h, X, clamp(freqPlot.y(dbLevel(x.gain), h, view), 0, h), '#9cc5d6', 1.2); }
+    }
+    $('tbRespInfo').textContent = 'Orange: response of the ' + fl.length + ' filter' + (fl.length === 1 ? '' : 's') + ' at ' + seconds(t) + ' (Q ' + fmt(q, 5) + (dbl ? ', double filtering' : '') + '), from the CDP filter equations. Blue: filters at their levels; 0 dB = gain 1. ' +
+      (opts.note?.(ctx) || '') + freqPlot.caption(view, t, ctx.state[opts.gain]);
+  }
+  const chord = CDP.chordView({id: 'tbNotes',
+    notes: () => (frames[sel.f]?.b || []).map((x, i) => ({i, m: toMidi(hzOf(x.p)), db: dbLevel(Math.max(x.a, .001)), bad: false})).filter(nt => Number.isFinite(nt.m)),
+    selected: () => sel.k, select: i => { sel.k = i; renderTables(); draw(); },
+    set: (i, m, db) => { const x = frames[sel.f].b[i]; x.p = clean(midi() ? m : toHz(m)); x.a = clean(10 ** (db / 20)); draw(); ctx.markChanged(); ctx.update(); },
+    add: (m, db) => { for (const f of frames) f.b.push({p: clean(midi() ? m : toHz(m)), a: clean(10 ** (db / 20))}); sel.k = frames[0].b.length - 1; changed(true); return sel.k; },
+    done: () => { renderTables(); readout(null); }, snap: () => $('tbSnap').checked,
+    pitchRange: () => [MIDI_LO, toMidi(nyquist())],
+    name: i => 'Band ' + (i + 1) + ' at ' + seconds(frames[sel.f].t),
+    label: nt => freqPlot.noteName(nt.m) + ' · ' + fmt(toHz(nt.m), 2) + ' Hz', describe: freqPlot.describe, readout});
+  function readout(s) {
+    if (s) { $('tbReadout').textContent = s; return; }
+    const f = frames[sel.f], x = f?.b[sel.k];
+    $('tbReadout').textContent = x ? 'Line ' + (sel.f + 1) + ' (' + seconds(f.t) + '), band ' + (sel.k + 1) + ': ' + freqPlot.describe(toMidi(hzOf(x.p)), dbLevel(Math.max(x.a, .001))) : '';
+  }
+  function draw() { drawTime(); drawResp(); chord.draw(); if (!drag) readout(null); }
+  // ---- tables
+  function table(list, body, head, isParts) {
+    const n = list[0]?.b.length || 0, unit = isParts ? 'partial' : midi() ? 'MIDI' : 'Hz';
+    head.innerHTML = '<th>Time (s)</th>' + Array.from({length: n}, (_, k) => '<th>' + (isParts ? 'Partial ' : 'Band ') + (k + 1) + ' (' + unit + ')</th><th>amp</th>').join('') + '<th></th>';
+    body.replaceChildren();
+    for (const [i, f] of list.entries()) {
+      const on = isParts ? i === psel : i === sel.f, tr = el('tr', {class: on ? 'on' : ''});
+      tr.onclick = e => { if (e.target.closest('button')) return; if (isParts) { if (psel !== i) { psel = i; renderTables(); } return; } if (sel.f !== i) { sel.f = i; ctx.curves?.fromSource(f.t); renderTables(); draw(); } };
+      const num = (v, set, label) => { const inp = el('input', {type: 'number', step: 'any', value: clean(v), 'aria-label': label}); inp.oninput = () => { set(inp.valueAsNumber); changed(false); }; const td = el('td'); td.append(inp); return td; };
+      tr.append(num(f.t, v => { f.t = v; }, (isParts ? 'Partials line ' : 'Line ') + (i + 1) + ' time'));
+      f.b.forEach((x, k) => tr.append(num(x.p, v => { x.p = v; }, 'Line ' + (i + 1) + (isParts ? ' partial ' : ' band ') + (k + 1)), num(x.a, v => { x.a = v; }, 'Line ' + (i + 1) + ' amp ' + (k + 1))));
+      const del = el('button', {text: 'Remove line', disabled: list.length < 2}); del.onclick = () => { list.splice(i, 1); if (isParts) psel = Math.min(psel, list.length - 1); else sel.f = Math.min(sel.f, list.length - 1); changed(true); };
+      const td = el('td'); td.append(del); tr.append(td); body.append(tr);
+    }
+  }
+  function renderTables() {
+    table(frames, $('tbRows'), $('tbHead'), false);
+    $('tbCount').textContent = frames.length + ' line' + (frames.length === 1 ? '' : 's') + ' × ' + (frames[0]?.b.length || 0) + ' band' + ((frames[0]?.b.length || 0) === 1 ? '' : 's');
+    if (parts) { table(parts, $('tpRows'), $('tpHead'), true); $('tpCount').textContent = parts.length + ' line' + (parts.length === 1 ? '' : 's') + ' × ' + (parts[0]?.b.length || 0) + ' partial' + ((parts[0]?.b.length || 0) === 1 ? '' : 's'); }
+  }
+  function changed(tables) { if (tables) renderTables(); draw(); ctx.markChanged(); ctx.update(); }
+  function addLine(list, t, isParts) {
+    const i = list.findIndex(f => f.t > t), b = isParts ? partsAt(t) : bandsAt(t).map(x => ({p: midi() ? toMidi(x.p) : x.p, a: x.a}));
+    const f = {t: clean(t), b: b.map(x => ({p: clean(x.p), a: clean(x.a)}))};
+    if (i < 0) list.push(f); else list.splice(i, 0, f);
+    return list.indexOf(f);
+  }
+  function render() {
+    if (lastMode !== null && midi(lastMode) !== midi()) for (const f of frames) for (const x of f.b) if (Number.isFinite(x.p) && (!midi() || x.p > 0)) x.p = clean(midi() ? toMidi(x.p) : toHz(x.p));
+    lastMode = ctx.mode; renderTables(); draw();
+  }
+  function hit(e) {
+    const b = $('tbTime').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, d = 9;
+    for (const [i, f] of frames.entries()) for (const [k, v] of f.b.entries()) { const dd = Math.hypot(tx(f.t, b.width) - x, ty(hzOf(v.p), b.height) - y); if (dd < d) { d = dd; best = {f: i, k}; } }
+    return {best, x, y, w: b.width, h: b.height, t: clamp(x / b.width * T(), 0, T())};
+  }
+  function mount(holder) {
+    const partsHTML = parts ? '<h4>Partials (after the “#” line: partial number and amplitude, multiplying every band)</h4>' +
+      '<div class="controls"><span id="tpCount" class="mono"></span><button id="tpAddLine">Add partials line at the cursor</button><button id="tpAdd">Add partial</button><button id="tpRemove">Remove last partial</button></div>' +
+      '<div class="tablewrap"><table class="banktable"><thead><tr id="tpHead"></tr></thead><tbody id="tpRows"></tbody></table></div>' : '';
+    holder.append(el('div', {class: 'filterbank', html:
+      '<h3>' + (opts.label || 'Filter bands over time (datafile)') + '</h3>' +
+      '<canvas id="tbTime" class="canvas bankplot" tabindex="0" aria-label="Filter bands over time"></canvas>' +
+      '<div class="subtle">Bands over time on a pitch scale. Each dot is a value on a line of the datafile; between lines CDP moves ' + (geometric ? 'by a constant ratio per 128 samples (a straight line here)' : 'linearly in Hz per 128 samples') + '. Click to move the cursor, drag a dot up or down to change its pitch, Shift-click to add a line at that time. Orange: the selected band and the cursor.</div>' +
+      '<h4>Response at the timeline cursor</h4><canvas id="tbResp" class="canvas bankplot" aria-label="Response at the cursor"></canvas><div class="subtle" id="tbRespInfo"></div>' + freqPlot.controls('tb') +
+      '<div class="mono readout" id="tbReadout" role="status"></div>' + chord.html('Notes of the selected line (the same bands as a chord)') +
+      '<div class="controls"><span id="tbCount" class="mono"></span><button id="tbAddLine">Add line at the cursor</button><button id="tbAdd">Add band</button><button id="tbRemove">Remove selected band</button>' +
+      '<label><input type="checkbox" id="tbSnap"> Snap to semitones (off = free microtonal pitch)</label>' +
+      '<label class="button">Load datafile<input id="tbIn" type="file" accept=".txt,text/plain"></label><button id="tbOut">Save datafile</button><span class="subtle" role="status" id="tbMsg"></span></div>' +
+      '<div class="tablewrap"><table class="banktable"><thead><tr id="tbHead"></tr></thead><tbody id="tbRows"></tbody></table></div>' + partsHTML}));
+    $('tbAddLine').onclick = () => { sel.f = addLine(frames, cursor(), false); changed(true); };
+    $('tbAdd').onclick = () => { const top = frames.map(f => f.b.length ? hzOf(f.b.at(-1).p) : 220); frames.forEach((f, i) => { const hz = Math.min(top[i] * 1.5, nyquist() * .9); f.b.push({p: clean(midi() ? toMidi(hz) : hz), a: 1}); }); sel.k = frames[0].b.length - 1; changed(true); };
+    $('tbRemove').onclick = () => { if ((frames[0]?.b.length || 0) < 2) return; for (const f of frames) f.b.splice(sel.k, 1); sel.k = Math.max(0, Math.min(sel.k, frames[0].b.length - 1)); changed(true); };
+    $('tbOut').onclick = () => download('varibank-data.txt', text(), 'text/plain');
+    $('tbIn').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { const [a, b] = parse(await f.text()); frames = a; if (parts) parts = b; sel = {f: 0, k: 0}; psel = 0; fitPitch(); chord.fit(); $('tbMsg').textContent = f.name + ' · pitches read as ' + (midi() ? 'MIDI (mode 2)' : 'Hz (mode 1)'); changed(true); }
+      catch (err) { $('tbMsg').textContent = err.message; }
+    };
+    if (parts) {
+      $('tpAddLine').onclick = () => { psel = addLine(parts, cursor(), true); changed(true); };
+      $('tpAdd').onclick = () => { for (const f of parts) f.b.push({p: (f.b.at(-1)?.p || 0) + 1, a: .5}); changed(true); };
+      $('tpRemove').onclick = () => { if (parts[0].b.length < 2) return; for (const f of parts) f.b.pop(); changed(true); };
+    }
+    const cv = $('tbTime');
+    cv.onpointerdown = e => {
+      const h = hit(e);
+      if (h.best) { sel = h.best; drag = h.best; cv.setPointerCapture(e.pointerId); renderTables(); draw(); return; }
+      if (e.shiftKey) { sel.f = addLine(frames, h.t, false); changed(true); }
+      ctx.curves?.fromSource(h.t); draw();
+    };
+    cv.onpointermove = e => {
+      const h = hit(e);
+      if (!drag) { readout('Pointer: ' + seconds(h.t) + ' · ' + freqPlot.noteName(toMidi(fy(h.y, h.h))) + ' · ' + fmt(fy(h.y, h.h), 5) + ' Hz'); return; }
+      let f = clamp(fy(h.y, h.h), .1, nyquist()); if ($('tbSnap').checked) f = toHz(Math.round(toMidi(f)));
+      const x = frames[drag.f].b[drag.k]; x.p = clean(midi() ? toMidi(f) : f); drawTime(); drawResp(); chord.draw();
+      readout('Line ' + (drag.f + 1) + ', band ' + (drag.k + 1) + ': ' + freqPlot.describe(toMidi(f), dbLevel(Math.max(x.a, .001)))); ctx.markChanged(); ctx.update();
+    };
+    cv.onpointerup = cv.onpointercancel = () => { if (drag) { drag = null; renderTables(); readout(null); } };
+    cv.onpointerleave = () => { if (!drag) readout(null); };
+    freqPlot.wire('tb', $('tbResp'), view, draw); chord.wire(); fitPitch(); chord.fit();
+    new ResizeObserver(draw).observe(cv); new ResizeObserver(draw).observe($('tbResp'));
+  }
+  const store = list => list.map(f => ({time: f.t, values: f.b.map(x => [x.p, x.a])}));
+  const load = list => { if (!Array.isArray(list) || !list.length || list.some(f => !Number.isFinite(f.time) || !Array.isArray(f.values) || f.values.length !== list[0].values.length || f.values.some(v => !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)))) throw Error('Invalid time-varying filter table in preset.'); return list.map(f => ({t: f.time, b: f.values.map(([p, a]) => ({p, a}))})); };
+  function save() { return {timedBank: {lines: store(frames), ...(parts ? {partials: store(parts)} : {})}}; }
+  function restore(p) {
+    const d = p.timedBank; if (!d) throw Error('Missing time-varying filter table in preset.');
+    frames = load(d.lines); if (parts) parts = load(d.partials);
+    sel = {f: 0, k: 0}; psel = 0; lastMode = p.mode; if ($('tbTime')) { fitPitch(); chord.fit(); }
+  }
+  return {mount, render, problem, argument, save, restore, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
+    get text() { return text(); }, filtersAt, bandsAt, view, chord, get lines() { return frames; }, get partials() { return parts; },
+    responseAt: f => freqPlot.bankResponse(filtersAt(cursor()), f, ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20, ctx.state[opts.gain] ?? 1, !!ctx.state[opts.double], ctx.rate)};
 };
 // ---------------------------------------------------------------- MODULE: Filter bank preview (FILTER BANK, BANKFRQS)
 // The bands a process computes from its own parameters, not edited band by band. Shown with the views of the
