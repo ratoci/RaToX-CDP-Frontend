@@ -1,0 +1,432 @@
+{
+ "page": "Variable",
+ "date": "2026-11-27T10:14:29.579Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 notch, defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0.05",
+    "1",
+    "440",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 2 band-pass, frq curve",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.05",
+    "0.5",
+    "/frq.txt",
+    "-t0.2"
+   ],
+   "tables": {
+    "/frq.txt": "0 200\n1 2000\n2 500\n"
+   },
+   "status": "Rendered · 2.2 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.2
+  },
+  {
+   "name": "mode 3 low-pass, acuity curve",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "3",
+    "/in.wav",
+    "-f/out.wav",
+    "/acuity.txt",
+    "1",
+    "1200",
+    "-t1"
+   ],
+   "tables": {
+    "/acuity.txt": "0 0.02\n2 0.8\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 4 high-pass, stereo",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "4",
+    "/in.wav",
+    "-f/out.wav",
+    "0.5",
+    "1",
+    "2000",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3.5 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3.5
+  },
+  {
+   "name": "frq above nyquist rejected",
+   "problem": "Filter frequency (frq, 0.1 Hz to nyquist) must be between 0.1 and 22050 Hz.",
+   "errors": []
+  },
+  {
+   "name": "VARIABLE-002 unstable setting blocked",
+   "problem": "CDP fault VARIABLE-002: at 0 s the filter frequency 9000 Hz is above the stable limit of 8675 Hz for acuity 1 at this sample rate. CDP would write invalid samples. Lower the frequency or the acuity.",
+   "errors": []
+  },
+  {
+   "name": "response mode 1 notch",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 12.10134 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.101337868480726,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -0.01,
+     "predictedDb": -0.01
+    },
+    {
+     "f": 300,
+     "measuredDb": -0.06,
+     "predictedDb": -0.06
+    },
+    {
+     "f": 600,
+     "measuredDb": -0.4,
+     "predictedDb": -0.4
+    },
+    {
+     "f": 900,
+     "measuredDb": -3.68,
+     "predictedDb": -3.67
+    },
+    {
+     "f": 1000,
+     "measuredDb": -6.47,
+     "predictedDb": -6.48
+    },
+    {
+     "f": 1100,
+     "measuredDb": -2.88,
+     "predictedDb": -2.88
+    },
+    {
+     "f": 1500,
+     "measuredDb": 0.05,
+     "predictedDb": 0.05
+    },
+    {
+     "f": 3000,
+     "measuredDb": 0.27,
+     "predictedDb": 0.27
+    },
+    {
+     "f": 8000,
+     "measuredDb": 0.28,
+     "predictedDb": 0.28
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 1 notch, acuity 0.05 near 440 Hz",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "0.05",
+    "1",
+    "440",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 13.3922 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 13.39219954648526,
+   "response": [
+    {
+     "f": 300,
+     "measuredDb": -0.02,
+     "predictedDb": -0.02
+    },
+    {
+     "f": 400,
+     "measuredDb": 0.02,
+     "predictedDb": 0.02
+    },
+    {
+     "f": 430,
+     "measuredDb": 0.92,
+     "predictedDb": 0.91
+    },
+    {
+     "f": 436,
+     "measuredDb": 1.6,
+     "predictedDb": 1.61
+    },
+    {
+     "f": 440,
+     "measuredDb": 1.98,
+     "predictedDb": 1.96
+    },
+    {
+     "f": 444,
+     "measuredDb": 1.92,
+     "predictedDb": 1.94
+    },
+    {
+     "f": 450,
+     "measuredDb": 1.48,
+     "predictedDb": 1.47
+    },
+    {
+     "f": 480,
+     "measuredDb": 0.36,
+     "predictedDb": 0.36
+    },
+    {
+     "f": 600,
+     "measuredDb": 0.08,
+     "predictedDb": 0.08
+    }
+   ],
+   "responseMaxErrorDb": 0.02
+  },
+  {
+   "name": "response mode 2 band-pass",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 12.10327 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.103265306122449,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -19.93,
+     "predictedDb": -19.92
+    },
+    {
+     "f": 300,
+     "measuredDb": -9.69,
+     "predictedDb": -9.7
+    },
+    {
+     "f": 600,
+     "measuredDb": -0.99,
+     "predictedDb": -0.99
+    },
+    {
+     "f": 900,
+     "measuredDb": 8.45,
+     "predictedDb": 8.44
+    },
+    {
+     "f": 1000,
+     "measuredDb": 10.45,
+     "predictedDb": 10.45
+    },
+    {
+     "f": 1100,
+     "measuredDb": 9.33,
+     "predictedDb": 9.33
+    },
+    {
+     "f": 1500,
+     "measuredDb": 1.4,
+     "predictedDb": 1.4
+    },
+    {
+     "f": 3000,
+     "measuredDb": -8.28,
+     "predictedDb": -8.28
+    },
+    {
+     "f": 8000,
+     "measuredDb": -17.25,
+     "predictedDb": -17.25
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 3 low-pass",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "3",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 12.10306 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.103061224489796,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": 0.08,
+     "predictedDb": 0.08
+    },
+    {
+     "f": 300,
+     "measuredDb": 0.76,
+     "predictedDb": 0.76
+    },
+    {
+     "f": 600,
+     "measuredDb": 3.45,
+     "predictedDb": 3.45
+    },
+    {
+     "f": 900,
+     "measuredDb": 9.36,
+     "predictedDb": 9.36
+    },
+    {
+     "f": 1000,
+     "measuredDb": 10.45,
+     "predictedDb": 10.46
+    },
+    {
+     "f": 1100,
+     "measuredDb": 8.51,
+     "predictedDb": 8.51
+    },
+    {
+     "f": 1500,
+     "measuredDb": -2.11,
+     "predictedDb": -2.11
+    },
+    {
+     "f": 3000,
+     "measuredDb": -17.76,
+     "predictedDb": -17.76
+    },
+    {
+     "f": 8000,
+     "measuredDb": -34.83,
+     "predictedDb": -34.83
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response mode 4 high-pass",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "variable",
+    "4",
+    "/in.wav",
+    "-f/out.wav",
+    "0.3",
+    "1",
+    "1000",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 12.10345 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.10344671201814,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -39.93,
+     "predictedDb": -39.92
+    },
+    {
+     "f": 300,
+     "measuredDb": -20.15,
+     "predictedDb": -20.16
+    },
+    {
+     "f": 600,
+     "measuredDb": -5.43,
+     "predictedDb": -5.43
+    },
+    {
+     "f": 900,
+     "measuredDb": 7.53,
+     "predictedDb": 7.52
+    },
+    {
+     "f": 1000,
+     "measuredDb": 10.44,
+     "predictedDb": 10.45
+    },
+    {
+     "f": 1100,
+     "measuredDb": 10.15,
+     "predictedDb": 10.14
+    },
+    {
+     "f": 1500,
+     "measuredDb": 4.9,
+     "predictedDb": 4.9
+    },
+    {
+     "f": 3000,
+     "measuredDb": 1.2,
+     "predictedDb": 1.2
+    },
+    {
+     "f": 8000,
+     "measuredDb": 0.34,
+     "predictedDb": 0.34
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  }
+ ]
+}

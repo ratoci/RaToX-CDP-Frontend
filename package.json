@@ -9,6 +9,7 @@
     "serve": "python3 -m http.server 8000 --directory library"
   },
   "devDependencies": {
+    "cdp-wasm": "0.7.0",
     "playwright": "1.63.0"
   }
 }
