@@ -5,6 +5,7 @@
 // The bands are previewed with defs/bank-frqs.js; the result is the text file CDP writes (Text result module).
 CDP.process({
   key: 'bankfrqs', program: 'filter', argv0: 'bankfrqs', title: 'BANKFRQS', processId: 'cdp.filter.bankfrqs',
+  plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › BANKFRQS', soundshaper: 'not yet verified', command: 'filter bankfrqs'},
   manual: 'bankfrqs', engine: ['filter'], outputPath: () => '/out.txt', outPattern: '^out\\.txt$', textResult: true,
   intro: 'Writes the list of filter frequencies that FILTER BANK would use for the same mode and range, as a text file. Add a level to each line to use it with FILTER USERBANK. The sound file only sets the sample rate.',

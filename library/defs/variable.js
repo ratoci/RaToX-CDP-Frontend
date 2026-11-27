@@ -2,23 +2,10 @@
 // CDP: filter variable mode infile outfile acuity gain frq [-ttail]
 // Modes as the engine outputs them (VARIABLE-001): 1 notch, 2 band-pass, 3 low-pass, 4 high-pass.
 // Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
-(function () {
-  // Magnitude response of CDP's state-variable filter (multifilter(), filters0.c), as the engine runs it:
-  // h = acuity·b − l − x;  b −= c·h;  l −= c·b;  notch = l + h;  c = 2π·frq/srate.
-  // With u = 1 − z⁻¹:  H = −X / (1 + acuity·c·z⁻¹/u + c²·z⁻¹/u²),  B = −c·H/u,  L = c²·H/u².
-  // Mode 1 takes the notch (L + H), mode 2 B, mode 3 L, mode 4 H (VARIABLE-001).
-  window.VARIABLE_RESPONSE = function (mode, f, acuity, frq, gain, rate) {
-    const c = 2 * Math.PI * frq / rate, w = 2 * Math.PI * f / rate;
-    const C = (re, im) => ({re, im}), add = (a, b) => C(a.re + b.re, a.im + b.im), mul = (a, b) => C(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
-    const div = (a, b) => { const m = b.re * b.re + b.im * b.im; return C((a.re * b.re + a.im * b.im) / m, (a.im * b.re - a.re * b.im) / m); }, sc = (a, k) => C(a.re * k, a.im * k);
-    const zi = C(Math.cos(w), -Math.sin(w)), u = C(1 - zi.re, -zi.im);
-    const H = div(C(-1, 0), add(add(C(1, 0), div(sc(zi, acuity * c), u)), div(sc(zi, c * c), mul(u, u))));
-    const B = div(sc(H, -c), u), L = div(sc(H, c * c), mul(u, u)), out = [add(L, H), B, L, H][mode - 1];
-    return Math.hypot(out.re, out.im) * gain;
-  };
-})();
+// VARIABLE_RESPONSE (the engine's state-variable filter) is in defs/filter-response.js, shared with SWEEPING.
 CDP.process({
   key: 'variable', program: 'filter', argv0: 'variable', title: 'VARIABLE', processId: 'cdp.filter.variable',
+  plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › VARIABLE', soundshaper: 'not yet verified', command: 'filter variable'},
   manual: 'variable', engine: ['filter'], output: '-f',
   intro: 'One state-variable filter whose frequency and acuity can change over the source. Smaller acuity values give a narrower filter. The modes are listed as the engine outputs them (see VARIABLE-001).',

@@ -4,6 +4,7 @@
 // Ranges from the CDP8 source (tklib1.c, special.c, filtcon.h) and checked with cdp-wasm 0.7.0.
 CDP.process({
   key: 'userbank', program: 'filter', argv0: 'userbank', title: 'USERBANK', processId: 'cdp.filter.userbank',
+  plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › USERBANK', soundshaper: 'not yet verified', command: 'filter userbank'},
   manual: 'userbank', engine: ['filter'], output: '-f',
   intro: 'A bank of fixed resonant filters, one per line of the table. Each band has a centre pitch and a level. Q sets how narrowly each band is tuned and may change over the source.',
