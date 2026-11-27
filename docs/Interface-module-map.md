@@ -32,8 +32,8 @@ The page shell supplies these to all 45 transformations.
 | **Type 1 curve · numeric**<br>fixed value or breakpoints | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Noise (amplitude), Bank (Q, source clock) |
 | **Type 2 curve · source point** | Drunk (loc), Hover (loc), Hover2 (loc) |
 | **Type 3 curve · source span** | Drunk (ambitus around loc), Hover (frq as read width), Hover2 (frq as read width) |
-| **Monophonic roll** *(new)*<br>option of a Type 1 pitch lane | Iterline (pitch, st), IterlineF (pitch, st), Pulser (pitch, MIDI), PulserMulti (pitch, MIDI), Rotor (minp and maxp, MIDI), RTX IterlineF (pitch, st), Wave (frequency in Hz) |
-| **Glissando curve**<br>option of a Type 1 pitch lane | Wave (frequency) |
+| **Monophonic roll** *(new)*<br>option of a Type 1 pitch lane | Iterline (pitch, st), IterlineF (pitch, st), Pulser (pitch, MIDI), PulserMulti (pitch, MIDI), Rotor (minp and maxp, MIDI), RTX IterlineF (pitch, st), Wave (frequency in Hz), Variable (frq in Hz, step at 128-sample blocks) |
+| **Glissando curve**<br>option of a Type 1 pitch lane | Wave (frequency), Variable (frq) |
 | **Per-segment curve reading** | EnvSpeak, RTX EnvSpeak |
 | **Event envelope** *(new)*<br>curve on the event clock | Rotor (env) |
 | **Output timeline** | Drunk, Freeze, Hover, Hover2, Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repetitions, Rotor, RTX IterlineF, Sequence, Sequence2, SFEcho, Sorter (second timeline for opch), Stutter, ZigZag (mode 2), Wave, Noise |
@@ -127,7 +127,7 @@ Shell modules are left out.
 | **Stutter** | Fixed number · Integer · Boolean · Type 1 curve · numeric · Output timeline · Segment boundaries (source cuts) · File or auxiliary table (cuts) |
 | **Tesselate** | Fixed number · Choice (routing type) · Ordered source bank · Cycle phase editor · File or auxiliary table (datafile) |
 | **Userbank** | Fixed number · Choice (Hz or MIDI) · Boolean · Type 1 curve · numeric (Q, source clock) · Filter-bank table (datafile) · Chord view (filter bands) · Filter response plot · File or auxiliary table (datafile) |
-| **Variable** | Fixed number · Choice (4 modes) · Type 1 curve · numeric (acuity, frq, source clock) · Filter response plot · Engine-fault layer (VARIABLE-002) |
+| **Variable** | Fixed number · Choice (4 modes) · Type 1 curve · numeric (acuity, frq, source clock) · Monophonic roll (frq, Hz) · Glissando curve (frq) · Filter response plot · Engine-fault layer (VARIABLE-002) |
 | **Wave** | Fixed number (duration) · Integer · Choice (waveform, sample rate) · Boolean (output format) · Type 1 curve · Monophonic roll · Glissando curve · Output timeline · Engine-fault layer (WAVE-001) |
 | **ZigZag** | Fixed number · Integer · Choice (modes) · Ordered list (route, mode 2) · Output timeline (mode 2) · Source interval (start, end, mode 1) · Marker sequence (mode 2) · File or auxiliary table (timefile) · Derived readout (travel time) |
 
