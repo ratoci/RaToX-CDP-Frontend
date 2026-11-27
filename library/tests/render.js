@@ -1,7 +1,7 @@
-// Render test for pages that have no original single-file editor (the FILTER pages).
+// Render test for pages that have no original single-file editor.
 // Usage: node tests/render.js <Page> [--out report.json] [--only <regex>]
 // For each scenario in tests/render/<page>.js:
-//   1. open the library page, load the WAV and apply the scenario through CDP.page.restore,
+//   1. open the library page, load the WAV if needed, and apply the scenario through CDP.page.restore,
 //   2. compare the validation message with the expected one (error scenarios stop here),
 //   3. compare the CDP argument list and table files with the expected ones, if the scenario gives them,
 //   4. render in the page, run the same command directly in cdp-wasm 0.7.0 under Node, and compare
@@ -56,11 +56,15 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     const ctx = await browser.newContext(); await serve(ctx);
     const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
     await pg.goto('http://localhost:8765/' + page + '.html'); await pg.waitForTimeout(300);
-    const wavBytes = sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
-    const wavPath = path.join(require('os').tmpdir(), 'render-src.wav'); fs.writeFileSync(wavPath, wavBytes);
-    await pg.setInputFiles('#file', wavPath); await pg.waitForTimeout(500);
+    const wavBytes = scenarios.generator ? null : sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
+    if (wavBytes) {
+      await pg.setInputFiles('#file', {name: 'render-src.wav', mimeType: 'audio/wav', buffer: wavBytes});
+      await pg.waitForTimeout(500);
+    }
     const applied = await pg.evaluate(sc => {
       const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
+      if (sc.duration !== undefined) p.automation.duration = sc.duration;
+      if (sc.timeline) Object.assign(p.automation, sc.timeline);
       for (const [id, a] of Object.entries(sc.automation || {})) Object.assign(p.automation.parameters[id], a);
       Object.assign(p, sc.preset || {});
       try { CDP.page.restore(p); } catch (e) { return {error: e.message}; }
@@ -80,15 +84,18 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       if (!status.startsWith('Rendered')) fail(status);
       else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
-        const inputs = {'/in.wav': new Uint8Array(wavBytes)}; for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
+        const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
+        for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
         const outName = argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
-        const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+        // Declared WAV outputs are automatically promoted to float by cdp-wasm.
+        const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
+        const r = await cdp.run(scenarios.program, argv, {inputs, ...output});
         if (!r.outputs[outPath]) fail('node run failed: ' + (r.stderr + r.stdout).slice(-200));
         else {
           const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
           row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
           if (!row.identical) fail('page render differs from direct cdp-wasm run');
-          row.seconds = a.data.length / 4 / new DataView(a.fmt.buffer, a.fmt.byteOffset).getUint16(2, true) / new DataView(a.fmt.buffer, a.fmt.byteOffset).getUint32(4, true);
+          row.seconds = a.data.length / a.fmt.readUInt16LE(12) / a.fmt.readUInt32LE(4);
           if (sc.response) {
             const rate = 44100, input = floats(wavBytes), output = floats(pageOut).subarray(0, input.length);
             const inM = magnitudes(input, rate, sc.response), outM = magnitudes(output, rate, sc.response);
@@ -97,6 +104,10 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             const worst = Math.max(...row.response.map(x => Math.abs(x.measuredDb - x.predictedDb)));
             row.responseMaxErrorDb = +worst.toFixed(2);
             if (worst > (sc.toleranceDb ?? .25)) fail('response differs by ' + worst.toFixed(2) + ' dB');
+          }
+          if (scenarios.afterRender) {
+            try { await scenarios.afterRender(pg, sc); }
+            catch (e) { fail('editor interaction: ' + e.message); }
           }
         }
       }

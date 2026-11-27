@@ -114,3 +114,9 @@ Accepted differences:
 - Presets: the same format as the originals (`process` rtx.ceracu / rtx.ceracu2, version 1, `parameters` with the stream rows), plus `mode` and `automation` keys the originals ignore, so presets load in both directions. RTX Ceracu 2 still converts RTX Ceracu presets.
 
 Library additions: `def.noCDP` (worker with only the custom job, classic worker so the page also renders from file://, no CDP licence footer), `def.manualLabel` / `def.manualHTML` (process notes in place of a CDP manual), `def.logNote`, worker progress messages (`{progress, total}`), a module `command()` hook, `CDP.page.module(id)` for tests, and labels without a CDP name. Every other page's visible text is unchanged with the new library (checked page by page against the previous version).
+
+## SYNTH WAVE
+
+`node library/tests/render.js Wave` covers the four waveform modes, fixed values, both breakpoint lanes, PCM16 and float WAV, and the WAVE-001 overflow guard. The held-pitch case checks each native lookup at 22,050 Hz. The Glissando case checks a spline render against cdp-wasm 0.7.0 and exercises a pitch-point drag after rendering in Chromium.
+
+Library additions: `input: 'none'` gives a generator its own output timeline. A Type 1 pitch parameter can opt into Glissando with `glissando: true`. Its point positions and spline handles live in the preset. Grid or adaptive sampling produces the engine table when rendering.
