@@ -244,10 +244,15 @@ function buildShell(def, needs) {
     '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div>' +
     '<audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
     '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>'});
+  // def.plotsBesideTimeline (FILTER pages): the module plots come after the fields, directly above the curve editor,
+  // and Common settings get their own section after the timeline, just before Render & audition.
+  const besideTimeline = !!def.plotsBesideTimeline;
+  const commonHTML = '<h3>Common settings</h3><div class="controls" id="commonFields"></div>';
   const params = el('section', {class: 'section', html:
     '<div class="head"><h2>' + def.title + ' parameters</h2>' + (def.modes ? '<label>' + (def.modeLabel || 'Mode') + ' <select id="mode"></select></label>' : '') + '</div>' +
-    '<p id="intro" class="process-intro"></p><div id="processModules"></div><div class="controls" id="fields"></div>' +
-    '<div id="commonBlock" hidden><h3>Common settings</h3><div class="controls" id="commonFields"></div></div><div class="subtle" id="readout"></div>'});
+    (besideTimeline ? '<p id="intro" class="process-intro"></p><div class="controls" id="fields"></div><div class="subtle" id="readout"></div><div id="processModules"></div>'
+      : '<p id="intro" class="process-intro"></p><div id="processModules"></div><div class="controls" id="fields"></div>' +
+    '<div id="commonBlock" hidden>' + commonHTML + '</div><div class="subtle" id="readout"></div>')});
   // A definition with its own layout (score editors) replaces the Source and parameter sections.
   const layout = needs.layout;
   if (layout) main.append(el('section', {class: 'section', html: layout.source}), ...layout.sections.map(html => el('section', {class: 'section', html})));
@@ -256,6 +261,7 @@ function buildShell(def, needs) {
     main.append(source, params);
   }
   if (needs.curves) main.append(timelineSection(def, '', {title: def.timeline?.sectionTitle, oneLane: def.timeline?.oneLane}));
+  if (besideTimeline && !layout) main.append(el('section', {class: 'section', id: 'commonBlock', hidden: true, html: commonHTML}));
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
       '<div class="head"><h2>Render &amp; audition</h2><div class="controls"><button id="render" class="primary" disabled>Render ' + def.title + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
@@ -2539,10 +2545,15 @@ CDP.modules.responsePlot = function (ctx, opts) {
   // on the plot (snap optional); toHz/fromHz convert a field that is not in Hz.
   const view = freqPlot.view(), handles = opts.handles || [], toMidi = f => 69 + 12 * Math.log2(f / 440);
   let drag = null;
+  // Pages with no curves have no timeline cursor: the plot keeps its own, moved by clicking the source (shown in orange).
+  let ownCursor = 0, ownHold = null;
+  const cursorT = () => ctx.curves ? ctx.curves.cursor : ownCursor;
+  const sourceTime = e => { const b = $('source').getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * ctx.source.d; };
+  const moveOwn = e => { ownCursor = sourceTime(e); ctx.redrawSource(); draw(); };
   const idOf = hd => typeof hd.id === 'function' ? hd.id(ctx) : hd.id;
   const hzOf = hd => hd.toHz ? hd.toHz(ctx.state[idOf(hd)], ctx) : ctx.state[idOf(hd)];
   function draw() {
-    const box = surface('respPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2, t = ctx.curves ? ctx.curves.cursor : 0;
+    const box = surface('respPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2, t = cursorT();
     freqPlot.backdrop(c, w, h, ctx.source, nyq, view, t);
     const issue = CDP.page?.problem?.();
     if (!issue) freqPlot.curve(c, w, h, nyq, view, f => opts.response(f, ctx));
@@ -2585,7 +2596,13 @@ CDP.modules.responsePlot = function (ctx, opts) {
     new ResizeObserver(draw).observe(plot);
   }
   const gainOf = () => opts.gain?.(ctx) ?? 1;
-  return {mount, render: draw, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(), responseAt: f => opts.response(f, ctx) * gainOf(), view};
+  const own = {
+    pointerDown: e => { if (ctx.curves || e.button !== 0 || !ctx.source) return false; ownHold = e.pointerId; $('source').setPointerCapture(e.pointerId); moveOwn(e); return true; },
+    pointerMove: e => { if (ownHold === null || e.pointerId !== ownHold) return false; moveOwn(e); return true; },
+    pointerLost: e => { if (ownHold === null || e.pointerId !== ownHold) return false; ownHold = null; return true; },
+    drawSource: box => { if (ctx.curves || !ctx.source) return; const x = Math.min(ownCursor, ctx.source.d) / ctx.source.d * box.w; line(box.ctx, x, 0, x, box.h, '#ffb178', 2); }
+  };
+  return {...own, mount, render: draw, update: draw, laneOverlay: () => draw(), sourceLoaded: () => { ownCursor = Math.min(ownCursor, ctx.source?.d ?? 0); draw(); }, responseAt: f => opts.response(f, ctx) * gainOf(), view};
 };
 // Shared pitch text and the filter-bank equations (CDP get_coeffs2() and filtering(); squared with double filtering).
 freqPlot.noteName = m => { const N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], r = Math.round(m), c = Math.round((m - r) * 100); return N[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : ''); };

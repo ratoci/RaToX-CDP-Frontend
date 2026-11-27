@@ -42,6 +42,7 @@
 })();
 CDP.process({
   key: 'sweeping', program: 'filter', argv0: 'sweeping', title: 'SWEEPING', processId: 'cdp.filter.sweeping',
+  plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › SWEEPING', soundshaper: 'not yet verified', command: 'filter sweeping'},
   manual: 'sweeping', engine: ['filter'], output: '-f',
   intro: 'One state-variable filter whose frequency sweeps up and down between lofrq and hifrq, sweepfrq times per second. The same filter as VARIABLE; the modes are listed as the engine outputs them (SWEEPING-001).',
@@ -57,12 +58,12 @@ CDP.process({
     {id: 'phase', native: 'phase', flag: '-p', type: 'number', desc: 'Start of the sweep', range: [0, 1], rangeText: '0–1', note: '0 = lofrq rising, 0.5 = hifrq falling', init: .25, omitWhen: s => s.phase === .25}
   ],
   modules: [
-    {use: 'sweepPath'},
     {use: 'responsePlot', label: 'Filter response at the timeline cursor',
       response: (f, ctx) => { const p = window.SWEEPING_PATH(ctx); return window.VARIABLE_RESPONSE(ctx.mode, f, ctx.curves.atCursor('acuity'), Math.abs(p ? p.at(ctx.curves.cursor) : 1000), 1, ctx.rate); },
       gain: ctx => ctx.state.gain,
       markers: ctx => { const p = window.SWEEPING_PATH(ctx), t = ctx.curves.cursor; return [{f: p ? Math.abs(p.at(t)) : 0, label: 'frq ' + CDP.util.fmt(p ? p.at(t) : 0, 5) + ' Hz'}, {f: ctx.curves.atCursor('lof'), label: 'lofrq'}, {f: ctx.curves.atCursor('hif'), label: 'hifrq'}]; },
-      info: ctx => 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (acuity ' + CDP.util.fmt(ctx.curves.atCursor('acuity'), 4) + '), from the CDP filter equations. 0 dB = unchanged level.'}],
+      info: ctx => 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (acuity ' + CDP.util.fmt(ctx.curves.atCursor('acuity'), 4) + '), from the CDP filter equations. 0 dB = unchanged level.'},
+    {use: 'sweepPath'}],
   argv: ['acuity', 'gain', 'lof', 'hif', 'swp', 'tail', 'phase'],
   check: (s, c) => window.SWEEPING_FAULTS ? window.SWEEPING_FAULTS.check(c, window.SWEEPING_PATH(c)) : '',
   notes: [
