@@ -1,0 +1,465 @@
+{
+ "page": "Bank",
+ "date": "2026-11-27T14:53:35.621Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 harmonic series, defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "100",
+    "4000",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 2 odd harmonics, Q breakpoints, double filtering",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "/q.txt",
+    "1",
+    "150",
+    "3000",
+    "-t1",
+    "-d"
+   ],
+   "tables": {
+    "/q.txt": "0 5\n1.5 200\n1.9912925170068028 200\n1.9941950113378686 5\n2 5\n3.5 200\n4 200\n4.991292517006803 200\n4.994195011337869 5\n5 5\n6.5 200\n7 200\n308 200\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 3 subharmonics, stereo",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "3",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "80",
+    "2000",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3.5 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3.5
+  },
+  {
+   "name": "mode 4 offset 40, tail 0",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "4",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "100",
+    "4000",
+    "40",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 5.94431 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 5.944308390022676
+  },
+  {
+   "name": "mode 5 four filters, gain 2 (no effect, BANK-001)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "5",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "2",
+    "100",
+    "4000",
+    "4",
+    "-t0.5"
+   ],
+   "tables": {},
+   "status": "Rendered · 2.5 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.5
+  },
+  {
+   "name": "mode 6 octaves, inverted range",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "6",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "3000",
+    "110",
+    "12",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "scatter 0.5 (random each run)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "100",
+    "4000",
+    "-t1",
+    "-s0.5"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": "random",
+   "seconds": 3
+  },
+  {
+   "name": "BANK-003 negative band blocked",
+   "problem": "CDP fault BANK-003: band 2 would lie at -50 Hz (lofrq × 2 + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least -200 Hz (−2 × lofrq).",
+   "errors": []
+  },
+  {
+   "name": "offset −200 (band at 0 Hz) allowed",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "4",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "100",
+    "4000",
+    "-200",
+    "-t1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "too many filters",
+   "problem": "CDP would stop: “Too many filters [220499]: max 2000”. Narrow the frequency range.",
+   "errors": []
+  },
+  {
+   "name": "too few filters, mode 4",
+   "problem": "CDP would stop: “Too few filters in range specified.” lofrq + offset must lie below hifrq.",
+   "errors": []
+  },
+  {
+   "name": "response shape, mode 1",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "20",
+    "1",
+    "300",
+    "2000",
+    "-t0"
+   ],
+   "tables": {},
+   "status": "Rendered · 14.09297 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 14.09297052154195,
+   "response": [
+    {
+     "f": 150,
+     "measuredDb": -1.96,
+     "predictedDb": -1.97
+    },
+    {
+     "f": 300,
+     "measuredDb": 8.26,
+     "predictedDb": 8.26
+    },
+    {
+     "f": 450,
+     "measuredDb": -2.4,
+     "predictedDb": -2.41
+    },
+    {
+     "f": 600,
+     "measuredDb": 8.24,
+     "predictedDb": 8.25
+    },
+    {
+     "f": 750,
+     "measuredDb": -3.37,
+     "predictedDb": -3.38
+    },
+    {
+     "f": 900,
+     "measuredDb": 8.24,
+     "predictedDb": 8.23
+    },
+    {
+     "f": 1200,
+     "measuredDb": 8.18,
+     "predictedDb": 8.19
+    },
+    {
+     "f": 1500,
+     "measuredDb": 8.15,
+     "predictedDb": 8.16
+    },
+    {
+     "f": 1800,
+     "measuredDb": 8.14,
+     "predictedDb": 8.14
+    },
+    {
+     "f": 3000,
+     "measuredDb": -16.2,
+     "predictedDb": -16.21
+    },
+    {
+     "f": 6000,
+     "measuredDb": -29.93,
+     "predictedDb": -29.94
+    }
+   ],
+   "levelShiftDb": 7.87,
+   "responseMaxErrorDb": 0.01
+  },
+  {
+   "name": "response shape, mode 5, Q 8, double filtering",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "5",
+    "/in.wav",
+    "-f/out.wav",
+    "8",
+    "1",
+    "200",
+    "5000",
+    "3",
+    "-t0",
+    "-d"
+   ],
+   "tables": {},
+   "status": "Rendered · 13.32601 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 13.326009070294784,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -13.07,
+     "predictedDb": -13.07
+    },
+    {
+     "f": 200,
+     "measuredDb": 11.21,
+     "predictedDb": 11.19
+    },
+    {
+     "f": 400,
+     "measuredDb": -11.43,
+     "predictedDb": -11.43
+    },
+    {
+     "f": 585,
+     "measuredDb": 11.3,
+     "predictedDb": 11.33
+    },
+    {
+     "f": 1000,
+     "measuredDb": -16.7,
+     "predictedDb": -16.7
+    },
+    {
+     "f": 1710,
+     "measuredDb": 11.48,
+     "predictedDb": 11.5
+    },
+    {
+     "f": 3000,
+     "measuredDb": -37.14,
+     "predictedDb": -37.14
+    },
+    {
+     "f": 6000,
+     "measuredDb": -65.68,
+     "predictedDb": -65.68
+    },
+    {
+     "f": 12000,
+     "measuredDb": -87.57,
+     "predictedDb": -87.57
+    }
+   ],
+   "levelShiftDb": 11.51,
+   "responseMaxErrorDb": 0.03
+  },
+  {
+   "name": "BANK-007 Q curve 200 → 5: output and plot use Q 5",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/q.txt",
+    "1",
+    "300",
+    "2000",
+    "-t0"
+   ],
+   "tables": {
+    "/q.txt": "0 200\n0.5 5\n12 5\n336 5\n"
+   },
+   "status": "Rendered · 12.5217 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.521700680272108,
+   "response": [
+    {
+     "f": 150,
+     "measuredDb": 2.01,
+     "predictedDb": 2.02
+    },
+    {
+     "f": 300,
+     "measuredDb": 3.84,
+     "predictedDb": 3.86
+    },
+    {
+     "f": 450,
+     "measuredDb": 1.42,
+     "predictedDb": 1.42
+    },
+    {
+     "f": 600,
+     "measuredDb": 3.73,
+     "predictedDb": 3.73
+    },
+    {
+     "f": 750,
+     "measuredDb": 0.7,
+     "predictedDb": 0.7
+    },
+    {
+     "f": 900,
+     "measuredDb": 3.49,
+     "predictedDb": 3.5
+    },
+    {
+     "f": 1200,
+     "measuredDb": 3.22,
+     "predictedDb": 3.23
+    },
+    {
+     "f": 1500,
+     "measuredDb": 2.99,
+     "predictedDb": 2.99
+    },
+    {
+     "f": 1800,
+     "measuredDb": 2.61,
+     "predictedDb": 2.61
+    },
+    {
+     "f": 3000,
+     "measuredDb": -12.18,
+     "predictedDb": -12.18
+    },
+    {
+     "f": 6000,
+     "measuredDb": -25.85,
+     "predictedDb": -25.85
+    }
+   ],
+   "levelShiftDb": -0.07,
+   "responseMaxErrorDb": 0.02
+  },
+  {
+   "name": "BANK-007 Q curve 200 → 5 with tail 1: the page writes one copy per pass",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/q.txt",
+    "1",
+    "300",
+    "2000",
+    "-t1"
+   ],
+   "tables": {
+    "/q.txt": "0 200\n1.9912925170068028 5.080950447168398\n1.9941950113378686 200\n2 200\n4 5\n4.991292517006803 5\n4.994195011337869 200\n5 200\n7 5\n308 5\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "BANK-008 Q curve with a 9 s tail renders (the plain table runs out)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "bank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/q.txt",
+    "1",
+    "100",
+    "4000",
+    "-t9"
+   ],
+   "tables": {
+    "/q.txt": "0 200\n0.5 5\n1.9912925170068028 5\n1.9941950113378686 200\n2 200\n2.5 5\n4 5\n12.991292517006803 5\n12.994195011337869 200\n13 200\n13.5 5\n15 5\n324 5\n"
+   },
+   "status": "Rendered · 11 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 11
+  }
+ ]
+}

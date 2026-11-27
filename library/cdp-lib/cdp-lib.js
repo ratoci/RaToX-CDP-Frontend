@@ -310,8 +310,16 @@ function labelFor(p, mode = 1) {
 
 // ---------------------------------------------------------------- the editor
 const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText, download}, timelineSection, timelineDialogs};
+// A page that fails while it starts shows the error in place of a blank page.
+window.addEventListener('error', e => {
+  if (document.querySelector('main') || document.getElementById('startError')) return;
+  document.body.append(el('pre', {id: 'startError', style: 'white-space:pre-wrap;padding:16px;font:14px/1.5 ui-monospace,monospace',
+    text: 'This page could not start: ' + e.message + '\n\nIf you have just pulled or switched branches, the browser may still use an older cdp-lib.js. ' +
+      'Empty the cache (Safari: Develop › Empty Caches, Option-Command-E) and reload, or serve the pages with library/tools/serve.py, which turns caching off.'}));
+});
 
 CDP.process = function (def) {
+  for (const m of def.modules || []) if (!CDP.modules[m.use]) throw Error('cdp-lib.js has no interface module “' + m.use + '”, which ' + def.key + ' needs.');
   const key = def.key, program = def.program, title = def.title;
   const processId = def.processId || 'cdp.' + program + '.' + key;
   const modeCount = def.modes ? def.modes.length : 1;
@@ -347,7 +355,7 @@ CDP.process = function (def) {
   };
   function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1) : value; }
   function active(p) { return (!p.modes || p.modes.includes(mode)) && (!p.activeWhen || p.activeWhen(state, ctx)); }
-  const modules = (def.modules || []).map(m => ({...CDP.modules[m.use](ctx, m), id: m.key || m.use}));
+  const modules = (def.modules || []).map(m => Object.assign(CDP.modules[m.use](ctx, m), {id: m.key || m.use}));   // keeps a module's getters live (rows, text, hz)
 
   // ------------------------------------------------------------ MODULE: source player
   function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
@@ -660,10 +668,9 @@ CDP.process = function (def) {
         stopJob(); update(); $('stdout').textContent = data.stdout || ''; $('stderr').textContent = data.stderr || '';
         try {
           if (data.error) throw Error(data.error + (def.errorHint?.(state, ctx, data.error) || ''));
-          if (def.textResult) {
-            const status = textModule().rendered(data);
-            $('status').textContent = status;
-            return;
+          if (def.textResult) {   // a process that writes a text file (BANKFRQS): the Text result module shows it
+            let status = 'Rendered'; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }
+            $('status').textContent = status; return;
           }
           const next = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
           if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').src = url; $('outAudio').hidden = false;
@@ -1598,6 +1605,9 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (domain && !stepKind(p)) rows = densify(rows, domain);
     if (p.def.extendToDuration && rows.at(-1).t < duration) rows = [...rows, {t: duration, v: rows.at(-1).v}];
     if (p.def.flatAsValue && rows.every(n => n.v === rows[0].v)) return cdpNumber(rows[0].v);   // a flat curve as a number (ITERATE fade)
+    if (p.def.tableRows) rows = p.def.tableRows(rows, ctx.state, ctx);   // tableRows: a page rewrites the table CDP reads (BANK-007: one copy per pass)
+    const hold = p.def.holdUntil?.(ctx.state, ctx);   // holdUntil: repeat the last value at this time (BANK-008: CDP would run off the end of the table)
+    if (hold > rows.at(-1).t) rows = [...rows, {t: hold, v: rows.at(-1).v}];
     const path = '/' + id + '.txt';
     tables[path] = rows.map(n => {
       const num = def.tableNumber || cdpNumber;   // tableNumber: a page's own breakpoint format (HOVER writes 12 decimals)
@@ -1921,10 +1931,10 @@ CDP.modules.textFile = function (ctx, opts) {
 // ---------------------------------------------------------------- MODULE: Text result
 // opts: {label, name, summary(text), userbank}. The worker returns a text file as its first output.
 CDP.modules.textResult = function (_ctx, opts) {
-  let text = '', preview, save;
+  let text = null, preview, save;
   function mountResult(holder) {
-    preview = el('pre', {id: 'textOut', class: 'textresult'});
-    save = el('button', {id: 'textSave', text: 'Save ' + (opts.name || 'text file'), disabled: true,
+    preview = el('pre', {id: 'textOut', class: 'textresult', text: 'Render to see the file CDP writes.'});
+    save = el('button', {id: 'textSave', text: 'Save text file', disabled: true,
       onclick: () => download(opts.name || 'cdp-output.txt', text, 'text/plain')});
     const buttons = el('div', {class: 'controls'}, save);
     if (opts.userbank) {
@@ -1941,7 +1951,7 @@ CDP.modules.textResult = function (_ctx, opts) {
     if ($('textUserbank')) $('textUserbank').disabled = false;
     return opts.summary ? opts.summary(text) : 'Rendered · ' + text.split(/\r?\n/).filter(line => line.trim()).length + ' lines';
   }
-  return {mountResult, rendered, text: () => text, hasData: () => !save.disabled};
+  return {mountResult, rendered, get text() { return text; }, hasData: () => text !== null};
 };
 
 // ---------------------------------------------------------------- MODULE: Result file set (numbered audio)
@@ -2616,6 +2626,24 @@ CDP.modules.responsePlot = function (ctx, opts) {
   const gainOf = () => opts.gain ? opts.gain(ctx) : 1;
   return {mount, render: draw, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(), responseAt: f => opts.response(f, ctx) * gainOf(), view};
 };
+// Shared pitch text and the filter-bank equations (CDP get_coeffs2() and filtering(); squared with double filtering).
+freqPlot.noteName = m => { const N = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], r = Math.round(m), c = Math.round((m - r) * 100); return N[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : ''); };
+freqPlot.describe = (m, db) => freqPlot.noteName(m) + ' · ' + fmt(440 * 2 ** ((m - 69) / 12), 3) + ' Hz · MIDI ' + fmt(m, 3) + ' · level ' + (db >= 0 ? '+' : '') + fmt(db, 2) + ' dB (gain ' + fmt(10 ** (db / 20), 4) + ')';
+// Magnitude at f of a bank of two-pole resonators [{hz, gain}]: CDP sums amp/g × 1/(1 − a z⁻¹ − b z⁻²) per band and
+// multiplies by the overall gain.
+freqPlot.bankResponse = (bands, f, q, gain, dbl, sr) => {
+  const w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+  let re = 0, im = 0;
+  for (const {hz, gain: amp} of bands) {
+    if (!(hz > 0 && hz < sr / 2)) continue;
+    const ww = 2 * Math.PI * hz / sr, rr = Math.exp(-ww / (2 * q)), a = 2 * rr * Math.cos(ww), b = -rr * rr;
+    const g = 1 / ((1 + b) * Math.sin(ww)); let ampl = amp / g; if (dbl) ampl /= g;
+    let dr = 1 - a * c1 - b * c2, di = a * s1 + b * s2;   // 1 − a e^{−jw} − b e^{−2jw}
+    if (dbl) [dr, di] = [dr * dr - di * di, 2 * dr * di];
+    const m = dr * dr + di * di; re += ampl * dr / m; im -= ampl * di / m;
+  }
+  return Math.hypot(re, im) * gain;
+};
 // Caption text shared by the FILTER plots: which spectrum is drawn, and the overall gain kept off the curve.
 freqPlot.caption = (v, t, gain) => 'Green: ' + (v.spec === 'cursor' ? 'source spectrum at ' + seconds(t) + ' (one 4096-sample frame)' : 'average source spectrum') + '.' +
   (gain === undefined ? '' : ' Overall gain ' + fmt(gain, 5) + ' (' + (gain > 0 ? (20 * Math.log10(gain) >= 0 ? '+' : '') + fmt(20 * Math.log10(gain), 2) + ' dB' : '−∞ dB') + ') is applied after the filter and is not drawn.');
@@ -2626,7 +2654,7 @@ freqPlot.caption = (v, t, gain) => 'Green: ' + (v.spec === 'cursor' ? 'source sp
 // (microtonal) or snapped to semitones. The pitch view zooms between 6 semitones and the full pitch range.
 // The owner supplies an adapter:
 // {id, notes() → [{i, m (MIDI, fractional), db, bad}], selected() → i, select(i), set(i, m, db), add(m, db), done(),
-//  name(i) → text (optional), snap() → bool, pitchRange() → [lo, hi] MIDI, label(note) → text, describe(m, db) → text, readout(text | null)}
+//  name(i) → text (optional), readOnly (select and read only), snap() → bool, pitchRange() → [lo, hi] MIDI, label(note) → text, describe(m, db) → text, readout(text | null)}
 CDP.chordView = function (a) {
   const KEY = 34, DB_LO = -60, DB_HI = 30, SPAN_MIN = 6, id = a.id;
   let lo = 48, hi = 84, drag = null;
@@ -2651,8 +2679,11 @@ CDP.chordView = function (a) {
       else if (pc(n) === 0 || pc(n) === 5) line(c, 0, y + px / 2, KEY, y + px / 2, '#9aa093');
     }
     line(c, KEY, 0, KEY, h, '#6f8d86');
-    const bh = clamp(px * .7, 3, 12), sel = a.selected();
-    for (const nt of a.notes()) {
+    const bh = clamp(px * .7, 3, 12), sel = a.selected(), list = a.notes().sort((p, q) => p.m - q.m);
+    // Labels: the selected note always; others only where they do not overlap the previous label.
+    let lastLabel = Infinity; const labelled = new Set();
+    for (const nt of list) { const y = yOf(nt.m, h); if (nt.m >= lo && nt.m <= hi && (nt.i === sel || lastLabel - y >= 12)) { labelled.add(nt.i); lastLabel = y; } }
+    for (const nt of list) {
       const on = nt.i === sel, ink = nt.bad ? '#e07a6a' : on ? '#d8ffff' : '#9cc5d6', x = xOf(nt.db, w);
       if (nt.m < lo || nt.m > hi) {   // outside the view: an arrow at the edge
         const y = nt.m < lo ? h - 2 : 2, d = nt.m < lo ? -6 : 6; c.fillStyle = ink; c.beginPath(); c.moveTo(x - 5, y + d); c.lineTo(x + 5, y + d); c.lineTo(x, y); c.fill(); continue;
@@ -2660,6 +2691,7 @@ CDP.chordView = function (a) {
       const y = yOf(nt.m, h);
       c.globalAlpha = on ? .85 : .55; c.fillStyle = ink; c.fillRect(KEY + 1, y - bh / 2, Math.max(0, x - KEY - 1), bh); c.globalAlpha = 1;
       c.beginPath(); c.arc(x, y, on ? 5 : 4, 0, 7); c.fill();
+      if (!labelled.has(nt.i)) continue;
       const text = a.label(nt), tw = c.measureText(text).width; c.fillStyle = ink;
       c.fillText(text, x + 9 + tw < w ? x + 9 : x - 9 - tw, y + 4);
     }
@@ -2694,10 +2726,10 @@ CDP.chordView = function (a) {
     }, {passive: false});
     cv.onpointerdown = e => {
       const pt = point(e);
-      if (e.shiftKey) { const p = place(pt); drag = {i: a.add(p.m, p.db)}; cv.setPointerCapture(e.pointerId); a.readout(name(drag.i) + a.describe(p.m, p.db)); return; }
+      if (e.shiftKey && !a.readOnly) { const p = place(pt); drag = {i: a.add(p.m, p.db)}; cv.setPointerCapture(e.pointerId); a.readout(name(drag.i) + a.describe(p.m, p.db)); return; }
       const bh = Math.max(7, pt.h / (hi - lo) * .5); let best = null, dist = Infinity;
       for (const nt of a.notes()) { const dy = Math.abs(yOf(nt.m, pt.h) - pt.y); if (dy < bh && pt.x <= xOf(nt.db, pt.w) + 12 && dy < dist) { dist = dy; best = nt; } }
-      if (!best) return; a.select(best.i); drag = {i: best.i}; cv.setPointerCapture(e.pointerId); a.readout(name(best.i) + a.describe(best.m, best.db));
+      if (!best) return; a.select(best.i); if (a.readOnly) { a.readout(name(best.i) + a.describe(best.m, best.db)); return; } drag = {i: best.i}; cv.setPointerCapture(e.pointerId); a.readout(name(best.i) + a.describe(best.m, best.db));
     };
     cv.onpointermove = e => {
       const pt = point(e), p = place(pt);
@@ -2762,19 +2794,7 @@ CDP.modules.filterBank = function (ctx, opts) {
   }
   // Magnitude response of the bank at frequency f: CDP sums amp/g × 1/(1 − a z⁻¹ − b z⁻²) per band
   // (squared with double filtering) and multiplies by the gain.
-  function response(f, q, gain, dbl) {
-    const sr = ctx.rate, w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
-    let re = 0, im = 0;
-    for (const r of bands()) {
-      const hz = hzOf(r); if (!(hz > 0 && hz < sr / 2)) continue;
-      const ww = 2 * Math.PI * hz / sr, rr = Math.exp(-ww / (2 * q)), a = 2 * rr * Math.cos(ww), b = -rr * rr;
-      const g = 1 / ((1 + b) * Math.sin(ww)); let ampl = gainOf(r) / g; if (dbl) ampl /= g;
-      let dr = 1 - a * c1 - b * c2, di = a * s1 + b * s2;   // 1 − a e^{−jw} − b e^{−2jw}
-      if (dbl) [dr, di] = [dr * dr - di * di, 2 * dr * di];
-      const m = dr * dr + di * di; re += ampl * dr / m; im -= ampl * di / m;
-    }
-    return Math.hypot(re, im) * gain;
-  }
+  function response(f, q, gain, dbl) { return freqPlot.bankResponse(bands().map(r => ({hz: hzOf(r), gain: gainOf(r)})), f, q, gain, dbl, ctx.rate); }
   function settings() {
     const q = ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20;
     return {q, gain: ctx.state[opts.gain] ?? 1, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0};
@@ -2908,6 +2928,84 @@ CDP.modules.filterBank = function (ctx, opts) {
   }
   return {mount, render, problem, argument, save, restore, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, response, view, chord, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
+};
+// ---------------------------------------------------------------- MODULE: Filter bank preview (FILTER BANK, BANKFRQS)
+// The bands a process computes from its own parameters, not edited band by band. Shown with the views of the
+// Filter-bank table: the frequency plot over the source spectrum (with the bank response when opts.q is given),
+// a read-only Chord view and the list of frequencies as CDP will use or print them (six decimals).
+// opts: {bands(ctx) → {hz: [...], problem: ''}, q (curve id), double (switch id), relative (draw the response with
+// its maximum at 0 dB, for a process that rescales its output), caption(ctx) → extra text, label,
+// handles: [{id, name}] (number fields drawn as draggable lines on the plot, e.g. lofrq and hifrq; snap optional),
+// qAtEnd: 'NOTE-ID' (the engine uses one Q, the curve's value at the end of the source: draw that Q and say so)}
+CDP.modules.bankPreview = function (ctx, opts) {
+  const view = freqPlot.view(), toMidi = f => 69 + 12 * Math.log2(f / 440);
+  let selected = 0, cache = null;
+  const bands = () => { if (!cache) { try { cache = opts.bands(ctx); } catch (e) { cache = {hz: [], problem: e.message}; } } return cache; };
+  const varies = () => { if (!opts.q || !ctx.curves) return false; const r = ctx.curves.rows(opts.q); return r.some(n => n.v !== r[0].v); };
+  const qAtEnd = () => opts.qAtEnd && (!opts.qAtEndWhen || opts.qAtEndWhen(ctx)) && varies() ? ctx.curves.valueAt(opts.q, ctx.d) : null;
+  const settings = () => ({q: opts.q && ctx.curves ? qAtEnd() ?? ctx.curves.atCursor(opts.q) : null, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0});
+  const handles = opts.handles || [];
+  let drag = null;
+  const handleAt = (x, w) => { let best = null, d = 8; for (const hd of handles) { const v = ctx.state[hd.id]; if (!(v > 0)) continue; const dx = Math.abs(freqPlot.x(clamp(v, 20, ctx.rate / 2), w, ctx.rate / 2) - x); if (dx < d) { d = dx; best = hd; } } return best; };
+  function dragTo(hd, x, w) {
+    const nyq = ctx.rate / 2; let f = clamp(freqPlot.f(x, w, nyq), .1, nyq);
+    if ($('previewSnap')?.checked) f = clamp(440 * 2 ** ((Math.round(toMidi(f)) - 69) / 12), .1, nyq);
+    ctx.state[hd.id] = Number(f.toFixed($('previewSnap')?.checked ? 4 : 2)); ctx.touch?.(hd.id); ctx.sync(); ctx.markChanged(); ctx.update();
+    readout(hd.name + ' ' + fmt(ctx.state[hd.id], 6) + ' Hz · ' + freqPlot.noteName(toMidi(ctx.state[hd.id])));
+  }
+  const response = (f, q = settings().q, dbl = settings().dbl) => freqPlot.bankResponse(bands().hz.filter(h => h > 0).map(hz => ({hz, gain: 1})), f, q, 1, dbl, ctx.rate);
+  function peak(q, dbl) { let m = 0; const nyq = ctx.rate / 2; for (let k = 0; k <= 600; k++) m = Math.max(m, response(20 * (nyq / 20) ** (k / 600), q, dbl)); for (const h of bands().hz) if (h > 0 && h < nyq) m = Math.max(m, response(h, q, dbl)); return m || 1; }
+  function readout(text) {
+    if (text) { $('previewReadout').textContent = text; return; }
+    const h = bands().hz[selected]; $('previewReadout').textContent = h > 0 ? 'Band ' + (selected + 1) + ': ' + freqPlot.describe(toMidi(h), 0) : '';
+  }
+  const chord = CDP.chordView({id: 'previewNotes', readOnly: true,
+    notes: () => bands().hz.map((h, i) => ({i, m: h > 0 ? toMidi(h) : NaN, db: 0, bad: !(h > 0)})).filter(n => Number.isFinite(n.m)),
+    selected: () => selected, select: i => { selected = i; draw(); }, set() {}, add() {}, done() {}, snap: () => false,
+    pitchRange: () => [-76.24, toMidi(ctx.rate / 2)], name: i => 'Band ' + (i + 1),
+    label: nt => freqPlot.noteName(nt.m) + ' · ' + fmt(440 * 2 ** ((nt.m - 69) / 12), 2) + ' Hz', describe: (m, db) => freqPlot.describe(m, db), readout});
+  function draw() {
+    cache = null; const box = surface('previewPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2, s = settings(), b = bands();
+    freqPlot.backdrop(c, w, h, ctx.source, nyq, view, s.t);
+    if (s.q !== null && !b.problem && b.hz.length) { const k = opts.relative ? 1 / peak(s.q, s.dbl) : 1; freqPlot.curve(c, w, h, nyq, view, f => response(f, s.q, s.dbl) * k); }
+    for (const [i, hz] of b.hz.entries()) {
+      if (!(hz > 0)) continue; const x = freqPlot.x(clamp(hz, 20, nyq), w, nyq), y = clamp(freqPlot.y(0, h, view), 0, h), on = i === selected;
+      line(c, x, h, x, y, on ? '#d8ffff' : '#9cc5d6', on ? 2.5 : 1.2);
+    }
+    for (const hd of handles) {
+      const v = ctx.state[hd.id]; if (!(v > 0)) continue; const x = freqPlot.x(clamp(v, 20, nyq), w, nyq), on = drag === hd;
+      c.save(); c.setLineDash([5, 4]); line(c, x, 0, x, h, on ? '#fff2a8' : '#e8c95a', on ? 2 : 1.2); c.restore();
+      c.fillStyle = '#e8c95a'; c.font = '11px ui-monospace, monospace'; c.textAlign = x > w - 60 ? 'right' : 'left'; c.fillText(hd.name, x + (x > w - 60 ? -4 : 4), 12);
+    }
+    const qNote = qAtEnd() !== null ? 'Q changes over time, but with these settings ' + opts.qAtEnd.split('-')[0] + ' uses one Q for the whole output: the value at the end of the source, ' + fmt(s.q, 5) + ' (' + opts.qAtEnd + '). The plot shows that Q. ' + (opts.qAtEndHint || '') : '';
+    $('previewInfo').textContent = (b.problem ? '' : (s.q !== null ? 'Orange: ' + (opts.relative ? 'shape of the bank response' : 'response of the bank') + ' at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + (s.dbl ? ', double filtering' : '') + ')' + (opts.relative ? '; 0 dB = its maximum' : '') + ', from the CDP filter equations. ' : '') +
+      'Blue: the ' + b.hz.length + ' band' + (b.hz.length === 1 ? '' : 's') + ', each at level 1. ') + (handles.length ? 'Yellow dashed lines: ' + handles.map(hd => hd.name).join(' and ') + '; drag them to change the values. ' : '') + qNote + (opts.caption?.(ctx) || '') + ' ' + freqPlot.caption(view, s.t);
+    const list = $('previewList'); list.textContent = b.problem ? '' : b.hz.map((hz, i) => String(i + 1).padStart(4) + '  ' + hz.toFixed(6).padStart(14) + ' Hz  ' + (hz > 0 ? freqPlot.noteName(toMidi(hz)) : '(no pitch)')).join('\n');
+    $('previewCount').textContent = b.problem ? '' : b.hz.length + ' band' + (b.hz.length === 1 ? '' : 's');
+    chord.draw(); readout(null);
+  }
+  function mount(holder) {
+    holder.append(el('div', {class: 'filterbank', html: '<h3>' + (opts.label || 'Filter bands computed by CDP') + '</h3>' +
+      '<canvas id="previewPlot" class="canvas bankplot" aria-label="Filter bands and response"></canvas><div class="subtle" id="previewInfo"></div>' + freqPlot.controls('preview') +
+      (handles.length ? '<label><input type="checkbox" id="previewSnap"> Snap ' + handles.map(hd => hd.name).join(' and ') + ' to semitones (off = free)</label>' : '') +
+      '<div class="mono readout" id="previewReadout" role="status"></div>' + chord.html('Notes (the same bands as a chord)') +
+      '<details class="banklist"><summary>Frequency list · <span id="previewCount"></span></summary><pre id="previewList"></pre></details>'}));
+    const plot = $('previewPlot');
+    plot.onpointermove = e => {
+      const r = plot.getBoundingClientRect(), x = e.clientX - r.left;
+      if (drag) { dragTo(drag, x, r.width); return; }
+      const hd = handleAt(x, r.width); plot.style.cursor = hd ? 'ew-resize' : '';
+      const f = freqPlot.f(x, r.width, ctx.rate / 2); readout((hd ? 'Drag ' + hd.name + ' · ' : '') + 'Pointer: ' + freqPlot.describe(toMidi(f), freqPlot.db(e.clientY - r.top, r.height, view)));
+    };
+    plot.onpointerleave = () => { if (!drag) readout(null); };
+    const endDrag = () => { if (drag) { drag = null; draw(); } };
+    plot.onpointerup = endDrag; plot.onpointercancel = endDrag;
+    plot.onpointerdown = e => { const r = plot.getBoundingClientRect(), x = e.clientX - r.left; const hd = handleAt(x, r.width); if (hd) { drag = hd; plot.setPointerCapture(e.pointerId); e.preventDefault(); draw(); return; } let best = -1, d = 14; for (const [i, hz] of bands().hz.entries()) { if (!(hz > 0)) continue; const dx = Math.abs(freqPlot.x(clamp(hz, 20, ctx.rate / 2), r.width, ctx.rate / 2) - x); if (dx < d) { d = dx; best = i; } } if (best >= 0) { selected = best; draw(); } };
+    freqPlot.wire('preview', plot, view, draw); chord.wire(); setTimeout(() => chord.fit());
+    new ResizeObserver(draw).observe(plot);
+  }
+  return {mount, render: () => { draw(); chord.fit(); }, update: draw, laneOverlay: () => draw(), sourceLoaded: () => { draw(); chord.fit(); },
+    problem: () => bands().problem || '', responseAt: f => response(f), get q() { return settings().q; }, get hz() { return bands().hz; }, view, chord};
 };
 // ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
 // Event-score processes (SEQUENCE2) do not use parameter fields or curves. The editor places events

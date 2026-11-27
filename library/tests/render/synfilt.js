@@ -4,7 +4,7 @@ const {execFileSync} = require('node:child_process');
 module.exports = {
   generator: true, native: true,
   afterRender: async page => {
-    const script = await page.evaluate(() => CDP.page.module('textResult').text());
+    const script = await page.evaluate(() => CDP.page.module('textResult').text);
     assert.match(script, /^#!\/bin\/sh\n/);
     fs.mkdirSync('test-results', {recursive: true});
     const dir = fs.mkdtempSync(path.resolve('test-results/synfilt-'));

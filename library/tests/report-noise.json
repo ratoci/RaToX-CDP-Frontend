@@ -1,0 +1,48 @@
+{
+ "page": "Noise",
+ "date": "2026-11-27T14:05:12.797Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "white noise, fixed amplitude and PCM16",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "noise",
+    "/out.wav",
+    "44100",
+    "1",
+    "0.1",
+    "-a0.6"
+   ],
+   "tables": {},
+   "status": "Rendered · 0.1 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 0.1
+  },
+  {
+   "name": "two channels, float with amplitude automation",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "noise",
+    "-f/out.wav",
+    "48000",
+    "2",
+    "0.2",
+    "-a/amp.txt"
+   ],
+   "tables": {
+    "/amp.txt": "0 0\n0.1 0.5\n0.2 0\n"
+   },
+   "status": "Rendered · 0.2 s · 2 ch · 48000 Hz",
+   "identical": true,
+   "seconds": 0.2
+  },
+  {
+   "name": "native sample-count overflow blocked",
+   "problem": "CDP fault WAVE-001: this duration, sample rate and channel count exceed the native sample-count limit.",
+   "errors": []
+  }
+ ]
+}
