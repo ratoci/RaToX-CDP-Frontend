@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound or generates one, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 49 pages ("CDP transformations"): the 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), four RTX pages that work around engine faults or extend a process, eight FILTER-group pages, Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping and Phasing (FILTER USERBANK, VARIABLE, BANK, BANKFRQS, FIXED, LOHI, SWEEPING, PHASING), and five SYNTH-group pages, Wave, Noise, Silence, Clicknew and Clicks. Status and acceptance per page are in `docs/STATUS-2026-11-26.md` and `library/PILOTS.md`.
+There are 62 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), eight FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping and Phasing), all 18 entries in the CDP SYNTH chapter, and four RTX pages. SYNFILT exports a render script for the desktop executable. See `library/PILOTS.md` for test coverage and engine differences.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
@@ -66,7 +66,7 @@ CDP.process({
 
 The library's features available to definitions (modes, curve domains, modules, custom worker jobs, second timelines, preset converters) are listed in `library/PILOTS.md` under "Library additions".
 
-Engine faults: a faithful page documents CDP's behaviour in its Engine notes and, where needed, adapts to a fault in a separate layer (`defs/envspeak-faults.js`). The RTX page (`RTXEnvSpeak.html`, `defs/envspeak-rtx.js`) holds the workaround. See AGENTS.md.
+Engine faults: a faithful page documents CDP's behaviour in its Engine notes and, where needed, adapts to a fault in a separate layer (`defs/envspeak-faults.js`). Workarounds using CDP-supported modes or data belong in the faithful page as marked options. RTX pages extend CDP behaviour, for example by stitching ENVSPEAK renders at the syllable joins. See AGENTS.md.
 
 ## Opening the pages
 
@@ -129,7 +129,7 @@ node library/tests/render.js Userbank --out library/tests/report-userbank.json
 node library/tests/render.js Wave
 ```
 
-For each scenario in `library/tests/render/<page>.js` it loads the scenario into the page through its preset, checks the validation message, the argument list and table files, renders in the page and runs the same command directly in cdp-wasm 0.7.0 under Node (`npm install` provides it). The tests compare the audio byte for byte for repeatable processes. For Clicknew and Clicks they verify the onset positions, pulse lengths and silence between clicks in both runs. Scenarios with `response` render white noise and compare the measured magnitude response with the page's computed one.
+For each scenario in `library/tests/render/<page>.js` it loads the scenario into the page through its preset, checks the validation message, the argument list and table files, renders in the page and runs the same command directly in cdp-wasm 0.7.0 under Node (`npm install` provides it). The tests compare the audio byte for byte for repeatable processes. For Clicknew and Clicks they verify the onset positions, pulse lengths and silence between clicks in both runs. The runner also compares TSCONVERT text and NEWSCALES numbered WAVs. The SYNFILT test prepares a script in the browser and runs it with the installed desktop executable when available. Without it, the suite verifies the script export and reports the native run as skipped. Scenarios with `response` render white noise and compare the measured magnitude response with the page's computed one.
 
 Documentation lint: `node library/tools/doc-lint.js`.
 

@@ -1,6 +1,15 @@
 // SYNTH CLICKS · preflight for unsafe score inputs in dev/synth/ap_synthesis.c.
 window.CLICKS_FAULTS = {
-  check(text, zero) {
+  errorHint(state, mode, error) {
+    const offset = mode === 1 ? state.startTime > 0 : state.startLine > 1;
+    const memoryTrap = /out of bounds|memory access|unreachable/i.test(error);
+    const lineTimesError = state.lineTimes && /Anomaly in data about timing of data lines/i.test(error);
+    if (lineTimesError) return '\nCDP fault CLICKS-002: turn off Print score line times or move the start earlier.';
+    if (offset && memoryTrap) return '\nCDP fault CLICKS-002: render from the beginning of the score.';
+    return '';
+  },
+  check(text, state, mode) {
+    const {zero} = state;
     const lines = text.split('\n');
     const rows = lines.filter(line => line.trim() && !line.trimStart().startsWith(';'));
     // CLICKS-001: the reader dereferences an unallocated array when it finds no data.
@@ -15,6 +24,10 @@ window.CLICKS_FAULTS = {
     }
     // CLICKS-004: line offsets index the score time array without a bounds check.
     if (zero !== null && zero > rows.length) return 'Music start (-z zero) must refer to a numbered line in this score.';
+    // CLICKS-002: gen_clicktrack advances the allocated click-data pointer when skipping early clicks.
+    if (mode === 1 ? state.startTime > 0 : state.startLine > 1) {
+      return 'CDP fault CLICKS-002: use start time 0 or start line 1 to avoid a memory trap.';
+    }
     return '';
   }
 };

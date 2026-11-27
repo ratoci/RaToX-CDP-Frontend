@@ -14,6 +14,7 @@
 //   7. a page with a text result (textResult in the definition, BANKFRQS): compare the text file with the direct run,
 //      and with `expectText` or `expectFrom: 'bankPreview'` (the page's own preview, printed as CDP prints it, %lf).
 const {chromium} = require('playwright');
+const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const page = process.argv[2];
@@ -84,20 +85,49 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       if (sc.argv && JSON.stringify(sc.argv) !== JSON.stringify(argv)) fail('argv ' + JSON.stringify(argv));
       for (const [k, v] of Object.entries(sc.tables || {})) if (tables[k] !== v) fail('table ' + k + ' ' + JSON.stringify(tables[k]));
       await pg.click('#render');
-      await pg.waitForFunction(() => /^Rendered|^Render failed/.test(document.getElementById('status').textContent), null, {timeout: 120000});
+      await pg.waitForFunction(() => /^(Rendered|Render failed|Prepared)/.test(document.getElementById('status').textContent), null, {timeout: 120000});
       const status = await pg.textContent('#status'); row.status = status;
       const textPage = await pg.evaluate(() => !!CDP.page.module('textResult'));
-      if (!status.startsWith('Rendered')) fail(status);
-      else if (textPage) {
-        const pageText = await pg.evaluate(() => CDP.page.module('textResult').text);
-        const inputs = {'/in.wav': new Uint8Array(wavBytes)}; for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
-        const outPath = argv.find(a => /^\/out\.txt$/.test(a));
-        const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
-        const nodeText = r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
-        row.identical = nodeText === pageText; row.lines = pageText.split('\n').filter(Boolean).length;
-        if (!row.identical) fail('page text differs from direct cdp-wasm run');
-        const expected = sc.expectText ?? (sc.expectFrom ? await pg.evaluate(id => CDP.page.module(id).hz.map(h => h.toFixed(6)).join('\n') + '\n', sc.expectFrom) : null);
-        if (expected !== null && expected !== pageText) fail('text differs from the expected list: ' + JSON.stringify(pageText.slice(0, 120)));
+      if (sc.renderError) {
+        if (!status.startsWith('Render failed') || !status.includes(sc.renderError)) fail(status);
+      } else if (scenarios.native) {
+        if (!status.startsWith('Prepared')) fail(status);
+        else {
+          try {
+            const skipped = await scenarios.afterRender(pg, sc);
+            if (skipped) row.skipped = skipped;
+          } catch (e) { fail('native render: ' + e.message); }
+        }
+      } else if (!status.startsWith('Rendered')) fail(status);
+      else if (textPage || scenarios.numberedWavs) {
+        try {
+          const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
+          for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
+          if (textPage) {
+            const outPath = argv.find(arg => arg.endsWith('/out.txt'));
+            const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+            const text = await pg.evaluate(() => CDP.page.module('textResult').text);
+            const direct = r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
+            row.identical = text === direct;
+            row.lines = text.split('\n').filter(Boolean).length;
+            if (!row.identical) fail('text differs from the direct engine');
+            const expected = sc.expectText ?? (sc.expectFrom ? await pg.evaluate(id =>
+              CDP.page.module(id).hz.map(h => h.toFixed(6)).join('\n') + '\n', sc.expectFrom) : null);
+            if (expected !== null && expected !== text) fail('text differs from the expected list: ' + JSON.stringify(text.slice(0, 120)));
+          } else {
+            const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: '/note', ext: 'wav'}]});
+            if (files.length !== Object.keys(r.outputs).length || files.length !== sc.fileCount) fail('unexpected output file count');
+            for (const [name, bytes] of files) {
+              const direct = r.outputs['/' + name];
+              if (!direct) { fail('missing direct output ' + name); continue; }
+              const a = chunks(bytes), b = chunks(direct);
+              if (!a.fmt.equals(b.fmt) || !a.data.equals(b.data)) fail(name + ' differs from the direct engine');
+            }
+            row.files = files.map(([name]) => name);
+          }
+          await scenarios.afterRender?.(pg, sc);
+        } catch (e) { fail('result: ' + e.message); }
       } else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
         const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
@@ -132,12 +162,16 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             try { await scenarios.afterRender(pg, sc); }
             catch (e) { fail('editor interaction: ' + e.message); }
           }
+          if (sc.pitchWindows) {
+            try { row.pitchesHz = await checkPagePitches(pg, sc.pitchWindows); }
+            catch (e) { fail('pitch roll: ' + e.message); }
+          }
         }
       }
     }
     if (errors.length) fail('page errors: ' + errors.join(' | '));
     if (row.fail) failures++;
-    console.log((row.fail ? 'FAIL ' : 'ok   ') + sc.name + (row.fail ? ' · ' + row.fail : row.problem ? ' · “' + row.problem + '”' : ' · ' + (row.seconds ? row.seconds.toFixed(3) + ' s' : '') + (row.responseMaxErrorDb !== undefined ? ' · response within ' + row.responseMaxErrorDb + ' dB' : '')));
+    console.log((row.fail ? 'FAIL ' : row.skipped ? 'skip ' : 'ok   ') + sc.name + (row.fail ? ' · ' + row.fail : row.skipped ? ' · ' + row.skipped : row.problem ? ' · “' + row.problem + '”' : ' · ' + (row.seconds ? row.seconds.toFixed(3) + ' s' : '') + (row.responseMaxErrorDb !== undefined ? ' · response within ' + row.responseMaxErrorDb + ' dB' : '')));
     report.push(row); await ctx.close();
   }
   await browser.close();

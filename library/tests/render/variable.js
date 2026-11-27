@@ -1,6 +1,8 @@
 // Render scenarios for FILTER VARIABLE (tests/render.js).
 const assert = require('node:assert/strict');
+const {pitchWindows} = require('../pitch-windows');
 const fixed = v => ({curve: false, value: v});
+const notes = [[0, 220], [.48, 660], [1.11, 1200], [1.63, 440]];
 // Note roll: at the start of every 128-sample block (where CDP sets the coefficient) the frq table must give the held note.
 async function checkRoll(page, sc) {
   if (!sc.timeline?.pitchRoll) return;
@@ -31,8 +33,9 @@ module.exports = {
     {name: 'response mode 2 band-pass', noise: 12, mode: 2, parameters: {tail: 0}, automation: {acuity: fixed(.3), frq: fixed(1000)}, response: f},
     {name: 'response mode 3 low-pass', noise: 12, mode: 3, parameters: {tail: 0}, automation: {acuity: fixed(.3), frq: fixed(1000)}, response: f},
     {name: 'response mode 4 high-pass', noise: 12, mode: 4, parameters: {tail: 0}, automation: {acuity: fixed(.3), frq: fixed(1000)}, response: f},
-    {name: 'mode 2 band-pass, note roll on frq (VARIABLE-007)', mode: 2, parameters: {tail: .2}, timeline: {pitchRoll: true},
-      automation: {frq: {curve: true, points: [[0, 220], [.4, 330], [.71, 440], [1.2, 293.66], [1.6, 523.25]]}}},
+    {name: 'mode 2 band-pass, four filter frequencies on the note roll (VARIABLE-007)', mode: 2, noise: 2,
+      parameters: {tail: .2, gain: .03}, timeline: {pitchRoll: true},
+      automation: {frq: {curve: true, points: notes}, acuity: fixed(.002)}, pitchWindows: pitchWindows(notes, 2)},
     {name: 'mode 2 band-pass, glissando curve on frq', mode: 2, parameters: {tail: .2},
       automation: {frq: {curve: true, glissando: true, points: [[0, 220], [2, 880]], handles: [[[.15, 20], [.85, -25]], null]}}}
   ]

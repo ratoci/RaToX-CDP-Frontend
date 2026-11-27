@@ -62,7 +62,7 @@
     paths: {cdp: 'Time domain › SYNTH › CLICKNEW', soundshaper: 'not yet verified', command: 'clicknew clicks'},
     manual: 'clicknew', engine: ['clicknew'], input: 'none',
     intro: 'Place identical mono clicks at specified output times.',
-    params: [settings.rateField('srate', rates), settings.format],
+    params: [settings.rateField('srate', rates), {...settings.format, states: ['16-bit PCM', '32-bit float blocked by CLICKNEW-001']}],
     modules: [{use: 'clickOnsets'}], argv: ['@module:clickOnsets', 'sr'], outputPath: settings.outputPath,
     check(state, ctx) {
       if (!rates.includes(state.sr)) return 'Choose 44100 or 48000 Hz.';

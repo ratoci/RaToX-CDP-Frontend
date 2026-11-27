@@ -128,3 +128,9 @@ Library additions: `input: 'none'` gives a generator its own output timeline. A 
 ## SYNTH CLICKS
 
 `node library/tests/render.js Clicks` checks both native modes, the original Clicks preset, raw score text, flags and preflight validation. The page and direct engine renders are checked for onset frames, pulse length, silence between clicks and repeatability within each accent level. The pulse itself can vary between renders.
+
+## Remaining SYNTH processes
+
+Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT prepares a native render script. Its tests verify the script export everywhere and run it when desktop SYNFILT is available.
+
+The render tests cover all synthesis modes, named arguments, breakpoint files, numbered WAV selection and text results. Unseeded processes use signal or timing checks in place of byte equality. The old preset check covers all 24 modes of the thirteen migrated pages. The review follow-up also checks the CLICKS-002 preflight in both modes, the Clicknew float label and repeated pointer drags in Drunk.
