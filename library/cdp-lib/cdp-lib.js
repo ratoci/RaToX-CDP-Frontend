@@ -309,7 +309,7 @@ function labelFor(p, mode = 1) {
 }
 
 // ---------------------------------------------------------------- the editor
-const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText}, timelineSection, timelineDialogs};
+const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText, download}, timelineSection, timelineDialogs};
 
 CDP.process = function (def) {
   const key = def.key, program = def.program, title = def.title;

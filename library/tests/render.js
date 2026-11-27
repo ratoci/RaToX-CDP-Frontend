@@ -5,7 +5,7 @@
 //   2. compare the validation message with the expected one (error scenarios stop here),
 //   3. compare the CDP argument list and table files with the expected ones, if the scenario gives them,
 //   4. render in the page, run the same command directly in cdp-wasm 0.7.0 under Node, and compare
-//      the fmt and data chunks byte for byte,
+//      the fmt and data chunks byte for byte, or use the process's signal check for unseeded audio,
 //   5. optional `response`: render white noise and compare the measured magnitude response with the
 //      page's computed response (responseAt of the filterBank or responsePlot module) at the listed frequencies.
 const {chromium} = require('playwright');
@@ -94,7 +94,10 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         else {
           const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
           row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
-          if (!row.identical) fail('page render differs from direct cdp-wasm run');
+          if (scenarios.compareAudio) {
+            row.signalMatches = a.fmt.equals(b.fmt) && scenarios.compareAudio(a.data, b.data, sc);
+            if (!row.signalMatches) fail('page or direct cdp-wasm render fails the signal check');
+          } else if (!row.identical) fail('page render differs from direct cdp-wasm run');
           row.seconds = a.data.length / a.fmt.readUInt16LE(12) / a.fmt.readUInt32LE(4);
           if (sc.response) {
             const rate = 44100, input = floats(wavBytes), output = floats(pageOut).subarray(0, input.length);

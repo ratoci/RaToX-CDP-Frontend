@@ -120,3 +120,7 @@ Library additions: `def.noCDP` (worker with only the custom job, classic worker 
 `node library/tests/render.js Wave` covers the four waveform modes, fixed values, both breakpoint lanes, PCM16 and float WAV, and the WAVE-001 overflow guard. The held-pitch case checks each native lookup at 22,050 Hz. The Glissando case checks a spline render against cdp-wasm 0.7.0 and exercises a pitch-point drag after rendering in Chromium.
 
 Library additions: `input: 'none'` gives a generator its own output timeline. A Type 1 pitch parameter can opt into Glissando with `glissando: true`. Its point positions and spline handles live in the preset. Grid or adaptive sampling produces the engine table when rendering.
+
+## SYNTH NOISE, SYNTH SILENCE and CLICKNEW
+
+`node library/tests/render.js <Page>` covers 13 scenarios across Noise, Silence and Clicknew. Noise tests both amplitude forms, PCM16 and float output, and the sample-count guard. Silence tests both output formats, a one-frame file, and the zero-frame guard. Clicknew tests both accepted rates, single and multiple onsets, and its timing and format guards. Its unseeded pulse is checked for 21-frame length, placement and silence between onsets in both the page and direct engine renders.
