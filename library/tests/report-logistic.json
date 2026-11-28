@@ -1,0 +1,115 @@
+{
+ "page": "Logistic",
+ "date": "2026-11-28T13:53:43.793Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "R 3.2, four files (cycle of two values)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "/out",
+    "3.2",
+    "0.1",
+    "0",
+    "2",
+    "10",
+    "4",
+    "1",
+    "48",
+    "72"
+   ],
+   "tables": {},
+   "status": "Rendered · 4 files",
+   "files": [
+    "out1.txt",
+    "out2.txt",
+    "out3.txt",
+    "out4.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "R 3.9 chaotic, 2 s limit",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "/out",
+    "3.9",
+    "0.1",
+    "0",
+    "2",
+    "2",
+    "2",
+    "1",
+    "48",
+    "72"
+   ],
+   "tables": {},
+   "status": "Rendered · 2 files",
+   "files": [
+    "out1.txt",
+    "out2.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "R range 2.8 to 3.5, three files",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "/out",
+    "/r.txt",
+    "0.1",
+    "0",
+    "2",
+    "10",
+    "3",
+    "1",
+    "48",
+    "72"
+   ],
+   "tables": {
+    "/r.txt": "2.8 3.5\n"
+   },
+   "status": "Rendered · 3 files",
+   "files": [
+    "out1.txt",
+    "out2.txt",
+    "out3.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "time-step range with randomisation",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "/out",
+    "3.2",
+    "/timestep.txt",
+    "0.3",
+    "2",
+    "10",
+    "2",
+    "1",
+    "48",
+    "72"
+   ],
+   "tables": {
+    "/timestep.txt": "0.05 0.2\n"
+   },
+   "status": "Rendered · 2 files",
+   "files": [
+    "out1.txt",
+    "out2.txt"
+   ],
+   "identical": true
+  },
+  {
+   "name": "pitch range under a semitone",
+   "problem": "The MIDI pitch range must be at least one semitone.",
+   "errors": []
+  }
+ ]
+}

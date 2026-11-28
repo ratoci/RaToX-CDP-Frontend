@@ -1,0 +1,199 @@
+{
+ "page": "Iterated",
+ "date": "2026-11-28T12:39:45.559Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "short source, CDP default buffer",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "0.3",
+    "4"
+   ],
+   "tables": {
+    "/bank.txt": "220 1\n440 0.5\n660 0.3\n"
+   },
+   "status": "Rendered · 5.39998 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 5.3999773242630384
+  },
+  {
+   "name": "ITERATED-001: 88,200-sample source runs with CDP_MEMORY_BBSIZE",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "0.3",
+    "4"
+   ],
+   "tables": {
+    "/bank.txt": "300 1\n900 0.5\n"
+   },
+   "env": {
+    "CDP_MEMORY_BBSIZE": "20480"
+   },
+   "status": "Rendered · 5.89998 s · 1 ch · 44100 Hz",
+   "plainError": "ERROR: Failed to read all of source file: readsamps_with_wrap()",
+   "identical": true,
+   "seconds": 5.8999773242630384
+  },
+  {
+   "name": "ITERATED-001: stereo source",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "0.3",
+    "5"
+   ],
+   "tables": {
+    "/bank.txt": "500 1\n"
+   },
+   "env": {
+    "CDP_MEMORY_BBSIZE": "20480"
+   },
+   "status": "Rendered · 7.29998 s · 2 ch · 44100 Hz",
+   "plainError": "ERROR: Failed to read all of source file: readsamps_with_wrap()",
+   "identical": true,
+   "seconds": 7.299988662131519
+  },
+  {
+   "name": "mode 2 MIDI, dB levels, flags -s -d -e -n, gain 2",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "2",
+    "0.25",
+    "3",
+    "-s0.5",
+    "-d",
+    "-e",
+    "-n"
+   ],
+   "tables": {
+    "/bank.txt": "; chord\n57 0dB\n64 -6dB\n"
+   },
+   "status": "Rendered · 4.24998 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 4.249977324263039
+  },
+  {
+   "name": "negative prescale, -i alone",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "0.3",
+    "4",
+    "-s-1",
+    "-i"
+   ],
+   "tables": {
+    "/bank.txt": "440 1\n"
+   },
+   "status": "Rendered · 5.39998 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 5.3999773242630384
+  },
+  {
+   "name": "random delay, pitch and level (different each render)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "0.3",
+    "4",
+    "-r0.5",
+    "-p2",
+    "-a0.5"
+   ],
+   "tables": {
+    "/bank.txt": "440 1\n"
+   },
+   "status": "Rendered · 5.21188 s · 1 ch · 44100 Hz",
+   "identical": "random",
+   "seconds": 5.2118820861678
+  },
+  {
+   "name": "random level only: same length as the direct run",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "iterated",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "0.3",
+    "4",
+    "-a0.8"
+   ],
+   "tables": {
+    "/bank.txt": "440 1\n"
+   },
+   "status": "Rendered · 5.39998 s · 1 ch · 44100 Hz",
+   "identical": "random",
+   "seconds": 5.3999773242630384
+  },
+  {
+   "name": "ITERATED-002: delay under half a sample blocked",
+   "problem": "CDP fault ITERATED-002: a delay of 0.00001 s is 0.441 samples, under half a sample. CDP rounds it to 0 samples and never finishes. Use a longer delay.",
+   "errors": []
+  },
+  {
+   "name": "ITERATED-001: source too long even for the largest buffer",
+   "problem": "CDP fault ITERATED-001: the source is too long for FILTER ITERATED. Even with the largest buffer CDP allows (CDP_MEMORY_BBSIZE 20480), it fails above about 39.617 s for this source. Use a shorter source.",
+   "errors": []
+  },
+  {
+   "name": "output shorter than the source rejected",
+   "problem": "Output duration (dur, source duration to 32767 s) requires a value between 1.5 and 32767.",
+   "errors": []
+  },
+  {
+   "name": "pitch above nyquist rejected",
+   "problem": "Filter band 1: pitch 0.1 Hz to 22050 Hz.",
+   "errors": []
+  }
+ ]
+}

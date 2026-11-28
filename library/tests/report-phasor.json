@@ -1,0 +1,113 @@
+{
+ "page": "Phasor",
+ "date": "2026-11-27T23:48:46.065Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "CDP defaults: 2 streams, 1 channel",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasor",
+    "/in.wav",
+    "-f/out.wav",
+    "2",
+    "1",
+    "0.5",
+    "1"
+   ],
+   "tables": {},
+   "status": "Rendered · 2 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2
+  },
+  {
+   "name": "4 streams on 2 channels, offset 40 ms",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasor",
+    "/in.wav",
+    "-f/out.wav",
+    "4",
+    "0.5",
+    "2",
+    "2",
+    "-o40"
+   ],
+   "tables": {},
+   "status": "Rendered · 2.04 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.04
+  },
+  {
+   "name": "5 streams surround on 4 channels, -e",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasor",
+    "/in.wav",
+    "-f/out.wav",
+    "5",
+    "1",
+    "0.5",
+    "4",
+    "-s",
+    "-e"
+   ],
+   "tables": {},
+   "status": "Rendered · 2 s · 4 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2
+  },
+  {
+   "name": "phasfrq and shift curves",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasor",
+    "/in.wav",
+    "-f/out.wav",
+    "3",
+    "/phasfrq.txt",
+    "/shift.txt",
+    "3"
+   ],
+   "tables": {
+    "/phasfrq.txt": "0 0.5\n2 4\n",
+    "/shift.txt": "0 0\n2 3\n"
+   },
+   "status": "Rendered · 2 s · 3 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2
+  },
+  {
+   "name": "PHASOR-001: phasfrq 0.3 pads the output to the end of the packet",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "phasor",
+    "/in.wav",
+    "-f/out.wav",
+    "2",
+    "0.3",
+    "0.5",
+    "1"
+   ],
+   "tables": {},
+   "status": "Rendered · 3.33333 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3.3333333333333335
+  },
+  {
+   "name": "more channels than streams rejected",
+   "problem": "Output channels (3) must not exceed the number of streams (2): CDP stops with “Number of output channels exceeds number of streams”.",
+   "errors": []
+  },
+  {
+   "name": "surround with 2 channels rejected",
+   "problem": "Surround (-s) needs more than 2 output channels: CDP stops with “No sound-surround possible with 2 output channels”.",
+   "errors": []
+  }
+ ]
+}
