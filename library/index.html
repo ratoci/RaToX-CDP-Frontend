@@ -1,10 +1,11 @@
 <!doctype html>
 <!-- Master index · lists every page in library/, grouped by CDP family, with each RTX page under its CDP page.
      Nothing here is a hand-kept page list. The page list comes from pages.json, which library/tools/serve.py
-     builds from the *.html files on disk. The family of a page is taken, in this order, from:
+     builds from the *.html files on disk (one request; the server rebuilds it only when files change).
+     The family of a page is taken, in this order, from:
        1. <meta name="cdp-family" content="..."> in the thin page, if present;
        2. the RTX parent: RTX<Name>.html (or RTX<Name>2.html) sits under <Name>.html and takes its family;
-       3. the first word of the first <h2> of the page's CDP manual (cdp-lib/manual/<key>.js):
+       3. the first word of the first <h2> of the page's CDP manual (cdp-lib/manual/<key>.js, read by serve.py):
           EXTEND, FILTER, SYNTH, MODIFY ...;
        4. PROGRAM_FAMILY below, for standalone CDP programs whose manual entry starts with the program
           name (BOUNCE, IMPULSE, PHASOR ...). It follows the chapters of the CDP manual.
@@ -67,46 +68,23 @@ const el = (tag, props = {}, ...kids) => {
   e.append(...kids); return e;
 };
 
-// First <h2> of a manual file. The file is `window.CDP_MANUAL[key] = "<html>"`; run it against a private object.
-async function manualHeading(key) {
-  try {
-    const src = await (await fetch(`cdp-lib/manual/${key}.js`)).text();
-    const box = {CDP_MANUAL: {}};
-    new Function('window', 'CDP_MANUAL', src)(box, box.CDP_MANUAL);
-    const html = Object.values(box.CDP_MANUAL)[0] || '';
-    const h2 = new DOMParser().parseFromString(html, 'text/html').querySelector('h2');
-    if (!h2) return null;
-    const text = h2.textContent.replace(/\s+/g, ' ').trim();
-    const [cmd, ...rest] = text.split(/\s[–-]\s?/);
-    return {cmd: cmd.trim(), desc: rest.join(' – ').trim()};
-  } catch (e) { return null; }
-}
-
-async function readPage(file) {
-  const name = file.replace(/\.html$/, '');
-  const info = {file, name, family: null, cmd: '', desc: '', title: name};
-  try {
-    const html = await (await fetch(file)).text();
-    const meta = html.match(/<meta\s+name=["']cdp-family["']\s+content=["']([^"']+)["']/i);
-    if (meta) info.family = meta[1].trim().toUpperCase();
-    const title = html.match(/<title>([^<]*)<\/title>/i);
-    if (title) info.title = title[1].replace(/\s*·\s*CDP Toolbox\s*$/, '').trim() || name;
-    const man = html.match(/cdp-lib\/manual\/([A-Za-z0-9_-]+)\.js/);
-    if (man) {
-      const h = await manualHeading(man[1]);
-      if (h) {
-        // A heading shared by two processes ("FILTER VARIBANK and VARIBANK2") names this page's process only.
-        info.cmd = / and /i.test(h.cmd) ? `${h.cmd.split(' ')[0]} ${name}` : h.cmd;
-        info.desc = h.desc;
-        if (!info.family) {
-          const words = h.cmd.toUpperCase().split(' ');
-          const known = ['EXTEND', 'FILTER', 'SYNTH', 'MODIFY'];
-          info.family = known.includes(words[0]) ? words[0]
-            : PROGRAM_FAMILY[words.slice(0, 2).join(' ')] || PROGRAM_FAMILY[words[0]] || null;
-        }
-      }
+// One entry of pages.json (built by serve.py): {file, name, title, family, heading}, where heading is the
+// first <h2> of the page's CDP manual, for example "FILTER BANK – Bank of filters, with time-varying Q".
+function readPage(entry) {
+  const info = {file: entry.file, name: entry.name, title: entry.title || entry.name,
+    family: entry.family || null, cmd: '', desc: ''};
+  if (entry.heading) {
+    const [cmd, ...rest] = entry.heading.split(/\s[–-]\s?/);
+    // A heading shared by two processes ("FILTER VARIBANK and VARIBANK2") names this page's process only.
+    info.cmd = / and /i.test(cmd) ? `${cmd.split(' ')[0]} ${info.name}` : cmd.trim();
+    info.desc = rest.join(' – ').trim();
+    if (!info.family) {
+      const words = cmd.trim().toUpperCase().split(' ');
+      const known = ['EXTEND', 'FILTER', 'SYNTH', 'MODIFY'];
+      info.family = known.includes(words[0]) ? words[0]
+        : PROGRAM_FAMILY[words.slice(0, 2).join(' ')] || PROGRAM_FAMILY[words[0]] || null;
     }
-  } catch (e) { /* page unreadable: listed under Not grouped */ }
+  }
   return info;
 }
 
@@ -168,14 +146,15 @@ $('find').addEventListener('input', applyFilter);
   try {
     const r = await fetch('pages.json', {cache: 'no-store'});
     if (!r.ok) throw new Error(r.status);
-    files = (await r.json()).filter((f) => /\.html$/i.test(f) && f !== 'index.html');
+    files = (await r.json()).filter((f) => f && typeof f === 'object' && f.file !== 'index.html');
+    if (!files.length) throw new Error('empty');
   } catch (e) {
     $('status').className = 'msg';
     $('status').textContent = 'The page list is not available. Start the local server from the repository folder with '
       + '"python3 library/tools/serve.py" and open http://localhost:8000/ .';
     return;
   }
-  const pages = await Promise.all(files.map(readPage));
+  const pages = files.map(readPage);
   render(pages);
   $('status').textContent = 'RTX pages (extensions beyond CDP) are listed in orange under their CDP page.';
   applyFilter();
