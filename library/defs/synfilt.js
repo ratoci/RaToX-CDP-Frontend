@@ -28,7 +28,7 @@
       return {outs: [{name: 'Synfilt-render.sh', bytes: new TextEncoder().encode(script)}]};
     };
   }
-  process('Synfilt', 'synfilt', 'synfilt', {
+  const def = {
     intro: 'Filter white noise with a time-varying pitch or filter bank. Prepare a script and run it with sh and the desktop CDP SYNFILT executable.',
     engine: [], noCDP: true, workerCode: worker, textResult: true, renderLabel: 'Prepare native render',
     outputPath: () => '/out.wav', timeline: {...duration([.030001, 32767], .5),
@@ -62,6 +62,11 @@
     },
     notes: [{id: 'SYNFILT-001', text: 'The bundled cdp-wasm release has no SYNFILT engine. The editor exports a script with the native arguments and text data. The final pitch or bank row sets the nominal duration; CDP can write a filter tail after it.'},
       {id: 'SYNFILT-002', text: 'Some native builds print an EXPLODING TAIL warning whenever they take the tail-handling path. They apply gain reduction only when the measured tail exceeds the earlier peak.'},
-      {id: 'SYNFILT-003', text: 'Native SYNFILT advances the Q curve during level analysis and starts the final filtering pass without rewinding it. The extra analysis pass and the tail lengths depend on the signal. The script writes the plain curve. When the last Q change is within the pitch or bank duration, the Q lane shows the final value expected during the render.'}]
-  });
+      {id: 'SYNFILT-003', text: 'Native SYNFILT advances the Q curve during level analysis and starts the final filtering pass without rewinding it. The extra analysis pass and the tail lengths depend on the signal. The script writes the plain curve. When the last Q change is within the pitch or bank duration, the Q lane shows the final value expected during the render.'},
+      {id: 'SYNFILT-004', text: 'SYNFILT converts the harmonic rolloff from dB to a gain factor twice. Each harmonic above the first is 0 to 1 dB louder than the one below it, whatever rolloff is set. RTX Synfilt applies the rolloff once.'},
+      {id: 'SYNFILT-005', text: 'When the data fits in one 262144-sample buffer (5.94 s mono or 2.97 s stereo at 44.1 kHz), SYNFILT skips the 15 ms end fade, and the render starts with a gain ramp from 2 to 3 instead of a fade-in, because the fade value is not reset between passes.'},
+      {id: 'SYNFILT-006', text: 'In the same one-buffer case SYNFILT can treat the whole file as filter tail and fade it from the start: 1 s of data at Q 2 gave 0.66 s of output, silent after about 0.1 s. Longer files are affected only in the last buffer. RTX Synfilt renders without these faults.'}]
+  };
+  // RTX Synfilt (defs/rtxsynfilt.js) loads before this file and changes the definition; the faithful page does not.
+  process('Synfilt', 'synfilt', 'synfilt', window.SYNFILT_RTX ? window.SYNFILT_RTX(def) : def);
 })();
