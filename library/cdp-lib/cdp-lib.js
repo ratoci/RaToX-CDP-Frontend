@@ -2048,7 +2048,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         const pairs = []; for (let k = 1; k < v.length; k += 2) pairs.push([v[k], v[k + 1]]);
         list.push({t: v[0], pairs, pre: comments.splice(0), note, line: i + 1});
       } else {
-        if (v.length !== 2) throw Error('Line ' + (i + 1) + ' needs one partial number and one level.');
+        if (v.length !== 2) throw Error('Line ' + (i + 1) + ' needs one ratio (partial number) and one level.');
         list.push({pair: v, pre: comments.splice(0), note, line: i + 1});
       }
     });
@@ -2084,9 +2084,9 @@ CDP.modules.spectrum = function (ctx, opts) {
       if (timed && i === 0 && t.t !== 0) return 'The first timepoint must be at 0 s.';
       if (timed && i > 0 && !(t.t > tps[i - 1].t)) return where + ': times must increase.';
       for (const [k, [p, l]] of t.pairs.entries()) {
-        if (p < partialMin) return where + ': partial ' + (k + 1) + ' is ' + fmt(p, 5) + '; partial numbers start at ' + partialMin + '.';
+        if (p < partialMin) return where + ': partial ' + (k + 1) + ' is ' + fmt(p, 5) + '; ratios (partial numbers) start at ' + partialMin + '.';
         if (k === 0 && first !== null && p !== first) return where + ': the first partial must be ' + first + ' in this mode.';
-        if (k > 0 && !(p > t.pairs[k - 1][0])) return where + ': partial numbers must increase (' + fmt(t.pairs[k - 1][0], 5) + ', then ' + fmt(p, 5) + ').';
+        if (k > 0 && !(p > t.pairs[k - 1][0])) return where + ': ratios (partial numbers) must increase (' + fmt(t.pairs[k - 1][0], 5) + ', then ' + fmt(p, 5) + ').';
         if (lr && (l < lr[0] || l > lr[1])) return where + ': levels go from ' + lr[0] + ' to ' + lr[1] + '.';
         peak = Math.max(peak, Math.abs(l));
       }
@@ -2225,7 +2225,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     trace(k - 1, '#ffffff66', 1); trace(k + 1, '#ffffff66', 1); trace(k, '#ffd27a', 2);
     for (const [i, t] of tps.entries()) { c.fillStyle = i === sel && view === null ? '#ffffff' : '#ffd27a'; c.beginPath(); c.arc(x(t.t), y(t.pairs[k][0]), 4.5, 0, 7); c.fill(); }
     c.fillStyle = '#ffd27a'; c.font = '10px ui-monospace,monospace'; c.textAlign = 'right';
-    c.fillText('partial ' + (k + 1) + ' number · ' + fmt(hi, 3), x(span()) - 3, PAD.t + 10); c.fillText(fmt(lo, 3), x(span()) - 3, PAD.t + ih - 3); c.textAlign = 'left'; c.restore();
+    c.fillText('partial ' + (k + 1) + ' ratio · ' + fmt(hi, 3), x(span()) - 3, PAD.t + 10); c.fillText(fmt(lo, 3), x(span()) - 3, PAD.t + ih - 3); c.textAlign = 'left'; c.restore();
   }
   function curveHit(pt) {
     const iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, S = span(), [lo, hi] = curveRange();
@@ -2239,7 +2239,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     const busy = id => document.activeElement === $(P + id);
     if (!busy('p')) $(P + 'p').value = r4(pair[0]); if (!busy('l')) $(P + 'l').value = r4(pair[1]);
     // partial selector: one entry per bar, "position · partial number"
-    const pick = $(P + 'slotPick'), labels = t.pairs.map(([q], k) => 'Partial ' + (k + 1) + ' of ' + n() + ' · number ' + fmt(q, 4));
+    const pick = $(P + 'slotPick'), labels = t.pairs.map(([q], k) => 'Partial ' + (k + 1) + ' of ' + n() + ' · ratio ' + fmt(q, 4));
     if (pick.options.length !== n() || [...pick.options].some((o, k) => o.text !== labels[k])) pick.replaceChildren(...labels.map((text, k) => new Option(text, k)));
     if (document.activeElement !== pick) pick.value = String(slot);
     $(P + 'flat').disabled = viewing;
@@ -2262,14 +2262,14 @@ CDP.modules.spectrum = function (ctx, opts) {
   // A new partial number keeps each line in increasing order. With the same numbers at every timepoint, the bars are
   // re-ordered (the same order on every line); otherwise the number must lie between its neighbours on this timepoint.
   function setPartial(k, p) {
-    if (!Number.isFinite(p)) return 'Enter a partial number.';
+    if (!Number.isFinite(p)) return 'Enter a ratio.';
     p = r4(p);
-    if (p < partialMin) return 'Partial numbers start at ' + partialMin + '.';
+    if (p < partialMin) return 'Ratios (partial numbers) start at ' + partialMin + '.';
     const here = tps[sel].pairs;
     if (here.some(([q], j) => j !== k && q === p)) return 'Partial ' + fmt(p, 4) + ' is already in the list.';
     if (!$(P + 'same').checked) {
       const lo = here[k - 1]?.[0], hi = here[k + 1]?.[0];
-      if ((lo !== undefined && p <= lo) || (hi !== undefined && p >= hi)) return 'At this timepoint partial ' + (k + 1) + ' must lie between ' + (lo === undefined ? partialMin : fmt(lo, 4)) + ' and ' + (hi === undefined ? 'any higher number' : fmt(hi, 4)) + ', because CDP needs increasing numbers on every line. Turn on “Same partial numbers” to re-order the bars.';
+      if ((lo !== undefined && p <= lo) || (hi !== undefined && p >= hi)) return 'At this timepoint partial ' + (k + 1) + ' must lie between ' + (lo === undefined ? partialMin : fmt(lo, 4)) + ' and ' + (hi === undefined ? 'any higher number' : fmt(hi, 4)) + ', because CDP needs increasing ratios on every line. Turn on “Same ratios” to re-order the bars.';
       here[k][0] = p; return '';
     }
     for (const t of tps) t.pairs[k][0] = p;
@@ -2315,7 +2315,7 @@ CDP.modules.spectrum = function (ctx, opts) {
       '<h3>' + (opts.title || 'Spectrum') + '</h3>' +
       (timed ? '<div class="controls"><b id="' + P + 'tpName" class="mono"></b><label>Time (s) <input id="' + P + 't" type="number" step="any" min="0"></label>' +
         '<button id="' + P + 'prevTp" title="Previous timepoint">◀</button><button id="' + P + 'nextTp" title="Next timepoint">▶</button><button id="' + P + 'dropTp">Remove timepoint</button>' +
-        '<button id="' + P + 'copyAll" title="Give every timepoint the levels and partial numbers of this one">Copy to all timepoints</button>' +
+        '<button id="' + P + 'copyAll" title="Give every timepoint the levels and ratios of this one">Copy to all timepoints</button>' +
         '<button id="' + P + 'copyTp" title="Copy the spectrum shown in the bars (Ctrl/⌘ + C on the strip, bars or heat map)">Copy spectrum</button>' +
         '<button id="' + P + 'pasteTp" title="Paste into the selected timepoint, or at the viewed time as a new timepoint (Ctrl/⌘ + V)">Paste spectrum</button>' +
         '<button id="' + P + 'clearTps" title="Remove every timepoint except the first (0 s), which keeps its spectrum">Clear timepoints</button></div>' +
@@ -2323,17 +2323,17 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
       '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"></canvas>' +
       '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
-      '<div class="controls"><select id="' + P + 'slotPick" aria-label="Partial to edit"></select><label>Partial number <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
+      '<div class="controls"><select id="' + P + 'slotPick" aria-label="Partial to edit"></select><label title="CDP calls this the partial number: frequency = ratio × fundamental frequency">Ratio (× f₀) <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
         '<label>Level <input id="' + P + 'l" type="number" step="any"></label><button id="' + P + 'add">Add partial</button><button id="' + P + 'remove">Remove partial</button>' +
         '<button id="' + P + 'flat" title="Give every partial the level of the selected partial">Flatten levels</button>' +
         (timed ? '<label><input type="checkbox" id="' + P + 'flatOne" checked> only this timepoint</label>' : '') +
-        '<label' + (timed ? '' : ' hidden') + '><input type="checkbox" id="' + P + 'same" checked> Same partial numbers at every timepoint (off: a changed number glides between timepoints)</label></div>' +
+        '<label' + (timed ? '' : ' hidden') + '><input type="checkbox" id="' + P + 'same" checked> Same ratios at every timepoint (off: a changed ratio glides between timepoints)</label></div>' +
       '<div class="controls"><select id="' + P + 'preset" aria-label="Spectrum preset">' + presetOptions + '</select><label>Partials <input id="' + P + 'count" type="number" min="1" max="200" step="1" value="12"></label>' +
         '<button id="' + P + 'apply">Apply preset</button></div>' +
-      '<p class="subtle">Drag across the bars to draw levels. Option/Alt-drag a bar sideways to change its partial number (one bar width = 1; with Shift = 0.1); it stops just before its neighbours, because CDP needs increasing partial numbers on every line. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Type a partial number such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new partial numbers; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
+      '<p class="subtle">Drag across the bars to draw levels. Option/Alt-drag a bar sideways to change its ratio (one bar width = 1; with Shift = 0.1); it stops just before its neighbours, because CDP needs increasing ratios on every line. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Ratio (× f₀) is what CDP calls the partial number: the partial’s frequency divided by the fundamental. Type a ratio such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new ratios; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
       (timed ? '<canvas id="' + P + 'heat" class="canvas specheat" tabindex="0" aria-label="Levels over time, one row per partial; click to select the nearest timepoint"></canvas>' +
-        '<label class="subtle"><input type="checkbox" id="' + P + 'curve"> Experimental: draw the selected partial’s number over time on the heat map (drag a dot up or down to change it at that timepoint; Shift: finer)</label>' +
-        '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; numbers of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click or drag to view the spectrum at that time; click on a timepoint line to edit that timepoint.</div>' : '') +
+        '<label class="subtle"><input type="checkbox" id="' + P + 'curve"> Experimental: draw the selected partial’s ratio over time on the heat map (drag a dot up or down to change it at that timepoint; Shift: finer)</label>' +
+        '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; ratios of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click or drag to view the spectrum at that time; click on a timepoint line to edit that timepoint.</div>' : '') +
       '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
     input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
     message = el('div', {class: 'subtle', role: 'status'});
@@ -2360,19 +2360,19 @@ CDP.modules.spectrum = function (ctx, opts) {
     };
     bars.onpointermove = e => {
       const pt = point(bars, e), k = slotAt(pt), lv = levelAt(pt);
-      if (!drag) { const p = (view === null ? tps[sel]?.pairs : pairsAt(view))?.[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
+      if (!drag) { const p = (view === null ? tps[sel]?.pairs : pairsAt(view))?.[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · ratio ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
       if (drag.detune !== undefined) {
         const k = drag.detune, step = e.shiftKey ? .1 : 1, want = drag.p + (pt.x - drag.x) / drag.sw * step, lines = $(P + 'same').checked ? tps : [tps[sel]];
         let lo = partialMin, hi = Infinity;
         for (const t of lines) { if (k > 0) lo = Math.max(lo, Math.ceil((t.pairs[k - 1][0] + .001) * 1000 - 1e-6) / 1000); if (k < n() - 1) hi = Math.min(hi, Math.floor((t.pairs[k + 1][0] - .001) * 1000 + 1e-6) / 1000); }
         const v = clamp(Number(want.toFixed(e.shiftKey ? 3 : 2)), lo, hi);   // rounded, then clamped, so it never meets a neighbour
         for (const t of lines) t.pairs[k][0] = v;
-        $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(v, 4) + ' (between ' + fmt(lo - .001, 4) + ' and ' + (hi === Infinity ? '…' : fmt(hi + .001, 4)) + ')'; written(); return;
+        $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · ratio ' + fmt(v, 4) + ' (between ' + fmt(lo - .001, 4) + ' and ' + (hi === Infinity ? '…' : fmt(hi + .001, 4)) + ')'; written(); return;
       }
       // fill the partials between the last and the current pointer position (a fast drag skips bars)
       const a = drag.k, la = tps[sel].pairs[a][1];
       for (let j = Math.min(a, k); j <= Math.max(a, k); j++) setLevel(j, a === k ? lv : la + (lv - la) * (j - a) / (k - a));
-      drag.k = k; slot = k; $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(tps[sel].pairs[k][0], 4) + ' · level ' + fmt(tps[sel].pairs[k][1], 4); written();
+      drag.k = k; slot = k; $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · ratio ' + fmt(tps[sel].pairs[k][0], 4) + ' · level ' + fmt(tps[sel].pairs[k][1], 4); written();
     };
     bars.onpointerup = bars.onpointercancel = () => { drag = null; frozenRange = 0; schedule(); };
     bars.onpointerleave = () => { if (!drag) $(P + 'read').textContent = ''; };
@@ -2399,7 +2399,7 @@ CDP.modules.spectrum = function (ctx, opts) {
       if (which === 'example') { tps = example(); tail = []; sel = 0; slot = 0; $(P + 'same').checked = true; written('Example loaded: 12 partials at 0, 2, 4, 6 and 8 s. Set the output duration to 8 s or more to hear all of it.'); return; }
       const others = tps.length > 1 && PRESETS[which](c).length !== n();
       applyPairs(PRESETS[which](c)); if (timed) $(P + 'same').checked = sameNumbers();
-      written('Preset applied' + (timed ? ' to timepoint ' + (sel + 1) : '') + (others ? '; the other timepoints now have the same partial numbers.' : '.'));
+      written('Preset applied' + (timed ? ' to timepoint ' + (sel + 1) : '') + (others ? '; the other timepoints now have the same ratios.' : '.'));
     };
     if (timed) {
       $(P + 't').onchange = () => { const v = $(P + 't').valueAsNumber; if (!Number.isFinite(v)) return; const tp = tps[sel]; moveTimepoint(sel, v); sel = tps.indexOf(tp); written(); };
@@ -2413,7 +2413,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         if (view !== null) { const t = r4(view), same = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); if (same >= 0) sel = same; else { const tp = {t, pairs: copied.map(p => [...p]), pre: [], note: ''}; tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp); } view = null; }
         const others = tps.length > 1 && copied.length !== n();
         applyPairs(copied); $(P + 'same').checked = sameNumbers();
-        written('Spectrum pasted into timepoint ' + (sel + 1) + ' (' + fmt(tps[sel].t, 4) + ' s)' + (others ? '; the other timepoints now have the same partial numbers.' : '.'));
+        written('Spectrum pasted into timepoint ' + (sel + 1) + ' (' + fmt(tps[sel].t, 4) + ' s)' + (others ? '; the other timepoints now have the same ratios.' : '.'));
       };
       $(P + 'copyTp').onclick = copyTp; $(P + 'pasteTp').onclick = pasteTp;
       for (const c of panel.querySelectorAll('canvas')) c.addEventListener('keydown', e => {
@@ -2449,7 +2449,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         if (curveOn()) {
           const pt = point(heat, e), i = curveHit(pt);
           if (i >= 0) {
-            if ($(P + 'same').checked) { $(P + 'same').checked = false; say('“Same partial numbers” is now off, so each timepoint can have its own number for this partial.'); }
+            if ($(P + 'same').checked) { $(P + 'same').checked = false; say('“Same ratios” is now off, so each timepoint can have its own ratio for this partial.'); }
             sel = i; view = null; drag = {curve: i, y: pt.y, p: tps[i].pairs[slot][0], range: curveRange(), ih: pt.h - PAD.t - PAD.b}; heat.setPointerCapture(e.pointerId); schedule(); return;
           }
           // with the curve on, clicks away from its dots only view or select a timepoint; the selected partial stays
@@ -2471,11 +2471,11 @@ CDP.modules.spectrum = function (ctx, opts) {
           const want = drag.p + (drag.y - pt.y) / drag.ih * (hi - lo) * (e.shiftKey ? .1 : 1);
           const a = k > 0 ? Math.ceil((t.pairs[k - 1][0] + .001) * 1000 - 1e-6) / 1000 : partialMin, b = k < n() - 1 ? Math.floor((t.pairs[k + 1][0] - .001) * 1000 + 1e-6) / 1000 : Infinity;
           t.pairs[k][0] = clamp(Number(want.toFixed(3)), a, b);
-          $(P + 'read').textContent = 'Timepoint ' + (drag.curve + 1) + ' (' + fmt(t.t, 4) + ' s) · partial ' + (k + 1) + ' · number ' + fmt(t.pairs[k][0], 4) + ' (between ' + fmt(a - .001, 4) + ' and ' + (b === Infinity ? '…' : fmt(b + .001, 4)) + ')'; written(); return;
+          $(P + 'read').textContent = 'Timepoint ' + (drag.curve + 1) + ' (' + fmt(t.t, 4) + ' s) · partial ' + (k + 1) + ' · ratio ' + fmt(t.pairs[k][0], 4) + ' (between ' + fmt(a - .001, 4) + ' and ' + (b === Infinity ? '…' : fmt(b + .001, 4)) + ')'; written(); return;
         }
         if (drag?.scrub) { const pt = point(heat, e); view = clamp((pt.x - PAD.l) / (pt.w - PAD.l - PAD.r), 0, 1) * drag.S; schedule(); }
         const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, t = clamp((pt.x - PAD.l) / iw, 0, 1) * span(), k = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1), p = pairsAt(t)[k];
-        $(P + 'read').textContent = fmt(t, 4) + ' s · partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4);
+        $(P + 'read').textContent = fmt(t, 4) + ' s · partial ' + (k + 1) + ' · ratio ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4);
       };
       heat.onpointerleave = () => { $(P + 'read').textContent = ''; };
       $(P + 'curve').onchange = schedule;
