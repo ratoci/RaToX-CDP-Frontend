@@ -766,7 +766,8 @@ CDP.process = function (def) {
     $('mode').onchange = () => { mode = Number($('mode').value); curves?.regroup(); markChanged(); syncFields(); };
   }
   if (needs.curves) curves = CDP.curveEditor(def, curveDefs, ctx, {evalLimit, active, markChanged, update, drawSource, fitPending: () => fitPending(), title,
-    timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); }});
+    timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); },
+    timeBound: () => modules.some(m => m.timeBound?.()), timeStretch: ratio => { for (const m of modules) m.timeStretch?.(ratio); }});
   if (needs.generator) curves?.fresh();
   if (SOURCE_CLOCK) { $('fitLoc').textContent = 'Fit curve times to source'; $('keepLoc').textContent = 'Keep curve times in seconds'; }
   syncFields(); new ResizeObserver(draw).observe($('source'));
@@ -1556,7 +1557,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // MODULE: Output timeline duration, units and tempo.
   let proposedTime = null;
   function commitDuration(secs, tempo, rescale) {
-    if (rescale) { const ratio = secs / duration; for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio; cursor *= ratio; }
+    if (rescale) { const ratio = secs / duration; for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio; cursor *= ratio; host.timeStretch?.(ratio); }   // timeStretch: timed module data (Spectrum editor timepoints)
     duration = secs; bpm = tempo; cursor = Math.min(cursor, secs); selected = null;
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm; changed();
   }
@@ -1566,8 +1567,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm;
       $('validation').textContent = durMin ? 'Enter a positive tempo and duration from ' + fmt(durMin, 7) + ' to ' + fmt(durMax, 7) + ' seconds.' : 'Enter a positive tempo and duration up to 32,767 seconds.'; return;
     }
-    if (Math.abs(secs - duration) > 1e-10 && Object.values(params).some(p => p.points.length)) {
-      proposedTime = {seconds: secs, tempo}; $(P + 'timeSummary').textContent = fmt(duration, 6) + ' s → ' + fmt(secs, 6) + ' s';
+    if (Math.abs(secs - duration) > 1e-10 && (Object.values(params).some(p => p.points.length) || host.timeBound?.())) {
+      proposedTime = {seconds: secs, tempo}; $(P + 'timeSummary').textContent = fmt(duration, 6) + ' s → ' + fmt(secs, 6) + ' s' + (host.timeBound?.() ? '. Rescale also moves the timepoints of the datafile editor (spectrum).' : '');
       $(P + 'timeDialog').showModal(); return;
     }
     commitDuration(secs, tempo, false);
@@ -2489,7 +2490,14 @@ CDP.modules.spectrum = function (ctx, opts) {
     parse(src); input.value = src; readText(src); say(''); schedule();
     return timed ? tps.length + ' timepoints, ' + n() + ' partials' : n() + ' partials';
   }
-  return {mount, problem, argument, loadText, text: () => input.value,
+  // Output duration changed with “stretch”: timepoint times scale with the curves (the output clock).
+  function timeStretch(ratio) {
+    if (!timed || !active() || textError || !(ratio > 0) || tps.length < 2) return;
+    for (const t of tps) t.t = r4(t.t * ratio);
+    if (view !== null) view *= ratio;
+    written('Timepoints rescaled with the output duration (× ' + fmt(ratio, 4) + ').');
+  }
+  return {mount, problem, argument, loadText, text: () => input.value, timeStretch, timeBound: () => timed && active() && !textError && tps.length > 1,
     update: () => { panel.hidden = !active(); schedule(); }, render: schedule, laneOverlay: schedule,
     save: () => ({[key]: input.value}),
     restore(preset) {
