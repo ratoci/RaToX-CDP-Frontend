@@ -144,3 +144,7 @@ The four programs listed as GENERATORS by other CDP frontends, built from the CD
 Library additions: `textResult` and `outPattern` can depend on the mode (CHIRIKOV), the readout shows on pages without a source, a pitch lane can be roll-only with a held-step file (`rollOnly`, `rollFile: 'steps'`, FRACTAL shape on a second timeline), and the `syllables` module takes options for a page that reads syllables from bank slot 1 with its own mode numbering (EXTSPEAK). ENVSPEAK and RTX EnvSpeak keep the defaults.
 
 Not checked against desktop executables: Release 8 on the Mac has `chirikov` and `fractal` but not `logistic` or `extspeak`.
+
+## CHORD and RTX Chord
+
+CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.
