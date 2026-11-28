@@ -2029,7 +2029,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   const partialMin = opts.partialMin ?? 1;
   const num = /^-?(?:\d+\.?\d*|\.\d+)$/;
   // ---- model: timepoints [{t, pairs: [[partial, level]], pre: [comment lines], note}] and comment lines after the last one
-  let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
+  let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, view = null, copied = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
   const n = () => tps[0]?.pairs.length || 0;
   const out = v => { const s = cdpNumber(Number(v.toFixed(5))); return s.replace(/^(-?)0\./, '$1.').replace(/^-0$/, '0'); };
   function parse(src) {
@@ -2155,16 +2155,18 @@ CDP.modules.spectrum = function (ctx, opts) {
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
     c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
     for (const v of [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
-    const t = tps[sel], sr = opts.rate?.(ctx), f0 = opts.fundamental?.(ctx, t.t), nyq = sr / 2, every = Math.ceil(n() / Math.max(1, Math.floor(g.iw / 34)));
+    // view: a time between timepoints, shown read-only with the values CDP interpolates there
+    const t = view === null ? tps[sel] : {t: view, pairs: pairsAt(view)}, sr = opts.rate?.(ctx), f0 = opts.fundamental?.(ctx, t.t), nyq = sr / 2, every = Math.ceil(n() / Math.max(1, Math.floor(g.iw / 34)));
     for (const [k, [p, l]] of t.pairs.entries()) {
-      const x = g.x(k), bw = Math.max(2, Math.min(28, g.sw * .7)), y0 = g.y(0), y = clamp(g.y(l), PAD.t, h - PAD.b), on = k === slot;
+      const x = g.x(k), bw = Math.max(2, Math.min(28, g.sw * .7)), y0 = g.y(0), y = clamp(g.y(l), PAD.t, h - PAD.b), on = k === slot && view === null;
       const over = f0 > 0 && sr > 0 && p * f0 >= nyq, bad = (k > 0 && !(p > t.pairs[k - 1][0])) || p < partialMin;
       c.fillStyle = over || bad ? '#e07a6a' : l < 0 ? (on ? '#ffd0a8' : '#ffb178') : (on ? '#d8ffff' : '#9cc5d6');
-      c.fillRect(x - bw / 2, Math.min(y, y0), bw, Math.max(1, Math.abs(y - y0)));
+      c.globalAlpha = view === null ? 1 : .6; c.fillRect(x - bw / 2, Math.min(y, y0), bw, Math.max(1, Math.abs(y - y0))); c.globalAlpha = 1;
       if (on) { c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(x - bw / 2 - 1.5, Math.min(y, y0) - 1.5, bw + 3, Math.max(1, Math.abs(y - y0)) + 3); }
       if (k % every === 0 || on) { c.fillStyle = on ? '#ffffff' : Number.isInteger(p) ? '#9fb3ad' : '#ffd27a'; c.textAlign = 'center'; c.fillText(fmt(p, 3), x, h - 5); c.textAlign = 'left'; }
     }
-    let caption = 'Bars: level of each partial' + (timed ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.';
+    let caption = (view !== null ? 'Read-only view at ' + fmt(view, 4) + ' s: the spectrum CDP interpolates between timepoints. Click a timepoint (◆) to edit it. ' : '') +
+      'Bars: level of each partial' + (timed && view === null ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.';
     if (f0 > 0 && sr > 0) caption += ' Fundamental ' + fmt(f0, 3) + ' Hz: the Nyquist frequency (' + fmt(nyq, 1) + ' Hz) is partial ' + fmt(nyq / f0, 2) + '; red bars are above it.';
     if (opts.help) caption += ' ' + opts.help;
     $(P + 'barInfo').textContent = caption;
@@ -2176,10 +2178,11 @@ CDP.modules.spectrum = function (ctx, opts) {
     c.font = '10px ui-monospace,monospace'; c.fillStyle = '#50625b'; c.fillText('time', 2, h / 2 + 3);
     if (ctx.curves) { const xc = x(ctx.curves.cursor); line(c, xc, 0, xc, h, '#b96341', 1.5); }
     for (const [i, t] of tps.entries()) {
-      const px = x(t.t), on = i === sel;
+      const px = x(t.t), on = i === sel && view === null;
       c.fillStyle = on ? '#172e31' : '#416957'; c.beginPath(); c.moveTo(px, h / 2 - (on ? 9 : 7)); c.lineTo(px + (on ? 7 : 5), h / 2); c.lineTo(px, h / 2 + (on ? 9 : 7)); c.lineTo(px - (on ? 7 : 5), h / 2); c.closePath(); c.fill();
       if (on || tps.length < 16) { c.fillStyle = '#172e31'; c.textAlign = 'center'; c.fillText(fmt(t.t, 3), px, h - 2); c.textAlign = 'left'; }
     }
+    if (view !== null) { const xv = x(view); line(c, xv, 0, xv, h, '#356981', 2); c.fillStyle = '#356981'; c.fillText(fmt(view, 3) + ' s', xv + 4, 10); }
   }
   function drawHeat() {
     const box = surface(P + 'heat'); if (!box) return; const {ctx: c, w, h} = box, S = span(), iw = Math.max(1, Math.round(w - PAD.l - PAD.r)), ih = Math.max(1, Math.round(h - PAD.t - PAD.b)), rows = n(), peak = peakLevel() || 1;
@@ -2196,7 +2199,8 @@ CDP.modules.spectrum = function (ctx, opts) {
     const tmp = document.createElement('canvas'); tmp.width = iw; tmp.height = ih; tmp.getContext('2d').putImageData(img, 0, 0);
     c.imageSmoothingEnabled = false; c.drawImage(tmp, PAD.l, PAD.t, iw, ih);
     const x = t => PAD.l + t / S * iw;
-    for (const [i, t] of tps.entries()) line(c, x(t.t), PAD.t, x(t.t), PAD.t + ih, i === sel ? '#ffffff' : '#ffffff55', i === sel ? 1.5 : 1);
+    for (const [i, t] of tps.entries()) line(c, x(t.t), PAD.t, x(t.t), PAD.t + ih, i === sel && view === null ? '#ffffff' : '#ffffff55', i === sel && view === null ? 1.5 : 1);
+    if (view !== null) line(c, x(view), PAD.t, x(view), PAD.t + ih, '#d8ffff', 2);
     if (ctx.curves) line(c, x(ctx.curves.cursor), PAD.t, x(ctx.curves.cursor), PAD.t + ih, '#b96341', 1.5);
     const k = slot, yk = PAD.t + ih - (k + .5) / rows * ih; c.fillStyle = '#d8ffff'; c.fillRect(PAD.l - 5, yk - 1, 4, 2);
     c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
@@ -2205,16 +2209,18 @@ CDP.modules.spectrum = function (ctx, opts) {
     c.fillText('0 s', PAD.l, h - 5); c.textAlign = 'right'; c.fillText(fmt(S, 3) + ' s', w - PAD.r, h - 5); c.textAlign = 'left';
   }
   function refreshControls() {
-    const t = tps[sel], pair = t?.pairs[slot]; if (!pair) return;
+    const viewing = view !== null, t = viewing ? {t: view, pairs: pairsAt(view)} : tps[sel], pair = t?.pairs[slot]; if (!pair) return;
+    for (const id of ['p', 'l', 'add', 'remove', 'apply', 'copyAll', 'dropTp']) if ($(P + id)) $(P + id).disabled = viewing;
     const busy = id => document.activeElement === $(P + id);
     if (!busy('p')) $(P + 'p').value = r4(pair[0]); if (!busy('l')) $(P + 'l').value = r4(pair[1]);
     $(P + 'slotName').textContent = 'Partial ' + (slot + 1) + ' of ' + n();
-    $(P + 'remove').disabled = n() < 2;
+    $(P + 'remove').disabled = viewing || n() < 2;
     if (timed) {
       if (!busy('t')) $(P + 't').value = r4(t.t);
-      $(P + 't').disabled = sel === 0 && t.t === 0;
-      $(P + 'tpName').textContent = 'Timepoint ' + (sel + 1) + ' of ' + tps.length;
-      $(P + 'dropTp').disabled = tps.length < 2 || (sel === 0 && t.t === 0);
+      $(P + 't').disabled = viewing || (sel === 0 && t.t === 0);
+      $(P + 'tpName').textContent = viewing ? 'Viewing ' + fmt(view, 4) + ' s (' + tps.length + ' timepoints)' : 'Timepoint ' + (sel + 1) + ' of ' + tps.length;
+      $(P + 'dropTp').disabled = viewing || tps.length < 2 || (sel === 0 && t.t === 0);
+      $(P + 'clearTps').disabled = tps.length < 2; $(P + 'pasteTp').disabled = !copied;
       $(P + 'dropTp').title = sel === 0 && t.t === 0 ? 'CDP needs a timepoint at 0 s' : 'Remove this timepoint';
     }
     $(P + 'stale').hidden = !textError;
@@ -2245,9 +2251,9 @@ CDP.modules.spectrum = function (ctx, opts) {
   }
   function addTimepoint(t) {
     t = r4(clamp(t, 0, span()));
-    if (tps.some(x => Math.abs(x.t - t) < 1e-4)) { sel = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); schedule(); return; }
+    if (tps.some(x => Math.abs(x.t - t) < 1e-4)) { sel = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); view = null; schedule(); return; }
     const tp = {t, pairs: pairsAt(t).map(([p, l]) => [r4(p), r4(l)]), pre: [], note: ''};
-    tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp);
+    tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp); view = null;
     written('Timepoint added at ' + fmt(t, 4) + ' s with the spectrum interpolated there.');
   }
   function moveTimepoint(i, t) {
@@ -2265,9 +2271,12 @@ CDP.modules.spectrum = function (ctx, opts) {
       '<h3>' + (opts.title || 'Spectrum') + '</h3>' +
       (timed ? '<div class="controls"><b id="' + P + 'tpName" class="mono"></b><label>Time (s) <input id="' + P + 't" type="number" step="any" min="0"></label>' +
         '<button id="' + P + 'prevTp" title="Previous timepoint">◀</button><button id="' + P + 'nextTp" title="Next timepoint">▶</button><button id="' + P + 'dropTp">Remove timepoint</button>' +
-        '<button id="' + P + 'copyAll" title="Give every timepoint the levels and partial numbers of this one">Copy to all timepoints</button></div>' +
-        '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: click to add, drag to move"></canvas>' +
-        '<div class="subtle">Timepoints: click an empty place to add one (it starts with the spectrum interpolated at that time), drag a timepoint to move it. The first timepoint stays at 0 s. Shaded: after the output duration. Orange line: timeline cursor.</div>' : '') +
+        '<button id="' + P + 'copyAll" title="Give every timepoint the levels and partial numbers of this one">Copy to all timepoints</button>' +
+        '<button id="' + P + 'copyTp" title="Copy the spectrum shown in the bars (Ctrl/⌘ + C on the strip, bars or heat map)">Copy spectrum</button>' +
+        '<button id="' + P + 'pasteTp" title="Paste into the selected timepoint, or at the viewed time as a new timepoint (Ctrl/⌘ + V)">Paste spectrum</button>' +
+        '<button id="' + P + 'clearTps" title="Remove every timepoint except the first (0 s), which keeps its spectrum">Clear timepoints</button></div>' +
+        '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: drag to view, Shift-click to add or remove, drag a timepoint to move it"></canvas>' +
+        '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
       '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"></canvas>' +
       '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
       '<div class="controls"><b id="' + P + 'slotName" class="mono"></b><label>Partial number <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
@@ -2277,7 +2286,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<button id="' + P + 'apply">Apply preset</button></div>' +
       '<p class="subtle">Drag across the bars to draw levels. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Type a partial number such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new partial numbers; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
       (timed ? '<canvas id="' + P + 'heat" class="canvas specheat" tabindex="0" aria-label="Levels over time, one row per partial; click to select the nearest timepoint"></canvas>' +
-        '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; numbers of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click to select the nearest timepoint.</div>' : '') +
+        '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; numbers of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click or drag to view the spectrum at that time; click on a timepoint line to edit that timepoint.</div>' : '') +
       '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
     input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
     message = el('div', {class: 'subtle', role: 'status'});
@@ -2295,12 +2304,13 @@ CDP.modules.spectrum = function (ctx, opts) {
     const slotAt = pt => clamp(Math.floor((pt.x - PAD.l) / barGeom(pt.w, pt.h).sw), 0, n() - 1);
     const levelAt = pt => { const g = barGeom(pt.w, pt.h); return (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
     bars.onpointerdown = e => {
-      if (!tps.length) return; const pt = point(bars, e); frozenRange = levelSpan(); slot = slotAt(pt); drag = {k: slot};
+      if (!tps.length) return; if (view !== null) { say('This is a read-only view at ' + fmt(view, 4) + ' s. Click a timepoint (◆) to edit it, or Shift-click the timeline to add one here.'); return; }
+      const pt = point(bars, e); frozenRange = levelSpan(); slot = slotAt(pt); drag = {k: slot};
       setLevel(slot, levelAt(pt)); bars.setPointerCapture(e.pointerId); written();
     };
     bars.onpointermove = e => {
       const pt = point(bars, e), k = slotAt(pt), lv = levelAt(pt);
-      if (!drag) { const p = tps[sel]?.pairs[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
+      if (!drag) { const p = (view === null ? tps[sel]?.pairs : pairsAt(view))?.[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
       // fill the partials between the last and the current pointer position (a fast drag skips bars)
       const a = drag.k, la = tps[sel].pairs[a][1];
       for (let j = Math.min(a, k); j <= Math.max(a, k); j++) setLevel(j, a === k ? lv : la + (lv - la) * (j - a) / (k - a));
@@ -2310,7 +2320,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     bars.onpointerleave = () => { if (!drag) $(P + 'read').textContent = ''; };
     bars.onkeydown = e => {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { slot = clamp(slot + (e.key === 'ArrowLeft' ? -1 : 1), 0, n() - 1); schedule(); e.preventDefault(); }
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { setLevel(slot, tps[sel].pairs[slot][1] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? .1 : .01)); written(); e.preventDefault(); }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && view === null) { setLevel(slot, tps[sel].pairs[slot][1] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? .1 : .01)); written(); e.preventDefault(); }
     };
     $(P + 'p').onchange = () => { setPartial(slot, $(P + 'p').valueAsNumber); written(); };
     $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : v); written(); };
@@ -2325,30 +2335,58 @@ CDP.modules.spectrum = function (ctx, opts) {
     };
     if (timed) {
       $(P + 't').onchange = () => { const v = $(P + 't').valueAsNumber; if (!Number.isFinite(v)) return; const tp = tps[sel]; moveTimepoint(sel, v); sel = tps.indexOf(tp); written(); };
-      $(P + 'prevTp').onclick = () => { sel = Math.max(0, sel - 1); schedule(); };
-      $(P + 'nextTp').onclick = () => { sel = Math.min(tps.length - 1, sel + 1); schedule(); };
+      // ◀ ▶ from a view go to the timepoint before or after the viewed time
+      $(P + 'prevTp').onclick = () => { sel = view === null ? Math.max(0, sel - 1) : Math.max(0, tps.findLastIndex(x => x.t < view)); view = null; schedule(); };
+      $(P + 'nextTp').onclick = () => { const j = view === null ? sel + 1 : tps.findIndex(x => x.t > view); sel = j < 0 ? tps.length - 1 : Math.min(tps.length - 1, j); view = null; schedule(); };
+      // Copy / paste one spectrum: paste replaces the selected timepoint, or makes a new timepoint at the viewed time.
+      const copyTp = () => { copied = (view === null ? tps[sel].pairs : pairsAt(view)).map(([p, l]) => [r4(p), r4(l)]); say('Spectrum copied from ' + (view === null ? 'timepoint ' + (sel + 1) : fmt(view, 4) + ' s') + ' (' + copied.length + ' partials).'); schedule(); };
+      const pasteTp = () => {
+        if (!copied) return;
+        if (view !== null) { const t = r4(view), same = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); if (same >= 0) sel = same; else { const tp = {t, pairs: copied.map(p => [...p]), pre: [], note: ''}; tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp); } view = null; }
+        const others = tps.length > 1 && copied.length !== n();
+        applyPairs(copied); $(P + 'same').checked = sameNumbers();
+        written('Spectrum pasted into timepoint ' + (sel + 1) + ' (' + fmt(tps[sel].t, 4) + ' s)' + (others ? '; the other timepoints now have the same partial numbers.' : '.'));
+      };
+      $(P + 'copyTp').onclick = copyTp; $(P + 'pasteTp').onclick = pasteTp;
+      for (const c of panel.querySelectorAll('canvas')) c.addEventListener('keydown', e => {
+        if (!(e.metaKey || e.ctrlKey) || e.altKey) return; const k = e.key.toLowerCase();
+        if (k === 'c') { copyTp(); e.preventDefault(); } else if (k === 'v' && copied) { pasteTp(); e.preventDefault(); }
+      });
+      $(P + 'clearTps').onclick = () => { if (tps.length < 2) return; const keep = tps[0]; keep.pre = tps.flatMap(x => x.pre); tps = [keep]; sel = 0; view = null; written('Timepoints cleared: only the one at ' + fmt(keep.t, 4) + ' s is left, with its spectrum.'); };
       $(P + 'dropTp').onclick = () => { if (tps.length < 2 || (sel === 0 && tps[0].t === 0)) return; const gone = tps.splice(sel, 1)[0]; if (gone.pre.length) (tps[sel] || {pre: tail}).pre.unshift(...gone.pre); sel = Math.min(sel, tps.length - 1); written('Timepoint removed.'); };
       $(P + 'copyAll').onclick = () => { const src = tps[sel].pairs; for (const t of tps) t.pairs = src.map(p => [...p]); $(P + 'same').checked = true; written('Every timepoint now has the spectrum of timepoint ' + (sel + 1) + '.'); };
       const strip = $(P + 'strip'), tOf = pt => (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * span();
       strip.onpointerdown = e => {
         const pt = point(strip, e), S = span(), xs = t => PAD.l + t / S * (pt.w - PAD.l - PAD.r);
         let best = -1, dist = 9; for (const [i, t] of tps.entries()) { const d = Math.abs(xs(t.t) - pt.x); if (d < dist) { dist = d; best = i; } }
-        if (best < 0) { addTimepoint(tOf(pt)); return; }
-        sel = best; drag = {tp: tps[best], S}; strip.setPointerCapture(e.pointerId); schedule();
+        if (e.shiftKey) {   // Shift-click: add a timepoint, or remove the one under the pointer
+          if (best < 0) { addTimepoint(tOf(pt)); return; }
+          if (best === 0 && tps[0].t === 0) { say('The timepoint at 0 s stays: CDP needs it.', true); return; }
+          const gone = tps.splice(best, 1)[0]; if (gone.pre.length) (tps[best] || {pre: tail}).pre.unshift(...gone.pre);
+          sel = Math.min(best, tps.length - 1); view = null; written('Timepoint at ' + fmt(gone.t, 4) + ' s removed.'); return;
+        }
+        if (best < 0) { view = clamp(tOf(pt), 0, S); drag = {scrub: true, S}; strip.setPointerCapture(e.pointerId); schedule(); return; }
+        sel = best; view = null; drag = {tp: tps[best], S}; strip.setPointerCapture(e.pointerId); schedule();
       };
       strip.onpointermove = e => {
-        if (!drag?.tp) return; const pt = point(strip, e), i = tps.indexOf(drag.tp);
-        moveTimepoint(i, (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * drag.S); written();
+        if (!drag) return; const pt = point(strip, e), t = (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * drag.S;
+        if (drag.scrub) { view = clamp(t, 0, drag.S); schedule(); return; }
+        if (!drag.tp) return; moveTimepoint(tps.indexOf(drag.tp), t); written();
       };
       strip.onpointerup = strip.onpointercancel = () => { drag = null; schedule(); };
-      strip.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { sel = clamp(sel + (e.key === 'ArrowLeft' ? -1 : 1), 0, tps.length - 1); schedule(); e.preventDefault(); } };
+      strip.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { (e.key === 'ArrowLeft' ? $(P + 'prevTp') : $(P + 'nextTp')).onclick(); e.preventDefault(); } };
       const heat = $(P + 'heat');
+      // Click on a timepoint line edits that timepoint; click or drag elsewhere views the interpolated spectrum.
       heat.onpointerdown = e => {
-        const pt = point(heat, e), t = (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * span();
+        const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, S = span(), t = clamp((pt.x - PAD.l) / iw, 0, 1) * S;
         let best = 0; for (const [i, x] of tps.entries()) if (Math.abs(x.t - t) < Math.abs(tps[best].t - t)) best = i;
-        sel = best; const ih = pt.h - PAD.t - PAD.b; slot = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1); schedule();
+        const ih = pt.h - PAD.t - PAD.b; slot = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1);
+        if (Math.abs(tps[best].t - t) / S * iw <= 5) { sel = best; view = null; } else { view = t; drag = {scrub: true, S}; heat.setPointerCapture(e.pointerId); }
+        schedule();
       };
+      heat.onpointerup = heat.onpointercancel = () => { if (drag?.scrub) drag = null; };
       heat.onpointermove = e => {
+        if (drag?.scrub) { const pt = point(heat, e); view = clamp((pt.x - PAD.l) / (pt.w - PAD.l - PAD.r), 0, 1) * drag.S; schedule(); }
         const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, t = clamp((pt.x - PAD.l) / iw, 0, 1) * span(), k = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1), p = pairsAt(t)[k];
         $(P + 'read').textContent = fmt(t, 4) + ' s · partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4);
       };
