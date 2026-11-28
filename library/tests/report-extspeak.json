@@ -1,0 +1,152 @@
+{
+ "page": "Extspeak",
+ "date": "2026-11-28T13:54:04.522Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 envelope, in turn",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "1",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "50",
+    "15",
+    "0",
+    "1",
+    "0",
+    "1"
+   ],
+   "tables": {},
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "mode 3 envelope, pattern",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "3",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "/pattern.txt",
+    "50",
+    "15",
+    "0",
+    "1",
+    "0"
+   ],
+   "tables": {
+    "/pattern.txt": "2 1 1"
+   },
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "mode 4 mix, at random (seeded)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "4",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "50",
+    "15",
+    "0",
+    "1",
+    "0",
+    "7",
+    "-r"
+   ],
+   "tables": {},
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "mode 9 cuts, pattern",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "9",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "/cuts.txt",
+    "15",
+    "0",
+    "1",
+    "0"
+   ],
+   "tables": {
+    "/cuts.txt": "0.380000\n0.760000\n1.140000\n1.520000\n#\n2 1\n"
+   },
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "mode 15 cuts, targets, pattern (EXTSPEAK-008 order)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "15",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "/cuts.txt",
+    "15",
+    "0"
+   ],
+   "tables": {
+    "/cuts.txt": "0.380000\n0.760000\n1.140000\n1.520000\n#\n2\n#\n1 3 -1\n"
+   },
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "mode 18 mix into targets, pattern",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "18",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "/cuts.txt",
+    "15",
+    "0"
+   ],
+   "tables": {
+    "/cuts.txt": "0.380000\n0.760000\n1.140000\n1.520000\n#\n2 1\n#\n2 4\n"
+   },
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "one input file only",
+   "problem": "EXTSPEAK needs at least two input files: infile0 (the syllables to change) and one or more files of new syllables. Load them together.",
+   "errors": []
+  }
+ ]
+}

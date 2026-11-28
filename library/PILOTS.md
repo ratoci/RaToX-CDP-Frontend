@@ -134,3 +134,13 @@ Library additions: `input: 'none'` gives a generator its own output timeline. A 
 Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT prepares a native render script. Its tests verify the script export everywhere and run it when desktop SYNFILT is available.
 
 The render tests cover all synthesis modes, named arguments, breakpoint files, numbered WAV selection and text results. Unseeded processes use signal or timing checks in place of byte equality. The old preset check covers all 24 modes of the thirteen migrated pages. The review follow-up also checks the CLICKS-002 preflight in both modes, the Clicknew float label and repeated pointer drags in Drunk.
+
+## GENERATORS: CHIRIKOV, LOGISTIC, FRACTAL and EXTSPEAK
+
+The four programs listed as GENERATORS by other CDP frontends, built from the CDP8 source (commit 28bc42c). CHIRIKOV and FRACTAL (FRACTAL WAVE) run the side modules from cdp-wasm 0.7.0. LOGISTIC and EXTSPEAK are not built by CDP8 or installed with Release 8; their engines are compiled for this project from the same source and load into the unchanged 0.7.0 core (`tools/build-engines.md`).
+
+`node library/tests/render.js <Page>` covers 22 scenarios: CHIRIKOV sound modes 1–2 (WAV) and pitch modes 3–4 (text file without extension, CHIRIKOV-003); LOGISTIC fixed R, chaotic R, R range file and time-step range file (every numbered text file compared); FRACTAL mode 1 with and without -s, -o and interval warp, and mode 2 from a 100-sample wave cycle; EXTSPEAK modes 1, 3, 4 (seeded), 9, 15 and 18 with three input files. Each scenario compares the page render with a direct run, byte for byte, plus one validation message per page.
+
+Library additions: `textResult` and `outPattern` can depend on the mode (CHIRIKOV), the readout shows on pages without a source, a pitch lane can be roll-only with a held-step file (`rollOnly`, `rollFile: 'steps'`, FRACTAL shape on a second timeline), and the `syllables` module takes options for a page that reads syllables from bank slot 1 with its own mode numbering (EXTSPEAK). ENVSPEAK and RTX EnvSpeak keep the defaults.
+
+Not checked against desktop executables: Release 8 on the Mac has `chirikov` and `fractal` but not `logistic` or `extspeak`.
