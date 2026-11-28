@@ -2205,8 +2205,32 @@ CDP.modules.spectrum = function (ctx, opts) {
     const k = slot, yk = PAD.t + ih - (k + .5) / rows * ih; c.fillStyle = '#d8ffff'; c.fillRect(PAD.l - 5, yk - 1, 4, 2);
     c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
     const step = Math.ceil(rows / Math.max(1, Math.floor(ih / 12)));
-    for (let r = 0; r < rows; r += step) c.fillText(fmt(tps[sel].pairs[r][0], 2), 2, PAD.t + ih - (r + .5) / rows * ih + 3);
+    if (!curveOn()) for (let r = 0; r < rows; r += step) c.fillText(fmt(tps[sel].pairs[r][0], 2), 2, PAD.t + ih - (r + .5) / rows * ih + 3);
     c.fillText('0 s', PAD.l, h - 5); c.textAlign = 'right'; c.fillText(fmt(S, 3) + ' s', w - PAD.r, h - 5); c.textAlign = 'left';
+    if (curveOn()) drawCurve(c, x, ih);
+  }
+  // ---- experimental: the selected partial's number over time, drawn over the heat map with its own vertical scale.
+  // Faint lines: the partials below and above it, which bound it at every timepoint. A dot per timepoint, draggable.
+  const curveOn = () => timed && $(P + 'curve')?.checked;
+  function curveRange() {
+    if (drag?.range) return drag.range;
+    const k = slot, vals = tps.flatMap(t => [t.pairs[k][0], t.pairs[k - 1]?.[0] ?? partialMin, t.pairs[k + 1]?.[0] ?? t.pairs[k][0] + 1]);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .06 || .5; return [Math.max(0, lo - pad), hi + pad];
+  }
+  function drawCurve(c, x, ih) {
+    const [lo, hi] = curveRange(), y = v => PAD.t + (1 - (v - lo) / (hi - lo)) * ih, k = slot;
+    const trace = (col, ink, width) => { if (col < 0 || col >= n()) return; c.beginPath(); tps.forEach((t, i) => { const px = x(t.t), py = y(t.pairs[col][0]); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.lineTo(x(span()), y(tps.at(-1).pairs[col][0])); c.strokeStyle = ink; c.lineWidth = width; c.stroke(); };
+    c.save(); c.fillStyle = '#172e31aa'; c.fillRect(PAD.l, PAD.t, x(span()) - PAD.l, ih);
+    trace(k - 1, '#ffffff66', 1); trace(k + 1, '#ffffff66', 1); trace(k, '#ffd27a', 2);
+    for (const [i, t] of tps.entries()) { c.fillStyle = i === sel && view === null ? '#ffffff' : '#ffd27a'; c.beginPath(); c.arc(x(t.t), y(t.pairs[k][0]), 4.5, 0, 7); c.fill(); }
+    c.fillStyle = '#ffd27a'; c.font = '10px ui-monospace,monospace'; c.textAlign = 'right';
+    c.fillText('partial ' + (k + 1) + ' number · ' + fmt(hi, 3), x(span()) - 3, PAD.t + 10); c.fillText(fmt(lo, 3), x(span()) - 3, PAD.t + ih - 3); c.textAlign = 'left'; c.restore();
+  }
+  function curveHit(pt) {
+    const iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, S = span(), [lo, hi] = curveRange();
+    let best = -1, dist = 9;
+    for (const [i, t] of tps.entries()) { const d = Math.hypot(PAD.l + t.t / S * iw - pt.x, PAD.t + (1 - (t.pairs[slot][0] - lo) / (hi - lo)) * ih - pt.y); if (d < dist) { dist = d; best = i; } }
+    return best;
   }
   function refreshControls() {
     const viewing = view !== null, t = viewing ? {t: view, pairs: pairsAt(view)} : tps[sel], pair = t?.pairs[slot]; if (!pair) return;
@@ -2307,6 +2331,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<button id="' + P + 'apply">Apply preset</button></div>' +
       '<p class="subtle">Drag across the bars to draw levels. Option/Alt-drag a bar sideways to change its partial number (one bar width = 1; with Shift = 0.1); it stops just before its neighbours, because CDP needs increasing partial numbers on every line. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Type a partial number such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new partial numbers; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
       (timed ? '<canvas id="' + P + 'heat" class="canvas specheat" tabindex="0" aria-label="Levels over time, one row per partial; click to select the nearest timepoint"></canvas>' +
+        '<label class="subtle"><input type="checkbox" id="' + P + 'curve"> Experimental: draw the selected partial’s number over time on the heat map (drag a dot up or down to change it at that timepoint; Shift: finer)</label>' +
         '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; numbers of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click or drag to view the spectrum at that time; click on a timepoint line to edit that timepoint.</div>' : '') +
       '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
     input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
@@ -2420,19 +2445,39 @@ CDP.modules.spectrum = function (ctx, opts) {
       const heat = $(P + 'heat');
       // Click on a timepoint line edits that timepoint; click or drag elsewhere views the interpolated spectrum.
       heat.onpointerdown = e => {
+        if (curveOn()) {
+          const pt = point(heat, e), i = curveHit(pt);
+          if (i >= 0) {
+            if ($(P + 'same').checked) { $(P + 'same').checked = false; say('“Same partial numbers” is now off, so each timepoint can have its own number for this partial.'); }
+            sel = i; view = null; drag = {curve: i, y: pt.y, p: tps[i].pairs[slot][0], range: curveRange(), ih: pt.h - PAD.t - PAD.b}; heat.setPointerCapture(e.pointerId); schedule(); return;
+          }
+          // with the curve on, clicks away from its dots only view or select a timepoint; the selected partial stays
+          const keep = slot; heatDown(e); slot = keep; schedule(); return;
+        }
+        heatDown(e);
+      };
+      function heatDown(e) {
         const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, S = span(), t = clamp((pt.x - PAD.l) / iw, 0, 1) * S;
         let best = 0; for (const [i, x] of tps.entries()) if (Math.abs(x.t - t) < Math.abs(tps[best].t - t)) best = i;
         const ih = pt.h - PAD.t - PAD.b; slot = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1);
         if (Math.abs(tps[best].t - t) / S * iw <= 5) { sel = best; view = null; } else { view = t; drag = {scrub: true, S}; heat.setPointerCapture(e.pointerId); }
         schedule();
-      };
-      heat.onpointerup = heat.onpointercancel = () => { if (drag?.scrub) drag = null; };
+      }
+      heat.onpointerup = heat.onpointercancel = () => { if (drag?.scrub || drag?.curve !== undefined) { drag = null; schedule(); } };
       heat.onpointermove = e => {
+        if (drag?.curve !== undefined) {   // drag a dot: that timepoint's number, between its neighbours there (Shift: ten times finer)
+          const pt = point(heat, e), [lo, hi] = drag.range, t = tps[drag.curve], k = slot;
+          const want = drag.p + (drag.y - pt.y) / drag.ih * (hi - lo) * (e.shiftKey ? .1 : 1);
+          const a = k > 0 ? Math.ceil((t.pairs[k - 1][0] + .001) * 1000 - 1e-6) / 1000 : partialMin, b = k < n() - 1 ? Math.floor((t.pairs[k + 1][0] - .001) * 1000 + 1e-6) / 1000 : Infinity;
+          t.pairs[k][0] = clamp(Number(want.toFixed(3)), a, b);
+          $(P + 'read').textContent = 'Timepoint ' + (drag.curve + 1) + ' (' + fmt(t.t, 4) + ' s) · partial ' + (k + 1) + ' · number ' + fmt(t.pairs[k][0], 4) + ' (between ' + fmt(a - .001, 4) + ' and ' + (b === Infinity ? '…' : fmt(b + .001, 4)) + ')'; written(); return;
+        }
         if (drag?.scrub) { const pt = point(heat, e); view = clamp((pt.x - PAD.l) / (pt.w - PAD.l - PAD.r), 0, 1) * drag.S; schedule(); }
         const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, t = clamp((pt.x - PAD.l) / iw, 0, 1) * span(), k = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1), p = pairsAt(t)[k];
         $(P + 'read').textContent = fmt(t, 4) + ' s · partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4);
       };
       heat.onpointerleave = () => { $(P + 'read').textContent = ''; };
+      $(P + 'curve').onchange = schedule;
     }
     $(P + 'same').checked = sameNumbers();
     for (const c of panel.querySelectorAll('canvas')) new ResizeObserver(schedule).observe(c);
