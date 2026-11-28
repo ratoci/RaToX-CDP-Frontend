@@ -2213,7 +2213,11 @@ CDP.modules.spectrum = function (ctx, opts) {
     for (const id of ['p', 'l', 'add', 'remove', 'apply', 'copyAll', 'dropTp']) if ($(P + id)) $(P + id).disabled = viewing;
     const busy = id => document.activeElement === $(P + id);
     if (!busy('p')) $(P + 'p').value = r4(pair[0]); if (!busy('l')) $(P + 'l').value = r4(pair[1]);
-    $(P + 'slotName').textContent = 'Partial ' + (slot + 1) + ' of ' + n();
+    // partial selector: one entry per bar, "position · partial number"
+    const pick = $(P + 'slotPick'), labels = t.pairs.map(([q], k) => 'Partial ' + (k + 1) + ' of ' + n() + ' · number ' + fmt(q, 4));
+    if (pick.options.length !== n() || [...pick.options].some((o, k) => o.text !== labels[k])) pick.replaceChildren(...labels.map((text, k) => new Option(text, k)));
+    if (document.activeElement !== pick) pick.value = String(slot);
+    $(P + 'flat').disabled = viewing;
     $(P + 'remove').disabled = viewing || n() < 2;
     if (timed) {
       if (!busy('t')) $(P + 't').value = r4(t.t);
@@ -2230,9 +2234,24 @@ CDP.modules.spectrum = function (ctx, opts) {
     const R = frozenRange || levelSpan(), lr = opts.levelRange;
     tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, -R, R));
   }
+  // A new partial number keeps each line in increasing order. With the same numbers at every timepoint, the bars are
+  // re-ordered (the same order on every line); otherwise the number must lie between its neighbours on this timepoint.
   function setPartial(k, p) {
-    if (!Number.isFinite(p)) return;
-    if ($(P + 'same').checked) for (const t of tps) t.pairs[k][0] = r4(p); else tps[sel].pairs[k][0] = r4(p);
+    if (!Number.isFinite(p)) return 'Enter a partial number.';
+    p = r4(p);
+    if (p < partialMin) return 'Partial numbers start at ' + partialMin + '.';
+    const here = tps[sel].pairs;
+    if (here.some(([q], j) => j !== k && q === p)) return 'Partial ' + fmt(p, 4) + ' is already in the list.';
+    if (!$(P + 'same').checked) {
+      const lo = here[k - 1]?.[0], hi = here[k + 1]?.[0];
+      if ((lo !== undefined && p <= lo) || (hi !== undefined && p >= hi)) return 'At this timepoint partial ' + (k + 1) + ' must lie between ' + (lo === undefined ? partialMin : fmt(lo, 4)) + ' and ' + (hi === undefined ? 'any higher number' : fmt(hi, 4)) + ', because CDP needs increasing numbers on every line. Turn on “Same partial numbers” to re-order the bars.';
+      here[k][0] = p; return '';
+    }
+    for (const t of tps) t.pairs[k][0] = p;
+    const order = here.map((_, j) => j).sort((a, b) => here[a][0] - here[b][0]);
+    for (const t of tps) t.pairs = order.map(j => t.pairs[j]);
+    const moved = order.indexOf(k); if (moved !== k) { slot = moved; return 'moved'; }
+    return '';
   }
   function addPartial() {
     const k = slot;
@@ -2279,8 +2298,10 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
       '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"></canvas>' +
       '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
-      '<div class="controls"><b id="' + P + 'slotName" class="mono"></b><label>Partial number <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
+      '<div class="controls"><select id="' + P + 'slotPick" aria-label="Partial to edit"></select><label>Partial number <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
         '<label>Level <input id="' + P + 'l" type="number" step="any"></label><button id="' + P + 'add">Add partial</button><button id="' + P + 'remove">Remove partial</button>' +
+        '<button id="' + P + 'flat" title="Give every partial the level of the selected partial">Flatten levels</button>' +
+        (timed ? '<label><input type="checkbox" id="' + P + 'flatOne" checked> only this timepoint</label>' : '') +
         '<label' + (timed ? '' : ' hidden') + '><input type="checkbox" id="' + P + 'same" checked> Same partial numbers at every timepoint (off: a changed number glides between timepoints)</label></div>' +
       '<div class="controls"><select id="' + P + 'preset" aria-label="Spectrum preset">' + presetOptions + '</select><label>Partials <input id="' + P + 'count" type="number" min="1" max="200" step="1" value="12"></label>' +
         '<button id="' + P + 'apply">Apply preset</button></div>' +
@@ -2322,7 +2343,17 @@ CDP.modules.spectrum = function (ctx, opts) {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { slot = clamp(slot + (e.key === 'ArrowLeft' ? -1 : 1), 0, n() - 1); schedule(); e.preventDefault(); }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && view === null) { setLevel(slot, tps[sel].pairs[slot][1] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? .1 : .01)); written(); e.preventDefault(); }
     };
-    $(P + 'p').onchange = () => { setPartial(slot, $(P + 'p').valueAsNumber); written(); };
+    $(P + 'p').onchange = () => {
+      const from = slot, r = setPartial(slot, $(P + 'p').valueAsNumber);
+      if (r && r !== 'moved') { say(r, true); $(P + 'p').value = r4(tps[sel].pairs[slot][0]); return; }
+      written(r === 'moved' ? 'Bars re-ordered: partial ' + fmt(tps[sel].pairs[slot][0], 4) + ' moved from position ' + (from + 1) + ' to ' + (slot + 1) + ' on every timepoint.' : '');
+    };
+    $(P + 'slotPick').onchange = () => { slot = clamp(Number($(P + 'slotPick').value), 0, n() - 1); schedule(); };
+    $(P + 'flat').onclick = () => {
+      const lv = tps[sel].pairs[slot][1], only = !timed || $(P + 'flatOne').checked;
+      for (const t of only ? [tps[sel]] : tps) for (const q of t.pairs) q[1] = lv;
+      written('Every partial ' + (only ? (timed ? 'at timepoint ' + (sel + 1) : '') : 'at every timepoint') + ' now has level ' + fmt(lv, 4) + '.');
+    };
     $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : v); written(); };
     $(P + 'add').onclick = addPartial; $(P + 'remove').onclick = removePartial;
     $(P + 'apply').onclick = () => {
