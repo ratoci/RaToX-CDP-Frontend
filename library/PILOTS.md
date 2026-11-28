@@ -144,3 +144,9 @@ The four programs listed as GENERATORS by other CDP frontends, built from the CD
 Library additions: `textResult` and `outPattern` can depend on the mode (CHIRIKOV), the readout shows on pages without a source, a pitch lane can be roll-only with a held-step file (`rollOnly`, `rollFile: 'steps'`, FRACTAL shape on a second timeline), and the `syllables` module takes options for a page that reads syllables from bank slot 1 with its own mode numbering (EXTSPEAK). ENVSPEAK and RTX EnvSpeak keep the defaults.
 
 Not checked against desktop executables: Release 8 on the Mac has `chirikov` and `fractal` but not `logistic` or `extspeak`.
+
+## REVERB and ENVNU
+
+Fastconv, Reverb, Roomresp, Roomverb, Tapdelay, Expdecay and Peakchop are faithful CDP pages. They expose the CDP commands and put the Data files panel before Render. ROOMRESP writes text. PEAKCHOP writes audio in mode 1 and an envelope in mode 2.
+
+`node library/tests/render.js <Page>` compares audio and text with direct cdp-wasm runs. The tests use both FASTCONV input forms, custom reflections and delay lines, stereo and multichannel output, EXPDECAY end times, and both PEAKCHOP modes with breakpoints. They also check that malformed FASTCONV text from the Data files panel is blocked before render and that both ROOMRESP resolution settings reproduce the same file. On desktop CDP, ROOMRESP reproduced the same resolution behaviour and PEAKCHOP wrote the extra silent envelope row for a stereo source.
