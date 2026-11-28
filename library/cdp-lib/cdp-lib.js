@@ -2305,7 +2305,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<label' + (timed ? '' : ' hidden') + '><input type="checkbox" id="' + P + 'same" checked> Same partial numbers at every timepoint (off: a changed number glides between timepoints)</label></div>' +
       '<div class="controls"><select id="' + P + 'preset" aria-label="Spectrum preset">' + presetOptions + '</select><label>Partials <input id="' + P + 'count" type="number" min="1" max="200" step="1" value="12"></label>' +
         '<button id="' + P + 'apply">Apply preset</button></div>' +
-      '<p class="subtle">Drag across the bars to draw levels. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Type a partial number such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new partial numbers; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
+      '<p class="subtle">Drag across the bars to draw levels. Option/Alt-drag a bar sideways to change its partial number (one bar width = 1; with Shift = 0.1); it stops just before its neighbours, because CDP needs increasing partial numbers on every line. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Type a partial number such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new partial numbers; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
       (timed ? '<canvas id="' + P + 'heat" class="canvas specheat" tabindex="0" aria-label="Levels over time, one row per partial; click to select the nearest timepoint"></canvas>' +
         '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; numbers of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click or drag to view the spectrum at that time; click on a timepoint line to edit that timepoint.</div>' : '') +
       '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
@@ -2326,12 +2326,23 @@ CDP.modules.spectrum = function (ctx, opts) {
     const levelAt = pt => { const g = barGeom(pt.w, pt.h); return (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
     bars.onpointerdown = e => {
       if (!tps.length) return; if (view !== null) { say('This is a read-only view at ' + fmt(view, 4) + ' s. Click a timepoint (◆) to edit it, or Shift-click the timeline to add one here.'); return; }
-      const pt = point(bars, e); frozenRange = levelSpan(); slot = slotAt(pt); drag = {k: slot};
+      const pt = point(bars, e);
+      // Option/Alt-drag sideways: detune the partial, clamped between its neighbours so every line stays increasing.
+      if (e.altKey) { slot = slotAt(pt); drag = {detune: slot, x: pt.x, p: tps[sel].pairs[slot][0], sw: barGeom(pt.w, pt.h).sw}; bars.setPointerCapture(e.pointerId); schedule(); return; }
+      frozenRange = levelSpan(); slot = slotAt(pt); drag = {k: slot};
       setLevel(slot, levelAt(pt)); bars.setPointerCapture(e.pointerId); written();
     };
     bars.onpointermove = e => {
       const pt = point(bars, e), k = slotAt(pt), lv = levelAt(pt);
       if (!drag) { const p = (view === null ? tps[sel]?.pairs : pairsAt(view))?.[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
+      if (drag.detune !== undefined) {
+        const k = drag.detune, step = e.shiftKey ? .1 : 1, want = drag.p + (pt.x - drag.x) / drag.sw * step, lines = $(P + 'same').checked ? tps : [tps[sel]];
+        let lo = partialMin, hi = Infinity;
+        for (const t of lines) { if (k > 0) lo = Math.max(lo, Math.ceil((t.pairs[k - 1][0] + .001) * 1000 - 1e-6) / 1000); if (k < n() - 1) hi = Math.min(hi, Math.floor((t.pairs[k + 1][0] - .001) * 1000 + 1e-6) / 1000); }
+        const v = clamp(Number(want.toFixed(e.shiftKey ? 3 : 2)), lo, hi);   // rounded, then clamped, so it never meets a neighbour
+        for (const t of lines) t.pairs[k][0] = v;
+        $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(v, 4) + ' (between ' + fmt(lo - .001, 4) + ' and ' + (hi === Infinity ? '…' : fmt(hi + .001, 4)) + ')'; written(); return;
+      }
       // fill the partials between the last and the current pointer position (a fast drag skips bars)
       const a = drag.k, la = tps[sel].pairs[a][1];
       for (let j = Math.min(a, k); j <= Math.max(a, k); j++) setLevel(j, a === k ? lv : la + (lv - la) * (j - a) / (k - a));
