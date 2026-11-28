@@ -46,7 +46,7 @@
     sourceCheck: D.mono,
     notes: [
       {id: 'DISTORT-011', text: 'Documentation. The manual’s usage lines leave out the first parameter, env (the impulse envelope); the usage text printed by CDP includes it. In modes 2 and 3, env may be 0 for no envelope.'},
-      {id: 'DISTORT-012', text: 'Documentation. The usage text gives tranrand as 0–1; the engine range is 0–12. trand is described in the manual as a time in seconds; the engine range is 0–1.'}
+      {id: 'DISTORT-012', text: 'Documentation. The usage text gives tranrand as 0–1; the engine range is 0–12. trand is described in the manual as a time in seconds; the engine range is 0–1. tranrand acts only on a transposition contour file; with a fixed transp CDP prints “Randomisation of transposition only applies to a transposition TABLE”.'}
     ]
   });
 })();

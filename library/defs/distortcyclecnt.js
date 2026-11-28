@@ -5,7 +5,7 @@
   const D = window.DISTORT_COMMON;
   CDP.modules.distortCyclecnt = function (ctx) {
     return {renderJob: () => {
-      const {argv} = ctx.command(), run = argv.filter(a => a !== '/out.wav');
+      const run = ctx.command().argv;
       return {message: {custom: 'distortCyclecnt', argv: run, tables: {}, inputs: {'/in.wav': ctx.source.bytes}}, commandText: 'distort ' + run.join(' '), tables: {}};
     }};
   };
@@ -15,8 +15,8 @@
     intro: 'Counts the wavecycles (stretches between zero crossings of the same direction) in a mono file and prints the number. Other DISTORT processes count in the same way.',
     params: [],
     modules: [{use: 'distortCyclecnt'}, {use: 'textResult', label: 'Text printed by CDP', name: 'cyclecnt.txt',
-      summary: text => { const m = /(\d+)\s+wavecycles/i.exec(text) || /(\d+)/.exec(text); return m ? 'Counted · ' + m[1] + ' wavecycles' : 'Counted'; }}],
-    argv: [],
+      summary: text => { const m = /(\d+) cycles found/.exec(text); return m ? 'Rendered · ' + m[1] + ' wavecycles' : 'Rendered'; }}],
+    argv: ['@out'], outputPath: () => '',   // no output file: '@out' with an empty path leaves it out of the command
     workerCode: function (CUSTOM) {
       CUSTOM.distortCyclecnt = async ({argv, inputs}, run, stdout) => {
         try { await run(argv, inputs, {}, /^out\.wav$/); }

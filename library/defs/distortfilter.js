@@ -16,7 +16,6 @@
       frq('freq2', 'freq2', 'Upper frequency limit', 2000, [3]),
       D.skip()
     ],
-    groups: {musical: {'Band': ['freq1', 'freq2']}},
     argv: ['freq', 'freq1', 'freq2', 'skip'],
     curveCheck: ({values, ctx}) => {
       if (ctx.mode !== 3) return '';
