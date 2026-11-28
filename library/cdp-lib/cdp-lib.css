@@ -16,3 +16,7 @@ main:has(.pitch-workspace){max-width:1440px}
 .data-text textarea{display:block;width:min(100%,60em);resize:vertical;border:1px solid #9ea99d;border-radius:4px;background:#fffef7;color:inherit;padding:6px 8px;font:13px/1.45 ui-monospace,monospace}
 .chord-editor{max-width:660px;margin-bottom:12px}.chord-editor .chord-pitch-only{height:184px}.chord-editor h4{margin:8px 0 4px}.chord-editor input[type=text]{max-width:100%}
 .textresult{white-space:pre-wrap;overflow:auto;max-height:24em;background:#e8ebe4;padding:8px;font-size:12px}
+.tablewrap{overflow-x:auto;max-width:100%}.tablewrap .banktable input[type=number]{width:6.5em}
+.tbpair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.tbpair>div{min-width:0}.tbpair .chordplot{height:190px}@media (max-width:900px){.tbpair{grid-template-columns:minmax(0,1fr)}}
+#tbTables>summary{cursor:pointer;font:600 13px system-ui,sans-serif;margin:8px 0}
+#dataPanel summary{cursor:pointer}.datafile textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;background:#fbfcf8;border:1px solid #cfd5c8;padding:6px}.datafile{margin:8px 0 14px}

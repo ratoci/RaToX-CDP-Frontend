@@ -1,0 +1,235 @@
+{
+ "page": "Varibank",
+ "date": "2026-11-28T12:48:17.101Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 Hz, defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "varibank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t1"
+   ],
+   "tables": {
+    "/bank.txt": "0 220 1 330 0.5\n2 247 1 392 0.5\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "mode 2 MIDI, 3 harmonics, rolloff −3 dB, double filtering, tail 0.5",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "varibank",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t0.5",
+    "-h3",
+    "-r-3",
+    "-d"
+   ],
+   "tables": {
+    "/bank.txt": "0 57 1\n1 64 0.5\n1.5 60 0\n"
+   },
+   "status": "Rendered · 2.5 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.5
+  },
+  {
+   "name": "first line at 0.5 s, stereo source",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "varibank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t1"
+   ],
+   "tables": {
+    "/bank.txt": "0.5 440 1\n1.5 550 1\n"
+   },
+   "status": "Rendered · 3.5 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3.5
+  },
+  {
+   "name": "normalise with a Q curve (VARIBANK-002: two copies)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "varibank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "/q.txt",
+    "1",
+    "-t1",
+    "-n"
+   ],
+   "tables": {
+    "/bank.txt": "0 300 1 900 1\n",
+    "/q.txt": "0 5\n2 200\n2.9912925170068028 200\n2.9941950113378684 5\n3 5\n5 200\n306 200\n"
+   },
+   "status": "Rendered · 3 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3
+  },
+  {
+   "name": "harmonic above nyquist rejected",
+   "problem": "Harmonics per band (-h): harmonic 60 of band 1 at timepoint 1 lies at 26400 Hz, above the nyquist frequency 22050 Hz. CDP stops with “Filter Harmonic … beyond filter limit”.",
+   "errors": []
+  },
+  {
+   "name": "times out of order rejected",
+   "problem": "Filter timepoint 3: times must increase.",
+   "errors": []
+  },
+  {
+   "name": "MIDI above 127 rejected",
+   "problem": "Filter timepoint 1, band 1: pitch (MIDI) -76.24 to 127.",
+   "errors": []
+  },
+  {
+   "name": "response, two bands",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "varibank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "20",
+    "1",
+    "-t0"
+   ],
+   "tables": {
+    "/bank.txt": "0 300 1 1000 0.5\n"
+   },
+   "status": "Rendered · 14.07306 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 14.073061224489797,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -21.79,
+     "predictedDb": -21.79
+    },
+    {
+     "f": 200,
+     "measuredDb": -18.74,
+     "predictedDb": -18.73
+    },
+    {
+     "f": 300,
+     "measuredDb": 0.04,
+     "predictedDb": 0.01
+    },
+    {
+     "f": 500,
+     "measuredDb": -44.92,
+     "predictedDb": -44.9
+    },
+    {
+     "f": 1000,
+     "measuredDb": -6.07,
+     "predictedDb": -6.02
+    },
+    {
+     "f": 1500,
+     "measuredDb": -33.11,
+     "predictedDb": -33.11
+    },
+    {
+     "f": 3000,
+     "measuredDb": -48.68,
+     "predictedDb": -48.68
+    },
+    {
+     "f": 6000,
+     "measuredDb": -61,
+     "predictedDb": -61
+    }
+   ],
+   "responseMaxErrorDb": 0.05
+  },
+  {
+   "name": "response, 3 harmonics, rolloff −6, Q 8",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "varibank",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/bank.txt",
+    "8",
+    "1",
+    "-t0",
+    "-h3"
+   ],
+   "tables": {
+    "/bank.txt": "0 400 1\n"
+   },
+   "status": "Rendered · 12.62478 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 12.624784580498867,
+   "response": [
+    {
+     "f": 100,
+     "measuredDb": -12.87,
+     "predictedDb": -12.86
+    },
+    {
+     "f": 400,
+     "measuredDb": 0.16,
+     "predictedDb": 0.16
+    },
+    {
+     "f": 600,
+     "measuredDb": -20.73,
+     "predictedDb": -20.74
+    },
+    {
+     "f": 800,
+     "measuredDb": -5.81,
+     "predictedDb": -5.8
+    },
+    {
+     "f": 1200,
+     "measuredDb": -11.53,
+     "predictedDb": -11.53
+    },
+    {
+     "f": 2000,
+     "measuredDb": -29.15,
+     "predictedDb": -29.15
+    },
+    {
+     "f": 5000,
+     "measuredDb": -46.84,
+     "predictedDb": -46.84
+    }
+   ],
+   "responseMaxErrorDb": 0.01
+  }
+ ]
+}

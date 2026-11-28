@@ -105,15 +105,26 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
           if (textPage) {
             const outPath = argv.find(arg => arg.endsWith('/out.txt'));
-            const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
-            const text = await pg.evaluate(() => CDP.page.module('textResult').text);
-            const direct = r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
-            row.identical = text === direct;
-            row.lines = text.split('\n').filter(Boolean).length;
-            if (!row.identical) fail('text differs from the direct engine');
-            const expected = sc.expectText ?? (sc.expectFrom ? await pg.evaluate(id =>
-              CDP.page.module(id).hz.map(h => h.toFixed(6)).join('\n') + '\n', sc.expectFrom) : null);
-            if (expected !== null && expected !== text) fail('text differs from the expected list: ' + JSON.stringify(text.slice(0, 120)));
+            // A process that writes several text files (VFILTERS: out0.txt, out1.txt …): compare every one.
+            if (scenarios.textSet) {
+              const set = await pg.evaluate(() => CDP.page.module('textResult').files().map(f => [f.name, new TextDecoder().decode(f.bytes)]));
+              const extra = '/out' + set.length + '.txt', r = await cdp.run(scenarios.program, argv, {inputs, outputs: [...set.map(([n]) => '/' + n), extra]});
+              row.files = set.map(([n]) => n);
+              row.identical = set.every(([n, t]) => r.outputs['/' + n] && new TextDecoder().decode(r.outputs['/' + n]) === t) && !r.outputs[extra];
+              if (!row.identical) fail('text files differ from the direct engine');
+              if (sc.fileCount !== undefined && set.length !== sc.fileCount) fail(set.length + ' files, expected ' + sc.fileCount);
+              if (sc.expectText !== undefined && set[0][1] !== sc.expectText) fail('first file differs: ' + JSON.stringify(set[0][1]));
+            } else {
+              const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+              const text = await pg.evaluate(() => CDP.page.module('textResult').text);
+              const direct = r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
+              row.identical = text === direct;
+              row.lines = text.split('\n').filter(Boolean).length;
+              if (!row.identical) fail('text differs from the direct engine');
+              const expected = sc.expectText ?? (sc.expectFrom ? await pg.evaluate(id =>
+                CDP.page.module(id).hz.map(h => h.toFixed(6)).join('\n') + '\n', sc.expectFrom) : null);
+              if (expected !== null && expected !== text) fail('text differs from the expected list: ' + JSON.stringify(text.slice(0, 120)));
+            }
           } else {
             const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
             const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: '/note', ext: 'wav'}]});
@@ -159,7 +170,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           if (sc.response) {
             const rate = 44100, input = floats(wavBytes), output = floats(pageOut).subarray(0, input.length);
             const inM = magnitudes(input, rate, sc.response), outM = magnitudes(output, rate, sc.response);
-            const predicted = await pg.evaluate(fs => { const m = CDP.page.module('filterBank') || CDP.page.module('responsePlot') || CDP.page.module('bankPreview'); return fs.map(f => m.responseAt(f)); }, sc.response);
+            const predicted = await pg.evaluate(fs => { const m = CDP.page.module('filterBank') || CDP.page.module('timedBank') || CDP.page.module('responsePlot') || CDP.page.module('bankPreview'); return fs.map(f => m.responseAt(f)); }, sc.response);
             row.response = sc.response.map((f, i) => ({f, measuredDb: +(20 * Math.log10(outM[i] / inM[i])).toFixed(2), predictedDb: +(20 * Math.log10(predicted[i])).toFixed(2)}));
             if (sc.relative) { const shift = row.response.reduce((s, x) => s + x.measuredDb - x.predictedDb, 0) / row.response.length; row.levelShiftDb = +shift.toFixed(2); for (const x of row.response) x.predictedDb = +(x.predictedDb + shift).toFixed(2); }
             const worst = Math.max(...row.response.map(x => Math.abs(x.measuredDb - x.predictedDb)));
