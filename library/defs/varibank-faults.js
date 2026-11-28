@@ -9,14 +9,18 @@ window.VARIBANK_Q_ROWS = function (rows, s, c) {
   return tailFrames > 0 ? window.Q_PASS_COPIES(rows, [(frames + tailFrames) / sr], c) : rows;
 };
 window.VARIBANK_FAULTS = {
-  // VARIBANK2-002: CDP does not check pitch × partial against the nyquist frequency; such a filter is unstable and the
+  // VARIBANK2-002: CDP does not check pitch × partial against the nyquist frequency (only each value on its own); such a filter is unstable and the
   // output grows without limit (cdp-wasm 0.7.0: peak 1.2e27 for pitch 15000 Hz, partial 2).
   check2(ctx) {
     const m = ctx.module('timedBank'); if (!m || m.problem()) return '';
     const nyq = ctx.rate / 2, lines = m.lines, parts = m.partials;
-    for (const f of lines) for (const p of parts) {
-      const t = Math.max(f.t, p.t), bad = m.filtersAt(t).find(x => !(x.hz < nyq));
-      if (bad) return 'CDP fault VARIBANK2-002: at ' + CDP.util.seconds(t) + ' a filter lies at ' + CDP.util.fmt(bad.hz, 6) + ' Hz (pitch × partial), above the nyquist frequency ' + CDP.util.fmt(nyq, 6) + ' Hz. CDP does not check this and writes an output that grows without limit. Lower the pitch or the partial number.';
+    // Pitch and partial both move linearly, so their product can peak between breakpoints (pitch falling while the
+    // partial rises): check every breakpoint time and 32 points inside each segment between them.
+    const times = [...new Set([...lines.map(f => f.t), ...parts.map(p => p.t)])].sort((a, b) => a - b), probe = [];
+    times.forEach((t, i) => { probe.push(t); if (i + 1 < times.length) for (let k = 1; k < 32; k++) probe.push(t + (times[i + 1] - t) * k / 32); });
+    for (const t of probe) {
+      const bad = m.filtersAt(t).find(x => !(x.hz < nyq));
+      if (bad) return 'CDP fault VARIBANK2-002: at ' + CDP.util.seconds(t) + ' a filter lies at ' + Math.round(bad.hz) + ' Hz (pitch × partial), above the nyquist frequency ' + CDP.util.fmt(nyq, 6) + ' Hz. CDP does not check this and writes an output that grows without limit. Lower the pitch or the partial number.';
     }
     return '';
   }

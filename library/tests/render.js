@@ -54,7 +54,26 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
 
 (async () => {
   const {CDP} = await import(path.join(ROOT, 'node_modules', 'cdp-wasm', 'src', 'index.js'));
-  const cdp = new CDP();
+  const cdpPlain = new CDP();
+  // A page may run CDP with environment variables (ITERATED: CDP_MEMORY_BBSIZE, ITERATED-001). The page's worker
+  // passes them as Module.ENV; for the direct run a copy of the cdp-wasm files is made whose glue reads
+  // globalThis.CDP_TEST_ENV, so the direct run gets the same environment.
+  let cdpEnv = null;
+  const cdpFor = env => {
+    if (!env) return cdpPlain;
+    if (!cdpEnv) {
+      const src = path.join(ROOT, 'node_modules', 'cdp-wasm', 'wasm'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cdp-env-'));
+      for (const f of fs.readdirSync(src)) if (f !== 'cdp-core.js') fs.symlinkSync(path.join(src, f), path.join(dir, f));
+      const glue = fs.readFileSync(path.join(src, 'cdp-core.js'), 'utf8');
+      if (!glue.includes('var ENV={};')) throw Error('cdp-core.js: ENV not found');
+      fs.writeFileSync(path.join(dir, 'cdp-core.js'), glue.replace('var ENV={};', 'var ENV=globalThis.CDP_TEST_ENV||{};'));
+      cdpEnv = new CDP({baseUrl: require('url').pathToFileURL(dir + '/').href});
+    }
+    globalThis.CDP_TEST_ENV = env;
+    return cdpEnv;
+  };
+  let commandEnv = null;
+  const cdp = {run: (...a) => cdpFor(commandEnv).run(...a)};
   const browser = await chromium.launch(), report = [];
   let failures = 0;
   for (const sc of scenarios.list) {
@@ -81,7 +100,8 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     if (applied.error) fail('preset: ' + applied.error);
     else if (sc.problem instanceof RegExp ? !sc.problem.test(applied.problem || '') : (sc.problem || '') !== applied.problem) fail('validation “' + applied.problem + '”, expected “' + (sc.problem || '') + '”');
     if (!row.fail && !sc.problem) {
-      const {argv, tables} = applied.command; row.argv = argv; row.tables = tables;
+      const {argv, tables, env} = applied.command; row.argv = argv; row.tables = tables; commandEnv = env || null; if (env) row.env = env;
+      if (sc.env !== undefined && JSON.stringify(sc.env) !== JSON.stringify(env || null)) fail('env ' + JSON.stringify(env || null));
       if (sc.argv && JSON.stringify(sc.argv) !== JSON.stringify(argv)) fail('argv ' + JSON.stringify(argv));
       for (const [k, v] of Object.entries(sc.tables || {})) if (tables[k] !== v) fail('table ' + k + ' ' + JSON.stringify(tables[k]));
       await pg.click('#render');
@@ -147,10 +167,15 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         // Declared WAV outputs are automatically promoted to float by cdp-wasm.
         const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
         const r = await cdp.run(scenarios.program, argv, {inputs, ...output});
+        if (sc.plainFails) {   // the same command without the page's environment fails in CDP (ITERATED-001)
+          const r0 = await cdpPlain.run(scenarios.program, argv, {inputs, ...output}), msg = r0.stderr + r0.stdout;
+          row.plainError = msg.trim().split('\n').pop();
+          if (r0.outputs[outPath] || !sc.plainFails.test(msg)) fail('without the environment CDP did not fail as expected: ' + row.plainError);
+        }
         if (!r.outputs[outPath]) fail('node run failed: ' + (r.stderr + r.stdout).slice(-200));
         else {
           const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
-          if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || a.data.length !== b.data.length) fail('format or length differs from direct cdp-wasm run'); const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); }
+          if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || (!sc.randomLength && a.data.length !== b.data.length)) fail('format or length differs from direct cdp-wasm run'); const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); }
           else {
             row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
             if (scenarios.compareAudio) {
