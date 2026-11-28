@@ -189,20 +189,28 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         } catch (e) { fail('result: ' + e.message); }
       } else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
-        const inputs = sourceInputs();
-        for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
-        const outName = argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
-        // Declared WAV outputs are automatically promoted to float by cdp-wasm.
-        const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
-        const r = await cdp.run(scenarios.program, argv, {inputs, ...output});
-        if (sc.plainFails) {   // the same command without the page's environment fails in CDP (ITERATED-001)
-          const r0 = await cdpPlain.run(scenarios.program, argv, {inputs, ...output}), msg = r0.stderr + r0.stdout;
-          row.plainError = msg.trim().split('\n').pop();
-          if (r0.outputs[outPath] || !sc.plainFails.test(msg)) fail('without the environment CDP did not fail as expected: ' + row.plainError);
+        const reference = [];
+        for (const run of sc.referenceRuns || [{argv, tables}]) {
+          const inputs = sourceInputs();
+          for (const [k, v] of Object.entries(run.tables)) inputs[k] = new TextEncoder().encode(v);
+          const outName = run.argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
+          // Declared WAV outputs are automatically promoted to float by cdp-wasm.
+          const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
+          const r = await cdp.run(scenarios.program, run.argv, {inputs, ...output});
+          if (sc.plainFails) {   // the same command without the page's environment fails in CDP (ITERATED-001)
+            const r0 = await cdpPlain.run(scenarios.program, run.argv, {inputs, ...output}), msg = r0.stderr + r0.stdout;
+            row.plainError = msg.trim().split('\n').pop();
+            if (r0.outputs[outPath] || !sc.plainFails.test(msg)) fail('without the environment CDP did not fail as expected: ' + row.plainError);
+          }
+          if (!r.outputs[outPath]) { fail('node run failed: ' + (r.stderr + r.stdout).slice(-200)); break; }
+          reference.push(chunks(r.outputs[outPath]));
         }
-        if (!r.outputs[outPath]) fail('node run failed: ' + (r.stderr + r.stdout).slice(-200));
-        else {
-          const a = chunks(pageOut), b = chunks(r.outputs[outPath]);
+        if (reference.length && !row.fail) {
+          const a = chunks(pageOut), b = reference[0];
+          if (sc.referenceRuns) {
+            if (reference.some(part => !part.fmt.equals(b.fmt))) fail('reference runs have different WAV formats');
+            b.data = Buffer.concat(reference.map(part => part.data));
+          }
           if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || (!sc.randomLength && a.data.length !== b.data.length)) fail('format or length differs from direct cdp-wasm run'); const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); }
           else {
             row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
