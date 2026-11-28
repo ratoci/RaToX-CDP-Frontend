@@ -2006,6 +2006,374 @@ CDP.modules.textFile = function (ctx, opts) {
     }};
 };
 
+// ---------------------------------------------------------------- MODULE: Spectrum editor (partial levels, static or at timepoints)
+// Edits a partial-level datafile graphically and as text. The text box is the datafile CDP reads; it stays in sync both
+// ways: an edit in the graphic rewrites the text, and typed or loaded text redraws the graphic when it can be read.
+// File format, timed (NEWSYNTH): lines of "time partial level partial level ...", the same number of pairs on every line,
+// times from 0 and increasing, partial numbers ≥ 1 and increasing along each line, signed levels (a negative level
+// inverts the phase of that partial). Lines whose first character is ';' are comments; text after ';' at the end of a
+// data line is kept as a trailing comment. CDP's reader takes digits, '-' and one '.', no '+' and no exponent.
+// Untimed (opts.timed false): one "partial level" pair per line (a fixed spectrum).
+// Views: a multislider for one timepoint (one bar per partial, drag up or down to set the level, below the zero line =
+// negative level; Add or Remove a partial; type a partial number such as 2.76 to make it inharmonic), presets (saw,
+// square / odd partials, formant peak, bell). Timed: a timepoint strip (click to add a timepoint, drag to move it in
+// time) and a time × partial heat map below, with values interpolated linearly between timepoints and held after the
+// last one, as CDP reads them.
+// opts: {key, file, native, label, init, modes, rows, timed (true), firstPartial(ctx) → required first partial number
+// or null, partialMin (1), levelRange ([lo, hi], or none for any value), fundamental(ctx, t) → Hz (shows and checks
+// the Nyquist limit), rate(ctx) → sample rate, help (extra caption text)}
+CDP.modules.spectrum = function (ctx, opts) {
+  const timed = opts.timed !== false, key = opts.key || 'spectrum', file = opts.file, fileName = file.split('/').at(-1);
+  const P = 'spec-' + key + '-';
+  const active = () => !opts.modes || opts.modes.includes(ctx.mode);
+  const partialMin = opts.partialMin ?? 1;
+  const num = /^-?(?:\d+\.?\d*|\.\d+)$/;
+  // ---- model: timepoints [{t, pairs: [[partial, level]], pre: [comment lines], note}] and comment lines after the last one
+  let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
+  const n = () => tps[0]?.pairs.length || 0;
+  const out = v => { const s = cdpNumber(Number(v.toFixed(5))); return s.replace(/^(-?)0\./, '$1.').replace(/^-0$/, '0'); };
+  function parse(src) {
+    const list = [], comments = [];
+    src.split(/\r?\n/).forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      if (line.startsWith(';')) { comments.push(raw); return; }
+      const cut = line.indexOf(';'), body = (cut < 0 ? line : line.slice(0, cut)).trim(), note = cut < 0 ? '' : line.slice(cut);
+      const words = body.split(/\s+/);
+      for (const w of words) if (!num.test(w)) throw Error('Line ' + (i + 1) + ': CDP cannot read “' + w + '” as a number (digits, one point and a leading minus only).');
+      const v = words.map(Number);
+      if (timed) {
+        if (v.length < 3 || v.length % 2 === 0) throw Error('Line ' + (i + 1) + ' has ' + v.length + ' numbers: CDP needs a time followed by partial and level pairs.');
+        const pairs = []; for (let k = 1; k < v.length; k += 2) pairs.push([v[k], v[k + 1]]);
+        list.push({t: v[0], pairs, pre: comments.splice(0), note, line: i + 1});
+      } else {
+        if (v.length !== 2) throw Error('Line ' + (i + 1) + ' needs one partial number and one level.');
+        list.push({pair: v, pre: comments.splice(0), note, line: i + 1});
+      }
+    });
+    if (!timed) {
+      if (!list.length) throw Error('The file holds no partials.');
+      return {tps: [{t: 0, pairs: list.map(r => r.pair), pre: [], notes: list.map(r => r.note), pres: list.map(r => r.pre)}], tail: comments};
+    }
+    if (!list.length) throw Error('The file holds no timepoints.');
+    const count = list[0].pairs.length, bad = list.find(r => r.pairs.length !== count);
+    if (bad) throw Error('Line ' + bad.line + ' has ' + bad.pairs.length + ' partials; the first timepoint has ' + count + '. CDP needs the same number on every line.');
+    return {tps: list, tail: comments};
+  }
+  function format() {
+    if (!timed) {
+      const t = tps[0];
+      return t.pairs.map(([p, l], i) => [...(t.pres?.[i] || []), out(p) + ' ' + out(l) + (t.notes?.[i] ? ' ' + t.notes[i] : '')].join('\n')).join('\n') + (tail.length ? '\n' + tail.join('\n') : '') + '\n';
+    }
+    return tps.map(t => [...t.pre, [t.t, ...t.pairs.flat()].map(out).join(' ') + (t.note ? ' ' + t.note : '')].join('\n')).join('\n') + (tail.length ? '\n' + tail.join('\n') : '') + '\n';
+  }
+  function readText(src) {
+    try { const r = parse(src); tps = r.tps; tail = r.tail; textError = ''; sel = Math.min(sel, tps.length - 1); slot = Math.min(slot, n() - 1); $(P + 'same') && ($(P + 'same').checked = sameNumbers()); }
+    catch (e) { textError = e.message; }
+  }
+  // A graphic edit: rewrite the text box from the model.
+  function written(status) { input.value = format(); textError = ''; say(status || ''); schedule(); ctx.markChanged(); ctx.update(); }
+  function say(text, error) { message.textContent = text; message.className = error ? 'msg' : 'subtle'; }
+  // ---- CDP's rules for the file (handle_the_special_data in dev/science/synthesis.c), with the mode's first-partial rule
+  function rules() {
+    const first = opts.firstPartial?.(ctx) ?? null, lr = opts.levelRange;
+    let peak = 0;
+    for (const [i, t] of tps.entries()) {
+      const where = timed ? 'Timepoint ' + (i + 1) + ' (' + fmt(t.t, 5) + ' s)' : 'Partial list';
+      if (timed && i === 0 && t.t !== 0) return 'The first timepoint must be at 0 s.';
+      if (timed && i > 0 && !(t.t > tps[i - 1].t)) return where + ': times must increase.';
+      for (const [k, [p, l]] of t.pairs.entries()) {
+        if (p < partialMin) return where + ': partial ' + (k + 1) + ' is ' + fmt(p, 5) + '; partial numbers start at ' + partialMin + '.';
+        if (k === 0 && first !== null && p !== first) return where + ': the first partial must be ' + first + ' in this mode.';
+        if (k > 0 && !(p > t.pairs[k - 1][0])) return where + ': partial numbers must increase (' + fmt(t.pairs[k - 1][0], 5) + ', then ' + fmt(p, 5) + ').';
+        if (lr && (l < lr[0] || l > lr[1])) return where + ': levels go from ' + lr[0] + ' to ' + lr[1] + '.';
+        peak = Math.max(peak, Math.abs(l));
+      }
+    }
+    if (!(peak > 0)) return 'Every level is zero: CDP needs at least one partial with a level.';
+    const sr = opts.rate?.(ctx), nyq = sr / 2;
+    if (opts.fundamental && sr > 0) for (const t of tps) {
+      const f0 = opts.fundamental(ctx, t.t); if (!(f0 > 0)) continue;
+      const hit = t.pairs.find(([p]) => p * f0 >= nyq);
+      if (hit) return 'Partial ' + fmt(hit[0], 5) + (timed ? ' at ' + fmt(t.t, 5) + ' s' : '') + ' is at ' + fmt(hit[0] * f0, 2) + ' Hz, above the Nyquist frequency (' + fmt(nyq, 2) + ' Hz).';
+    }
+    return '';
+  }
+  function problem() {
+    if (!active()) return '';
+    const name = 'Spectrum datafile (' + opts.native + '): ', r = textError || rules();
+    return r ? name + r : '';
+  }
+  // ---- values between timepoints: linear in time, held before the first and after the last (incr_sinptr)
+  function pairsAt(t) {
+    if (t <= tps[0].t || tps.length === 1) return tps[0].pairs.map(p => [...p]);
+    const j = tps.findIndex(x => x.t >= t); if (j < 0) return tps.at(-1).pairs.map(p => [...p]);
+    const a = tps[j - 1], b = tps[j], f = (t - a.t) / (b.t - a.t);
+    return a.pairs.map(([p, l], k) => [p + (b.pairs[k][0] - p) * f, l + (b.pairs[k][1] - l) * f]);
+  }
+  const sameNumbers = () => tps.every(t => t.pairs.every(([p], k) => p === tps[0].pairs[k][0]));
+  const peakLevel = () => Math.max(0, ...tps.flatMap(t => t.pairs.map(([, l]) => Math.abs(l))));
+  const span = () => Math.max(ctx.duration || 0, tps.at(-1)?.t || 0, .001);
+  const levelSpan = () => opts.levelRange ? Math.max(Math.abs(opts.levelRange[0]), Math.abs(opts.levelRange[1])) : Math.max(1, Math.ceil(peakLevel() * 4 - 1e-9) / 4);
+  // ---- presets: partial numbers and levels for one timepoint
+  const PRESETS = {
+    saw: c => Array.from({length: c}, (_, i) => [i + 1, 1 / (i + 1)]),
+    odd: c => Array.from({length: c}, (_, i) => [2 * i + 1, 1 / (2 * i + 1)]),
+    formant: c => { const centre = Math.max(2, Math.round(c * .4)), width = Math.max(1, c / 6); return Array.from({length: c}, (_, i) => [i + 1, Math.max(.02, Math.exp(-(((i + 1 - centre) / width) ** 2)))]); },
+    bell: () => [[1, 1], [2.76, .6], [5.4, .4], [8.93, .3], [13.34, .2], [18.64, .1]]
+  };
+  const r4 = v => Number(v.toFixed(4));
+  // A new partial list on one timepoint: the other timepoints take the same partial numbers and keep the level of
+  // a partial they already have with that number (otherwise 0), so the pair count stays equal on every line.
+  function applyPairs(pairs) {
+    pairs = pairs.map(([p, l]) => [r4(p), r4(l)]);
+    for (const [i, t] of tps.entries()) {
+      if (i === sel) { t.pairs = pairs.map(p => [...p]); continue; }
+      t.pairs = pairs.map(([p]) => [p, t.pairs.find(q => Math.abs(q[0] - p) < 1e-9)?.[1] ?? 0]);
+    }
+    if (!timed) tps[0].notes = tps[0].pres = null;
+    slot = Math.min(slot, n() - 1);
+  }
+  function example() {   // 12 harmonics, five timepoints over 8 s: saw, odd partials, a formant peak, a high peak, saw
+    const c = 12, saw = PRESETS.saw(c), lv = [saw.map(p => p[1]), PRESETS.odd(6).reduce((a, [p, l]) => { a[p - 1] = l; return a; }, Array(c).fill(0)),
+      PRESETS.formant(c).map(p => p[1]), saw.map((_, i) => r4(Math.exp(-(((i + 1 - 9) / 2) ** 2)))), saw.map(p => p[1])];
+    return lv.map((levels, i) => ({t: i * 2, pairs: saw.map(([p], k) => [p, r4(levels[k])]), pre: [], note: ''}));
+  }
+  // ---- geometry
+  const PAD = {l: 38, r: 12, t: 8, b: 18};
+  function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
+  const point = (canvas, e) => { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; };
+  // ---- drawing
+  function schedule() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }
+  function draw() {
+    if (!panel || panel.hidden) return;
+    drawBars(); if (timed) { drawStrip(); drawHeat(); }
+    refreshControls();
+  }
+  function drawBars() {
+    const box = surface(P + 'bars'); if (!box || !tps.length) return; const {ctx: c, w, h} = box, g = barGeom(w, h), R = frozenRange || levelSpan();
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
+    for (const v of [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
+    const t = tps[sel], sr = opts.rate?.(ctx), f0 = opts.fundamental?.(ctx, t.t), nyq = sr / 2, every = Math.ceil(n() / Math.max(1, Math.floor(g.iw / 34)));
+    for (const [k, [p, l]] of t.pairs.entries()) {
+      const x = g.x(k), bw = Math.max(2, Math.min(28, g.sw * .7)), y0 = g.y(0), y = clamp(g.y(l), PAD.t, h - PAD.b), on = k === slot;
+      const over = f0 > 0 && sr > 0 && p * f0 >= nyq, bad = (k > 0 && !(p > t.pairs[k - 1][0])) || p < partialMin;
+      c.fillStyle = over || bad ? '#e07a6a' : l < 0 ? (on ? '#ffd0a8' : '#ffb178') : (on ? '#d8ffff' : '#9cc5d6');
+      c.fillRect(x - bw / 2, Math.min(y, y0), bw, Math.max(1, Math.abs(y - y0)));
+      if (on) { c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(x - bw / 2 - 1.5, Math.min(y, y0) - 1.5, bw + 3, Math.max(1, Math.abs(y - y0)) + 3); }
+      if (k % every === 0 || on) { c.fillStyle = on ? '#ffffff' : Number.isInteger(p) ? '#9fb3ad' : '#ffd27a'; c.textAlign = 'center'; c.fillText(fmt(p, 3), x, h - 5); c.textAlign = 'left'; }
+    }
+    let caption = 'Bars: level of each partial' + (timed ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.';
+    if (f0 > 0 && sr > 0) caption += ' Fundamental ' + fmt(f0, 3) + ' Hz: the Nyquist frequency (' + fmt(nyq, 1) + ' Hz) is partial ' + fmt(nyq / f0, 2) + '; red bars are above it.';
+    if (opts.help) caption += ' ' + opts.help;
+    $(P + 'barInfo').textContent = caption;
+  }
+  function drawStrip() {
+    const box = surface(P + 'strip'); if (!box) return; const {ctx: c, w, h} = box, S = span(), x = t => PAD.l + t / S * (w - PAD.l - PAD.r);
+    c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h); line(c, PAD.l, h / 2, w - PAD.r, h / 2, '#9ea99d');
+    if (ctx.duration > 0) { const xd = x(ctx.duration); c.fillStyle = '#d6dbcf'; c.fillRect(xd, 0, w - PAD.r - xd, h); }
+    c.font = '10px ui-monospace,monospace'; c.fillStyle = '#50625b'; c.fillText('time', 2, h / 2 + 3);
+    if (ctx.curves) { const xc = x(ctx.curves.cursor); line(c, xc, 0, xc, h, '#b96341', 1.5); }
+    for (const [i, t] of tps.entries()) {
+      const px = x(t.t), on = i === sel;
+      c.fillStyle = on ? '#172e31' : '#416957'; c.beginPath(); c.moveTo(px, h / 2 - (on ? 9 : 7)); c.lineTo(px + (on ? 7 : 5), h / 2); c.lineTo(px, h / 2 + (on ? 9 : 7)); c.lineTo(px - (on ? 7 : 5), h / 2); c.closePath(); c.fill();
+      if (on || tps.length < 16) { c.fillStyle = '#172e31'; c.textAlign = 'center'; c.fillText(fmt(t.t, 3), px, h - 2); c.textAlign = 'left'; }
+    }
+  }
+  function drawHeat() {
+    const box = surface(P + 'heat'); if (!box) return; const {ctx: c, w, h} = box, S = span(), iw = Math.max(1, Math.round(w - PAD.l - PAD.r)), ih = Math.max(1, Math.round(h - PAD.t - PAD.b)), rows = n(), peak = peakLevel() || 1;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    const img = c.createImageData(iw, ih), bg = [23, 46, 49], pos = [156, 197, 214], neg = [255, 177, 120];
+    for (let px = 0; px < iw; px++) {
+      const levels = pairsAt((px + .5) / iw * S).map(p => p[1]);
+      for (let py = 0; py < ih; py++) {
+        const k = Math.min(rows - 1, Math.floor((ih - 1 - py) / ih * rows)), v = levels[k] / peak, a = Math.sqrt(Math.min(1, Math.abs(v))), ink = v < 0 ? neg : pos, o = (py * iw + px) * 4;
+        img.data[o] = bg[0] + (ink[0] - bg[0]) * a; img.data[o + 1] = bg[1] + (ink[1] - bg[1]) * a; img.data[o + 2] = bg[2] + (ink[2] - bg[2]) * a; img.data[o + 3] = 255;
+      }
+    }
+    // putImageData ignores the canvas transform: place it in device pixels through a scratch canvas.
+    const tmp = document.createElement('canvas'); tmp.width = iw; tmp.height = ih; tmp.getContext('2d').putImageData(img, 0, 0);
+    c.imageSmoothingEnabled = false; c.drawImage(tmp, PAD.l, PAD.t, iw, ih);
+    const x = t => PAD.l + t / S * iw;
+    for (const [i, t] of tps.entries()) line(c, x(t.t), PAD.t, x(t.t), PAD.t + ih, i === sel ? '#ffffff' : '#ffffff55', i === sel ? 1.5 : 1);
+    if (ctx.curves) line(c, x(ctx.curves.cursor), PAD.t, x(ctx.curves.cursor), PAD.t + ih, '#b96341', 1.5);
+    const k = slot, yk = PAD.t + ih - (k + .5) / rows * ih; c.fillStyle = '#d8ffff'; c.fillRect(PAD.l - 5, yk - 1, 4, 2);
+    c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
+    const step = Math.ceil(rows / Math.max(1, Math.floor(ih / 12)));
+    for (let r = 0; r < rows; r += step) c.fillText(fmt(tps[sel].pairs[r][0], 2), 2, PAD.t + ih - (r + .5) / rows * ih + 3);
+    c.fillText('0 s', PAD.l, h - 5); c.textAlign = 'right'; c.fillText(fmt(S, 3) + ' s', w - PAD.r, h - 5); c.textAlign = 'left';
+  }
+  function refreshControls() {
+    const t = tps[sel], pair = t?.pairs[slot]; if (!pair) return;
+    const busy = id => document.activeElement === $(P + id);
+    if (!busy('p')) $(P + 'p').value = r4(pair[0]); if (!busy('l')) $(P + 'l').value = r4(pair[1]);
+    $(P + 'slotName').textContent = 'Partial ' + (slot + 1) + ' of ' + n();
+    $(P + 'remove').disabled = n() < 2;
+    if (timed) {
+      if (!busy('t')) $(P + 't').value = r4(t.t);
+      $(P + 't').disabled = sel === 0 && t.t === 0;
+      $(P + 'tpName').textContent = 'Timepoint ' + (sel + 1) + ' of ' + tps.length;
+      $(P + 'dropTp').disabled = tps.length < 2 || (sel === 0 && t.t === 0);
+      $(P + 'dropTp').title = sel === 0 && t.t === 0 ? 'CDP needs a timepoint at 0 s' : 'Remove this timepoint';
+    }
+    $(P + 'stale').hidden = !textError;
+  }
+  // ---- edits
+  function setLevel(k, l) {
+    const R = frozenRange || levelSpan(), lr = opts.levelRange;
+    tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, -R, R));
+  }
+  function setPartial(k, p) {
+    if (!Number.isFinite(p)) return;
+    if ($(P + 'same').checked) for (const t of tps) t.pairs[k][0] = r4(p); else tps[sel].pairs[k][0] = r4(p);
+  }
+  function addPartial() {
+    const k = slot;
+    for (const [i, t] of tps.entries()) {
+      const here = t.pairs[k][0], next = t.pairs[k + 1]?.[0], p = next === undefined ? Math.floor(here) + 1 : r4((here + next) / 2);
+      t.pairs.splice(k + 1, 0, [p, i === sel ? r4((t.pairs[k][1] || .5) / 2) : 0]);
+    }
+    if (!timed) tps[0].notes = tps[0].pres = null;
+    slot = k + 1; written('Partial added after partial ' + (k + 1) + '.');
+  }
+  function removePartial() {
+    if (n() < 2) return;
+    for (const t of tps) t.pairs.splice(slot, 1);
+    if (!timed) tps[0].notes = tps[0].pres = null;
+    slot = Math.min(slot, n() - 1); written('Partial removed.');
+  }
+  function addTimepoint(t) {
+    t = r4(clamp(t, 0, span()));
+    if (tps.some(x => Math.abs(x.t - t) < 1e-4)) { sel = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); schedule(); return; }
+    const tp = {t, pairs: pairsAt(t).map(([p, l]) => [r4(p), r4(l)]), pre: [], note: ''};
+    tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp);
+    written('Timepoint added at ' + fmt(t, 4) + ' s with the spectrum interpolated there.');
+  }
+  function moveTimepoint(i, t) {
+    if (i === 0 && tps[0].t === 0) return;
+    const lo = i > 0 ? tps[i - 1].t + 1e-4 : 0, hi = i < tps.length - 1 ? tps[i + 1].t - 1e-4 : Infinity;
+    tps[i].t = r4(clamp(t, lo, hi));
+  }
+  // ---- mount
+  function mount(holder) {
+    const loadId = P + 'load', saveId = P + 'save';
+    const presetOptions = '<option value="">Preset…</option><optgroup label="This timepoint"><option value="saw">Saw: every partial, level 1/n</option><option value="odd">Square: odd partials, level 1/n</option>' +
+      '<option value="formant">Formant peak: harmonics with a peak</option><option value="bell">Bell: six inharmonic partials</option></optgroup>' +
+      (timed ? '<optgroup label="Whole file"><option value="example">Changing spectrum: 12 partials, 5 timepoints over 8 s</option></optgroup>' : '');
+    panel = el('div', {class: 'filterbank spectrum', html:
+      '<h3>' + (opts.title || 'Spectrum') + '</h3>' +
+      (timed ? '<div class="controls"><b id="' + P + 'tpName" class="mono"></b><label>Time (s) <input id="' + P + 't" type="number" step="any" min="0"></label>' +
+        '<button id="' + P + 'prevTp" title="Previous timepoint">◀</button><button id="' + P + 'nextTp" title="Next timepoint">▶</button><button id="' + P + 'dropTp">Remove timepoint</button>' +
+        '<button id="' + P + 'copyAll" title="Give every timepoint the levels and partial numbers of this one">Copy to all timepoints</button></div>' +
+        '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: click to add, drag to move"></canvas>' +
+        '<div class="subtle">Timepoints: click an empty place to add one (it starts with the spectrum interpolated at that time), drag a timepoint to move it. The first timepoint stays at 0 s. Shaded: after the output duration. Orange line: timeline cursor.</div>' : '') +
+      '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"></canvas>' +
+      '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
+      '<div class="controls"><b id="' + P + 'slotName" class="mono"></b><label>Partial number <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
+        '<label>Level <input id="' + P + 'l" type="number" step="any"></label><button id="' + P + 'add">Add partial</button><button id="' + P + 'remove">Remove partial</button>' +
+        '<label' + (timed ? '' : ' hidden') + '><input type="checkbox" id="' + P + 'same" checked> Same partial numbers at every timepoint (off: a changed number glides between timepoints)</label></div>' +
+      '<div class="controls"><select id="' + P + 'preset" aria-label="Spectrum preset">' + presetOptions + '</select><label>Partials <input id="' + P + 'count" type="number" min="1" max="200" step="1" value="12"></label>' +
+        '<button id="' + P + 'apply">Apply preset</button></div>' +
+      '<p class="subtle">Drag across the bars to draw levels. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Type a partial number such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new partial numbers; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
+      (timed ? '<canvas id="' + P + 'heat" class="canvas specheat" tabindex="0" aria-label="Levels over time, one row per partial; click to select the nearest timepoint"></canvas>' +
+        '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; numbers of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click to select the nearest timepoint.</div>' : '') +
+      '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
+    input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
+    message = el('div', {class: 'subtle', role: 'status'});
+    panel.append(el('div', {class: 'data-text'}, el('label', {for: input.id, text: opts.label}), input,
+      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message));
+    holder.append(panel);
+    input.value = opts.init || '';
+    readText(input.value);
+    if (!tps.length) { tps = [{t: 0, pairs: [[1, 1]], pre: [], note: ''}]; }
+    input.oninput = () => { invalidateLoad(); readText(input.value); say(''); schedule(); ctx.markChanged(); ctx.update(); };
+    invalidateLoad = wireTextFile(loadId, saveId, value => { input.value = value; readText(value); say(textError ? '' : 'Loaded.'); schedule(); ctx.markChanged(); ctx.update(); },
+      () => input.value, fileName, error => { say(error, true); });
+    // multislider
+    const bars = $(P + 'bars');
+    const slotAt = pt => clamp(Math.floor((pt.x - PAD.l) / barGeom(pt.w, pt.h).sw), 0, n() - 1);
+    const levelAt = pt => { const g = barGeom(pt.w, pt.h); return (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
+    bars.onpointerdown = e => {
+      if (!tps.length) return; const pt = point(bars, e); frozenRange = levelSpan(); slot = slotAt(pt); drag = {k: slot};
+      setLevel(slot, levelAt(pt)); bars.setPointerCapture(e.pointerId); written();
+    };
+    bars.onpointermove = e => {
+      const pt = point(bars, e), k = slotAt(pt), lv = levelAt(pt);
+      if (!drag) { const p = tps[sel]?.pairs[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
+      // fill the partials between the last and the current pointer position (a fast drag skips bars)
+      const a = drag.k, la = tps[sel].pairs[a][1];
+      for (let j = Math.min(a, k); j <= Math.max(a, k); j++) setLevel(j, a === k ? lv : la + (lv - la) * (j - a) / (k - a));
+      drag.k = k; slot = k; $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · number ' + fmt(tps[sel].pairs[k][0], 4) + ' · level ' + fmt(tps[sel].pairs[k][1], 4); written();
+    };
+    bars.onpointerup = bars.onpointercancel = () => { drag = null; frozenRange = 0; schedule(); };
+    bars.onpointerleave = () => { if (!drag) $(P + 'read').textContent = ''; };
+    bars.onkeydown = e => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { slot = clamp(slot + (e.key === 'ArrowLeft' ? -1 : 1), 0, n() - 1); schedule(); e.preventDefault(); }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { setLevel(slot, tps[sel].pairs[slot][1] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? .1 : .01)); written(); e.preventDefault(); }
+    };
+    $(P + 'p').onchange = () => { setPartial(slot, $(P + 'p').valueAsNumber); written(); };
+    $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : v); written(); };
+    $(P + 'add').onclick = addPartial; $(P + 'remove').onclick = removePartial;
+    $(P + 'apply').onclick = () => {
+      const which = $(P + 'preset').value, c = clamp(Math.round($(P + 'count').valueAsNumber) || 12, 1, 200);
+      if (!which) { say('Choose a preset.', true); return; }
+      if (which === 'example') { tps = example(); tail = []; sel = 0; slot = 0; $(P + 'same').checked = true; written('Example loaded: 12 partials at 0, 2, 4, 6 and 8 s. Set the output duration to 8 s or more to hear all of it.'); return; }
+      const others = tps.length > 1 && PRESETS[which](c).length !== n();
+      applyPairs(PRESETS[which](c)); if (timed) $(P + 'same').checked = sameNumbers();
+      written('Preset applied' + (timed ? ' to timepoint ' + (sel + 1) : '') + (others ? '; the other timepoints now have the same partial numbers.' : '.'));
+    };
+    if (timed) {
+      $(P + 't').onchange = () => { const v = $(P + 't').valueAsNumber; if (!Number.isFinite(v)) return; const tp = tps[sel]; moveTimepoint(sel, v); sel = tps.indexOf(tp); written(); };
+      $(P + 'prevTp').onclick = () => { sel = Math.max(0, sel - 1); schedule(); };
+      $(P + 'nextTp').onclick = () => { sel = Math.min(tps.length - 1, sel + 1); schedule(); };
+      $(P + 'dropTp').onclick = () => { if (tps.length < 2 || (sel === 0 && tps[0].t === 0)) return; const gone = tps.splice(sel, 1)[0]; if (gone.pre.length) (tps[sel] || {pre: tail}).pre.unshift(...gone.pre); sel = Math.min(sel, tps.length - 1); written('Timepoint removed.'); };
+      $(P + 'copyAll').onclick = () => { const src = tps[sel].pairs; for (const t of tps) t.pairs = src.map(p => [...p]); $(P + 'same').checked = true; written('Every timepoint now has the spectrum of timepoint ' + (sel + 1) + '.'); };
+      const strip = $(P + 'strip'), tOf = pt => (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * span();
+      strip.onpointerdown = e => {
+        const pt = point(strip, e), S = span(), xs = t => PAD.l + t / S * (pt.w - PAD.l - PAD.r);
+        let best = -1, dist = 9; for (const [i, t] of tps.entries()) { const d = Math.abs(xs(t.t) - pt.x); if (d < dist) { dist = d; best = i; } }
+        if (best < 0) { addTimepoint(tOf(pt)); return; }
+        sel = best; drag = {tp: tps[best], S}; strip.setPointerCapture(e.pointerId); schedule();
+      };
+      strip.onpointermove = e => {
+        if (!drag?.tp) return; const pt = point(strip, e), i = tps.indexOf(drag.tp);
+        moveTimepoint(i, (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * drag.S); written();
+      };
+      strip.onpointerup = strip.onpointercancel = () => { drag = null; schedule(); };
+      strip.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { sel = clamp(sel + (e.key === 'ArrowLeft' ? -1 : 1), 0, tps.length - 1); schedule(); e.preventDefault(); } };
+      const heat = $(P + 'heat');
+      heat.onpointerdown = e => {
+        const pt = point(heat, e), t = (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * span();
+        let best = 0; for (const [i, x] of tps.entries()) if (Math.abs(x.t - t) < Math.abs(tps[best].t - t)) best = i;
+        sel = best; const ih = pt.h - PAD.t - PAD.b; slot = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1); schedule();
+      };
+      heat.onpointermove = e => {
+        const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, t = clamp((pt.x - PAD.l) / iw, 0, 1) * span(), k = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1), p = pairsAt(t)[k];
+        $(P + 'read').textContent = fmt(t, 4) + ' s · partial ' + (k + 1) + ' · number ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4);
+      };
+      heat.onpointerleave = () => { $(P + 'read').textContent = ''; };
+    }
+    $(P + 'same').checked = sameNumbers();
+    for (const c of panel.querySelectorAll('canvas')) new ResizeObserver(schedule).observe(c);
+  }
+  function argument(tables) { if (!active()) return null; tables[file] = input.value; return file; }
+  // loadText(name, text): the Data files panel loads a pasted datafile into the editor; returns a status line.
+  function loadText(name, src) {
+    if (name !== file) return null;
+    parse(src); input.value = src; readText(src); say(''); schedule();
+    return timed ? tps.length + ' timepoints, ' + n() + ' partials' : n() + ' partials';
+  }
+  return {mount, problem, argument, loadText, text: () => input.value,
+    update: () => { panel.hidden = !active(); schedule(); }, render: schedule, laneOverlay: schedule,
+    save: () => ({[key]: input.value}),
+    restore(preset) {
+      if (typeof preset[key] !== 'string') throw Error('Invalid ' + opts.native + ' preset text.');
+      invalidateLoad(); input.value = preset[key]; say(''); readText(input.value); schedule();
+    },
+    get timepoints() { return tps; }, pairsAt};
+};
+
 // ---------------------------------------------------------------- Handoff between pages
 // One page gives a datafile to another (VFILTERS output → VARIBANK editor). The text goes through localStorage of the
 // same origin (served pages) and is taken once, within ten minutes, by the page with that key.
