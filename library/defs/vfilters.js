@@ -3,10 +3,10 @@
 // Each line of the pitch file becomes a VARIBANK datafile for a fixed set of pitches: outfile0.txt, outfile1.txt …
 // The values are copied as written (MIDI or Hz: the VARIBANK mode decides), each with amplitude 1, at times 0 and 10000.
 CDP.process({
-  key: 'vfilters', program: 'filter', argv0: 'vfilters', title: 'VFILTERS', processId: 'cdp.filter.vfilters',
+  key: 'vfilters', ...FILTER_CMD('vfilters'), title: 'VFILTERS', processId: 'cdp.filter.vfilters',
   plotsBesideTimeline: true, input: 'none',
   paths: {cdp: 'Time domain › FILTER › VFILTERS', soundshaper: 'not yet verified', command: 'filter vfilters'},
-  manual: 'vfilters', engine: ['filter'], outputPath: () => '/out.txt', outPattern: '^out\\d+\\.txt$', textResult: true,
+  manual: 'vfilters', outputPath: () => '/out.txt', outPattern: '^out\\d+\\.txt$', textResult: true,
   intro: 'Turns a list of pitches into VARIBANK datafiles: each line of the list becomes one file holding those pitches as fixed filters, each at amplitude 1. Use MIDI values or Hz, and the matching VARIBANK mode.',
   params: [],
   modules: [
