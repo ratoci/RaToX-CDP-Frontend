@@ -273,6 +273,11 @@ Checked against the CDP8 source and cdp-wasm 0.7.0. Plan and process list: [FILT
 - **USERBANK-005 · Comments.** Only whole-line comments are accepted; a comment after the values gives "Too many values".
 - **Manual errors found while planning:** BANKFRQS rejects `-s`; VARIBANK2 rejects `-h` (the manual's example command fails); ITERATED takes Q as a fixed value only; VARIBANK also accepts the undocumented flags `-o` and `-n`, VARIBANK2 `-n`.
 
+### Data files panel and page handoff
+
+- **Data files panel** (`def.dataPanel: true`; FILTER pages except BANKFRQS): a collapsible section before Render that shows every file the command writes (datafiles, breakpoint files) exactly as CDP reads it. A pasted file can be loaded into the editor when a module reads that file (`loadText(name, text)`: `filterBank`, `timedBank`), or used for the render unchanged (`Use for the render`; the editors keep their values until `Discard pasted text`). Checked with the VARIBANK2 example from the CDP manual (MIDI pitches with dB levels and a `#` partials section): both paths render, and the pasted path is sample-identical to a direct CDP run.
+- **Handoff** (`CDP.handoff`): `textResult` takes `openIn: [{label, page, key, file, mode}]`; the button stores the file shown in localStorage and opens the target page, which sets the mode and loads the text with `loadText` once (within ten minutes). VFILTERS offers VARIBANK as Hz or MIDI; FILTRAGE offers VARIBANK as MIDI. Neither output has a `#` partials section, so VARIBANK2 is not offered.
+
 ### FILTER engine selection
 
 All FILTER pages take their program, argv0 and engine from `defs/filter-kernel.js` (`FILTER_CMD('<process>')`, `FILTER_KERNEL`), loaded by each thin page after `cdp-lib.js`. A corrected filter kernel (a fixed cdp-wasm build, or another filter executable compiled to WebAssembly) can replace CDP8's there, provided it accepts the same command lines; the thin pages then load its engine script instead of `engines/filter.js`, and the render tests are run against it. The faithful notes keep describing CDP8 as released.

@@ -5,7 +5,7 @@
 // Ranges from the CDP8 source (tklib1.c, special.c, ap_filter.c, filtcon.h) and checked with cdp-wasm 0.7.0.
 CDP.process({
   key: 'varibank', ...FILTER_CMD('varibank'), title: 'VARIBANK', processId: 'cdp.filter.varibank',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › VARIBANK', soundshaper: 'not yet verified', command: 'filter varibank'},
   manual: 'varibank', output: '-f',
   intro: 'A bank of resonant filters whose pitches and levels change over time. Each line of the datafile is a timepoint that sets every band; between timepoints CDP glides each band to its next value. Each band can add harmonics above it.',

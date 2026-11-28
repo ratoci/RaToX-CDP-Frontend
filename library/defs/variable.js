@@ -5,7 +5,7 @@
 // VARIABLE_RESPONSE (the engine's state-variable filter) is in defs/filter-response.js, shared with SWEEPING.
 CDP.process({
   key: 'variable', ...FILTER_CMD('variable'), title: 'VARIABLE', processId: 'cdp.filter.variable',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › VARIABLE', soundshaper: 'not yet verified', command: 'filter variable'},
   manual: 'variable', output: '-f',
   intro: 'One state-variable filter whose frequency and acuity can change over the source. Smaller acuity values give a narrower filter. The modes are listed as the engine outputs them (see VARIABLE-001).',

@@ -5,7 +5,7 @@
 // Ranges from the CDP8 source (ap_filter.c: check_seq_and_range_of_filter_data2) and checked with cdp-wasm 0.7.0.
 CDP.process({
   key: 'varibank2', ...FILTER_CMD('varibank2'), title: 'VARIBANK2', processId: 'cdp.filter.varibank2',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › VARIBANK2', soundshaper: 'not yet verified', command: 'filter varibank2'},
   manual: 'varibank2', output: '-f',
   intro: 'A bank of resonant filters whose pitches and levels change over time, each band carrying a set of partials. The partials (multiples of the band pitch, with their own levels) can change over time too.',

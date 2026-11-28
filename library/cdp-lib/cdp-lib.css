@@ -18,3 +18,4 @@ main:has(.pitch-workspace){max-width:1440px}
 .tablewrap{overflow-x:auto;max-width:100%}.tablewrap .banktable input[type=number]{width:6.5em}
 .tbpair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}.tbpair>div{min-width:0}.tbpair .chordplot{height:190px}@media (max-width:900px){.tbpair{grid-template-columns:minmax(0,1fr)}}
 #tbTables>summary{cursor:pointer;font:600 13px system-ui,sans-serif;margin:8px 0}
+#dataPanel summary{cursor:pointer}.datafile textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;background:#fbfcf8;border:1px solid #cfd5c8;padding:6px}.datafile{margin:8px 0 14px}
