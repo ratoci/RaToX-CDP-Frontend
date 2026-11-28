@@ -16,7 +16,7 @@
 // Scenario-file options for the GENERATORS pages: `extraEngines` (programs this page ships in cdp-lib/engines but cdp-wasm
 // 0.7.0 does not: the direct run uses a copy of the npm package with them added), `wavs` (several input files, /in0.wav …),
 // `textStdout` (the result is what CDP prints, DISTORT CYCLECNT), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
-// of a text set: LOGISTIC writes out1.txt, out2.txt …).
+// of a text set: LOGISTIC writes out1.txt, out2.txt …), `collectPrefix` (prefix of a numbered wav set, default /note; DISTCUT writes /out0.wav …).
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
@@ -180,8 +180,8 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             }
           } else {
             const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
-            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: '/note', ext: 'wav'}]});
-            if (files.length !== Object.keys(r.outputs).length || files.length !== sc.fileCount) fail('unexpected output file count');
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: scenarios.collectPrefix || '/note', ext: 'wav'}]});
+            if (files.length !== Object.keys(r.outputs).length || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
             for (const [name, bytes] of files) {
               const direct = r.outputs['/' + name];
               if (!direct) { fail('missing direct output ' + name); continue; }

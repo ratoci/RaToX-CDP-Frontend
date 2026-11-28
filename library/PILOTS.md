@@ -157,3 +157,11 @@ CHORD edits the same native MIDI and Hz datafiles with numeric text, note names 
 
 Library additions: none in `cdp-lib.js`. DISTORT CYCLECNT prints its count and writes no file; its page runs a custom worker job (`workerCode`) that keeps CDP's printed text as the Text result. `tests/render.js` gains `textStdout` to compare that text with a direct run.
 
+## DISTORT standalone programs (CLIP … DISTWARP)
+
+14 pages for the other programs of the DISTORT chapter: Clip, Quirk, Distcut, Distmark, DistmoreBright, DistmoreDouble, DistmoreSegsbkwd, DistmoreSegszig, Distortt, Distrep, Distshift, WavesetScramble (SCRAMBLE SCRAMBLE; `Scramble.html` is EXTEND SCRAMBLE), Splinter and Distwarp. Each program is chosen in `defs/distort-kernel.js`. The side modules come from cdp-wasm 0.7.0, except DISTWARP, which CDP8 does not build: its engine is compiled for this project (`tools/build-engines.md`, DISTORT-020). Marklists and cuts (DISTMARK, DISTMORE BRIGHT / SEGSBKWD / SEGSZIG mode 1, SCRAMBLE modes 5–8 and 11–14) use the source-cuts editor; DISTCUT writes a set of files (out0.wav …) shown as a Result file set.
+
+`node library/tests/render.js <Page>` covers 53 scenarios: every program, most modes, fixed and breakpoint values, the options, and the validation messages where the page blocks input (mono-only modes, SEGSZIG shrinkto 1–30 ms, DISTORTT duration). Every render is byte-identical with a direct cdp-wasm run (DISTWARP: with this project's engine added). One scenario expects CDP's empty output in DISTCUT mode 2 (DISTORT-022).
+
+Library additions: none in `cdp-lib.js`. `tests/render.js` gains `collectPrefix` for a numbered wav set with another name (DISTCUT /out0.wav …).
+

@@ -9,7 +9,9 @@ window.DISTORT_KERNEL = {
   // program → engine side modules. All of them ship in npm cdp-wasm 0.7.0 except where noted.
   engines: {distort: ['distort'], clip: ['clip'], quirk: ['quirk'], distcut: ['distcut'], distmark: ['distmark'],
     distmore: ['distmore'], distortt: ['distortt'], distrep: ['distrep'], distshift: ['distshift'], scramble: ['scramble'],
-    splinter: ['splinter']}
+    splinter: ['splinter'],
+    // DISTWARP is in the CDP8 source but not built by CDP8 or cdp-wasm: engine compiled for this project (tools/build-engines.md).
+    distwarp: ['distwarp']}
 };
 window.DISTORT_CMD = (program, argv0) => ({program, argv0, engine: window.DISTORT_KERNEL.engines[program] || [program]});
 
