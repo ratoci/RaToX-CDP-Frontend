@@ -10,6 +10,7 @@ Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
 ```
 library/                 the application
+  index.html             index of all pages, grouped by CDP family (page list from serve.py)
   <Name>.html            thin pages, one per transformation (about 600 bytes each)
   cdp-lib/
     cdp-lib.js           shared editor library: page shell, interface modules, curve editor,
@@ -74,7 +75,8 @@ Serve the repository from a local web server and open a page in Chrome, Firefox 
 
 ```
 python3 library/tools/serve.py
-# then open http://localhost:8000/library/Loop.html
+# then open http://localhost:8000/  (index of all pages, grouped by CDP family)
+# or a single page, for example http://localhost:8000/library/Loop.html
 ```
 
 `serve.py` turns browser caching off. With `python3 -m http.server`, Safari can keep an old `cdp-lib.js` after you pull or switch branches, and a page that needs the newer library stays blank (empty the cache with Develop › Empty Caches, or Option-Command-E, then reload). If a page cannot start, it now shows the error in place of the editor.

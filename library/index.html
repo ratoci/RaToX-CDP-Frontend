@@ -1,0 +1,184 @@
+<!doctype html>
+<!-- Master index · lists every page in library/, grouped by CDP family, with each RTX page under its CDP page.
+     Nothing here is a hand-kept page list. The page list comes from pages.json, which library/tools/serve.py
+     builds from the *.html files on disk. The family of a page is taken, in this order, from:
+       1. <meta name="cdp-family" content="..."> in the thin page, if present;
+       2. the RTX parent: RTX<Name>.html (or RTX<Name>2.html) sits under <Name>.html and takes its family;
+       3. the first word of the first <h2> of the page's CDP manual (cdp-lib/manual/<key>.js):
+          EXTEND, FILTER, SYNTH, MODIFY ...;
+       4. PROGRAM_FAMILY below, for standalone CDP programs whose manual entry starts with the program
+          name (BOUNCE, IMPULSE, PHASOR ...). It follows the chapters of the CDP manual.
+     A page that matches none of these is listed under "Not grouped", so it is never hidden. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Index · CDP Toolbox</title>
+<link rel="stylesheet" href="cdp-lib/cdp-lib.css">
+<style>
+  header{flex-wrap:wrap}
+  .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
+  .tools input{border:1px solid #9ea99d;border-radius:4px;background:#fffef7;padding:5px 8px;width:16em}
+  .family{margin-top:22px}
+  .family h2 small{font:12px ui-monospace,monospace;color:#53655d;margin-left:8px}
+  .family nav{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:4px 0 0}
+  ul.pages{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px}
+  ul.pages>li{border-top:1px solid var(--line);padding:5px 0}
+  ul.pages a.page{font-weight:650;text-decoration:none}
+  ul.pages a.page:hover{text-decoration:underline}
+  .cmd{font:11px ui-monospace,monospace;color:#53655d;margin-left:6px}
+  .desc{display:block;font-size:12px;color:#53655d}
+  ul.rtx{list-style:none;margin:3px 0 0;padding:0 0 0 14px;border-left:3px solid var(--orange)}
+  ul.rtx li{font-size:13px}
+  ul.rtx a{color:var(--orange)}
+  #status{font-size:13px;color:#53655d;margin:8px 0}
+  #status.msg{color:var(--orange)}
+</style></head><body><main>
+<header><h1>CDP Toolbox</h1><span>INDEX BY FAMILY</span></header>
+<div class="tools">
+  <label>Find <input id="find" type="search" placeholder="process name or word"></label>
+  <span id="count" class="subtle"></span>
+</div>
+<p id="status">Reading the pages …</p>
+<nav id="jump" class="tools"></nav>
+<div id="groups"></div>
+<script>
+'use strict';
+// Display order of the families. Families not listed here follow in alphabetical order, then "Not grouped".
+const FAMILY_ORDER = ['EXTEND', 'FILTER', 'MODIFY', 'SYNTH', 'GENERATORS'];
+const NOT_GROUPED = 'Not grouped';
+
+// Standalone CDP programs whose manual heading starts with the program name instead of the family.
+// Keyed by the heading's first two words, then its first word. Source: the CDP manual chapters
+// (cgroextd.htm, cgrofilt.htm, cgrosynt.htm) and docs/CDP8 r8groups.txt.
+const PROGRAM_FAMILY = {
+  'PULSER SYNTH': 'SYNTH',
+  BOUNCE: 'EXTEND', CERACU: 'EXTEND', DVDWIND: 'EXTEND', ENVSPEAK: 'EXTEND', HOVER: 'EXTEND', HOVER2: 'EXTEND',
+  ITERLINE: 'EXTEND', ITERLINEF: 'EXTEND', MADRID: 'EXTEND', MOTOR: 'EXTEND', PULSER: 'EXTEND', REPEATER: 'EXTEND',
+  ROTOR: 'EXTEND', SFECHO: 'EXTEND', SHIFTER: 'EXTEND', SHRINK: 'EXTEND', SORTER: 'EXTEND', STUTTER: 'EXTEND',
+  TESSELATE: 'EXTEND',
+  FILTRAGE: 'FILTER', PHASOR: 'FILTER',
+  CLICKNEW: 'SYNTH', IMPULSE: 'SYNTH', MULTIOSC: 'SYNTH', MULTISYNTH: 'SYNTH', NEWSCALES: 'SYNTH', NEWSYNTH: 'SYNTH',
+  SYNFILT: 'SYNTH', SYNSPLINE: 'SYNTH', TS: 'SYNTH', TSCONVERT: 'SYNTH',
+};
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const {dataset, ...rest} = props;
+  const e = Object.assign(document.createElement(tag), rest);
+  if (dataset) Object.assign(e.dataset, dataset);
+  e.append(...kids); return e;
+};
+
+// First <h2> of a manual file. The file is `window.CDP_MANUAL[key] = "<html>"`; run it against a private object.
+async function manualHeading(key) {
+  try {
+    const src = await (await fetch(`cdp-lib/manual/${key}.js`)).text();
+    const box = {CDP_MANUAL: {}};
+    new Function('window', 'CDP_MANUAL', src)(box, box.CDP_MANUAL);
+    const html = Object.values(box.CDP_MANUAL)[0] || '';
+    const h2 = new DOMParser().parseFromString(html, 'text/html').querySelector('h2');
+    if (!h2) return null;
+    const text = h2.textContent.replace(/\s+/g, ' ').trim();
+    const [cmd, ...rest] = text.split(/\s[–-]\s?/);
+    return {cmd: cmd.trim(), desc: rest.join(' – ').trim()};
+  } catch (e) { return null; }
+}
+
+async function readPage(file) {
+  const name = file.replace(/\.html$/, '');
+  const info = {file, name, family: null, cmd: '', desc: '', title: name};
+  try {
+    const html = await (await fetch(file)).text();
+    const meta = html.match(/<meta\s+name=["']cdp-family["']\s+content=["']([^"']+)["']/i);
+    if (meta) info.family = meta[1].trim().toUpperCase();
+    const title = html.match(/<title>([^<]*)<\/title>/i);
+    if (title) info.title = title[1].replace(/\s*·\s*CDP Toolbox\s*$/, '').trim() || name;
+    const man = html.match(/cdp-lib\/manual\/([A-Za-z0-9_-]+)\.js/);
+    if (man) {
+      const h = await manualHeading(man[1]);
+      if (h) {
+        // A heading shared by two processes ("FILTER VARIBANK and VARIBANK2") names this page's process only.
+        info.cmd = / and /i.test(h.cmd) ? `${h.cmd.split(' ')[0]} ${name}` : h.cmd;
+        info.desc = h.desc;
+        if (!info.family) {
+          const words = h.cmd.toUpperCase().split(' ');
+          const known = ['EXTEND', 'FILTER', 'SYNTH', 'MODIFY'];
+          info.family = known.includes(words[0]) ? words[0]
+            : PROGRAM_FAMILY[words.slice(0, 2).join(' ')] || PROGRAM_FAMILY[words[0]] || null;
+        }
+      }
+    }
+  } catch (e) { /* page unreadable: listed under Not grouped */ }
+  return info;
+}
+
+function pageItem(p) {
+  const li = el('li', {dataset: {text: `${p.name} ${p.title} ${p.cmd} ${p.desc}`.toLowerCase()}},
+    el('a', {className: 'page', href: p.file}, p.title),
+    p.cmd ? el('span', {className: 'cmd'}, p.cmd.toLowerCase()) : '',
+    p.desc ? el('span', {className: 'desc'}, p.desc) : '');
+  if (p.rtx.length) {
+    li.append(el('ul', {className: 'rtx'}, ...p.rtx.map((r) =>
+      el('li', {dataset: {text: `${r.name} ${r.title}`.toLowerCase()}}, el('a', {href: r.file}, r.title)))));
+  }
+  return li;
+}
+
+function render(pages) {
+  const byName = new Map(pages.map((p) => [p.name.toLowerCase(), p]));
+  for (const p of pages) p.rtx = [];
+  const top = [];
+  for (const p of pages) {
+    // RTX<Name> sits under <Name>; a numbered variant (RTXCeracu2) under the unnumbered page (Ceracu) if no <Name>2 exists.
+    const base = p.name.slice(3).toLowerCase();
+    const parent = /^RTX/i.test(p.name) && (byName.get(base) || byName.get(base.replace(/\d+$/, '')));
+    if (parent && parent !== p) parent.rtx.push(p); else top.push(p);
+  }
+  for (const p of top) p.family = p.family || (p.rtx.find((r) => r.family) || {}).family || NOT_GROUPED;
+  const groups = new Map();
+  for (const p of top) { if (!groups.has(p.family)) groups.set(p.family, []); groups.get(p.family).push(p); }
+  const rank = (f) => f === NOT_GROUPED ? 1e4 : (FAMILY_ORDER.includes(f) ? FAMILY_ORDER.indexOf(f) : 100);
+  const families = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const box = $('groups'); box.textContent = ''; $('jump').textContent = '';
+  for (const f of families) {
+    const list = groups.get(f).sort((a, b) => a.title.localeCompare(b.title, 'en', {sensitivity: 'base'}));
+    const n = list.reduce((s, p) => s + 1 + p.rtx.length, 0);
+    const id = 'family-' + f.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    box.append(el('section', {className: 'family', id},
+      el('h2', {}, f, el('small', {}, `${n} page${n === 1 ? '' : 's'}`)),
+      el('ul', {className: 'pages'}, ...list.map(pageItem))));
+    $('jump').append(el('a', {href: '#' + id}, `${f} (${n})`));
+  }
+  $('count').textContent = `${pages.length} pages`;
+}
+
+function applyFilter() {
+  const q = $('find').value.trim().toLowerCase();
+  for (const sec of document.querySelectorAll('section.family')) {
+    let shown = 0;
+    for (const li of sec.querySelectorAll('ul.pages>li')) {
+      const hit = !q || li.dataset.text.includes(q) || [...li.querySelectorAll('ul.rtx li')].some((c) => c.dataset.text.includes(q));
+      li.hidden = !hit; shown += hit;
+    }
+    sec.hidden = !shown;
+  }
+}
+$('find').addEventListener('input', applyFilter);
+
+(async () => {
+  let files;
+  try {
+    const r = await fetch('pages.json', {cache: 'no-store'});
+    if (!r.ok) throw new Error(r.status);
+    files = (await r.json()).filter((f) => /\.html$/i.test(f) && f !== 'index.html');
+  } catch (e) {
+    $('status').className = 'msg';
+    $('status').textContent = 'The page list is not available. Start the local server from the repository folder with '
+      + '"python3 library/tools/serve.py" and open http://localhost:8000/ .';
+    return;
+  }
+  const pages = await Promise.all(files.map(readPage));
+  render(pages);
+  $('status').textContent = 'RTX pages (extensions beyond CDP) are listed in orange under their CDP page.';
+  applyFilter();
+})();
+</script>
+</main></body></html>
