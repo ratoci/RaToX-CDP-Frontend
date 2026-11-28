@@ -148,3 +148,11 @@ Not checked against desktop executables: Release 8 on the Mac has `chirikov` and
 ## CHORD and RTX Chord
 
 CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.
+
+## ENVEL
+
+The 27 pages cover all 22 commands in `envel`, FLATTEN, SPIKE, TOPANTAIL2, TREMENV and standalone width-controlled TREMOLO. WARP, RESHAPE and REPLOT offer all 16 native modes. Mode 16 shows CDP’s peak count in the result panel and keeps any write error in the render log.
+
+Run `node library/tests/render.js <Page>` for each editor. The tests exercise every mode and compare WAV data, breakpoint text, binary envelope samples and window metadata, and TIMEGRID’s numbered WAVs with direct CDP runs. The peak-count cases compare the displayed count with the native log. PLUCK uses unseeded noise and is checked by format, length and signal presence.
+
+The binary envelope input and result modules are in `defs/envel-files.js`. The mode 16 worker hook is in `defs/envel-peak-faults.js`. The shared library is unchanged.

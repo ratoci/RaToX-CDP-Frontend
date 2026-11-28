@@ -1,0 +1,134 @@
+// Native envelope file input and result modules. No conversion is applied to CDP's binary files.
+(() => {
+  const {el, download, fmt, parseWave, surface, line} = CDP.util;
+
+  function envelopeInfo(bytes) {
+    const wave = parseWave(bytes, true);
+    const header = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 4096)));
+    const windowSize = header.match(/window size\n([a-f0-9]{8})/i)?.[1];
+    let milliseconds = 1000 / wave.rate;
+    if (windowSize) {
+      const property = Uint8Array.from(windowSize.match(/../g), hex => parseInt(hex, 16));
+      const size = new DataView(property.buffer).getFloat32(0, true);
+      if (Number.isFinite(size) && size > 0) milliseconds = size;
+    }
+    return {wave, milliseconds};
+  }
+
+  // opts.files: {path, label, modes, accept}. Include the shell's WAV as /in.wav when present.
+  CDP.modules.envelInput = (ctx, {files}) => {
+    const assets = new Map();
+    const fields = [];
+    const active = spec => !spec.modes || spec.modes.includes(ctx.mode);
+    return {
+      mount(holder) {
+        for (const spec of files) {
+          const id = 'envel-' + spec.path.slice(1).replace('.', '-');
+          const message = el('span', {role: 'status', text: 'Choose a file.'});
+          const input = el('input', {id, type: 'file', accept: spec.accept, 'aria-label': spec.label});
+          const wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, spec.label, input), message);
+          let request = 0;
+          input.onchange = async () => {
+            const file = input.files[0], sequence = ++request;
+            input.value = '';
+            if (!file) return;
+            try {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              const info = spec.path.endsWith('.wav') ? parseWave(bytes) : envelopeInfo(bytes);
+              if (sequence !== request) return;
+              assets.set(spec.path, {bytes, info});
+              message.textContent = file.name;
+              ctx.markChanged();
+              ctx.update();
+            } catch (error) {
+              if (sequence === request) message.textContent = error.message;
+            }
+          };
+          holder.append(wrap);
+          fields.push({spec, wrap});
+        }
+      },
+      update() { for (const {spec, wrap} of fields) wrap.hidden = !active(spec); },
+      get: path => assets.get(path)?.info,
+      inputFiles() {
+        const inputs = ctx.source ? {'/in.wav': ctx.source.bytes} : {};
+        for (const spec of files) {
+          if (active(spec) && assets.has(spec.path)) inputs[spec.path] = assets.get(spec.path).bytes;
+        }
+        return inputs;
+      },
+      earlyProblem() {
+        for (const spec of files) {
+          if (active(spec) && !assets.has(spec.path)) return spec.label + ' before rendering.';
+        }
+        return '';
+      }
+    };
+  };
+
+  // opts: {name, binary(mode), textModes, report(mode)}. The standard Text result handles any text mode.
+  CDP.modules.envelOutput = (ctx, opts) => {
+    let current, countText, panel, graph, metadata, save, report;
+    const text = opts.textModes && CDP.modules.textResult(ctx, {
+      modes: opts.textModes, label: 'Breakpoint file written by CDP', name: opts.name + '.txt'
+    });
+    const binary = () => opts.binary?.(ctx.mode);
+    const reportMode = () => opts.report?.(ctx.mode);
+    function draw() {
+      if (!current?.info || !binary()) return;
+      const g = surface(graph);
+      if (!g) return;
+      const envelope = current.info.wave.samples;
+      const {ctx: c, w, h} = g;
+      line(c, 0, h - 1, w, h - 1, '#3f5555', 1);
+      c.beginPath();
+      for (let i = 0; i < envelope.length; i++) {
+        const x = i * (w - 1) / Math.max(1, envelope.length - 1);
+        const y = (1 - Math.max(0, Math.min(1, envelope[i]))) * (h - 2);
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.strokeStyle = '#a4d2d1';
+      c.stroke();
+    }
+    return {
+      mountResult(holder) {
+        graph = el('canvas', {class: 'canvas wave', 'aria-label': 'Binary envelope preview'});
+        metadata = el('p', {class: 'subtle', text: 'Render to inspect the envelope.'});
+        report = el('pre', {class: 'textresult'});
+        save = el('button', {disabled: true, text: 'Save .evl envelope',
+          onclick: () => download(opts.name + '.evl', current.bytes, 'application/octet-stream')});
+        panel = el('div', {}, metadata, graph, save, report);
+        holder.append(panel);
+        text?.mountResult(holder);
+        new ResizeObserver(draw).observe(graph);
+      },
+      update() {
+        if (!panel) return;
+        panel.hidden = !(binary() || reportMode());
+        graph.hidden = metadata.hidden = save.hidden = !binary();
+        report.hidden = !reportMode();
+        text?.update();
+        // The shell handles player visibility. Give its non-audio heading the native result type.
+        if (!panel.hidden) document.getElementById('resultTitle').textContent = binary() ? 'Binary envelope result' : 'Peak count';
+      },
+      rendered(data) {
+        if (reportMode()) {
+          countText = new TextDecoder().decode(data.out);
+          report.textContent = countText;
+          return 'Rendered · ' + countText;
+        }
+        if (!binary()) return text?.rendered(data);
+        const info = envelopeInfo(data.out);
+        current = {bytes: data.out, info};
+        metadata.textContent = info.wave.samples.length + ' windows · ' + fmt(info.milliseconds, 7) + ' ms per window';
+        save.disabled = false;
+        draw();
+        return 'Rendered · ' + metadata.textContent;
+      },
+      get bytes() { return current?.bytes; },
+      get report() { return countText; },
+      get text() { return text?.text; },
+      hasData: () => binary() ? !!current?.bytes : reportMode() ? !!countText : !!text?.hasData()
+    };
+  };
+})();
