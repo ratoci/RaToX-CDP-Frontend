@@ -9,7 +9,7 @@
 })();
 CDP.process({
   key: 'lohi', ...FILTER_CMD('lohi'), title: 'LOHI', processId: 'cdp.filter.lohi',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › LOHI', soundshaper: 'not yet verified', command: 'filter lohi'},
   manual: 'lohi', output: '-f',
   intro: 'A low-pass or high-pass filter set by two edges: the last frequency passed and the first frequency stopped. If the stop-band is above the pass-band the filter is a low-pass, otherwise a high-pass. CDP derives a filter order from the attenuation and the two edges, but applies only one 2nd-order section (LOHI-002): the plot shows what the engine does.',

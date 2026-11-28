@@ -24,7 +24,8 @@ CDP.process({
     {id: 'timerand', native: 'timerand', type: 'number', desc: 'Time step randomisation', range: [0, 1], init: 0, modes: [2]},
     {id: 'seed', native: 'seed', flag: '-s', type: 'integer', desc: 'Random seed', range: [0, 512], note: '0 = not set', init: 0, omitWhen: s => s.seed === 0, common: 'seed'}
   ],
-  modules: [{use: 'textResult', label: 'VARIBANK datafile written by CDP (MIDI pitches)', name: 'filtrage.txt',
+  modules: [{use: 'textResult', label: 'VARIBANK datafile written by CDP (MIDI pitches)', name: 'filtrage.txt', from: 'FILTRAGE',
+    openIn: [{label: 'Open in VARIBANK (MIDI, mode 2)', page: 'Varibank.html', key: 'varibank', file: '/bank.txt', mode: 2}],
     summary: text => { const lines = text.split(/\r?\n/).filter(l => l.trim()); return 'Rendered · ' + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' × ' + ((lines[0]?.trim().split(/\s+/).length || 1) - 1) / 2 + ' filters'; }}],
   argv: ['dur', 'cnt', 'min', 'max', 'distrib', 'rand', 'ampmin', 'amprand', 'ampdistrib', 'timestep', 'timerand', 'seed'],
   check: s => {

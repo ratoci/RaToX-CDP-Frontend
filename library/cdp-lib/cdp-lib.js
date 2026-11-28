@@ -265,6 +265,12 @@ function buildShell(def, needs) {
   }
   if (needs.curves) main.append(timelineSection(def, '', {title: def.timeline?.sectionTitle, oneLane: def.timeline?.oneLane}));
   if (besideTimeline && !layout) main.append(el('section', {class: 'section', id: 'commonBlock', hidden: true, html: commonHTML}));
+  // def.dataPanel: the data files of the command (datafiles, breakpoint files) as text, before Render. The text can be
+  // replaced by a pasted file: “Load into the editor” when a module reads that file (loadText), or “Use for the render”,
+  // which sends the pasted text to CDP unchanged until it is discarded (the editors keep their own values).
+  if (def.dataPanel && !layout) main.append(el('section', {class: 'section', id: 'dataPanel', html:
+    '<details id="dataBox"><summary><b>Data files sent to CDP</b> <span class="subtle">· show the exact text, or paste a whole file</span></summary>' +
+    '<p class="subtle">Each file the command writes, as CDP will read it. Paste a file (for example an example from the CDP manual), then choose “Load into the editor” to edit it here, or “Use for the render” to send it to CDP exactly as pasted.</p><div id="dataFiles"></div></details>'}));
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
       '<div class="head"><h2>' + (def.textResult ? 'Text result' : 'Render &amp; audition') + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
@@ -492,6 +498,7 @@ CDP.process = function (def) {
     const issue = problem(); $('validation').textContent = issue; $('render').disabled = !haveSource() || !!issue || !!job;
     $('savePreset').disabled = !haveSource() || !!issue;
     $('readout').textContent = source && !issue && def.readout ? def.readout(state, ctx) || '' : '';
+    if (def.dataPanel) refreshDataPanel();
   }
   function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; }
   const textModule = () => modules.find(m => m.id === 'textResult');
@@ -645,6 +652,41 @@ CDP.process = function (def) {
     return null;
   }
   const outputPath = () => def.outputPath ? def.outputPath(mode, state) : (def.output || '') + '/out.wav';
+  // ---- Data files panel (def.dataPanel): pasted[name] replaces that file in the command until discarded.
+  const pasted = {}, dataUI = {};
+  function refreshDataPanel() {
+    const box = $('dataFiles'); if (!box) return;
+    let tables = {}; try { const own = modules.find(m => m.command); if (!own) tables = command().tables; } catch (e) { return; }
+    const names = Object.keys(tables);
+    for (const n of Object.keys(dataUI)) if (!names.includes(n)) { dataUI[n].wrap.remove(); delete dataUI[n]; delete pasted[n]; }
+    for (const n of names) {
+      let u = dataUI[n];
+      if (!u) {
+        const loader = modules.find(m => m.loadText);
+        u = dataUI[n] = {wrap: el('div', {class: 'datafile'}), area: el('textarea', {rows: 8, spellcheck: 'false', 'aria-label': 'Text of ' + n}), dirty: false};
+        const head = el('div', {class: 'controls'}), name = el('b', {class: 'mono', text: n}), msg = el('span', {class: 'subtle', role: 'status'});
+        const load = el('button', {text: 'Load into the editor'}), use = el('button', {text: 'Use for the render'}), drop = el('button', {text: 'Discard pasted text'}), copy = el('button', {text: 'Copy'});
+        u.msg = msg; u.drop = drop;
+        u.area.oninput = () => { u.dirty = true; msg.textContent = 'Edited: choose “Load into the editor” or “Use for the render”.'; };
+        load.onclick = () => {
+          try { const r = modules.map(m => m.loadText?.(n, u.area.value)).find(x => typeof x === 'string'); if (r === undefined) throw Error('No editor on this page reads ' + n + '; use “Use for the render”.');
+            delete pasted[n]; u.dirty = false; msg.textContent = 'Loaded into the editor · ' + r + '.'; markChanged(); update(); }
+          catch (e) { msg.textContent = e.message; }
+        };
+        use.onclick = () => { pasted[n] = u.area.value.endsWith('\n') ? u.area.value : u.area.value + '\n'; u.dirty = false; markChanged(); update(); };
+        drop.onclick = () => { delete pasted[n]; u.dirty = false; markChanged(); update(); };
+        copy.onclick = () => { navigator.clipboard?.writeText(u.area.value).then(() => { msg.textContent = 'Copied.'; }, () => { u.area.select(); }); };
+        if (!loader) load.hidden = true;
+        head.append(name, copy, load, use, drop, msg); u.wrap.append(head, u.area); box.append(u.wrap);
+      }
+      u.drop.hidden = !(n in pasted);
+      if (n in pasted) u.msg.textContent = 'The render uses the pasted text, not the editor’s.';
+      else if (!u.dirty && u.msg.textContent.startsWith('The render uses')) u.msg.textContent = '';
+      if (!u.dirty && document.activeElement !== u.area) u.area.value = tables[n];
+    }
+    if (!names.length) box.textContent = 'This command writes no data files.';
+    else if (box.firstChild?.nodeType === 3) box.firstChild.remove();
+  }
   function command() {
     const own = modules.find(m => m.command); if (own) return own.command();   // an RTX page with no CDP command (RTX Ceracu)
     const tables = {};
@@ -654,6 +696,7 @@ CDP.process = function (def) {
     // argv0, program and engine may depend on the settings (ITERATE runs MCHITER when it scatters across channels).
     const argv0 = typeof def.argv0 === 'function' ? def.argv0(state, mode) : def.argv0;
     const engineMode = def.engineMode ? def.engineMode(mode, state) : mode;
+    for (const [k, v] of Object.entries(pasted)) if (k in tables) tables[k] = v;   // Data files panel: text pasted for the render
     const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(engineMode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), ...out, ...args.map(String)], tables};
     return def.transformCommand?.(cmd, ctx) || cmd;
   }
@@ -718,6 +761,17 @@ CDP.process = function (def) {
   if (needs.generator) curves?.fresh();
   if (SOURCE_CLOCK) { $('fitLoc').textContent = 'Fit curve times to source'; $('keepLoc').textContent = 'Keep curve times in seconds'; }
   syncFields(); new ResizeObserver(draw).observe($('source'));
+  // A datafile handed over from another page (VFILTERS “Open in VARIBANK”): set the mode, then load it into the editor.
+  const handed = CDP.handoff.take(key);
+  if (handed) {
+    try {
+      if (handed.mode && def.modes) { $('mode').value = String(handed.mode); $('mode').onchange(); }
+      const r = modules.map(m => m.loadText?.(handed.file, handed.text)).find(x => typeof x === 'string');
+      if (r === undefined) throw Error('this page has no editor for ' + handed.file);
+      $('filemsg').textContent = 'Opened ' + handed.name + ' from ' + handed.from + ' · ' + r + '. Load a source to render.';
+    } catch (e) { $('filemsg').textContent = 'Could not open ' + handed.name + ' from ' + handed.from + ': ' + e.message; }
+    markChanged(); update();
+  }
   // Test hook: the equivalence tests read the command and drive presets through this object.
   CDP.page = {command, renderJob, preset, restore, fitPending, state, get mode() { return mode; }, get result() { return result; }, syncFields, problem, module: id => modules.find(m => m.id === id)};
 };
@@ -1938,8 +1992,26 @@ CDP.modules.textFile = function (ctx, opts) {
     }};
 };
 
+// ---------------------------------------------------------------- Handoff between pages
+// One page gives a datafile to another (VFILTERS output → VARIBANK editor). The text goes through localStorage of the
+// same origin (served pages) and is taken once, within ten minutes, by the page with that key.
+CDP.handoff = {
+  send(page, payload) {
+    try { localStorage.setItem('cdp-handoff', JSON.stringify({...payload, at: Date.now()})); }
+    catch (e) { return 'The browser blocked storage, so the file cannot be handed over; save it and load it on the other page.'; }
+    window.open(page, '_blank'); return '';
+  },
+  take(key) {
+    try {
+      const d = JSON.parse(localStorage.getItem('cdp-handoff') || 'null');
+      if (!d || d.key !== key) return null; localStorage.removeItem('cdp-handoff');
+      return Date.now() - d.at < 600000 ? d : null;
+    } catch (e) { return null; }
+  }
+};
 // ---------------------------------------------------------------- MODULE: Text result
-// opts: {label, name, summary(text), userbank, set}. The worker returns a text file as its first output (all of them with set).
+// opts: {label, name, summary(text), userbank, set, openIn: [{label, page, key, file, mode}]}. The worker returns a text
+// file as its first output (all of them with set). openIn: buttons that hand the shown file to another page's editor.
 CDP.modules.textResult = function (_ctx, opts) {
   let text = null, preview, save;
   function mountResult(holder) {
@@ -1953,6 +2025,11 @@ CDP.modules.textResult = function (_ctx, opts) {
         onclick: () => download((opts.name || 'bank').replace(/\.txt$/, '') + '-userbank.txt',
           text.split(/\r?\n/).filter(line => line.trim()).map(line => line.trim() + ' 1').join('\n') + '\n', 'text/plain')}));
     }
+    for (const o of opts.openIn || []) buttons.append(el('button', {class: 'openIn', disabled: true, text: o.label, onclick: () => {
+      const name = opts.set ? files[Number(menu.value) || 0].name : opts.name || 'out.txt';
+      const msg = CDP.handoff.send(o.page, {key: o.key, file: o.file, mode: o.mode, text, name, from: opts.from || 'another page'});
+      if (msg) preview.textContent = msg + '\n\n' + text;
+    }}));
     holder.append(el('h3', {text: opts.label || 'Text file written by CDP'}), preview, buttons);
   }
   // opts.set: the process writes several text files (all outputs matching outPattern); a menu picks the one shown.
@@ -1964,6 +2041,7 @@ CDP.modules.textResult = function (_ctx, opts) {
     show(0);
     save.disabled = false;
     if ($('textUserbank')) $('textUserbank').disabled = false;
+    for (const b of document.querySelectorAll('button.openIn')) b.disabled = false;
     return opts.summary ? opts.summary(text, files) : 'Rendered · ' + text.split(/\r?\n/).filter(line => line.trim()).length + ' lines';
   }
   return {mountResult, rendered, get text() { return text; }, files: () => files, hasData: () => text !== null};
@@ -2985,7 +3063,9 @@ CDP.modules.filterBank = function (ctx, opts) {
     rows = list.map(r => typeof r.comment === 'string' ? {comment: r.comment} : {p: r.pitch, a: r.level, db: r.unit === 'dB'});
     selected = 0; lastMode = p.mode; if ($('bankNotesPlot')) chord.fit();
   }
-  return {mount, render, problem, argument, save, restore, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
+  // loadText(name, text): the Data files panel loads a pasted datafile into the editor; returns a status line.
+  function loadText(name, src) { if (name !== opts.file) return null; rows = parse(src); selected = 0; chord.fit(); changed(true); return 'pitches read as ' + (midi() ? 'MIDI (mode 2)' : 'Hz (mode 1)'); }
+  return {mount, render, problem, argument, save, restore, loadText, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, response, view, chord, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
 };
 // ---------------------------------------------------------------- MODULE: Time-varying filter-bank table (FILTER VARIBANK, VARIBANK2)
@@ -3070,7 +3150,9 @@ CDP.modules.timedBank = function (ctx, opts) {
   }
   // ---- views
   const view = freqPlot.view();
-  const T = () => Math.max(ctx.source?.d ?? ctx.d ?? 1, frames.at(-1)?.t ?? 0, .1);
+  // Time span of the bands view: the source (and a little after it); timepoints far beyond it (VFILTERS writes one at
+  // 10000 s) are held by CDP and would squeeze the view, so the view stops at 1.5 × the source duration.
+  const T = () => { const last = frames.at(-1)?.t ?? 0, d = ctx.source?.d; return d ? Math.min(Math.max(last, d), d * 1.5) : Math.max(last, .1); };
   let fLo = 50, fHi = 5000;
   function setFreqView(lo, hi) {
     if (!(lo > 0) || !(hi > lo)) return; fLo = clamp(lo, 1, nyquist() / 2); fHi = clamp(hi, fLo * 1.5, nyquist());
@@ -3158,9 +3240,13 @@ CDP.modules.timedBank = function (ctx, opts) {
       const on = isParts ? i === psel : i === sel.f, tr = el('tr', {class: on ? 'on' : ''});
       tr.onclick = e => { if (e.target.closest('button')) return; if (isParts) { if (psel !== i) { psel = i; renderTables(); } return; } if (sel.f !== i) { sel.f = i; ctx.curves?.fromSource(f.t); renderTables(); draw(); } };
       const num = (v, set, label) => { const inp = el('input', {type: 'number', step: 'any', value: clean(v), 'aria-label': label}); inp.oninput = () => { set(inp.valueAsNumber); changed(false); }; const td = el('td'); td.append(inp); return td; };
-      tr.append(num(f.t, v => { f.t = v; }, (isParts ? 'Partials timepoint ' : 'Timepoint ') + (i + 1) + ' time'));
+      // The first timepoint stays at 0 where CDP requires it (VARIBANK2 bands, every partials section).
+      const locked = i === 0 && (isParts || opts.firstAtZero);
+      const tcell = num(f.t, v => { f.t = v; }, (isParts ? 'Partials timepoint ' : 'Timepoint ') + (i + 1) + ' time');
+      if (locked) { const inp = tcell.firstChild; inp.disabled = true; inp.title = 'CDP requires the first timepoint at time 0.'; }
+      tr.append(tcell);
       f.b.forEach((x, k) => tr.append(num(x.p, v => { x.p = v; }, 'Timepoint ' + (i + 1) + (isParts ? ' partial ' : ' band ') + (k + 1)), num(x.a, v => { x.a = v; }, 'Timepoint ' + (i + 1) + ' amp ' + (k + 1))));
-      const del = el('button', {text: 'Remove timepoint', disabled: list.length < 2}); del.onclick = () => { list.splice(i, 1); if (isParts) psel = Math.min(psel, list.length - 1); else sel.f = Math.min(sel.f, list.length - 1); changed(true); };
+      const del = el('button', {text: 'Remove timepoint', disabled: list.length < 2 || locked}); del.onclick = () => { list.splice(i, 1); if (isParts) psel = Math.min(psel, list.length - 1); else sel.f = Math.min(sel.f, list.length - 1); changed(true); };
       const td = el('td'); td.append(del); tr.append(td); body.append(tr);
     }
   }
@@ -3171,6 +3257,7 @@ CDP.modules.timedBank = function (ctx, opts) {
   }
   function changed(tables) { if (tables) renderTables(); draw(); ctx.markChanged(); ctx.update(); }
   function addLine(list, t, isParts) {
+    const same = list.findIndex(f => Math.abs(f.t - t) < 5e-4); if (same >= 0) return same;   // a timepoint is already there
     const i = list.findIndex(f => f.t > t), b = isParts ? partsAt(t) : bandsAt(t).map(x => ({p: midi() ? toMidi(x.p) : x.p, a: x.a}));
     const f = {t: clean(t), b: b.map(x => ({p: clean(x.p), a: clean(x.a)}))};
     if (i < 0) list.push(f); else list.splice(i, 0, f);
@@ -3256,7 +3343,12 @@ CDP.modules.timedBank = function (ctx, opts) {
     frames = load(d.lines); if (parts) parts = load(d.partials);
     sel = {f: 0, k: 0}; psel = 0; lastMode = p.mode; if ($('tbTime')) { fitPitch(); chord.fit(); }
   }
-  return {mount, render, problem, argument, save, restore, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
+  function loadText(name, src) {
+    if (name !== opts.file) return null;
+    const [a, b] = parse(src); frames = a; if (parts) parts = b; sel = {f: 0, k: 0}; psel = 0; fitPitch(); chord.fit(); changed(true);
+    return 'pitches read as ' + (midi() ? 'MIDI (mode 2)' : 'Hz (mode 1)');
+  }
+  return {mount, render, problem, argument, save, restore, loadText, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, filtersAt, bandsAt, view, chord, get lines() { return frames; }, get partials() { return parts; },
     responseAt: f => freqPlot.bankResponse(filtersAt(cursor()), f, ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20, ctx.state[opts.gain] ?? 1, !!ctx.state[opts.double], ctx.rate)};
 };

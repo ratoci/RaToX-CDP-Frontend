@@ -42,7 +42,7 @@
 })();
 CDP.process({
   key: 'sweeping', ...FILTER_CMD('sweeping'), title: 'SWEEPING', processId: 'cdp.filter.sweeping',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › SWEEPING', soundshaper: 'not yet verified', command: 'filter sweeping'},
   manual: 'sweeping', output: '-f',
   intro: 'One state-variable filter whose frequency sweeps up and down between lofrq and hifrq, sweepfrq times per second. The same filter as VARIABLE; the modes are listed as the engine outputs them (SWEEPING-001).',

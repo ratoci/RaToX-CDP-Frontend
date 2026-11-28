@@ -4,7 +4,7 @@
 // Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
 CDP.process({
   key: 'phasing', ...FILTER_CMD('phasing'), title: 'PHASING', processId: 'cdp.filter.phasing',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › PHASING', soundshaper: 'not yet verified', command: 'filter phasing'},
   manual: 'phasing', output: '-f',
   intro: 'An allpass filter built from one delay with feedback and feedforward. Mode 1 outputs the allpass signal: the level is unchanged at every frequency, only the phase moves. Mode 2 mixes it with the dry sound, which makes a comb of notches; a changing delay moves the notches (phasing).',

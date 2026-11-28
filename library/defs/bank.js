@@ -5,7 +5,7 @@
 // Ranges from the CDP8 source (tklib1.c, filtcon.h, fltpcon.c) and checked with cdp-wasm 0.7.0.
 CDP.process({
   key: 'bank', ...FILTER_CMD('bank'), title: 'BANK', processId: 'cdp.filter.bank',
-  plotsBesideTimeline: true,
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › BANK', soundshaper: 'not yet verified', command: 'filter bank'},
   manual: 'bank', output: '-f',
   intro: 'A bank of resonant filters whose frequencies CDP computes from a rule: a harmonic or subharmonic series, a harmonic series with an offset, or equal steps between two frequencies. Every band has level 1. Q sets how narrowly the bands are tuned and may change over the source.',

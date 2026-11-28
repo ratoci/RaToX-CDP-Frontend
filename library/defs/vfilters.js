@@ -4,14 +4,16 @@
 // The values are copied as written (MIDI or Hz: the VARIBANK mode decides), each with amplitude 1, at times 0 and 10000.
 CDP.process({
   key: 'vfilters', ...FILTER_CMD('vfilters'), title: 'VFILTERS', processId: 'cdp.filter.vfilters',
-  plotsBesideTimeline: true, input: 'none',
+  plotsBesideTimeline: true, dataPanel: true, input: 'none',
   paths: {cdp: 'Time domain › FILTER › VFILTERS', soundshaper: 'not yet verified', command: 'filter vfilters'},
   manual: 'vfilters', outputPath: () => '/out.txt', outPattern: '^out\\d+\\.txt$', textResult: true,
-  intro: 'Turns a list of pitches into VARIBANK datafiles: each line of the list becomes one file holding those pitches as fixed filters, each at amplitude 1. Use MIDI values or Hz, and the matching VARIBANK mode.',
+  intro: 'Turns a list of pitches into VARIBANK datafiles: each line of the list becomes one file holding those pitches as fixed filters, each at amplitude 1. Use MIDI values or Hz; “Open in VARIBANK” passes the file shown to the VARIBANK page in the matching mode.',
   params: [],
   modules: [
-    {use: 'textFile', file: '/pitches.txt', label: 'Pitch list (inpitchfile: one or more MIDI or Hz values per line; one output file per line)', init: '48 55 60 64\n50 57 62 65\n', rows: 8},
-    {use: 'textResult', label: 'VARIBANK datafiles written by CDP', name: 'out.txt', set: true,
+    {use: 'textFile', file: '/pitches.txt', label: 'Pitch list (inpitchfile: one or more MIDI or Hz values per line; one output file per line). Type or paste here, or load a text file.', init: '48 55 60 64\n50 57 62 65\n', rows: 8},
+    {use: 'textResult', label: 'VARIBANK datafiles written by CDP', name: 'out.txt', set: true, from: 'VFILTERS',
+      openIn: [{label: 'Open in VARIBANK as Hz (mode 1)', page: 'Varibank.html', key: 'varibank', file: '/bank.txt', mode: 1},
+        {label: 'Open in VARIBANK as MIDI (mode 2)', page: 'Varibank.html', key: 'varibank', file: '/bank.txt', mode: 2}],
       summary: (_t, files) => 'Rendered · ' + files.length + ' datafile' + (files.length === 1 ? '' : 's')}
   ],
   argv: ['@module:textFile', '@out'],
