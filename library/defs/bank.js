@@ -4,10 +4,10 @@
 // The bands come from the mode (defs/bank-frqs.js); engine-fault layer: defs/bank-faults.js.
 // Ranges from the CDP8 source (tklib1.c, filtcon.h, fltpcon.c) and checked with cdp-wasm 0.7.0.
 CDP.process({
-  key: 'bank', program: 'filter', argv0: 'bank', title: 'BANK', processId: 'cdp.filter.bank',
+  key: 'bank', ...FILTER_CMD('bank'), title: 'BANK', processId: 'cdp.filter.bank',
   plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › BANK', soundshaper: 'not yet verified', command: 'filter bank'},
-  manual: 'bank', engine: ['filter'], output: '-f',
+  manual: 'bank', output: '-f',
   intro: 'A bank of resonant filters whose frequencies CDP computes from a rule: a harmonic or subharmonic series, a harmonic series with an offset, or equal steps between two frequencies. Every band has level 1. Q sets how narrowly the bands are tuned and may change over the source.',
   modes: [{label: 'Harmonic series over lofrq'}, {label: 'Odd harmonics over lofrq'}, {label: 'Subharmonic series below hifrq'},
     {label: 'Harmonic series with offset'}, {label: 'Equal steps, number of filters'}, {label: 'Equal steps, interval in semitones'}],

@@ -4,15 +4,15 @@
 // "time partial1 amp1 partial2 amp2 …" (Time-varying filter-bank table with partials). Both sections start at time 0.
 // Ranges from the CDP8 source (ap_filter.c: check_seq_and_range_of_filter_data2) and checked with cdp-wasm 0.7.0.
 CDP.process({
-  key: 'varibank2', program: 'filter', argv0: 'varibank2', title: 'VARIBANK2', processId: 'cdp.filter.varibank2',
+  key: 'varibank2', ...FILTER_CMD('varibank2'), title: 'VARIBANK2', processId: 'cdp.filter.varibank2',
   plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › VARIBANK2', soundshaper: 'not yet verified', command: 'filter varibank2'},
-  manual: 'varibank2', engine: ['filter'], output: '-f',
+  manual: 'varibank2', output: '-f',
   intro: 'A bank of resonant filters whose pitches and levels change over time, each band carrying a set of partials. The partials (multiples of the band pitch, with their own levels) can change over time too.',
   modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],
   timeline: {sourceClock: true},
   params: [
-    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'higher = narrower bands', init: 20, view: [1, 200],
+    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'one Q for every band; higher = narrower bands', init: 20, view: [1, 200],
       tableRows: (rows, s, c) => window.VARIBANK_Q_ROWS ? window.VARIBANK_Q_ROWS(rows, s, c) : rows,   // VARIBANK-002 applies with -n
       holdUntil: (s, c) => Math.ceil(2 * c.d + 2 * s.tail + 300)},
     {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'no effect with -n (VARIBANK-003)', init: 1, common: 'gain'},
@@ -32,8 +32,8 @@ CDP.process({
   notes: [
     {id: 'VARIBANK2-001', text: 'Partials relative to partial 1. CDP builds each band’s filters in place (newfval2(), filters0.c): it multiplies the band by partial 1 and then multiplies that result, not the band, by partials 2, 3 …; the amplitudes likewise. With partial 1 = 1 at amplitude 1 (the usual case) the file means what the manual says. Otherwise partial n sounds at pitch × partial 1 × partial n. Measured with cdp-wasm 0.7.0 (220 Hz, partials 2 and 3: filters at 440 and 1320 Hz). The response plot shows what CDP builds.'},
     {id: 'VARIBANK2-002', text: 'Partials above nyquist. CDP checks each pitch and each partial number on its own, not their product. A filter above the nyquist frequency is unstable and the output grows without limit (peak 1.2e27 for 15000 Hz × partial 2). MODIFIED EDITOR: the fault layer defs/varibank-faults.js blocks such settings.'},
-    {id: 'VARIBANK2-003', text: 'Datafile. Both sections must start at time 0 (“FIRST TIME VALUE … MUST BE ZERO”). Between lines CDP moves pitches (in Hz), partial numbers and amplitudes linearly, recomputing every 128 samples; the last line is held to the end. The “#” line may carry text after the sign. Partial numbers: 1 to sample rate ÷ 0.2. Amplitudes below 0.001 are raised to 0.001. Pitch: 0.1 Hz to nyquist, or the MIDI equivalent (up to 135.08 at 44.1 kHz, higher than VARIBANK’s 127).'},
+    {id: 'VARIBANK2-003', text: 'Datafile. Both sections must start at time 0 (“FIRST TIME VALUE … MUST BE ZERO”). Between timepoints CDP moves pitches (in Hz), partial numbers and amplitudes linearly, recomputing every 128 samples; the last timepoint is held to the end. The “#” line may carry text after the sign. Partial numbers: 1 to sample rate ÷ 0.2. Amplitudes below 0.001 are raised to 0.001. Pitch: 0.1 Hz to nyquist, or the MIDI equivalent (up to 135.08 at 44.1 kHz, higher than VARIBANK’s 127).'},
     {id: 'VARIBANK2-004', text: 'Documentation. -t (decay tail, 0–20 s, default 1 s) is in the usage text but not the manual; -n (normalise to the input peak, as VARIBANK) is in neither. The manual’s -h flag is rejected (“Unknown variant flag -h”). With -n a Q curve needs Decay tail above 0 (VARIBANK-002) and the gain has no effect (VARIBANK-003).'}
   ],
-  readout: (s, c) => { const m = c.module('timedBank'); if (!m) return ''; const n = m.lines[0]?.b.length || 0, p = m.partials[0]?.b.length || 0; return m.lines.length + ' lines × ' + n + ' band' + (n === 1 ? '' : 's') + ' × ' + p + ' partial' + (p === 1 ? '' : 's') + ' · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5); }
+  readout: (s, c) => { const m = c.module('timedBank'); if (!m) return ''; const n = m.lines[0]?.b.length || 0, p = m.partials[0]?.b.length || 0; return m.lines.length + ' timepoints × ' + n + ' band' + (n === 1 ? '' : 's') + ' × ' + p + ' partial' + (p === 1 ? '' : 's') + ' · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5); }
 });

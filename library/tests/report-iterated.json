@@ -1,6 +1,6 @@
 {
  "page": "Iterated",
- "date": "2026-11-27T23:41:31.736Z",
+ "date": "2026-11-28T12:39:45.559Z",
  "failures": 0,
  "scenarios": [
   {
@@ -148,9 +148,9 @@
    "tables": {
     "/bank.txt": "440 1\n"
    },
-   "status": "Rendered · 5.12687 s · 1 ch · 44100 Hz",
+   "status": "Rendered · 5.21188 s · 1 ch · 44100 Hz",
    "identical": "random",
-   "seconds": 5.12687074829932
+   "seconds": 5.2118820861678
   },
   {
    "name": "random level only: same length as the direct run",

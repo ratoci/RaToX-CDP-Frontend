@@ -4,10 +4,10 @@
 // Ranges from the CDP8 source (tklib1.c, fltpcon.c, ap_filter.c, filters1.c) and checked with cdp-wasm 0.7.0.
 // Engine-fault layer: defs/iterated-faults.js (ITERATED-001 buffer size, ITERATED-002 zero delay).
 CDP.process({
-  key: 'iterated', program: 'filter', argv0: 'iterated', title: 'ITERATED', processId: 'cdp.filter.iterated',
+  key: 'iterated', ...FILTER_CMD('iterated'), title: 'ITERATED', processId: 'cdp.filter.iterated',
   plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › ITERATED', soundshaper: 'not yet verified', command: 'filter iterated'},
-  manual: 'iterated', engine: ['filter'], output: '-f',
+  manual: 'iterated', output: '-f',
   intro: 'Repeats the source at a regular delay until the output reaches the set duration. Each repeat is passed through the filter bank once more than the one before, so later repeats keep less than the bands. Delay, pitch and level of each repeat can be randomised.',
   modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],
   params: [

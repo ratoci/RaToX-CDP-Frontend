@@ -8,10 +8,10 @@
   window.LOHI_PAGE = {hz, midi, edges, design: (s, c) => { const [p, q] = edges(s, c.mode); return window.LOHI_DESIGN(s.atten, p, q, c.rate); }};
 })();
 CDP.process({
-  key: 'lohi', program: 'filter', argv0: 'lohi', title: 'LOHI', processId: 'cdp.filter.lohi',
+  key: 'lohi', ...FILTER_CMD('lohi'), title: 'LOHI', processId: 'cdp.filter.lohi',
   plotsBesideTimeline: true,
   paths: {cdp: 'Time domain › FILTER › LOHI', soundshaper: 'not yet verified', command: 'filter lohi'},
-  manual: 'lohi', engine: ['filter'], output: '-f',
+  manual: 'lohi', output: '-f',
   intro: 'A low-pass or high-pass filter set by two edges: the last frequency passed and the first frequency stopped. If the stop-band is above the pass-band the filter is a low-pass, otherwise a high-pass. CDP derives a filter order from the attenuation and the two edges, but applies only one 2nd-order section (LOHI-002): the plot shows what the engine does.',
   modes: [{label: 'Edges in Hz'}, {label: 'Edges as MIDI notes'}],
   // LOHI-001: CDP mode 2 never converts the notes to Hz. The page sends mode 1 with the notes converted.

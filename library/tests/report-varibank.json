@@ -1,6 +1,6 @@
 {
  "page": "Varibank",
- "date": "2026-11-27T23:50:54.333Z",
+ "date": "2026-11-28T12:37:31.873Z",
  "failures": 0,
  "scenarios": [
   {
@@ -94,17 +94,17 @@
   },
   {
    "name": "harmonic above nyquist rejected",
-   "problem": "Harmonics per band (-h): harmonic 60 of band 1 on line 1 lies at 26400 Hz, above the nyquist frequency 22050 Hz. CDP stops with “Filter Harmonic … beyond filter limit”.",
+   "problem": "Harmonics per band (-h): harmonic 60 of band 1 at timepoint 1 lies at 26400 Hz, above the nyquist frequency 22050 Hz. CDP stops with “Filter Harmonic … beyond filter limit”.",
    "errors": []
   },
   {
    "name": "times out of order rejected",
-   "problem": "Filter line 3: times must increase.",
+   "problem": "Filter timepoint 3: times must increase.",
    "errors": []
   },
   {
    "name": "MIDI above 127 rejected",
-   "problem": "Filter line 1, band 1: pitch (MIDI) -76.24 to 127.",
+   "problem": "Filter timepoint 1, band 1: pitch (MIDI) -76.24 to 127.",
    "errors": []
   },
   {

@@ -2993,9 +2993,10 @@ CDP.modules.filterBank = function (ctx, opts) {
 // the same number of bands on every line; pitch in Hz or MIDI by mode, amp as gain (dB accepted on loading);
 // comment lines start with ';'. With opts.partials (VARIBANK2) a line "#" follows, then lines of
 // "time partial1 amp1 partial2 amp2 ...", the partial numbers multiplying each pitch.
-// Views: the bands over time (log frequency against the source clock; drag a point to change its pitch), the
-// response of the bank at the timeline cursor (from freqPlot.bankResponse, the CDP resonator equations), a Chord view
-// of the selected line, and the tables. Between lines CDP moves each value by a constant ratio per 128-sample block
+// Each line of the datafile is a timepoint. Views: the bands over time (log frequency against the source clock, with
+// a faint source waveform behind; drag a point to change its pitch; frequency range and zoom), and side by side the
+// response of the bank at the timeline cursor (from freqPlot.bankResponse, the CDP resonator equations) and a Chord
+// view of the bands at the cursor (interpolated between timepoints, editable on a timepoint), then a collapsible table. Between lines CDP moves each value by a constant ratio per 128-sample block
 // (opts.interp 'geometric', VARIBANK) or linearly (opts.interp 'linear', VARIBANK2).
 // opts: {file, midiModes ([2]), q (curve id), gain (field id), double (switch id), label, interp, partials,
 // firstAtZero (the first time must be 0), pitchRange(ctx, midi) → [lo, hi], partialRange(ctx) → [lo, hi],
@@ -3030,15 +3031,15 @@ CDP.modules.timedBank = function (ctx, opts) {
   const partsAt = t => parts ? at(parts, t, v => v) : null;
   const filtersAt = t => { const b = bandsAt(t); return opts.expand ? opts.expand(b, partsAt(t), ctx) : b.map(x => ({hz: x.p, gain: Math.max(x.a, .001)})); };
   function tableProblem(list, name, range, unit, first) {
-    if (!list.length) return 'Enter at least one ' + name + ' line.';
+    if (!list.length) return 'Enter at least one ' + name + ' timepoint.';
     if (!list[0].b.length) return 'Enter at least one ' + (name === 'filter' ? 'band' : 'partial') + '.';
-    if (first && list[0].t !== 0) return 'The first ' + name + ' line must be at time 0 (CDP: “first time value … must be zero”).';
+    if (first && list[0].t !== 0) return 'The first ' + name + ' timepoint must be at time 0 (CDP: “first time value … must be zero”).';
     for (const [i, f] of list.entries()) {
-      if (!Number.isFinite(f.t) || f.t < 0) return capital(name) + ' line ' + (i + 1) + ': time must be 0 or more.';
-      if (i && !(f.t > list[i - 1].t)) return capital(name) + ' line ' + (i + 1) + ': times must increase.';
+      if (!Number.isFinite(f.t) || f.t < 0) return capital(name) + ' timepoint ' + (i + 1) + ': time must be 0 or more.';
+      if (i && !(f.t > list[i - 1].t)) return capital(name) + ' timepoint ' + (i + 1) + ': times must increase.';
       for (const [k, x] of f.b.entries()) {
-        if (!Number.isFinite(x.p) || x.p < range[0] - 1e-9 || x.p > range[1] + 1e-9) return capital(name) + ' line ' + (i + 1) + ', ' + (name === 'filter' ? 'band ' : 'partial ') + (k + 1) + ': ' + unit + ' ' + Number(range[0].toFixed(2)) + ' to ' + Number(range[1].toFixed(2)) + '.';
-        if (!Number.isFinite(x.a) || x.a < 0 || x.a > 10000) return capital(name) + ' line ' + (i + 1) + ', ' + (name === 'filter' ? 'band ' : 'partial ') + (k + 1) + ': amplitude 0 to 10000.';
+        if (!Number.isFinite(x.p) || x.p < range[0] - 1e-9 || x.p > range[1] + 1e-9) return capital(name) + ' timepoint ' + (i + 1) + ', ' + (name === 'filter' ? 'band ' : 'partial ') + (k + 1) + ': ' + unit + ' ' + Number(range[0].toFixed(2)) + ' to ' + Number(range[1].toFixed(2)) + '.';
+        if (!Number.isFinite(x.a) || x.a < 0 || x.a > 10000) return capital(name) + ' timepoint ' + (i + 1) + ', ' + (name === 'filter' ? 'band ' : 'partial ') + (k + 1) + ': amplitude 0 to 10000.';
       }
     }
     return '';
@@ -3071,9 +3072,20 @@ CDP.modules.timedBank = function (ctx, opts) {
   const view = freqPlot.view();
   const T = () => Math.max(ctx.source?.d ?? ctx.d ?? 1, frames.at(-1)?.t ?? 0, .1);
   let fLo = 50, fHi = 5000;
+  function setFreqView(lo, hi) {
+    if (!(lo > 0) || !(hi > lo)) return; fLo = clamp(lo, 1, nyquist() / 2); fHi = clamp(hi, fLo * 1.5, nyquist());
+    if ($('tbFLo')) { $('tbFLo').value = clean(Number(fLo.toPrecision(5))); $('tbFHi').value = clean(Number(fHi.toPrecision(5))); }
+  }
   function fitPitch() {
     const all = frames.flatMap(f => f.b.map(x => hzOf(x.p))).filter(v => v > 0);
-    if (!all.length) return; fLo = Math.max(5, Math.min(...all) / 2); fHi = Math.min(nyquist(), Math.max(...all) * 2); if (fHi <= fLo * 2) fHi = fLo * 4;
+    if (!all.length) return; setFreqView(Math.max(5, Math.min(...all) / 1.6), Math.min(nyquist(), Math.max(...all) * 1.6));
+  }
+  // The timepoint at the cursor (within half a millisecond), or −1 between timepoints.
+  const tpAtCursor = () => frames.findIndex(f => Math.abs(f.t - cursor()) < 5e-4);
+  function where(t) {
+    const i = frames.findIndex(f => Math.abs(f.t - t) < 5e-4); if (i >= 0) return 'timepoint ' + (i + 1);
+    const j = frames.findIndex(f => f.t > t);
+    return j < 0 ? 'after the last timepoint (held)' : j === 0 ? 'before the first timepoint (held)' : 'between timepoints ' + j + ' and ' + (j + 1) + ' (interpolated)';
   }
   const tx = (t, w) => t / T() * w, ty = (f, h) => h - 6 - (Math.log(f / fLo) / Math.log(fHi / fLo)) * (h - 12);
   const fy = (y, h) => fLo * (fHi / fLo) ** ((h - 6 - y) / (h - 12));
@@ -3082,7 +3094,12 @@ CDP.modules.timedBank = function (ctx, opts) {
     const box = surface('tbTime'); if (!box) return; const {ctx: c, w, h} = box;
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '10px ui-monospace, monospace';
     for (let m = Math.ceil(toMidi(fLo) / 12) * 12; toHz(m) < fHi; m += 12) { const y = ty(toHz(m), h); line(c, 0, y, w, y, '#2c4a4e'); c.fillStyle = '#7fa3a8'; c.fillText(freqPlot.noteName(m) + ' ' + fmt(toHz(m), 4) + ' Hz', 4, y - 2); }
-    if (ctx.source) { const x = tx(ctx.source.d, w); c.fillStyle = 'rgba(255,255,255,.05)'; c.fillRect(x, 0, w - x, h); }
+    const src = ctx.source;
+    if (src && $('tbWave')?.checked && src.low && src.high) {   // faint source waveform, on the same time scale
+      const n = src.low.length, xEnd = tx(src.d, w); c.fillStyle = 'rgba(160,200,170,.16)';
+      for (let x = 0; x < xEnd; x++) { const i = Math.min(n - 1, Math.floor(x / xEnd * n)), y0 = h / 2 - src.high[i] * h * .45, y1 = h / 2 - src.low[i] * h * .45; c.fillRect(x, y0, 1, Math.max(1, y1 - y0)); }
+    }
+    if (src) { const x = tx(src.d, w); c.fillStyle = 'rgba(255,255,255,.05)'; c.fillRect(x, 0, w - x, h); }
     for (const [i, f] of frames.entries()) line(c, tx(f.t, w), 0, tx(f.t, w), h, i === sel.f ? '#d8ffff' : '#3d6166', i === sel.f ? 1.5 : 1);
     const n = frames[0]?.b.length || 0, steps = 160;
     for (let k = 0; k < n; k++) {
@@ -3108,24 +3125,30 @@ CDP.modules.timedBank = function (ctx, opts) {
       freqPlot.curve(c, w, h, nyq, view, f => freqPlot.bankResponse(fl, f, q, 1, dbl, ctx.rate));
       for (const x of fl) if (x.hz > 0 && x.hz < nyq) { const X = freqPlot.x(clamp(x.hz, freqPlot.F_LO, nyq), w, nyq); line(c, X, h, X, clamp(freqPlot.y(dbLevel(x.gain), h, view), 0, h), '#9cc5d6', 1.2); }
     }
-    $('tbRespInfo').textContent = 'Orange: response of the ' + fl.length + ' filter' + (fl.length === 1 ? '' : 's') + ' at ' + seconds(t) + ' (Q ' + fmt(q, 5) + (dbl ? ', double filtering' : '') + '), from the CDP filter equations. Blue: filters at their levels; 0 dB = gain 1. ' +
+    $('tbRespInfo').textContent = 'Orange: response of the ' + fl.length + ' filter' + (fl.length === 1 ? '' : 's') + ' at ' + seconds(t) + ' (' + where(t) + '; Q ' + fmt(q, 5) + (dbl ? ', double filtering' : '') + '), from the CDP filter equations. Blue: filters at their levels; 0 dB = gain 1. ' +
       (opts.note?.(ctx) || '') + freqPlot.caption(view, t, ctx.state[opts.gain]);
   }
+  // The Chord view shows the bands at the cursor: editable on a timepoint, read-only (interpolated) between timepoints.
   const chord = CDP.chordView({id: 'tbNotes',
-    notes: () => (frames[sel.f]?.b || []).map((x, i) => ({i, m: toMidi(hzOf(x.p)), db: dbLevel(Math.max(x.a, .001)), bad: false})).filter(nt => Number.isFinite(nt.m)),
+    get readOnly() { return tpAtCursor() < 0; },
+    notes: () => bandsAt(cursor()).map((x, i) => ({i, m: toMidi(x.p), db: dbLevel(Math.max(x.a, .001)), bad: false})).filter(nt => Number.isFinite(nt.m)),
     selected: () => sel.k, select: i => { sel.k = i; renderTables(); draw(); },
-    set: (i, m, db) => { const x = frames[sel.f].b[i]; x.p = clean(midi() ? m : toHz(m)); x.a = clean(10 ** (db / 20)); draw(); ctx.markChanged(); ctx.update(); },
+    set: (i, m, db) => { const f = tpAtCursor(); if (f < 0) return; sel.f = f; const x = frames[f].b[i]; x.p = clean(midi() ? m : toHz(m)); x.a = clean(10 ** (db / 20)); draw(); ctx.markChanged(); ctx.update(); },
     add: (m, db) => { for (const f of frames) f.b.push({p: clean(midi() ? m : toHz(m)), a: clean(10 ** (db / 20))}); sel.k = frames[0].b.length - 1; changed(true); return sel.k; },
     done: () => { renderTables(); readout(null); }, snap: () => $('tbSnap').checked,
     pitchRange: () => [MIDI_LO, toMidi(nyquist())],
-    name: i => 'Band ' + (i + 1) + ' at ' + seconds(frames[sel.f].t),
+    name: i => 'Band ' + (i + 1) + ' at ' + seconds(cursor()) + (tpAtCursor() < 0 ? ' (interpolated, read-only)' : ''),
     label: nt => freqPlot.noteName(nt.m) + ' · ' + fmt(toHz(nt.m), 2) + ' Hz', describe: freqPlot.describe, readout});
   function readout(s) {
     if (s) { $('tbReadout').textContent = s; return; }
     const f = frames[sel.f], x = f?.b[sel.k];
-    $('tbReadout').textContent = x ? 'Line ' + (sel.f + 1) + ' (' + seconds(f.t) + '), band ' + (sel.k + 1) + ': ' + freqPlot.describe(toMidi(hzOf(x.p)), dbLevel(Math.max(x.a, .001))) : '';
+    $('tbReadout').textContent = x ? 'Timepoint ' + (sel.f + 1) + ' (' + seconds(f.t) + '), band ' + (sel.k + 1) + ': ' + freqPlot.describe(toMidi(hzOf(x.p)), dbLevel(Math.max(x.a, .001))) : '';
   }
-  function draw() { drawTime(); drawResp(); chord.draw(); if (!drag) readout(null); }
+  function draw() {
+    const i = tpAtCursor(); if (i >= 0 && i !== sel.f && !drag) { sel.f = i; renderTables(); }
+    drawTime(); drawResp(); chord.draw(); if (!drag) readout(null);
+    if ($('tbNotesWhere')) $('tbNotesWhere').textContent = seconds(cursor()) + ' · ' + where(cursor()) + (i < 0 ? ' · read-only (click a dot to edit a timepoint)' : '');
+  }
   // ---- tables
   function table(list, body, head, isParts) {
     const n = list[0]?.b.length || 0, unit = isParts ? 'partial' : midi() ? 'MIDI' : 'Hz';
@@ -3135,16 +3158,16 @@ CDP.modules.timedBank = function (ctx, opts) {
       const on = isParts ? i === psel : i === sel.f, tr = el('tr', {class: on ? 'on' : ''});
       tr.onclick = e => { if (e.target.closest('button')) return; if (isParts) { if (psel !== i) { psel = i; renderTables(); } return; } if (sel.f !== i) { sel.f = i; ctx.curves?.fromSource(f.t); renderTables(); draw(); } };
       const num = (v, set, label) => { const inp = el('input', {type: 'number', step: 'any', value: clean(v), 'aria-label': label}); inp.oninput = () => { set(inp.valueAsNumber); changed(false); }; const td = el('td'); td.append(inp); return td; };
-      tr.append(num(f.t, v => { f.t = v; }, (isParts ? 'Partials line ' : 'Line ') + (i + 1) + ' time'));
-      f.b.forEach((x, k) => tr.append(num(x.p, v => { x.p = v; }, 'Line ' + (i + 1) + (isParts ? ' partial ' : ' band ') + (k + 1)), num(x.a, v => { x.a = v; }, 'Line ' + (i + 1) + ' amp ' + (k + 1))));
-      const del = el('button', {text: 'Remove line', disabled: list.length < 2}); del.onclick = () => { list.splice(i, 1); if (isParts) psel = Math.min(psel, list.length - 1); else sel.f = Math.min(sel.f, list.length - 1); changed(true); };
+      tr.append(num(f.t, v => { f.t = v; }, (isParts ? 'Partials timepoint ' : 'Timepoint ') + (i + 1) + ' time'));
+      f.b.forEach((x, k) => tr.append(num(x.p, v => { x.p = v; }, 'Timepoint ' + (i + 1) + (isParts ? ' partial ' : ' band ') + (k + 1)), num(x.a, v => { x.a = v; }, 'Timepoint ' + (i + 1) + ' amp ' + (k + 1))));
+      const del = el('button', {text: 'Remove timepoint', disabled: list.length < 2}); del.onclick = () => { list.splice(i, 1); if (isParts) psel = Math.min(psel, list.length - 1); else sel.f = Math.min(sel.f, list.length - 1); changed(true); };
       const td = el('td'); td.append(del); tr.append(td); body.append(tr);
     }
   }
   function renderTables() {
     table(frames, $('tbRows'), $('tbHead'), false);
-    $('tbCount').textContent = frames.length + ' line' + (frames.length === 1 ? '' : 's') + ' × ' + (frames[0]?.b.length || 0) + ' band' + ((frames[0]?.b.length || 0) === 1 ? '' : 's');
-    if (parts) { table(parts, $('tpRows'), $('tpHead'), true); $('tpCount').textContent = parts.length + ' line' + (parts.length === 1 ? '' : 's') + ' × ' + (parts[0]?.b.length || 0) + ' partial' + ((parts[0]?.b.length || 0) === 1 ? '' : 's'); }
+    $('tbCount').textContent = frames.length + ' timepoint' + (frames.length === 1 ? '' : 's') + ' × ' + (frames[0]?.b.length || 0) + ' band' + ((frames[0]?.b.length || 0) === 1 ? '' : 's');
+    if (parts) { table(parts, $('tpRows'), $('tpHead'), true); $('tpCount').textContent = parts.length + ' timepoint' + (parts.length === 1 ? '' : 's') + ' × ' + (parts[0]?.b.length || 0) + ' partial' + ((parts[0]?.b.length || 0) === 1 ? '' : 's'); }
   }
   function changed(tables) { if (tables) renderTables(); draw(); ctx.markChanged(); ctx.update(); }
   function addLine(list, t, isParts) {
@@ -3163,19 +3186,28 @@ CDP.modules.timedBank = function (ctx, opts) {
     return {best, x, y, w: b.width, h: b.height, t: clamp(x / b.width * T(), 0, T())};
   }
   function mount(holder) {
-    const partsHTML = parts ? '<h4>Partials (after the “#” line: partial number and amplitude, multiplying every band)</h4>' +
-      '<div class="controls"><span id="tpCount" class="mono"></span><button id="tpAddLine">Add partials line at the cursor</button><button id="tpAdd">Add partial</button><button id="tpRemove">Remove last partial</button></div>' +
+    const partsHTML = parts ? '<h4>Partials (after the “#” line: partial number and amplitude at each timepoint, multiplying every band)</h4>' +
+      '<div class="controls"><span id="tpCount" class="mono"></span><button id="tpAddLine">Add partials timepoint at the cursor</button><button id="tpAdd">Add partial</button><button id="tpRemove">Remove last partial</button></div>' +
       '<div class="tablewrap"><table class="banktable"><thead><tr id="tpHead"></tr></thead><tbody id="tpRows"></tbody></table></div>' : '';
     holder.append(el('div', {class: 'filterbank', html:
       '<h3>' + (opts.label || 'Filter bands over time (datafile)') + '</h3>' +
       '<canvas id="tbTime" class="canvas bankplot" tabindex="0" aria-label="Filter bands over time"></canvas>' +
-      '<div class="subtle">Bands over time on a pitch scale. Each dot is a value on a line of the datafile; between lines CDP moves ' + (geometric ? 'by a constant ratio per 128 samples (a straight line here)' : 'linearly in Hz per 128 samples') + '. Click to move the cursor, drag a dot up or down to change its pitch, Shift-click to add a line at that time. Orange: the selected band and the cursor.</div>' +
-      '<h4>Response at the timeline cursor</h4><canvas id="tbResp" class="canvas bankplot" aria-label="Response at the cursor"></canvas><div class="subtle" id="tbRespInfo"></div>' + freqPlot.controls('tb') +
-      '<div class="mono readout" id="tbReadout" role="status"></div>' + chord.html('Notes of the selected line (the same bands as a chord)') +
-      '<div class="controls"><span id="tbCount" class="mono"></span><button id="tbAddLine">Add line at the cursor</button><button id="tbAdd">Add band</button><button id="tbRemove">Remove selected band</button>' +
+      '<div class="controls"><label>Frequency view, low <input id="tbFLo" type="number" step="any" min="1"></label><label>high <input id="tbFHi" type="number" step="any"> Hz</label><button id="tbFFit">Fit bands</button><button id="tbFFull">Full range</button>' +
+      '<label><input type="checkbox" id="tbWave" checked> Source waveform</label></div>' +
+      '<div class="subtle">Each line of the datafile is a timepoint (a dot column). Between timepoints CDP moves ' + (geometric ? 'by a constant ratio per 128 samples (a straight line here)' : 'linearly in Hz per 128 samples') + '. Click to move the cursor, click a dot to go to its timepoint, drag a dot up or down to change its pitch, Shift-click to add a timepoint. Ctrl/⌘ + wheel zooms the frequency axis, Alt + wheel moves it. Orange: the selected band and the cursor.</div>' +
+      '<div class="tbpair"><div><h4>Response at the cursor</h4><canvas id="tbResp" class="canvas bankplot" aria-label="Response at the cursor"></canvas><div class="subtle" id="tbRespInfo"></div>' + freqPlot.controls('tb') + '</div>' +
+      '<div>' + chord.html('Notes at the cursor <span class="subtle" id="tbNotesWhere"></span>') + '</div></div>' +
+      '<div class="mono readout" id="tbReadout" role="status"></div>' +
+      '<div class="controls"><span id="tbCount" class="mono"></span><button id="tbAddLine">Add timepoint at the cursor</button><button id="tbAdd">Add band</button><button id="tbRemove">Remove selected band</button>' +
       '<label><input type="checkbox" id="tbSnap"> Snap to semitones (off = free microtonal pitch)</label>' +
       '<label class="button">Load datafile<input id="tbIn" type="file" accept=".txt,text/plain"></label><button id="tbOut">Save datafile</button><span class="subtle" role="status" id="tbMsg"></span></div>' +
-      '<div class="tablewrap"><table class="banktable"><thead><tr id="tbHead"></tr></thead><tbody id="tbRows"></tbody></table></div>' + partsHTML}));
+      '<details id="tbTables" open><summary>Timepoint table (click to hide or show)</summary>' +
+      '<div class="tablewrap"><table class="banktable"><thead><tr id="tbHead"></tr></thead><tbody id="tbRows"></tbody></table></div>' + partsHTML + '</details>'}));
+    $('tbFLo').onchange = () => { setFreqView($('tbFLo').valueAsNumber, fHi); draw(); };
+    $('tbFHi').onchange = () => { setFreqView(fLo, $('tbFHi').valueAsNumber); draw(); };
+    $('tbFFit').onclick = () => { fitPitch(); draw(); };
+    $('tbFFull').onclick = () => { setFreqView(10, nyquist()); draw(); };
+    $('tbWave').onchange = draw;
     $('tbAddLine').onclick = () => { sel.f = addLine(frames, cursor(), false); changed(true); };
     $('tbAdd').onclick = () => { const top = frames.map(f => f.b.length ? hzOf(f.b.at(-1).p) : 220); frames.forEach((f, i) => { const hz = Math.min(top[i] * 1.5, nyquist() * .9); f.b.push({p: clean(midi() ? toMidi(hz) : hz), a: 1}); }); sel.k = frames[0].b.length - 1; changed(true); };
     $('tbRemove').onclick = () => { if ((frames[0]?.b.length || 0) < 2) return; for (const f of frames) f.b.splice(sel.k, 1); sel.k = Math.max(0, Math.min(sel.k, frames[0].b.length - 1)); changed(true); };
@@ -3193,7 +3225,7 @@ CDP.modules.timedBank = function (ctx, opts) {
     const cv = $('tbTime');
     cv.onpointerdown = e => {
       const h = hit(e);
-      if (h.best) { sel = h.best; drag = h.best; cv.setPointerCapture(e.pointerId); renderTables(); draw(); return; }
+      if (h.best) { sel = h.best; drag = h.best; cv.setPointerCapture(e.pointerId); ctx.curves?.fromSource(frames[h.best.f].t); renderTables(); draw(); return; }
       if (e.shiftKey) { sel.f = addLine(frames, h.t, false); changed(true); }
       ctx.curves?.fromSource(h.t); draw();
     };
@@ -3202,10 +3234,17 @@ CDP.modules.timedBank = function (ctx, opts) {
       if (!drag) { readout('Pointer: ' + seconds(h.t) + ' · ' + freqPlot.noteName(toMidi(fy(h.y, h.h))) + ' · ' + fmt(fy(h.y, h.h), 5) + ' Hz'); return; }
       let f = clamp(fy(h.y, h.h), .1, nyquist()); if ($('tbSnap').checked) f = toHz(Math.round(toMidi(f)));
       const x = frames[drag.f].b[drag.k]; x.p = clean(midi() ? toMidi(f) : f); drawTime(); drawResp(); chord.draw();
-      readout('Line ' + (drag.f + 1) + ', band ' + (drag.k + 1) + ': ' + freqPlot.describe(toMidi(f), dbLevel(Math.max(x.a, .001)))); ctx.markChanged(); ctx.update();
+      readout('Timepoint ' + (drag.f + 1) + ', band ' + (drag.k + 1) + ': ' + freqPlot.describe(toMidi(f), dbLevel(Math.max(x.a, .001)))); ctx.markChanged(); ctx.update();
     };
     cv.onpointerup = cv.onpointercancel = () => { if (drag) { drag = null; renderTables(); readout(null); } };
     cv.onpointerleave = () => { if (!drag) readout(null); };
+    cv.addEventListener('wheel', e => {   // Ctrl/⌘ + wheel: zoom the frequency axis around the pointer; Alt + wheel: move it
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) return; e.preventDefault();
+      const b = cv.getBoundingClientRect(), at = fy(e.clientY - b.top, b.height), r = Math.log(fHi / fLo), d = Math.sign(e.deltaY);
+      if (e.altKey) { const k = Math.exp(d * r / 10); setFreqView(fLo * k, fHi * k); }
+      else { const k = d > 0 ? 1.25 : .8; setFreqView(at * (fLo / at) ** k, at * (fHi / at) ** k); }
+      draw();
+    }, {passive: false});
     freqPlot.wire('tb', $('tbResp'), view, draw); chord.wire(); fitPitch(); chord.fit();
     new ResizeObserver(draw).observe(cv); new ResizeObserver(draw).observe($('tbResp'));
   }

@@ -1,6 +1,6 @@
 {
  "page": "Varibank2",
- "date": "2026-11-27T23:56:14.888Z",
+ "date": "2026-11-28T12:40:28.246Z",
  "failures": 0,
  "scenarios": [
   {
@@ -49,12 +49,12 @@
   },
   {
    "name": "first time not 0 rejected",
-   "problem": "The first filter line must be at time 0 (CDP: “first time value … must be zero”).",
+   "problem": "The first filter timepoint must be at time 0 (CDP: “first time value … must be zero”).",
    "errors": []
   },
   {
    "name": "partial below 1 rejected",
-   "problem": "Partials line 1, partial 1: partial number 1 to 220500.",
+   "problem": "Partials timepoint 1, partial 1: partial number 1 to 220500.",
    "errors": []
   },
   {
