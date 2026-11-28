@@ -4,10 +4,10 @@
 // Response: Andy Moorer's 2nd-order shelving and presence filters, ported in defs/filter-response.js.
 // Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
 CDP.process({
-  key: 'fixed', program: 'filter', argv0: 'fixed', title: 'FIXED', processId: 'cdp.filter.fixed',
-  plotsBesideTimeline: true,
+  key: 'fixed', ...FILTER_CMD('fixed'), title: 'FIXED', processId: 'cdp.filter.fixed',
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › FIXED', soundshaper: 'not yet verified', command: 'filter fixed'},
-  manual: 'fixed', engine: ['filter'], output: '-f',
+  manual: 'fixed', output: '-f',
   intro: 'One fixed 2nd-order filter: a shelf that boosts or cuts everything below or above a frequency, or a band boosted or cut around it. The slope is fixed by the design; only the frequency, the amount and (mode 3) the bandwidth can be set.',
   modes: [{label: 'Boost or cut below the frequency (low shelf)'}, {label: 'Boost or cut above the frequency (high shelf)'}, {label: 'Boost or cut a band around the frequency'}],
   params: [

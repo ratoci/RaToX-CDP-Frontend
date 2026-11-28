@@ -41,10 +41,10 @@
   };
 })();
 CDP.process({
-  key: 'sweeping', program: 'filter', argv0: 'sweeping', title: 'SWEEPING', processId: 'cdp.filter.sweeping',
-  plotsBesideTimeline: true,
+  key: 'sweeping', ...FILTER_CMD('sweeping'), title: 'SWEEPING', processId: 'cdp.filter.sweeping',
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › SWEEPING', soundshaper: 'not yet verified', command: 'filter sweeping'},
-  manual: 'sweeping', engine: ['filter'], output: '-f',
+  manual: 'sweeping', output: '-f',
   intro: 'One state-variable filter whose frequency sweeps up and down between lofrq and hifrq, sweepfrq times per second. The same filter as VARIABLE; the modes are listed as the engine outputs them (SWEEPING-001).',
   modes: [{label: 'Notch (band reject)'}, {label: 'Band-pass'}, {label: 'Low-pass'}, {label: 'High-pass'}],
   timeline: {sourceClock: true},

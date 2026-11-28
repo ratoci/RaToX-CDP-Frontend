@@ -4,10 +4,10 @@
 // Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
 // VARIABLE_RESPONSE (the engine's state-variable filter) is in defs/filter-response.js, shared with SWEEPING.
 CDP.process({
-  key: 'variable', program: 'filter', argv0: 'variable', title: 'VARIABLE', processId: 'cdp.filter.variable',
-  plotsBesideTimeline: true,
+  key: 'variable', ...FILTER_CMD('variable'), title: 'VARIABLE', processId: 'cdp.filter.variable',
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › VARIABLE', soundshaper: 'not yet verified', command: 'filter variable'},
-  manual: 'variable', engine: ['filter'], output: '-f',
+  manual: 'variable', output: '-f',
   intro: 'One state-variable filter whose frequency and acuity can change over the source. Smaller acuity values give a narrower filter. The modes are listed as the engine outputs them (see VARIABLE-001).',
   modes: [{label: 'Notch (band reject)'}, {label: 'Band-pass'}, {label: 'Low-pass'}, {label: 'High-pass'}],
   timeline: {sourceClock: true},

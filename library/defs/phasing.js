@@ -3,10 +3,10 @@
 // Response: allpass (filters0.c: allpass, varidelay_allpass), ported in defs/filter-response.js (PHASING_RESPONSE).
 // Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
 CDP.process({
-  key: 'phasing', program: 'filter', argv0: 'phasing', title: 'PHASING', processId: 'cdp.filter.phasing',
-  plotsBesideTimeline: true,
+  key: 'phasing', ...FILTER_CMD('phasing'), title: 'PHASING', processId: 'cdp.filter.phasing',
+  plotsBesideTimeline: true, dataPanel: true,
   paths: {cdp: 'Time domain › FILTER › PHASING', soundshaper: 'not yet verified', command: 'filter phasing'},
-  manual: 'phasing', engine: ['filter'], output: '-f',
+  manual: 'phasing', output: '-f',
   intro: 'An allpass filter built from one delay with feedback and feedforward. Mode 1 outputs the allpass signal: the level is unchanged at every frequency, only the phase moves. Mode 2 mixes it with the dry sound, which makes a comb of notches; a changing delay moves the notches (phasing).',
   modes: [{label: 'Allpass filter (phase shift)'}, {label: 'Phasing effect (allpass + dry)'}],
   timeline: {sourceClock: true},
