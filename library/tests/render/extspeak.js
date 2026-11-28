@@ -11,6 +11,8 @@ module.exports = {
     {name: 'mode 15 cuts, targets, pattern (EXTSPEAK-008 order)', mode: 15, preset: {markers: cuts, targets: '1 3 -1', pattern: '2'},
       tables: {'/cuts.txt': '0.380000\n0.760000\n1.140000\n1.520000\n#\n2\n#\n1 3 -1\n'}},
     {name: 'mode 18 mix into targets, pattern', mode: 18, preset: {markers: cuts, targets: '2 4', pattern: '2 1'}},
+    {name: 'permuted mode with one file of new syllables (EXTSPEAK-009)', mode: 11, wavs: ['gaps.wav', 'mono-a.wav'], preset: {markers: cuts}, problem: /EXTSPEAK-009/},
+    {name: 'mode 11 permuted, three files', mode: 11, preset: {markers: cuts}},
     {name: 'one input file only', mode: 1, wavs: ['gaps.wav'], problem: /at least two input files/}
   ]
 };

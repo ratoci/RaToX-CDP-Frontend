@@ -1,6 +1,6 @@
 {
  "page": "Extspeak",
- "date": "2026-11-28T13:54:04.522Z",
+ "date": "2026-11-28T17:12:20.447Z",
  "failures": 0,
  "scenarios": [
   {
@@ -138,6 +138,36 @@
    ],
    "tables": {
     "/cuts.txt": "0.380000\n0.760000\n1.140000\n1.520000\n#\n2 1\n#\n2 4\n"
+   },
+   "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.9
+  },
+  {
+   "name": "permuted mode with one file of new syllables (EXTSPEAK-009)",
+   "problem": "The permuted modes (2, 5, 8, 11, 14, 17) need at least two files of new syllables (three input files in all). With one, CDP never finishes (EXTSPEAK-009). Load another file, or use the “in turn” mode.",
+   "errors": []
+  },
+  {
+   "name": "mode 11 permuted, three files",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "extspeak",
+    "11",
+    "/in0.wav",
+    "/in1.wav",
+    "/in2.wav",
+    "/out.wav",
+    "/cuts.txt",
+    "15",
+    "0",
+    "1",
+    "0",
+    "1"
+   ],
+   "tables": {
+    "/cuts.txt": "0.380000\n0.760000\n1.140000\n1.520000\n"
    },
    "status": "Rendered · 1.9 s · 1 ch · 44100 Hz",
    "identical": true,

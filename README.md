@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound or generates one, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 70 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), twelve FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Vfilters and Filtrage), all 18 entries in the CDP SYNTH chapter, four GENERATORS pages (Chirikov, Logistic, Fractal and Extspeak) and four RTX pages. SYNFILT exports a render script for the desktop executable. See `library/PILOTS.md` for test coverage and engine differences.
+There are 72 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), fourteen FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Vfilters, Filtrage, Iterated and Phasor), all 18 entries in the CDP SYNTH chapter, three GENERATORS pages (Chirikov, Logistic and Extspeak), Fractal (DISTORT FRACTAL WAVE) and four RTX pages. SYNFILT exports a render script for the desktop executable. See `library/PILOTS.md` for test coverage and engine differences.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
@@ -10,6 +10,7 @@ Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
 ```
 library/                 the application
+  index.html             index of all pages, grouped by CDP family (page list from serve.py)
   <Name>.html            thin pages, one per transformation (about 600 bytes each)
   cdp-lib/
     cdp-lib.js           shared editor library: page shell, interface modules, curve editor,
@@ -75,7 +76,8 @@ Serve the repository from a local web server and open a page in Chrome, Firefox 
 
 ```
 python3 library/tools/serve.py
-# then open http://localhost:8000/library/Loop.html
+# then open http://localhost:8000/  (index of all pages, grouped by CDP family)
+# or a single page, for example http://localhost:8000/library/Loop.html
 ```
 
 `serve.py` turns browser caching off. With `python3 -m http.server`, Safari can keep an old `cdp-lib.js` after you pull or switch branches, and a page that needs the newer library stays blank (empty the cache with Develop › Empty Caches, or Option-Command-E, then reload). If a page cannot start, it now shows the error in place of the editor.

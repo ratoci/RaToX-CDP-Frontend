@@ -1,4 +1,4 @@
-// GENERATORS FRACTAL (FRACTAL WAVE) · CDP8 dev/standnew/fractal.c
+// DISTORT FRACTAL WAVE · CDP8 dev/standnew/fractal.c (Release 8 lists it under Waveset / Distort; the manual entry is in cdistort.htm)
 // CDP: fractal wave 1 inf outf shape     [-mmaxfrac] [-tstr] [-iwarp] [-s] [-o]
 //      fractal wave 2 inf outf shape dur [-mmaxfrac] [-tstr] [-iwarp] [-s]
 // shape: time-value pairs, times from 0 rising, each value held until the next time, the last time = pattern
@@ -47,7 +47,7 @@
   CDP.process({
     key: 'fractal', program: 'fractal', argv0: 'wave', title: 'FRACTAL', processId: 'cdp.fractal.wave',
     manual: 'fractal', engine: ['fractal'], output: '-f', dataPanel: true,
-    paths: {cdp: 'Time domain › DISTORT › FRACTAL WAVE (listed under GENERATORS)', soundshaper: 'not yet verified', command: 'fractal wave'},
+    paths: {cdp: 'Time domain › DISTORT › FRACTAL WAVE', soundshaper: 'not yet verified', command: 'fractal wave'},
     intro: mode => mode === 1
       ? 'Transpose the source by the shape, then by the shape inside every element of the shape, and so on down to the smallest time-unit. Time follows pitch: upward transpositions shorten the result, downward ones lengthen it.'
       : 'Read the source as one wave cycle at the pitches of the shape, fractalised in the same way, for the given duration. Use a mono file holding one cycle (for example made with WAVEFORM).',

@@ -41,6 +41,8 @@
   function check({n, T, seg, state, mode, ctx}) {
     const files = ctx.bank.length;
     if (files < 2) return 'EXTSPEAK needs at least two input files: infile0 (the syllables to change) and one or more files of new syllables. Load them together.';
+    // EXTSPEAK-009: the permuted modes loop forever with only one file of new syllables.
+    if ([2, 5, 8, 11, 14, 17].includes(mode) && files < 3) return 'The permuted modes (2, 5, 8, 11, 14, 17) need at least two files of new syllables (three input files in all). With one, CDP never finishes (EXTSPEAK-009). Load another file, or use the “in turn” mode.';
     if (ctx.slot !== 0 && ctx.source && infile0(ctx).rate !== ctx.source.rate) return 'All input files must share the sample rate.';
     if (ENV.includes(mode) && n === 0) return 'No syllable boundaries found in infile0. Try a smaller window (wsize).';
     if (CUTS.includes(mode) && !seg.trofs.length) return 'Place the cut times on infile0 (bank slot 1): click to add, Shift-click to remove.';
@@ -115,7 +117,8 @@
       {id: 'EXTSPEAK-005', text: 'When new syllables are injected (-i) the program turns off -t and -e and sets -o, with a warning. -o with -t also warns that -t has no effect.'},
       {id: 'EXTSPEAK-006', text: 'Syllables of infile0 are found as in ENVSPEAK (the same routine). Each file of new syllables is used whole as one syllable. All files must share the sample rate and channel count.'},
       {id: 'EXTSPEAK-007', text: 'With three or more input files CDP does not accept the -f (32-bit float) prefix on the output name: it takes the last input file for the output and stops with “Cannot open output file”. The page writes 16-bit output.'},
-      {id: 'EXTSPEAK-008', text: 'Modes 15 and 18 (cuts, targets and pattern in one file): the usage text gives the order cut times, “#”, targets, “#”, pattern, but CDP reads the data after the first “#” as the pattern and after the second as the targets. The page writes the order CDP reads: cut times, “#”, pattern, “#”, targets.'}
+      {id: 'EXTSPEAK-008', text: 'Modes 15 and 18 (cuts, targets and pattern in one file): the usage text gives the order cut times, “#”, targets, “#”, pattern, but CDP reads the data after the first “#” as the pattern and after the second as the targets. The page writes the order CDP reads: cut times, “#”, pattern, “#”, targets.'},
+      {id: 'EXTSPEAK-009', text: 'Permuted modes (2, 5, 8, 11, 14, 17) with only one file of new syllables: after each permutation CDP draws new ones until the first syllable differs from the last one used. With one syllable they are always the same, so the program never ends (checked with cdp-wasm: mode 11 with two input files ran until stopped; with three it finished). The page asks for at least three input files in these modes.'}
     ]
   });
 })();
