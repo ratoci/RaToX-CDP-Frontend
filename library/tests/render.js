@@ -13,6 +13,10 @@
 //   6. `random: true` (a process that draws random values each run, such as BANK -s): compare length and format only,
 //   7. a page with a text result (textResult in the definition, BANKFRQS): compare the text file with the direct run,
 //      and with `expectText` or `expectFrom: 'bankPreview'` (the page's own preview, printed as CDP prints it, %lf).
+// Scenario-file options for the GENERATORS pages: `extraEngines` (programs this page ships in cdp-lib/engines but cdp-wasm
+// 0.7.0 does not: the direct run uses a copy of the npm package with them added), `wavs` (several input files, /in0.wav …),
+// `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
+// of a text set: LOGISTIC writes out1.txt, out2.txt …).
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
@@ -28,6 +32,22 @@ function serve(ctx) {
     if (!fs.existsSync(file)) return route.fulfill({status: 404, body: 'missing ' + file});
     route.fulfill({body: fs.readFileSync(file), contentType: file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'text/javascript'});
   });
+}
+// The cdp-wasm package, or a temporary copy with the page's extra engines added to wasm/ and to the manifest.
+function engineDir(extra) {
+  const src = path.join(ROOT, 'node_modules', 'cdp-wasm');
+  if (!extra || !extra.length) return src;
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cdp-wasm-')); fs.cpSync(src, dir, {recursive: true});
+  const manPath = path.join(dir, 'wasm', 'manifest.json'), man = JSON.parse(fs.readFileSync(manPath, 'utf8'));
+  for (const e of extra) {
+    const js = fs.readFileSync(path.join(ROOT, 'library', 'cdp-lib', 'engines', e + '.js'), 'utf8');
+    for (const [, name, b64] of js.matchAll(/\['([\w.-]+\.wasm)'\]="([^"]+)"/g)) {
+      fs.writeFileSync(path.join(dir, 'wasm', name), Buffer.from(b64, 'base64'));
+      const prog = name.slice(0, -5); if (!man.programs.includes(prog)) man.programs.push(prog);
+    }
+  }
+  fs.writeFileSync(manPath, JSON.stringify(man));
+  return dir;
 }
 function chunks(bytes) {
   const b = Buffer.from(bytes), out = {};
@@ -53,7 +73,8 @@ function magnitudes(x, rate, freqs, N = 32768) {
 function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d.buffer.slice(d.byteOffset, d.byteOffset + d.length)); }
 
 (async () => {
-  const {CDP} = await import(path.join(ROOT, 'node_modules', 'cdp-wasm', 'src', 'index.js'));
+  const engines = engineDir(scenarios.extraEngines);
+  const {CDP} = await import(path.join(engines, 'src', 'index.js'));
   const cdpPlain = new CDP();
   // A page may run CDP with environment variables (ITERATED: CDP_MEMORY_BBSIZE, ITERATED-001). The page's worker
   // passes them as Module.ENV; for the direct run a copy of the cdp-wasm files is made whose glue reads
@@ -62,7 +83,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
   const cdpFor = env => {
     if (!env) return cdpPlain;
     if (!cdpEnv) {
-      const src = path.join(ROOT, 'node_modules', 'cdp-wasm', 'wasm'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cdp-env-'));
+      const src = path.join(engines, 'wasm'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cdp-env-'));
       for (const f of fs.readdirSync(src)) if (f !== 'cdp-core.js') fs.symlinkSync(path.join(src, f), path.join(dir, f));
       const glue = fs.readFileSync(path.join(src, 'cdp-core.js'), 'utf8');
       if (!glue.includes('var ENV={};')) throw Error('cdp-core.js: ENV not found');
@@ -81,11 +102,17 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     const ctx = await browser.newContext(); await serve(ctx);
     const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
     await pg.goto('http://localhost:8765/' + page + '.html'); await pg.waitForTimeout(300);
-    const wavBytes = scenarios.generator ? null : sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
+    const wavList = sc.wavs || scenarios.wavs;
+    const wavBytes = scenarios.generator || wavList ? null : sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
+    const multi = wavList ? wavList.map(w => fs.readFileSync(path.join(__dirname, 'wav', w))) : null;
     if (wavBytes) {
       await pg.setInputFiles('#file', {name: 'render-src.wav', mimeType: 'audio/wav', buffer: wavBytes});
       await pg.waitForTimeout(500);
+    } else if (multi) {
+      await pg.setInputFiles('#file', multi.map((buffer, i) => ({name: wavList[i], mimeType: 'audio/wav', buffer})));
+      await pg.waitForTimeout(800);
     }
+    const sourceInputs = () => wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
     const applied = await pg.evaluate(sc => {
       const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
       if (sc.duration !== undefined) p.automation.duration = sc.duration;
@@ -107,7 +134,8 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       await pg.click('#render');
       await pg.waitForFunction(() => /^(Rendered|Render failed|Prepared)/.test(document.getElementById('status').textContent), null, {timeout: 120000});
       const status = await pg.textContent('#status'); row.status = status;
-      const textPage = await pg.evaluate(() => !!CDP.page.module('textResult'));
+      // `textModes`: a page whose result is text only in some modes (CHIRIKOV 3–4).
+      const textPage = scenarios.textModes ? scenarios.textModes.includes(sc.mode) : await pg.evaluate(() => !!CDP.page.module('textResult'));
       if (sc.renderError) {
         if (!status.startsWith('Render failed') || !status.includes(sc.renderError)) fail(status);
       } else if (scenarios.native) {
@@ -121,14 +149,14 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       } else if (!status.startsWith('Rendered')) fail(status);
       else if (textPage || scenarios.numberedWavs) {
         try {
-          const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
+          const inputs = sourceInputs();
           for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
           if (textPage) {
-            const outPath = argv.find(arg => arg.endsWith('/out.txt'));
+            const outPath = sc.textOutput ?? scenarios.textOutput ?? argv.find(arg => arg.endsWith('/out.txt'));
             // A process that writes several text files (VFILTERS: out0.txt, out1.txt …): compare every one.
             if (scenarios.textSet) {
               const set = await pg.evaluate(() => CDP.page.module('textResult').files().map(f => [f.name, new TextDecoder().decode(f.bytes)]));
-              const extra = '/out' + set.length + '.txt', r = await cdp.run(scenarios.program, argv, {inputs, outputs: [...set.map(([n]) => '/' + n), extra]});
+              const extra = '/out' + (set.length + (scenarios.textSetFirst || 0)) + '.txt', r = await cdp.run(scenarios.program, argv, {inputs, outputs: [...set.map(([n]) => '/' + n), extra]});
               row.files = set.map(([n]) => n);
               row.identical = set.every(([n, t]) => r.outputs['/' + n] && new TextDecoder().decode(r.outputs['/' + n]) === t) && !r.outputs[extra];
               if (!row.identical) fail('text files differ from the direct engine');
@@ -161,7 +189,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         } catch (e) { fail('result: ' + e.message); }
       } else {
         const pageOut = Buffer.from(await pg.evaluate(() => Array.from(CDP.page.result.bytes)));
-        const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : {};
+        const inputs = sourceInputs();
         for (const [k, v] of Object.entries(tables)) inputs[k] = new TextEncoder().encode(v);
         const outName = argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
         // Declared WAV outputs are automatically promoted to float by cdp-wasm.

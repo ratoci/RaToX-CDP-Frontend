@@ -273,7 +273,7 @@ function buildShell(def, needs) {
     '<p class="subtle">Each file the command writes, as CDP will read it. Paste a file (for example an example from the CDP manual), then choose “Load into the editor” to edit it here, or “Use for the render” to send it to CDP exactly as pasted.</p><div id="dataFiles"></div></details>'}));
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
-      '<div class="head"><h2>' + (def.textResult ? 'Text result' : 'Render &amp; audition') + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
+      '<div class="head"><h2 id="resultTitle">' + (def.textResult === true ? 'Text result' : 'Render &amp; audition') + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
       '<div id="status" class="subtle" role="status">' + (needs.generator ? 'Ready to render.' : 'Load a source to render.') + '</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio><div id="resultModules"></div>'}),
     el('details', {class: 'help', id: 'renderLog', html:
       '<summary>Render log · command &amp; output</summary><p>' + (def.logNote || 'Virtual filenames used by the browser engine. The command uses native CDP syntax.') + '</p><pre id="command">Render to see the command.</pre>' + (layout?.inputMap ? '<pre id="inputMap" aria-label="Source filenames at render"></pre>' : '') + '<div id="tableFiles"></div><b>stdout</b><pre id="stdout"></pre><b>stderr</b><pre id="stderr"></pre>'}),
@@ -487,6 +487,7 @@ CDP.process = function (def) {
     if (needs.bank) { $('bankControls').hidden = modeInput(mode) !== 'bank'; $('file').multiple = modeInput(mode) === 'bank'; }
     for (const m of modules) m.render?.();
     if (typeof def.intro === 'function') $('intro').textContent = def.intro(mode);
+    syncResultKind();
     if (def.modes) { $('mode').value = String(mode); $('modePath').textContent = ' › ' + def.modes[mode - 1].label + ' (mode ' + mode + ')'; }
     if (curves) $('durationLabel').firstChild.textContent = (def.timeline?.label ? def.timeline.label(mode) : SOURCE_CLOCK ? 'Source duration' : def.timeline?.desc ? labelFor({...def.timeline, type: 'number', range: def.timeline.range}) : 'Automation span') + ' ';
     $('fitdesc').textContent = fitPending() ? def.fitDesc ? def.fitDesc(reference.seconds) : (SOURCE_CLOCK || SOURCE_LOCATION ? 'Curves were authored for ' : 'Positions were authored for ') + seconds(reference.seconds) + '.' : '';
@@ -497,12 +498,20 @@ CDP.process = function (def) {
     for (const f of fieldDefs) if (f.disabledWhen) $('f-' + f.id).disabled = !!f.disabledWhen(state);
     const issue = problem(); $('validation').textContent = issue; $('render').disabled = !haveSource() || !!issue || !!job;
     $('savePreset').disabled = !haveSource() || !!issue;
-    $('readout').textContent = source && !issue && def.readout ? def.readout(state, ctx) || '' : '';
+    $('readout').textContent = haveSource() && !issue && def.readout ? def.readout(state, ctx) || '' : '';
     if (def.dataPanel) refreshDataPanel();
   }
   function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; }
   const textModule = () => modules.find(m => m.id === 'textResult');
-  const hasTextResult = () => def.textResult && textModule().hasData();
+  // def.textResult: true, or a function (mode, state) for a process whose modes write either a sound or a text file (CHIRIKOV).
+  const isText = () => typeof def.textResult === 'function' ? !!def.textResult(mode, state) : !!def.textResult;
+  const hasTextResult = () => isText() && textModule().hasData();
+  function syncResultKind() {   // show the Result player or the Text result module, by mode
+    if (typeof def.textResult !== 'function') return;
+    const text = isText(); $('resultTitle').innerHTML = text ? 'Text result' : 'Render &amp; audition';
+    $('result').hidden = $('download').hidden = $('resultend').parentElement.hidden = text;
+    if (text) $('outAudio').hidden = true; else if (result) $('outAudio').hidden = false;
+  }
   function markChanged() {
     stopJob(); const own = modules.map(m => m.idleStatus?.()).find(Boolean);   // a module may name what is still missing
     $('status').textContent = result ? 'Settings changed · player and download contain the previous render.' : hasTextResult() ? 'Settings changed · preview and download contain the previous result.' : own || (haveSource() ? 'Ready to render.' : 'Load a source to render.');
@@ -721,7 +730,7 @@ CDP.process = function (def) {
         stopJob(); update(); $('stdout').textContent = data.stdout || ''; $('stderr').textContent = data.stderr || '';
         try {
           if (data.error) throw Error(data.error + (def.errorHint?.(state, ctx, data.error) || ''));
-          if (def.textResult) {   // a process that writes a text file (BANKFRQS): the Text result module shows it
+          if (isText()) {   // a process that writes a text file (BANKFRQS): the Text result module shows it
             let status = 'Rendered'; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }
             $('status').textContent = status; return;
           }
@@ -735,7 +744,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -744,7 +753,7 @@ CDP.process = function (def) {
   if ($('notices')) $('notices').href = blobURL([window.CDP_LEGAL || ''], 'text/plain');
 
   // ------------------------------------------------------------ start
-  if (def.textResult) { $('result').hidden = $('download').hidden = $('resultend').parentElement.hidden = true; }
+  if (def.textResult === true) { $('result').hidden = $('download').hidden = $('resultend').parentElement.hidden = true; }
   $('presetName').value = title;
   $('intro').textContent = typeof def.intro === 'function' ? def.intro(mode) : def.intro || '';
   for (const f of [...fieldDefs].sort((a, b) => rank(a) - rank(b))) fieldControl(f);
@@ -1451,6 +1460,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (isPitch(id)) {
       const menu = $(id + 'mode'), label = el('label', {for: menu.id, text: 'Pitch editor '}); menu.parentNode.insertBefore(label, menu);
       menu.add(new Option('Monophonic roll', 'roll'));
+      if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.'}), $(id));
       if (p.def.glissando) {
         menu.add(new Option('Glissando', 'glissando'));
@@ -1594,6 +1604,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       p.value = evalLimit(p.initial);
       if (p.def.view) p.axis = typeof p.def.view === 'function' ? p.def.view(d, ctx.rate) : p.def.view.slice();
       if (p.def.startAsCurve) { p.curve = true; p.points = [{t: 0, v: p.value}, {t: duration, v: p.value}]; }
+      if (p.def.initialPoints) { p.curve = true; p.points = p.def.initialPoints(duration).map(([t, v]) => ({t, v})); }
+      if (p.def.rollOnly) rolls[p.id] = true;
     }
     $(P + 'dur').value = fmt(duration * factor(), 9); refreshAxes(); sync();
   }
@@ -1630,7 +1642,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function restore(doc) {
     for (const id of PITCHES) {
       const first = id === PITCH, snap = (first ? doc.pitchSnap : doc.pitchSnaps?.[id]) ?? true;
-      rolls[id] = (first ? doc.pitchRoll : doc.rolls?.[id]) === true;
+      rolls[id] = (first ? doc.pitchRoll : doc.rolls?.[id]) === true || !!params[id].def.rollOnly;
       if (params[id].def.glissando) snapBox(id).value = String(doc.parameters[id].pitchStep === .5 ? .5 : Number(!!snap));
       else snapBox(id).checked = snap;
     }
@@ -1662,6 +1674,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (!p.def.alwaysFile && (!p.curve || !p.points.length)) return cdpNumber(p.value);
     let rows;
     if (!p.curve || !p.points.length) rows = [{t: 0, v: p.value}, {t: duration, v: p.value}];
+    // rollFile 'steps': write each held note as one time-value row, as CDP step tables read them (FRACTAL shape).
+    else if (rollOn(id) && p.def.rollFile === 'steps') { rows = p.points.filter(n => n.t < duration); if (rows[0].t > 0) rows.unshift({t: 0, v: rows[0].v}); rows = [...rows, {t: duration, v: rows.at(-1).v}]; }
     else if (rollOn(id)) { rows = rollRows(p); if (rows.length === 1 && !p.def.alwaysFile) return cdpNumber(rows[0].v); }
     else if (stepKind(p)) { rows = p.points.slice(); if (rows.length === 1) rows.push({t: duration, v: rows[0].v}); }
     else rows = enginePoints(p);
@@ -2010,10 +2024,10 @@ CDP.handoff = {
   }
 };
 // ---------------------------------------------------------------- MODULE: Text result
-// opts: {label, name, summary(text), userbank, set, openIn: [{label, page, key, file, mode}]}. The worker returns a text
+// opts: {label, name, summary(text), userbank, set, modes, openIn: [{label, page, key, file, mode}]}. The worker returns a text
 // file as its first output (all of them with set). openIn: buttons that hand the shown file to another page's editor.
-CDP.modules.textResult = function (_ctx, opts) {
-  let text = null, preview, save;
+CDP.modules.textResult = function (ctx, opts) {
+  let text = null, preview, save, box;
   function mountResult(holder) {
     preview = el('pre', {id: 'textOut', class: 'textresult', text: 'Render to see the file CDP writes.'});
     save = el('button', {id: 'textSave', text: 'Save text file', disabled: true,
@@ -2030,12 +2044,16 @@ CDP.modules.textResult = function (_ctx, opts) {
       const msg = CDP.handoff.send(o.page, {key: o.key, file: o.file, mode: o.mode, text, name, from: opts.from || 'another page'});
       if (msg) preview.textContent = msg + '\n\n' + text;
     }}));
-    holder.append(el('h3', {text: opts.label || 'Text file written by CDP'}), preview, buttons);
+    box = el('div', {}, el('h3', {text: opts.label || 'Text file written by CDP'}), preview, buttons);
+    holder.append(box);
   }
+  // opts.modes: the modes that write a text file (the other modes write a sound).
+  const update = () => { if (box && opts.modes) box.hidden = !opts.modes.includes(ctx.mode); };
   // opts.set: the process writes several text files (all outputs matching outPattern); a menu picks the one shown.
   let files = [], menu = null;
   function show(i) { const f = files[i]; text = new TextDecoder().decode(f.bytes); preview.textContent = text || '(empty file)'; if (opts.set) save.textContent = 'Save ' + f.name; }
   function rendered(data) {
+    if (opts.modes && !opts.modes.includes(ctx.mode)) return;   // a sound mode: the Result player shows the render
     files = (opts.set ? data.outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})) : [{name: opts.name || 'out.txt', bytes: data.out}]);
     if (menu) { menu.replaceChildren(...files.map((f, i) => new Option(f.name, i))); menu.parentElement.hidden = files.length < 2; }
     show(0);
@@ -2044,7 +2062,7 @@ CDP.modules.textResult = function (_ctx, opts) {
     for (const b of document.querySelectorAll('button.openIn')) b.disabled = false;
     return opts.summary ? opts.summary(text, files) : 'Rendered · ' + text.split(/\r?\n/).filter(line => line.trim()).length + ' lines';
   }
-  return {mountResult, rendered, get text() { return text; }, files: () => files, hasData: () => text !== null};
+  return {mountResult, rendered, update, get text() { return text; }, files: () => files, hasData: () => text !== null};
 };
 
 // ---------------------------------------------------------------- MODULE: Result file set (numbered audio)
@@ -2297,12 +2315,19 @@ function generatedSet(ctx) {
 // syllable at the syllable's end (Per-segment curve reading). The module is engine-neutral: engine faults are
 // not handled here but in a separate layer passed as opts.faults (the ENVSPEAK CDP page installs ENVSPEAK_FAULTS,
 // RTX EnvSpeak leaves it out). opts.rtx (ENVSPEAK_RTX) changes the mode note and the render job for RTX EnvSpeak.
+// Options for a process other than ENVSPEAK (EXTSPEAK): kind(mode) → 'env' | 'cut' | 'gap', cutMode(mode) → the cut-list
+// mode for “Edit these boundaries as cuts” (null hides it), check({n, T, seg, state, mode, source}) replaces the
+// ENVSPEAK count and parameter checks, modeText(mode) → [parameters, description], offset(ctx) → first processed syllable,
+// readTime(i, bounds, n) → the time CDP reads the curves for syllable i, cutsText(cuts, ctx) → the cut file CDP reads,
+// source(ctx) → the parsed file that holds the syllables, when it is not the file shown.
 CDP.modules.syllables = function (ctx, opts) {
   const FAULTS = opts.faults || null, RTX = !!opts.rtx, state = ctx.state;
   const base = m => m > 12 && m < 25 ? m - 12 : m;
-  const isCutMode = () => ctx.mode > 12 && ctx.mode < 25, isGapMode = () => ctx.mode === 25, isEnvMode = () => ctx.mode <= 12;
+  const kind = () => opts.kind ? opts.kind(ctx.mode) : ctx.mode === 25 ? 'gap' : ctx.mode > 12 ? 'cut' : 'env';
+  const isCutMode = () => kind() === 'cut', isGapMode = () => kind() === 'gap', isEnvMode = () => kind() === 'env';
   let markers = [], silences = [], segCache = {key: '', seg: null}, dragCut = null, extracted = [];
-  const src = () => ctx.source;
+  // opts.source(ctx): the file the syllables belong to (EXTSPEAK: bank slot 1); drawing and editing only on that file.
+  const src = () => opts.source ? opts.source(ctx) : ctx.source, shown = () => !!src() && ctx.source === src();
   function interleaved() {
     const source = src(); if (!source) return null; if (source.channels === 1) return source.samples;
     if (source.inter) return source.inter;
@@ -2349,10 +2374,10 @@ CDP.modules.syllables = function (ctx, opts) {
   const faultEnv = {base, get mode() { return ctx.mode; }, repetVaries, curveVaries};
   // The value each syllable (or Nwise group) receives. val(t) returns the curve value at t.
   function sylSpans(id, val) {
-    const b = sylBounds(); if (!b) return []; const n = b.length - 1, bm = base(ctx.mode), off = [1, 5, 6, 7, 8, 9].includes(bm) ? state.offset : 0, out = [];
+    const b = sylBounds(); if (!b) return []; const n = b.length - 1, bm = base(ctx.mode), off = opts.offset ? opts.offset(ctx) : [1, 5, 6, 7, 8, 9].includes(bm) ? state.offset : 0, out = [];
     if (id === 'nwise') { let k = 0, t = 0; while (k < n) { const g = Math.max(1, Math.round(val(t))); out.push({a: b[k], e: b[Math.min(n, k + g)], v: g}); t = b[k + 1]; k += g; } return out; }
     for (let i = off; i < n; i++) {
-      const t = FAULTS?.readTime(id, i, off, b) ?? b[i + 1];
+      const t = opts.readTime ? opts.readTime(i, b, n) : FAULTS?.readTime(id, i, off, b) ?? b[i + 1];
       let v = val(t); if (FAULTS) v = FAULTS.heard(faultEnv, id, i, off, v, val, b);
       out.push({a: b[i], e: b[i + 1], v});
     }
@@ -2396,6 +2421,7 @@ CDP.modules.syllables = function (ctx, opts) {
     const s = segments(); if (!s) return '';
     const T = [...s.trofs, s.frames], n = s.trofs.length;
     if (isEnvMode() && n === 0) return 'No syllable boundaries found. CDP stops with “Failed to find any envelope troughs”. Try a smaller window (wsize).';
+    if (opts.check) return opts.check({n, T, seg: s, state, mode, source, ctx}) || '';
     // ENVSPEAK-003 (engine fault): a segment shorter than 2 splices + 1 frame hangs CDP, or errors if it is the last one.
     let last = 0;
     for (let i = 1; i <= n; i++) {
@@ -2431,6 +2457,7 @@ CDP.modules.syllables = function (ctx, opts) {
     return (s.trofs.length + 1) + ' syllables' + (isEnvMode() ? ' detected' : ' from the cut list') + ' · ' + fmt(Math.min(...lens), 3) + '–' + fmt(Math.max(...lens), 3) + ' s long.';
   }
   function drawSource(box) {
+    if (!shown()) return;
     const source = src(), {ctx: c, w, h} = box;
     if (isGapMode()) {
       for (const [a, b] of zeroRuns()) { c.fillStyle = '#9fd3ff33'; c.fillRect(a / source.samples.length * w, 0, Math.max(1, (b - a) / source.samples.length * w), h); }
@@ -2459,10 +2486,10 @@ CDP.modules.syllables = function (ctx, opts) {
     12: ['Nwise', 'The order of the syllables is reversed within groups of Nwise.'],
     25: ['timesfile (points on the waveform)', 'Each marked silent gap is removed.']};
   function syncSegControls() {
-    $('copyCuts').hidden = !isEnvMode(); $('clearCuts').hidden = !isCutMode(); $('markGaps').hidden = !isGapMode(); $('clearGaps').hidden = !isGapMode();
+    $('copyCuts').hidden = !isEnvMode() || (opts.cutMode && !opts.cutMode(ctx.mode)); $('clearCuts').hidden = !isCutMode(); $('markGaps').hidden = !isGapMode(); $('clearGaps').hidden = !isGapMode();
     $('segHint').textContent = isEnvMode() ? 'Yellow lines: syllable boundaries CDP finds with this window and splice. Drag a line to move it (this switches to the cut-list mode).' : isCutMode() ? 'Click to add a cut, drag a cut to move it, Shift-click to remove the nearest. ' + markers.length + ' cut' + (markers.length === 1 ? '' : 's') + '.' : 'Click inside a silent gap (blue) to mark it for removal, drag a point to move it, Shift-click to remove the nearest.';
     $('segRead').textContent = readoutText();
-    const b = base(ctx.mode), mt = MODE_TEXT[b];
+    const b = base(ctx.mode), mt = opts.modeText ? opts.modeText(ctx.mode) : MODE_TEXT[b];
     if (mt) {
       const first = isGapMode() ? '' : (isEnvMode() ? 'wsize' : 'cut list') + ', splice' + (mt[0] ? ', ' : '');
       let note = '';
@@ -2475,7 +2502,7 @@ CDP.modules.syllables = function (ctx, opts) {
   function mountSource(holder) {
     holder.append(el('div', {class: 'controls segbar', html: '<span id="segHint" class="subtle"></span><button id="copyCuts" title="Switch to the cut-list version of this mode with these boundaries as cuts">Edit these boundaries as cuts</button><button id="clearCuts">Clear cuts</button><button id="markGaps">Mark silent gaps</button><button id="clearGaps">Clear points</button>'}),
       el('div', {id: 'segRead', class: 'subtle'}));
-    $('copyCuts').onclick = () => { const s = segments(); if (!s) return; markers = s.trofs.map(f => f / src().rate); segCache.key = ''; ctx.setMode(ctx.mode + 12); };
+    $('copyCuts').onclick = () => { const s = segments(); if (!s) return; markers = s.trofs.map(f => f / src().rate); segCache.key = ''; ctx.setMode(opts.cutMode ? opts.cutMode(ctx.mode) : ctx.mode + 12); };
     $('clearCuts').onclick = () => { markers = []; afterEdit(); };
     $('markGaps').onclick = () => { silences = zeroRuns().filter(([a, b]) => a > 0 && b < src().samples.length).map(([a, b]) => Math.floor((a + b) / 2) / src().rate); afterEdit(); };
     $('clearGaps').onclick = () => { silences = []; afterEdit(); };
@@ -2492,7 +2519,7 @@ CDP.modules.syllables = function (ctx, opts) {
     times.forEach((t, i) => { const d = Math.abs(t / src().d * r.width - x); if (d <= bd) { bd = d; best = i; } }); return best;
   }
   function pointerDown(e) {
-    const source = src(); if (!source || e.button !== 0) return false;
+    const source = src(); if (!source || !shown() || e.button !== 0) return false;
     if (isEnvMode()) {
       const s = segments(), i = s ? nearIndex(s.trofs.map(f => f / source.rate), e) : -1;
       if (i < 0 || e.shiftKey) return false;
@@ -2518,7 +2545,7 @@ CDP.modules.syllables = function (ctx, opts) {
   function pointerLost() { if (!dragCut) return false; dragCut = null; afterEdit(); return true; }
   function argument(tables) {
     if (isGapMode()) { tables['/gaps.txt'] = silences.map(t => t.toFixed(6)).join('\n') + '\n'; return '/gaps.txt'; }
-    tables['/cuts.txt'] = markers.map(t => t.toFixed(6)).join('\n') + '\n'; return '/cuts.txt';
+    tables['/cuts.txt'] = opts.cutsText ? opts.cutsText(markers, ctx) : markers.map(t => t.toFixed(6)).join('\n') + '\n'; return '/cuts.txt';
   }
   // Rendered syllables (modes 10 and 22): one file each.
   function rendered(data, source) {

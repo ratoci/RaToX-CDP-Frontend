@@ -1,0 +1,78 @@
+{
+ "page": "Fractal",
+ "date": "2026-11-28T13:53:51.238Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 default shape",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "wave",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/trans.txt",
+    "-m4",
+    "-t1",
+    "-i0"
+   ],
+   "tables": {
+    "/trans.txt": "0 0\n0.25 3\n0.5 3\n"
+   },
+   "status": "Rendered · 1.43562 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.4356235827664399
+  },
+  {
+   "name": "mode 1 interval warp, shrink, outfile time",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "wave",
+    "1",
+    "/in.wav",
+    "-f/out.wav",
+    "/trans.txt",
+    "-m3",
+    "-t1",
+    "-i2",
+    "-s",
+    "-o"
+   ],
+   "tables": {
+    "/trans.txt": "0 0\n0.25 3\n0.5 3\n"
+   },
+   "status": "Rendered · 1.50615 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.5061451247165534
+  },
+  {
+   "name": "mode 2 wave cycle, 2 s",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "wave",
+    "2",
+    "/in.wav",
+    "-f/out.wav",
+    "/midi.txt",
+    "2",
+    "-m4",
+    "-t1",
+    "-i0"
+   ],
+   "tables": {
+    "/midi.txt": "0 60\n0.25 62\n0.5 62\n"
+   },
+   "status": "Rendered · 2.39714 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.3971428571428572
+  },
+  {
+   "name": "mode 2 needs a mono file",
+   "problem": "Mode 2 needs a mono wave cycle.",
+   "errors": []
+  }
+ ]
+}

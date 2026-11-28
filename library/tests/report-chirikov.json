@@ -1,0 +1,111 @@
+{
+ "page": "Chirikov",
+ "date": "2026-11-28T13:53:40.903Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1 damping 0 (sine)",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "chirikov",
+    "1",
+    "/out.wav",
+    "2",
+    "220",
+    "0",
+    "44100",
+    "50"
+   ],
+   "tables": {},
+   "status": "Rendered · 2 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2
+  },
+  {
+   "name": "mode 1 damping 3",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "chirikov",
+    "1",
+    "/out.wav",
+    "2",
+    "220",
+    "3",
+    "44100",
+    "50"
+   ],
+   "tables": {},
+   "status": "Rendered · 2 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2
+  },
+  {
+   "name": "mode 2 circle map, damping 6",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "chirikov",
+    "2",
+    "/out.wav",
+    "2",
+    "110",
+    "6",
+    "44100",
+    "50"
+   ],
+   "tables": {},
+   "status": "Rendered · 2 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2
+  },
+  {
+   "name": "mode 3 pitch data",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "chirikov",
+    "3",
+    "/out.txt",
+    "4",
+    "220",
+    "2",
+    "60",
+    "72",
+    "0.1",
+    "0"
+   ],
+   "tables": {},
+   "status": "Rendered · 40 time / pitch pairs",
+   "identical": true,
+   "lines": 40
+  },
+  {
+   "name": "mode 4 pitch data, time randomisation",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "chirikov",
+    "4",
+    "/out.txt",
+    "4",
+    "220",
+    "5",
+    "48",
+    "72",
+    "0.1",
+    "0.5"
+   ],
+   "tables": {},
+   "status": "Rendered · 41 time / pitch pairs",
+   "identical": true,
+   "lines": 41
+  },
+  {
+   "name": "output shorter than two splices",
+   "problem": "The output must be longer than two splices (CDP: “Duration too short for dovetailing splices”).",
+   "errors": []
+  }
+ ]
+}
