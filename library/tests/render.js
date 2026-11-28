@@ -1,5 +1,6 @@
 // Render test for pages that have no original single-file editor.
-// Usage: node tests/render.js <Page> [--out report.json] [--only <regex>]
+// Usage: node tests/render.js <Page> [--out report.json] [--only <regex>] [--smoke]
+// --smoke: one scenario only, the first one that renders (the quick check used by tests/run.js).
 // For each scenario in tests/render/<page>.js:
 //   1. open the library page, load the WAV if needed, and apply the scenario through CDP.page.restore,
 //   2. compare the validation message with the expected one (error scenarios stop here),
@@ -97,7 +98,9 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
   const cdp = {run: (...a) => cdpFor(commandEnv).run(...a)};
   const browser = await chromium.launch(), report = [];
   let failures = 0;
-  for (const sc of scenarios.list) {
+  const smoke = process.argv.includes('--smoke');
+  const list = smoke ? [scenarios.list.find(sc => !sc.problem && !sc.renderError) || scenarios.list[0]] : scenarios.list;
+  for (const sc of list) {
     if (only && !only.test(sc.name)) continue;
     const ctx = await browser.newContext(); await serve(ctx);
     const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
@@ -247,7 +250,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     report.push(row); await ctx.close();
   }
   await browser.close();
-  if (outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify({page, date: new Date().toISOString(), failures, scenarios: report}, null, 1));
+  if (outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify({page, date: new Date().toISOString(), ...(smoke ? {smoke} : {}), failures, scenarios: report}, null, 1));
   console.log(failures ? failures + ' failed' : 'all passed');
   process.exit(failures ? 1 : 0);
 })();
