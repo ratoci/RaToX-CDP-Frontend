@@ -56,7 +56,7 @@ The page shell supplies these to all 73 transformations.
 |---|---|
 | **Output events** | Repetitions, Sequence (pitch and gain), Sequence2 (slot, pitch, gain) |
 | **Duration handle**<br>within Output events | Sequence (read-only), Sequence2 |
-| **Ordered source bank** | Madrid, Motor (modes 3, 6, 9), PulserMulti, Sequence2, Tesselate, Extspeak (infile0 and new syllables), DistortInteract (infile1 and infile2) |
+| **Ordered source bank** | Madrid, Motor (modes 3, 6, 9), PulserMulti, Sequence2, Tesselate, Extspeak (infile0 and new syllables), DistortInteract (infile1 and infile2: one Open button each, Swap) |
 | **Transposition set** *(new)*<br>25 semitone slots | IterlineF (25 WAVs), RTX IterlineF (generated from one WAV) |
 | **Repetition stream table** | RTX Ceracu, RTX Ceracu 2 |
 | **Seeded event lanes** | RTX Ceracu, RTX Ceracu 2 |
@@ -111,7 +111,7 @@ Shell modules are left out.
 | **DistortFilter** | Integer (-s) · Choice (3 modes) · Type 1 curve · numeric (freq, freq1, freq2, source clock) |
 | **DistortFractal** | Fixed number (-p) · Type 1 curve · numeric (scaling, loudness, source clock) |
 | **DistortHarmonic** | Fixed number (-p) · Spectrum editor (harmonics-file, whole ratios only) · Engine-fault layer (DISTORT-023) |
-| **DistortInteract** | Choice (2 modes) · Ordered source bank (infile1 and infile2) |
+| **DistortInteract** | Choice (2 modes) · Ordered source bank (infile1 and infile2: one Open button each, roles per mode, Swap) |
 | **DistortInterpolate** | Integer (-s) · Type 1 curve · numeric (multiplier, source clock) |
 | **DistortMultiply** | Boolean (-s) · Type 1 curve · numeric (N, source clock) |
 | **DistortOmit** | Integer (B) · Type 1 curve · numeric (A, source clock) |
