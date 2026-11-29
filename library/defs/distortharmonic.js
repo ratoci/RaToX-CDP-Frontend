@@ -11,7 +11,7 @@
       {id: 'pre', native: 'pre_attenuation', flag: '-p', type: 'number', desc: 'Gain applied to the source first', range: [.000002, 200], rangeText: '0.000002–200', note: 'CDP default 1', init: .5, omitWhen: s => s.pre === 1}
     ],
     // Spectrum editor (shared module, untimed): one bar per harmonic, kept in sync with the harmonics-file text.
-    modules: [{use: 'spectrum', key: 'harmonics', file: '/harmonics.txt', native: 'harmonics-file', timed: false, partialMin: 2,
+    modules: [{use: 'spectrum', key: 'harmonics', file: '/harmonics.txt', native: 'harmonics-file', timed: false, partialMin: 2, unipolar: true, compact: true,
       title: 'Harmonics (harmonics-file)', init: '2 0.5\n3 0.25\n',
       label: 'Harmonics (harmonics-file: one ratio and one level per line; ratio = whole harmonic number 2–1024, level 0.000031–32, source = harmonic 1 at level 1)',
       help: 'CDP adds the harmonics to the source without rescaling: lower the input gain to avoid overload. Only whole-number ratios work (DISTORT-023).'}],

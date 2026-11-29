@@ -66,7 +66,7 @@ The page shell supplies these to all 73 transformations.
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
 | **Time-varying filter-bank table** *(new)*<br>bands at successive times, optional partials | Varibank (datafile), Varibank2 (datafile with partials) |
-| **Spectrum editor** *(new)*<br>partial levels per timepoint, heat map, synced text | Newsynth (spectrum, modes 1–3), DistortHarmonic (harmonics-file, whole ratios only) |
+| **Spectrum editor** *(new)*<br>partial levels per timepoint, heat map, synced text | Newsynth (spectrum, modes 1–3), DistortHarmonic (harmonics-file, whole ratios only, unipolar, compact) |
 
 ### Files, readouts and layers
 
