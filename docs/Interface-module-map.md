@@ -35,7 +35,7 @@ The page shell supplies these to all 73 transformations.
 | **Monophonic roll** *(new)*<br>option of a Type 1 pitch lane | Iterline (pitch, st), IterlineF (pitch, st), Pulser (pitch, MIDI), PulserMulti (pitch, MIDI), Rotor (minp and maxp, MIDI), RTX IterlineF (pitch, st), Wave (frequency in Hz), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, Variable (frq in Hz, step at 128-sample blocks), Sweeping (lofrq and hifrq in Hz), Chirikov (frq, Hz), Fractal (shape, st or MIDI, roll only, held steps) |
 | **Glissando curve**<br>option of a Type 1 pitch lane | Wave (frequency), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, Variable (frq) |
 | **Per-segment curve reading** | EnvSpeak, RTX EnvSpeak, Extspeak (syllables of infile0) |
-| **Event envelope** *(new)*<br>curve on the event clock | Rotor (env) |
+| **Event envelope** *(new)*<br>curve on the event clock | Rotor (env), DistortEnvel (envfile drawn on 0–1 group time, optional monotone spline, mode 4) |
 | **Output timeline** | Drunk, Freeze, Hover, Hover2, Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repetitions, Rotor, RTX IterlineF, Sequence, Sequence2, SFEcho, Sorter (second timeline for opch), Stutter, ZigZag (mode 2), Wave, Noise, Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Chirikov, Fractal (mode 2 dur), DistortPulsed (dur), WavesetScramble (dur, modes 1–2) |
 | **Second timeline** *(new)*<br>own clock for one datafile | Sorter (output spacing), Fractal (shape, pattern time) |
 
@@ -106,7 +106,7 @@ Shell modules are left out.
 | **DistortCyclecnt** | Text result (printed count) |
 | **DistortDelete** | Integer (-s) · Choice (3 modes) · Type 1 curve · numeric (cyclecnt, source clock) |
 | **DistortDivide** | Boolean (-i) · Type 1 curve · numeric (N, source clock) |
-| **DistortEnvel** | Choice (4 modes) · Boolean (-t, -e on/off) · Type 1 curve · numeric (cyclecnt, troughing, exponent, source clock) · File or auxiliary table (envfile) |
+| **DistortEnvel** | Choice (4 modes, envfile drawn or text) · Boolean (-t, -e on/off) · Type 1 curve · numeric (cyclecnt, troughing, exponent, source clock) · Event envelope (envfile drawn, spline, mode 4) · File or auxiliary table (envfile) |
 | **DistortFilter** | Integer (-s) · Choice (3 modes) · Type 1 curve · numeric (freq, freq1, freq2, source clock) |
 | **DistortFractal** | Fixed number (-p) · Type 1 curve · numeric (scaling, loudness, source clock) |
 | **DistortHarmonic** | Fixed number (-p) · File or auxiliary table (harmonics-file) |
