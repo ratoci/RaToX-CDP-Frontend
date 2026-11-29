@@ -2,35 +2,11 @@
   const {number, integer, curve, pitch, duration, toggle, text, tableArg, rowsIn, process} = SYNTH_FIELDS;
   const rates = [44100, 48000, 88200, 96000];
   const lo = 69 + 12 * Math.log2(.1 / 440);
-  // The package has no synfilt.wasm. Keep the native job portable and quote every authored value as data.
-  CDP.modules.synfiltScript = function (ctx) {
-    function renderJob() {
-      const {argv, tables} = ctx.command();
-      return {argv, tables, commandText: 'synfilt ' + argv.join(' '), message: {custom: 'synfiltScript', argv, tables}};
-    }
-    return {renderJob};
-  };
-  function worker(CUSTOM) {
-    CUSTOM.synfiltScript = ({argv, tables}) => {
-      const quoted = value => "'" + String(value).replaceAll("'", "'\"'\"'") + "'";
-      const nativePath = value => value.replace(/^(-[A-Za-z])?\//, '$1');
-      const commands = Object.entries(tables).map(([path, body]) => 'printf %s ' + quoted(body) + ' > ' + quoted(nativePath(path)));
-      const script = [
-        '#!/bin/sh', 'set -eu', 'base=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)',
-        'if command -v synfilt >/dev/null 2>&1; then',
-        '  synth_bin=$(command -v synfilt)',
-        'elif [ -x "$HOME/cdpr8/_cdp/_cdprogs/synfilt" ]; then',
-        '  synth_bin="$HOME/cdpr8/_cdp/_cdprogs/synfilt"',
-        'else', '  echo "Install CDP SYNFILT and add it to PATH." >&2', '  exit 127', 'fi',
-        'run=$(mktemp -d "$base/Synfilt-render.XXXXXX")', 'cd "$run"', ...commands,
-        '"$synth_bin" ' + argv.map(nativePath).map(quoted).join(' '), 'printf "WAV: %s/out.wav\\n" "$run"', ''
-      ].join('\n');
-      return {outs: [{name: 'Synfilt-render.sh', bytes: new TextEncoder().encode(script)}]};
-    };
-  }
   const def = {
-    intro: 'Filter white noise with a time-varying pitch or filter bank. Prepare a script and run it with sh and the desktop CDP SYNFILT executable.',
-    engine: [], noCDP: true, workerCode: worker, textResult: true, renderLabel: 'Prepare native render',
+    intro: 'Filter white noise with a time-varying pitch or filter bank. Rendered in the page with ' + SYNFILT_KERNEL.name +
+      ', which corrects faults of the CDP Release 8 program (see the notes).',
+    engine: SYNFILT_KERNEL.engine,
+    logNote: 'Rendered in the page with ' + SYNFILT_KERNEL.name + '. Virtual filenames used by the browser engine. The command uses native CDP syntax.',
     outputPath: () => '/out.wav', timeline: {...duration([.030001, 32767], .5),
       label: mode => mode === 1 ? 'Pitch data duration (data, greater than 0.03 s)' : 'Q editing span (seconds)' },
     modes: [{label: 'Single pitch'}, {label: 'Variable filter bank'}],
@@ -47,9 +23,7 @@
     modules: [
       text('bank', 'data', 'Filter bank', 'time in s, MIDI pitch and level pairs, constant number of bands',
         '0 60 1 67 .5\n.5 62 1 69 .5\n', {modes: [2]}),
-      {use: 'synfiltQFault'},
-      {use: 'synfiltScript'},
-      {use: 'textResult', label: 'Native render script', name: 'Synfilt-render.sh', summary: () => 'Prepared · run the downloaded file with sh and CDP SYNFILT.'}
+      {use: 'synfiltQFault'}
     ],
     argv: ['pitch', tableArg('bank'), 'sr', 'chans', 'Q', 'hcnt', 'rolloff', 'seed', 'double', 'overflow'],
     rollLookupRate: ({state}) => state.sr,
@@ -60,12 +34,13 @@
       }
       return p;
     },
-    notes: [{id: 'SYNFILT-001', text: 'The bundled cdp-wasm release has no SYNFILT engine. The editor exports a script with the native arguments and text data. The final pitch or bank row sets the nominal duration; CDP can write a filter tail after it.'},
-      {id: 'SYNFILT-002', text: 'Some native builds print an EXPLODING TAIL warning whenever they take the tail-handling path. They apply gain reduction only when the measured tail exceeds the earlier peak.'},
-      {id: 'SYNFILT-003', text: 'Native SYNFILT advances the Q curve during level analysis and starts the final filtering pass without rewinding it. The extra analysis pass and the tail lengths depend on the signal. The script writes the plain curve. When the last Q change is within the pitch or bank duration, the Q lane shows the final value expected during the render.'},
-      {id: 'SYNFILT-004', text: 'SYNFILT converts the harmonic rolloff from dB to a gain factor twice. Each harmonic above the first is 0 to 1 dB louder than the one below it, whatever rolloff is set. RTX Synfilt applies the rolloff once.'},
-      {id: 'SYNFILT-005', text: 'When the data fits in one 262144-sample buffer (5.94 s mono or 2.97 s stereo at 44.1 kHz), SYNFILT skips the 15 ms end fade, and the render starts with a gain ramp from 2 to 3 instead of a fade-in, because the fade value is not reset between passes.'},
-      {id: 'SYNFILT-006', text: 'In the same one-buffer case SYNFILT can treat the whole file as filter tail and fade it from the start: 1 s of data at Q 2 gave 0.66 s of output, silent after about 0.1 s. Longer files are affected only in the last buffer. RTX Synfilt renders without these faults.'}]
+    notes: [{id: 'Kernel', text: 'This page renders with ' + SYNFILT_KERNEL.name + ', built from cdp-wasm-suite/CDP8 (branch fix/synfilt). The fixes remove heap overruns, the tail fade that ran over the whole sound, the untrimmed tail and the misplaced end splice. The CDP Release 8 program (desktop CDP and Soundloom) does not have them; the command in the render log runs it unchanged.'},
+      {id: 'SYNFILT-001', text: 'Fixed by the kernel: cdp-wasm 0.7.0 had no SYNFILT engine, so the page exported a script for the desktop program. cdp-wasm 0.8.0 adds it. The final pitch or bank row sets the nominal duration; a filter tail follows it until the output falls below -96 dB.'},
+      {id: 'SYNFILT-002', text: 'Some native builds print an EXPLODING TAIL warning whenever they take the tail-handling path. They apply gain reduction only when the measured tail exceeds the earlier peak. The corrected source still has this message.'},
+      {id: 'SYNFILT-003', text: 'Not fixed by the kernel. SYNFILT advances the Q curve during level analysis and starts the final filtering pass without rewinding it. The extra analysis pass and the tail lengths depend on the signal. The page writes the plain curve. When the last Q change is within the pitch or bank duration, the Q lane shows the final value expected during the render.'},
+      {id: 'SYNFILT-004', text: 'Not fixed by the kernel. SYNFILT converts the harmonic rolloff from dB to a gain factor twice. Each harmonic above the first is 0 to 1 dB louder than the one below it, whatever rolloff is set. RTX Synfilt applies the rolloff once.'},
+      {id: 'SYNFILT-005', text: 'Fixed by the kernel. In the CDP Release 8 program, when the data fits in one 262144-sample buffer (5.94 s mono or 2.97 s stereo at 44.1 kHz), the 15 ms end fade is skipped, and the render starts with a gain ramp from 2 to 3 instead of a fade-in, because the fade value is not reset between passes.'},
+      {id: 'SYNFILT-006', text: 'Fixed by the kernel. In the same one-buffer case the CDP Release 8 program treats the whole file as filter tail and fades it from the start: 1 s of data at Q 2 gave 0.64 s of output, silent after about 0.1 s; with this kernel it gives 1.02 s at full level. Longer files were affected only in the last buffer, whose tail was not trimmed (8 s of data: 11.3 s of output, now 8.3 s).'}]
   };
   // RTX Synfilt (defs/rtxsynfilt.js) loads before this file and changes the definition; the faithful page does not.
   process('Synfilt', 'synfilt', 'synfilt', window.SYNFILT_RTX ? window.SYNFILT_RTX(def) : def);

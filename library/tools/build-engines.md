@@ -13,6 +13,8 @@ does not have them either:
 For these the page loads a side module compiled here from the CDP8 source. It loads into the unchanged cdp-wasm
 0.7.0 core (`cdp-core.wasm`, built with `MAIN_MODULE=2`), in the same way as the npm side modules.
 
+`synfilt.js` holds `synfilt.wasm` from npm cdp-wasm 0.8.0 unchanged (sha256 `4dc77604cad5133ef2ca373efa91bc921c4350083ff9aaed310ff3e5ba0c5dbb`), built from cdp-wasm-suite/CDP8 fc20fa4 with Oliver Larkin’s SYNFILT fixes. It loads into the 0.7.0 core: the 0.8.0 core differs only by the `is_dB` fix (e032f0f), which changes nothing for numeric data words, and a direct run with the 0.8.0 core gives byte-identical output. See `defs/synfilt-kernel.js`.
+
 ## Build
 
 Sources: CDP8 commit `28bc42c` (ratoci/CDP8), and `scripts/cdp_core_stubs.c` from cdp-wasm commit `c2b53a2`
