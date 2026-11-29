@@ -186,6 +186,12 @@ The render tests cover every mode, the options, the extra input sounds and the v
 
 Library additions: module `sourceRegions` (drag regions on the source; pairs, groups or time–duration lines; seconds, samples or frames) in `cdp-lib.js`. `sourceCuts` gains `ends`, `min`, `init` and `unit`, and works without `modes`; `textFile` gains `check`. `tests/render.js` accepts a list for `collectPrefix` and compares random numbered sets by format only.
 
+## SNDINFO (CHANDIFF … ZCROSS, ONSET, PEAKFIND, SEARCH SIGSTART)
+
+20 pages: seventeen for the `sndinfo` program (SndinfoChandiff, SndinfoDiff, SndinfoFindhole, SndinfoLen, SndinfoLens, SndinfoLoudchan, SndinfoMaxi, SndinfoMaxsamp, SndinfoMaxsamp2, SndinfoPrntsnd, SndinfoProps, SndinfoSmptime, SndinfoSumlen, SndinfoTimediff, SndinfoTimesmp, SndinfoUnits, SndinfoZcross) and Onset, Peakfind and SearchSigstart. Each program is chosen in `defs/sndinfo-common.js` (`SNDINFO_CMD`); the side modules (sndinfo, onset, peakfind, search) come from cdp-wasm 0.7.0. Pages that only print use the Printed result module; several input files use Labelled sources. SndinfoUnits has no input sound and takes note names and intervals as words.
+
+The render tests compare the printed text, or the written text file (MAXI, ONSET, PEAKFIND, PRNTSND), with a direct cdp-wasm run, and cover the options, the extra input sounds and the validation messages. Library additions: none.
+
 ## HOUSEKEEP browser render tests
 
 Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.

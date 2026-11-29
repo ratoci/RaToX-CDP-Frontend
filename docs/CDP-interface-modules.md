@@ -164,8 +164,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Named file list** | HOUSEKEEP definitions, `defs/housekeep-common.js` and `defs/housekeep-files.js` | Use `input: 'bank', modules: [{use: 'housekeepBankList'}]` for a WAV bank. For raw assets, use `input: 'none'` and `HOUSEKEEP.assets({label: 'Add files'})`. The definition supplies the command order and declares any reserved names. | Bakup, Repair, Batchexpand, Bundle, Copy, Disk, Remove, Sort |
 | **Output file list** | HOUSEKEEP definitions, `defs/housekeep-common.js` and `defs/housekeep-files.js` | Use `HOUSEKEEP.wavSet('Audition result')` or `HOUSEKEEP.textSet('Sorted lists')` to compose the shared player with the list. COPY uses `{use: 'housekeepCopies', key: 'textResult'}` for mixed formats. | Chans, Copy, HousekeepExtract, HousekeepGate, Repair, Sort |
 
-| **Printed result** | `cdp-lib.js` (`CDP.modules.printedResult`; worker job `printed`) | `modules: [{use: 'printedResult', modes: [7], name: 'loudest.txt'}, {use: 'textResult', modes: [7], …}]`, `textResult: m => m === 7`, and `argv: ['@out', …]` with `outputPath: () => ''` when CDP takes no output name | Findpan, Loudness (mode 7), Speed (modes 3–4), Retime (mode 11) |
-| **Labelled sources** | `cdp-lib.js` (`CDP.modules.labelledSources`) | `modules: [{use: 'labelledSources', roles: ['Sound to convolve (insndfile1)', 'Convolving sound (insndfile2)'], swap: true, check: (list, ctx) => ''}]`; `more: n => 'Source ' + n + …` and `min` for a list; `modes` and `byMode: {5: {roles, swap}, 7: {roles, more, min}}` when the inputs depend on the mode. Inputs are `/in.wav`, `/in2.wav` …; the file inputs are `#lsLoad1` … and `#lsAdd` (tests: `auxWav`/`auxWavs`) | Convolve, Sausage, Loudness (modes 5, 7, 8), Radical (mode 6), SfeditInsert, SfeditReplace, SfeditJoin, SfeditJoinseq, SfeditJoindyn, SfeditSphinx, SfeditTwixt, Rejoin, Subtract |
+| **Printed result** | `cdp-lib.js` (`CDP.modules.printedResult`; worker job `printed`) | `modules: [{use: 'printedResult', modes: [7], name: 'loudest.txt'}, {use: 'textResult', modes: [7], …}]`, `textResult: m => m === 7`, and `argv: ['@out', …]` with `outputPath: () => ''` when CDP takes no output name | Findpan, Loudness (mode 7), Speed (modes 3–4), Retime (mode 11), the SNDINFO pages except Maxi, Onset, Peakfind and Prntsnd |
+| **Labelled sources** | `cdp-lib.js` (`CDP.modules.labelledSources`) | `modules: [{use: 'labelledSources', roles: ['Sound to convolve (insndfile1)', 'Convolving sound (insndfile2)'], swap: true, check: (list, ctx) => ''}]`; `more: n => 'Source ' + n + …` and `min` for a list; `modes` and `byMode: {5: {roles, swap}, 7: {roles, more, min}}` when the inputs depend on the mode. Inputs are `/in.wav`, `/in2.wav` …; the file inputs are `#lsLoad1` … and `#lsAdd` (tests: `auxWav`/`auxWavs`) | Convolve, Sausage, Loudness (modes 5, 7, 8), Radical (mode 6), SfeditInsert, SfeditReplace, SfeditJoin, SfeditJoinseq, SfeditJoindyn, SfeditSphinx, SfeditTwixt, Rejoin, Subtract, SndinfoDiff, SndinfoLens, SndinfoMaxi, SndinfoSumlen, SndinfoTimediff, SearchSigstart |
 | **Pan lane** | `cdp-lib.js` (`CDP.modules.panLane`) | A curve parameter (`MODIFY_COMMON.pan()`) and `modules: [{use: 'panLane', lane: 'pan', prescale: 'prescale'}]`; `loadText` reads `/pan.txt` | Space, Scaledpan, Dshift |
 | **Transposition curve** | `cdp-lib.js` (`CDP.modules.transposeCurve`) | `modules: [{use: 'transposeCurve', ratio: 'speed', semitones: 'semit', pairs: [[1, 2], [3, 4]]}]`; a semitone-only lane gives `semitones` alone | Speed, Convolve (mode 2) |
 | **Grain ranges** | `cdp-lib.js` (`CDP.modules.grainRanges`) | `modules: [{use: 'grainRanges', modes: [7], pairs: [['pitch', 'hpitch', 'Pitch shift'], …], help: '…'}]` | Brassage (mode 7), Sausage, Shudder |
@@ -450,6 +450,27 @@ The 33 SFEDIT processes: the `sfedit` program (CUT, CUTEND, CUTMANY, EXCISE, EXC
 - **TWIXT-001.** Mode 4 (Edit only) writes out.wav, then ou1.wav, ou2.wav …; the documentation numbers the modes 1–3.
 - **TWIXT-002.** Modes 2 and 3 and -r use a clock seed.
 - **WAVEFORM-001.** The output is one wave cycle, meant for FRACTAL WAVE mode 2.
+
+### SNDINFO · findings of 29 November 2026
+
+The 20 SNDINFO processes: the `sndinfo` program (CHANDIFF, DIFF, FINDHOLE, LEN, LENS, LOUDCHAN, MAXI, MAXSAMP, MAXSAMP2, PRNTSND, PROPS, SMPTIME, SUMLEN, TIMEDIFF, TIMESMP, UNITS, ZCROSS) and ONSET, PEAKFIND and SEARCH SIGSTART. Ranges from the CDP8 source (`cdp2k/tklib1.c`, `include/modeno.h`, `standnew/onset.c`, `standalone/peakfind.c`, `standalone/search.c`), checked with cdp-wasm 0.7.0. The engine is chosen in `defs/sndinfo-common.js` (`SNDINFO_CMD`). Most programs only print: the pages keep the printed text as the result (Printed result). MAXI, ONSET, PEAKFIND and PRNTSND write a text file. UNITS has no input sound.
+
+- **CHANDIFF-001.** The sample position CDP prints counts sample pairs (frames), as its usage text says.
+- **DIFF-001.** CDP also compares analysis, pitch, envelope and formant files; this page compares sounds. Without -l, sounds of different lengths are reported and not compared.
+- **FINDHOLE-001.** Documentation. The manual shows -t as required; CDP treats it as optional (default 0). With 0 only exact digital silence counts; CDP then often reports a hole of 0 s at time 0.
+- **LENS-001.** Documentation. The usage text and manual show infile2 as optional; CDP needs at least two files (“Insufficient parameters on command line”).
+- **MAXI-001.** Documentation. The manual says the text file holds the names and levels; CDP writes the levels only (it prints the names with the levels).
+- **MAXSAMP-001.** Without -f CDP takes the peak from the file header when it has one (a PEAK chunk); files written by the pages have none, so the result is the same.
+- **PRNTSND-001.** The page refuses ranges of more than 200000 values, to keep the text result usable; CDP has no limit.
+- **SMPTIME-001.** The range check uses the sample count of all channels, also with -g; a grouped count above the frame count is accepted and gives a time past the end.
+- **SUMLEN-001.** The sounds must have the same sample rate and channel count.
+- **UNITS-001.** The usage text and manual list modes 1–25. CDP8 also accepts 26–31 (delay in ms to frequency or MIDI, frequency, MIDI or note to delay, tempo to delay). A 32nd conversion (delay to tempo) is defined in the source but the mode check refuses it.
+- **UNITS-002.** Note names: CDP counts octaves from middle C (C0 = MIDI 60, A0 = 440 Hz, A4 = 7040 Hz), not from the bottom of the piano.
+- **ZCROSS-001.** Documentation. The manual gives starttime and endtime as required parameters; CDP reads them as the options -s and -e (its usage text says so). The manual also says “stereo”; CDP accepts any channel count.
+- **ZCROSS-002.** Engine. With neither -s nor -e CDP stops with “Insufficient parameters on command line”, although both are options. The page always writes -s.
+- **ONSET-001.** Documentation. The usage text and the manual’s usage line leave out onsetlevel; CDP needs it after the output file (the manual lists it under Parameters).
+- **PEAKFIND-001.** Without a threshold CDP compares each window with the local maximum over several windows, and refuses a sound too short for that (“File too short to scan peaks without a threshold value”). Set a threshold for short sounds.
+- **SIGSTART-001.** The usage text shows infile2 as optional; CDP needs at least two files (“Insufficient input files”), as the manual says.
 
 ### Data files panel and page handoff
 
