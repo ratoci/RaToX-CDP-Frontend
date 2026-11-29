@@ -1,5 +1,6 @@
 // Render test for pages that have no original single-file editor.
-// Usage: node tests/render.js <Page> [--out report.json] [--only <regex>]
+// Usage: node tests/render.js <Page> [--out report.json] [--only <regex>] [--smoke]
+// --smoke: one scenario only, the first one that renders (the quick check used by tests/run.js).
 // For each scenario in tests/render/<page>.js:
 //   1. open the library page, load the WAV if needed, and apply the scenario through CDP.page.restore,
 //   2. compare the validation message with the expected one (error scenarios stop here),
@@ -75,7 +76,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
 (async () => {
   const engines = engineDir(scenarios.extraEngines);
   const {CDP} = await import(path.join(engines, 'src', 'index.js'));
-  const cdpPlain = new CDP();
+  const cdpPlain = new CDP({simd: scenarios.simd});
   // A page may run CDP with environment variables (ITERATED: CDP_MEMORY_BBSIZE, ITERATED-001). The page's worker
   // passes them as Module.ENV; for the direct run a copy of the cdp-wasm files is made whose glue reads
   // globalThis.CDP_TEST_ENV, so the direct run gets the same environment.
@@ -97,7 +98,9 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
   const cdp = {run: (...a) => cdpFor(commandEnv).run(...a)};
   const browser = await chromium.launch(), report = [];
   let failures = 0;
-  for (const sc of scenarios.list) {
+  const smoke = process.argv.includes('--smoke');
+  const list = smoke ? [scenarios.list.find(sc => !sc.problem && !sc.renderError) || scenarios.list[0]] : scenarios.list;
+  for (const sc of list) {
     if (only && !only.test(sc.name)) continue;
     const ctx = await browser.newContext(); await serve(ctx);
     const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
@@ -112,8 +115,17 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       await pg.setInputFiles('#file', multi.map((buffer, i) => ({name: wavList[i], mimeType: 'audio/wav', buffer})));
       await pg.waitForTimeout(800);
     }
-    const sourceInputs = () => wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
-    const applied = await pg.evaluate(sc => {
+    const auxiliary = sc.auxWav && fs.readFileSync(path.join(__dirname, 'wav', sc.auxWav.file));
+    if (auxiliary) {
+      await pg.setInputFiles(sc.auxWav.selector, {name: sc.auxWav.file, mimeType: 'audio/wav', buffer: auxiliary});
+      await pg.waitForFunction(() => !document.getElementById('render').disabled);
+    }
+    const sourceInputs = () => {
+      const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
+      if (auxiliary) inputs[sc.auxWav.path] = new Uint8Array(auxiliary);
+      return inputs;
+    };
+    let applied = await pg.evaluate(sc => {
       const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
       if (sc.duration !== undefined) p.automation.duration = sc.duration;
       if (sc.timeline) Object.assign(p.automation, sc.timeline);
@@ -122,8 +134,22 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       try { CDP.page.restore(p); } catch (e) { return {error: e.message}; }
       return {problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()};
     }, sc);
+    if (!applied.error && sc.paste) {
+      const {path, text, edit} = sc.paste;
+      await pg.locator('#dataBox > summary').click();
+      const file = pg.getByRole('textbox', {name: 'Text of ' + path, exact: true});
+      await file.fill(text);
+      await pg.locator('.datafile').filter({has: file}).getByRole('button', {
+        name: edit ? 'Load into the editor' : 'Use for the render', exact: true
+      }).click();
+      applied = await pg.evaluate(() => ({problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()}));
+    }
     const row = {name: sc.name, problem: applied.problem ?? applied.error, errors};
     const fail = msg => { row.fail = (row.fail ? row.fail + '; ' : '') + msg; };
+    if (scenarios.dataPanel && !(await pg.evaluate(() => {
+      const panel = document.getElementById('dataPanel'), render = document.getElementById('render');
+      return !!(panel?.compareDocumentPosition(render) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }))) fail('Data files panel must precede Render');
     if (applied.error) fail('preset: ' + applied.error);
     else if (sc.problem instanceof RegExp ? !sc.problem.test(applied.problem || '') : (sc.problem || '') !== applied.problem) fail('validation “' + applied.problem + '”, expected “' + (sc.problem || '') + '”');
     if (!row.fail && !sc.problem) {
@@ -252,7 +278,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     report.push(row); await ctx.close();
   }
   await browser.close();
-  if (outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify({page, date: new Date().toISOString(), failures, scenarios: report}, null, 1));
+  if (outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify({page, date: new Date().toISOString(), ...(smoke ? {smoke} : {}), failures, scenarios: report}, null, 1));
   console.log(failures ? failures + ' failed' : 'all passed');
   process.exit(failures ? 1 : 0);
 })();

@@ -2,7 +2,7 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound or generates one, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 97 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), fourteen FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Vfilters, Filtrage, Iterated and Phasor), all 18 entries in the CDP SYNTH chapter, three GENERATORS pages (Chirikov, Logistic and Extspeak), Fractal (DISTORT FRACTAL WAVE), the 23 DISTORT sub-processes of the `distort` program (DistortAverage … DistortTelescope) and six RTX pages. SYNFILT exports a render script for the desktop executable. See `library/PILOTS.md` for test coverage and engine differences.
+There are 104 pages: 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), fourteen FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Vfilters, Filtrage, Iterated and Phasor), all 18 entries in the CDP SYNTH chapter, three GENERATORS pages (Chirikov, Logistic and Extspeak), Fractal (DISTORT FRACTAL WAVE), all five REVERB and both ENVNU processes, the 23 DISTORT sub-processes of the `distort` program (DistortAverage … DistortTelescope) and six RTX pages. SYNFILT exports a render script for the desktop executable. RTX Synfilt renders in the browser. See `library/PILOTS.md` for test coverage and engine differences.
 
 Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
 
@@ -103,6 +103,18 @@ npm install
 npx playwright install chromium
 ```
 
+Run the tests for a branch (automatic choice of what to test, several pages at the same time):
+
+```
+node library/tests/run.js              # picks the tier from the files changed against origin/main
+node library/tests/run.js --smoke      # one scenario on every page (a few minutes)
+node library/tests/run.js --full       # every scenario on every page
+node library/tests/run.js --pages Loop,Sorter
+node library/tests/run.js --dry-run    # show what would run
+```
+
+The tiers and the rules for when to run what are in AGENTS.md ("Test routine"). The runner calls the two test scripts below, one process per page, and judges an equivalence test against the committed `report-<page>.json`: a scenario must give the same result as recorded there.
+
 Run the equivalence test for one page:
 
 ```
@@ -115,14 +127,7 @@ For each scenario in `library/tests/scenarios/<page>.js` the test opens the orig
 
 Options: `EQUIV_NEWPAGE=single/Loop` tests a single-file build in place of the thin page; `EQUIV_ORIG=<folder>` uses another folder of originals.
 
-All pages (about 15 seconds per page with `--render`, longer for the large pages):
-
-```
-for f in library/*.html; do
-  p=$(basename "$f" .html); k=$(echo "$p" | tr A-Z a-z)
-  [ -f "library/tests/scenarios/$k.js" ] && node library/tests/equiv.js "$p" --render --out "library/tests/report-$k.json"
-done
-```
+All pages, with the reports stored as the new committed baseline: `node library/tests/run.js --full --save-reports`.
 
 Pass the page name as the page file is spelled (`PulserMulti`); the scenario file is the lower-case form (`pulsermulti.js`).
 

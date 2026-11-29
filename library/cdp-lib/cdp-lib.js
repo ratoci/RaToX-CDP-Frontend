@@ -152,7 +152,7 @@ function spectralImage(a) {
 // Three kinds of job: one CDP run (argv), a batch of runs on the same inputs (batch, with progress
 // messages), or a named custom job (custom) that a definition adds with def.workerCode. A custom job
 // receives run(argv, inputs, tables), which returns the output files of one CDP run.
-function workerSource(extra, plain = false) {
+function workerSource(extra, plain = false, standalone) {
   // plain: an RTX page that runs no CDP program (RTX Ceracu). The worker holds only the custom job;
   // the job may post {progress, total} while it runs.
   if (plain) return `const CUSTOM={};(${extra})(CUSTOM);
@@ -161,23 +161,30 @@ self.onmessage = async ({data}) => {
     self.postMessage({out:outs[0].bytes,outs,...extra},outs.map(o=>o.bytes.buffer)); }
   catch (error) { self.postMessage({error:error.message}); }
 };`;
-  if (!window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
+  const standaloneGlue = standalone && window.CDP_ENGINE?.standalone?.[standalone];
+  if (standalone && !standaloneGlue) throw Error('Standalone CDP engine is missing: ' + standalone);
+  if (!standalone && !window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
   // Environment variables for one run (data.env): the glue's ENV object is replaced by Module.ENV
   // (ITERATED sets CDP_MEMORY_BBSIZE, as the CDP manual advises).
-  return CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};') + `
+  const glue = standaloneGlue || CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};');
+  const factory = standalone ? 'createCDPModule' : 'createCDPCore';
+  return glue + `
 let coreModule=null;
 ${parseWave.toString()}
 async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)?\\.wav$/){
-  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
+  const programWasm=${JSON.stringify(standalone || null)};
+  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(programWasm ? data.side[programWasm+'.wasm'] : data.core), c => c.charCodeAt(0)));
   const core=coreModule;
-  const engine = await createCDPCore({
+  const engine = await ${factory}({
     noInitialRun:true, instantiateWasm:(imports,done)=>{done(new WebAssembly.Instance(core,imports),core);return {};},
-    dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()],
+    ...(programWasm ? {} : {dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()]}),
     print:line=>stdout.push(String(line)), printErr:line=>stderr.push(String(line)), ENV:data.env||{}
   });
   for (const [path,bytes] of Object.entries(inputs||{})) engine.FS.writeFile(path, bytes);
   for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
-  const code=engine.callMain(argv.slice());
+  let code;
+  try { code=engine.callMain(argv.slice()); }
+  catch(error) { if(!programWasm || typeof error?.status!=='number')throw error; code=error.status; }
   if ((code ?? 0) !== (data.successCode ?? 0)) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
   const names=engine.FS.readdir('/').filter(n=>pattern.test(n)).sort();
   if(!names.length)throw Error('CDP wrote no output file.');
@@ -384,9 +391,9 @@ CDP.process = function (def) {
   $('outAudio').onplay = () => audio.pause();
 
   // ------------------------------------------------------------ MODULE: Source interval (marker handles)
-  // def.markers: [{id, label, get(state), set(state, t, ctx)}]; two markers shade the enclosed region.
+  // def.markers: [{id, label, get(state, ctx), set(state, t, ctx)}]; two markers shade the enclosed region.
   const markers = def.markers || [];
-  function markerTime(m) { return m.get(state); }
+  function markerTime(m) { return m.get(state, ctx); }
   function drawMarkers(c, w, h) {
     if (!markers.length) return;
     const x = m => clamp(markerTime(m) / source.d, 0, 1) * w;
@@ -709,7 +716,7 @@ CDP.process = function (def) {
     const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(engineMode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), ...out, ...args.map(String)], tables};
     return def.transformCommand?.(cmd, ctx) || cmd;
   }
-  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP)], 'text/javascript');
+  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP, def.standaloneEngine)], 'text/javascript');
   // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
   // {message, commandText, tables}; message names a custom job from def.workerCode.
   const renderJob = () => modules.find(m => m.renderJob)?.renderJob() || null;
@@ -744,7 +751,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: def.standaloneEngine ? undefined : CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -1971,7 +1978,7 @@ function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
 }
 
 CDP.modules.textFile = function (ctx, opts) {
-  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen} = opts;
+  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen, loadFromPanel} = opts;
   const stateKey = key || 'dataText';
   const suffix = key ? '-' + key : '';
   const active = () => (!modes || modes.includes(ctx.mode)) && (!activeWhen || activeWhen(ctx.state, ctx));
@@ -2002,6 +2009,11 @@ CDP.modules.textFile = function (ctx, opts) {
   }
   function setText(value) { invalidateLoad(); input.value = value; changed(); }
   return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, save: () => ({[stateKey]: text()}),
+    ...(loadFromPanel ? {loadText(name, value) {
+      if (name !== file || !active()) return undefined;
+      setText(value);
+      return fileName;
+    }} : {}),
     restore(preset) {
       if (typeof preset[stateKey] !== 'string') throw Error('Invalid text-file preset.');
       invalidateLoad(); input.value = preset[stateKey]; message.textContent = '';

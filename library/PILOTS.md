@@ -149,11 +149,16 @@ Not checked against desktop executables: Release 8 on the Mac has `chirikov` and
 
 CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.
 
+## REVERB and ENVNU
+
+Fastconv, Reverb, Roomresp, Roomverb, Tapdelay, Expdecay and Peakchop are faithful CDP pages. They expose the CDP commands and put the Data files panel before Render. ROOMRESP writes text and warns above 50 reflections per surface (nrefs), since large values can use gigabytes of browser memory. PEAKCHOP writes audio in mode 1 and an envelope in mode 2.
+
+`node library/tests/render.js <Page>` compares audio and text with direct cdp-wasm runs. The tests use both FASTCONV input forms, custom reflections and delay lines, stereo and multichannel output, EXPDECAY end times, and both PEAKCHOP modes with breakpoints. They also check that malformed FASTCONV text from the Data files panel is blocked before render and that both ROOMRESP resolution settings reproduce the same file. On desktop CDP, ROOMRESP reproduced the same resolution behaviour and PEAKCHOP wrote the extra silent envelope row for a stereo source.
 ## DISTORT sub-processes (distort average … distort telescope)
 
 23 pages, one per process of the `distort` program: Average, Cyclecnt, Delete, Divide, Envel, Filter, Fractal (DISTORT FRACTAL, not FRACTAL WAVE), Harmonic, Interact, Interpolate, Multiply, Omit, Overload, Pitch, Pulsed, Reform, Repeat, Repeat2, Replace, Replim, Reverse, Shuffle and Telescope (files `Distort<Name>.html`, definitions `defs/distort<name>.js`). They run the `distort` side module from cdp-wasm 0.7.0, chosen in `defs/distort-kernel.js`, which also holds the shared mono check, the -s skipcycles field and the wavecycle-count curves. Plain controls: fixed numbers, integers, switches, Type 1 curves on the source clock (DISTORT PULSED: on the impulse-stream clock), and plain-text data files (ENVEL envfile, HARMONIC harmonics-file, PULSED env and transp) with the Data files panel.
 
 `node library/tests/render.js Distort<Name>` covers 68 scenarios: every mode, fixed and breakpoint values, the options, and one validation message where the page blocks input. Every render is byte-identical with a direct cdp-wasm run, except DISTORT PITCH, which CDP seeds from the clock (DISTORT-010): there only the format and valid samples are checked.
 
-Library additions: none in `cdp-lib.js`. DISTORT CYCLECNT prints its count and writes no file; its page runs a custom worker job (`workerCode`) that keeps CDP's printed text as the Text result. `tests/render.js` gains `textStdout` to compare that text with a direct run.
+Library additions: the Spectrum editor (`CDP.modules.spectrum`) gains two opt-in options used by DISTORT HARMONIC, `unipolar` and `compact`, and its presets leave out partials below `partialMin`; NEWSYNTH is unchanged. DISTORT CYCLECNT prints its count and writes no file; its page runs a custom worker job (`workerCode`) that keeps CDP's printed text as the Text result. `tests/render.js` gains `textStdout` to compare that text with a direct run.
 
