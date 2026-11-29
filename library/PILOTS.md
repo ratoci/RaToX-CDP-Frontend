@@ -148,3 +148,9 @@ Not checked against desktop executables: Release 8 on the Mac has `chirikov` and
 ## CHORD and RTX Chord
 
 CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.
+
+## HOUSEKEEP browser render tests
+
+Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.
+
+The six side modules come from cdp-wasm 0.7.0. The HOUSEKEEP utility worker closes any remaining streams after CDP returns, which preserves the native process-exit behaviour of SORT 1 and 2. See the [HOUSEKEEP engine observations](../docs/CDP-interface-modules.md#housekeep--engine-observations).

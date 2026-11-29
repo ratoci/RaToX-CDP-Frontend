@@ -19,10 +19,10 @@ The page shell supplies these to all 73 transformations.
 
 | Module | Used by |
 |---|---|
-| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag, Userbank, Variable, Wave (duration), Silence (duration), Clicks (time selection), Chord, Multiosc, Multisynth, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Filtrage, Iterated, Phasor (-o), Chirikov (splice), Logistic, Extspeak (wsize, offset), RTX Chord |
-| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag, Wave, Noise, Silence, Clicks (line selection and music start), Chord, Impulse, Multisynth, Newsynth, PulserSynth, Synfilt, RTX Synfilt, Synspline, Bank (count, mode 5), Bankfrqs (count, mode 5), Varibank (hcnt), Filtrage (cnt, seed), Phasor (streams, ochans), Logistic (datacount, seed), Extspeak (seed), RTX Chord |
-| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes), Userbank (Hz or MIDI), Variable (4 modes), Wave (waveform, sample rate), Clicknew, Noise, Silence (sample rate), Clicks (selection mode), Chord, Impulse, Multiosc, Newscales, Newsynth, PulserSynth, Synfilt, RTX Synfilt, Bank (6 modes), Bankfrqs (6 modes), Fixed (3 modes), Lohi (Hz or MIDI), Sweeping (4 modes), Phasing (2 modes), Varibank (Hz or MIDI), Varibank2 (Hz or MIDI), Filtrage (2 modes), Iterated (Hz or MIDI), Chirikov (4 modes), Logistic (value or range file), Fractal (2 modes), Extspeak (18 modes), RTX Chord |
-| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter, Userbank, Wave (output format), Clicknew, Noise, Silence (output format), Clicks (print line times), Chord, Multisynth, Newsynth, Spectra, Synfilt, RTX Synfilt, Synspline, Tsconvert, TsOscil, TsTrace, Bank, Phasing (-l), Varibank (-d, -o, -n), Varibank2 (-d, -n), Iterated (-d, -i, -e, -n), Phasor (-s, -e), Logistic (-c), Fractal (-s, -o), Extspeak (-t -e -k -i -o -r), RTX Chord |
+| **Fixed number** | Baktobak, Bounce, Ceracu, Drunk, EnvSpeak, Freeze, Hover, Iterate, Iterline, IterlineF, Loop, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Sequence, SFEcho, Shifter, Shrink, Sorter, Stutter, Tesselate, ZigZag, Userbank, Variable, Wave (duration), Silence (duration), Clicks (time selection), Chord, Multiosc, Multisynth, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Filtrage, Iterated, Phasor (-o), Chirikov (splice), Logistic, Extspeak (wsize, offset), RTX Chord, Deglitch, Endclicks, Gate, HousekeepExtract, Sort, Tostereo |
+| **Integer** | Bounce, Ceracu, Doublets, Drunk, EnvSpeak, Freeze, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, Pulser, PulserMulti, Rotor, RTX Ceracu, RTX Ceracu 2, RTX EnvSpeak, RTX IterlineF, Scramble, Shifter, Sorter, Stutter, ZigZag, Wave, Noise, Silence, Clicks (line selection and music start), Chord, Impulse, Multisynth, Newsynth, PulserSynth, Synfilt, RTX Synfilt, Synspline, Bank (count, mode 5), Bankfrqs (count, mode 5), Varibank (hcnt), Filtrage (cnt, seed), Phasor (streams, ochans), Logistic (datacount, seed), Extspeak (seed), RTX Chord, Batchexpand, Chanphase, Chans, Copy, HousekeepExtract, HousekeepGate, Pairex, Repair, Respec, Tostereo |
+| **Choice**<br>mode selector or option list | Drunk (modes), EnvSpeak (25 modes), Freeze (modes), Iterate (modes), Iterline (modes), IterlineF (modes), Loop (modes), Madrid (modes, order), Motor (9 modes), Pulser (modes), PulserMulti (modes), Repeater (modes), Rotor (modes), RTX Ceracu (layout), RTX Ceracu 2 (layout), RTX EnvSpeak (25 modes), RTX IterlineF (modes), Scramble (modes), Shifter (modes, subdiv, order), Shrink (6 modes), Sorter (modes, opch, pch), Tesselate (routing type), ZigZag (modes), Userbank (Hz or MIDI), Variable (4 modes), Wave (waveform, sample rate), Clicknew, Noise, Silence (sample rate), Clicks (selection mode), Chord, Impulse, Multiosc, Newscales, Newsynth, PulserSynth, Synfilt, RTX Synfilt, Bank (6 modes), Bankfrqs (6 modes), Fixed (3 modes), Lohi (Hz or MIDI), Sweeping (4 modes), Phasing (2 modes), Varibank (Hz or MIDI), Varibank2 (Hz or MIDI), Filtrage (2 modes), Iterated (Hz or MIDI), Chirikov (4 modes), Logistic (value or range file), Fractal (2 modes), Extspeak (18 modes), RTX Chord, Batchexpand, Bundle, Chans, Copy, Gate, HousekeepExtract, HousekeepGate, Respec, Sort |
+| **Boolean** | Bounce, Ceracu, Doublets, EnvSpeak, Hover2, Iterate, Iterline, IterlineF, Loop, Madrid, Motor, PulserMulti, Rotor, RTX EnvSpeak, RTX IterlineF, Scramble, Scrub, Shifter, Shrink, Sorter, Stutter, Userbank, Wave (output format), Clicknew, Noise, Silence (output format), Clicks (print line times), Chord, Multisynth, Newsynth, Spectra, Synfilt, RTX Synfilt, Synspline, Tsconvert, TsOscil, TsTrace, Bank, Phasing (-l), Varibank (-d, -o, -n), Varibank2 (-d, -n), Iterated (-d, -i, -e, -n), Phasor (-s, -e), Logistic (-c), Fractal (-s, -o), Extspeak (-t -e -k -i -o -r), RTX Chord, Chans, Copy, Deglitch, Endclicks, HousekeepExtract, HousekeepGate, Remove, Sort |
 | **Ordered list** | Ceracu (cycle counts), Madrid (source sequence, mode 2), ZigZag (route, mode 2) |
 
 ### Curves
@@ -43,7 +43,7 @@ The page shell supplies these to all 73 transformations.
 
 | Module | Used by |
 |---|---|
-| **Source interval** | Baktobak (join, one handle), Freeze (start, end), Loop (start, span end), Scrub (early, late), Shrink (centre, mode 4, one handle), ZigZag (start, end, mode 1) |
+| **Source interval** | Baktobak (join, one handle), Freeze (start, end), Loop (start, span end), Scrub (early, late), Shrink (centre, mode 4, one handle), ZigZag (start, end, mode 1), Tostereo (start, end) |
 | **Source regions** | Repeater |
 | **Source kept regions** | DVDWind |
 | **Marker sequence** | ZigZag (mode 2) |
@@ -56,7 +56,7 @@ The page shell supplies these to all 73 transformations.
 |---|---|
 | **Output events** | Repetitions, Sequence (pitch and gain), Sequence2 (slot, pitch, gain) |
 | **Duration handle**<br>within Output events | Sequence (read-only), Sequence2 |
-| **Ordered source bank** | Madrid, Motor (modes 3, 6, 9), PulserMulti, Sequence2, Tesselate, Extspeak (infile0 and new syllables) |
+| **Ordered source bank** | Madrid, Motor (modes 3, 6, 9), PulserMulti, Sequence2, Tesselate, Extspeak (infile0 and new syllables), Bakup, Repair |
 | **Transposition set** *(new)*<br>25 semitone slots | IterlineF (25 WAVs), RTX IterlineF (generated from one WAV) |
 | **Repetition stream table** | RTX Ceracu, RTX Ceracu 2 |
 | **Seeded event lanes** | RTX Ceracu, RTX Ceracu 2 |
@@ -72,18 +72,20 @@ The page shell supplies these to all 73 transformations.
 
 | Module | Used by |
 |---|---|
-| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), RTX Chord |
+| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), RTX Chord, Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list) |
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Iterated (repeats, buffer setting), Phasor, Chirikov (pitch range written), Logistic (R per file), Fractal (elements, pattern length) |
-| **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales |
-| **Text result** | Tsconvert (converted text), Synfilt (native script), Bankfrqs, Vfilters (file set), Filtrage (VARIBANK datafile), Chirikov (modes 3–4), Logistic (file set) |
+| **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales, Chans, Copy, HousekeepExtract (mode 1), HousekeepGate, Repair, Sort |
+| **Text result** | Tsconvert (converted text), Synfilt (native script), Bankfrqs, Vfilters (file set), Filtrage (VARIBANK datafile), Chirikov (modes 3–4), Logistic (file set), Batchexpand, Bundle, HousekeepExtract (mode 6), Sort |
 | **Chord view**<br>pitch only or pitch with level, snapped or microtonal | Userbank (filter bands), Bank, Bankfrqs (read-only), Varibank (selected line), Varibank2 (selected line), Iterated (filter bands), Chord and RTX Chord (pitch only) |
 | **Chord input**<br>note names and numeric text | Chord, RTX Chord |
 | **Filter bank preview** *(new)*<br>computed bands, read-only | Bank, Bankfrqs |
 | **Filter response plot** *(new)*<br>computed from the CDP filter equations; level zoom, source spectrum average or at the cursor | Userbank, Variable, Fixed (handle frq), Lohi (handles pass and stop), Sweeping (at the cursor), Phasing, Iterated (one pass of the bank) |
 | **Sweep path** *(new)*<br>frequency of an oscillating filter over time, computed with the CDP rule | Sweeping |
 | **Packet view** *(new)*<br>one phasing packet at the cursor, computed with the CDP rule | Phasor |
-| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -002, -004), Chord and RTX Chord (CHORD-002), Impulse, Multiosc, Newscales, Newsynth, PulserSynth (PULSERSYNTH-001 fixed-spectrum option, -002, -003), Synfilt (SYNFILT-003), Synspline, Tsconvert, TsOscil (TSOSCIL-001), Bank (BANK-003), Sweeping (SWEEPING-003, follows the sweep path), Varibank (VARIBANK-002), Varibank2 (VARIBANK-002, VARIBANK2-002), Iterated (ITERATED-001, -002) |
+| **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -002, -004), Chord and RTX Chord (CHORD-002), Impulse, Multiosc, Newscales, Newsynth, PulserSynth (PULSERSYNTH-001 fixed-spectrum option, -002, -003), Synfilt (SYNFILT-003), Synspline, Tsconvert, TsOscil (TSOSCIL-001), Bank (BANK-003), Sweeping (SWEEPING-003, follows the sweep path), Varibank (VARIBANK-002), Varibank2 (VARIBANK-002, VARIBANK2-002), Iterated (ITERATED-001, -002), Batchexpand, Copy, HousekeepExtract, Pairex |
+| **Named file list** | Bakup, Batchexpand, Bundle, Copy, Disk, Remove, Repair, Sort |
+| **Output file list** | Chans, Copy, HousekeepExtract, HousekeepGate, Repair, Sort |
 
 ## By transformation
 
@@ -164,6 +166,29 @@ Shell modules are left out.
 | **Vfilters** | File or auxiliary table (pitch list) · Text result (file set) |
 | **Wave** | Fixed number (duration) · Integer · Choice (waveform, sample rate) · Boolean (output format) · Type 1 curve · Monophonic roll · Glissando curve · Output timeline · Engine-fault layer (WAVE-001) |
 | **ZigZag** | Fixed number · Integer · Choice (modes) · Ordered list (route, mode 2) · Output timeline (mode 2) · Source interval (start, end, mode 1) · Marker sequence (mode 2) · File or auxiliary table (timefile) · Derived readout (travel time) |
+
+### HOUSEKEEP
+
+| Transformation | Modules |
+|---|---|
+| **Bakup** | Ordered source bank · Named file list |
+| **Batchexpand** | Choice · Integer · Named file list · File or auxiliary table · Text result · Engine-fault layer |
+| **Bundle** | Choice · Named file list · Text result |
+| **Chanphase** | Integer |
+| **Chans** | Choice · Integer · Boolean · Result file set · Output file list |
+| **Copy** | Choice · Integer · Boolean · Named file list · Output file list · Engine-fault layer |
+| **Deglitch** | Fixed number · Boolean |
+| **Disk** | Named file list · Text result · Engine notes |
+| **Endclicks** | Fixed number · Boolean |
+| **Gate** | Choice · Fixed number |
+| **HousekeepExtract** | Choice · Fixed number · Integer · Boolean · File or auxiliary table · Result file set · Output file list · Text result · Engine-fault layer |
+| **HousekeepGate** | Choice · Integer · Boolean · Result file set · Output file list |
+| **Pairex** | Integer · Engine-fault layer |
+| **Remove** | Boolean · Named file list · Text result · Engine notes |
+| **Repair** | Integer · Ordered source bank · Named file list · Result file set · Output file list |
+| **Respec** | Choice · Integer |
+| **Sort** | Choice · Fixed number · Boolean · Named file list · File or auxiliary table · Text result · Output file list |
+| **Tostereo** | Fixed number · Integer · Source interval |
 
 ## Notes on the mapping
 

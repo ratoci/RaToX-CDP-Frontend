@@ -80,6 +80,8 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Derived readout** | A value computed from the current controls or measured from a render. Identify estimates and measured results. |
 | **Process preset** | Versioned node with a process ID, authored parameters and source reference. Suitable for inclusion in a larger patch document. |
 | **Render record** | Exact command arguments, auxiliary tables and captured stdout/stderr, associated with a render attempt. |
+| **Named file list** | Stage an ordered set of named inputs for CDP utilities. Each row shows the original name and the filename CDP sees. Reorder, remove or rename files. The worker consumes temporary copies in its own filesystem. BAKUP and REPAIR show the existing Ordered source bank as a list of inputs, and REPAIR identifies each row’s output channel and file. |
+| **Output file list** | Show every output filename and an individual download in one view. Audio and text sets reuse the numbered-WAV player or Text result preview. HOUSEKEEP COPY also accepts binary inputs and offers WAV audition when the result is playable. |
 
 ## Using a module in a definition
 
@@ -140,6 +142,9 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Derived readout** | `cdp-lib.js` (`readout`) | `readout: (s, c) => n + ' bands · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5)` | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Iterated, Phasor |
 | **Process preset** | `cdp-lib.js` shell | `processId: 'cdp.filter.userbank'`; `importPreset` converts older preset formats | every page (page shell) |
 | **Render record** | `cdp-lib.js` shell | Always present; `notes: [{id, text}]` adds Engine notes | every page (page shell) |
+| **Named file list** | HOUSEKEEP definitions, `defs/housekeep-common.js` and `defs/housekeep-files.js` | Use `input: 'bank', modules: [{use: 'housekeepBankList'}]` for a WAV bank. For raw assets, use `input: 'none'` and `HOUSEKEEP.assets({label: 'Add files'})`. The definition supplies the command order and declares any reserved names. | Bakup, Repair, Batchexpand, Bundle, Copy, Disk, Remove, Sort |
+| **Output file list** | HOUSEKEEP definitions, `defs/housekeep-common.js` and `defs/housekeep-files.js` | Use `HOUSEKEEP.wavSet('Audition result')` or `HOUSEKEEP.textSet('Sorted lists')` to compose the shared player with the list. COPY uses `{use: 'housekeepCopies', key: 'textResult'}` for mixed formats. | Chans, Copy, HousekeepExtract, HousekeepGate, Repair, Sort |
+
 
 ### CDP help implementation
 
@@ -448,6 +453,36 @@ The CHORD-002 review tested these 3 s sequences in cdp-wasm 0.7.0. The renderer 
 ### NEWSYNTH-002 · Spectrum lines longer than 7998 characters
 
 `handle_the_special_data()` in `dev/science/synthesis.c` reads the spectrum datafile with `fgets(temp, 8000, fp)`. A longer line is split, and the remainder is read as a new line (its first number as a time), so the file is misread or rejected. The NEWSYNTH page blocks lines longer than 7998 characters. The Spectrum editor writes numbers without leading zeros to keep lines short.
+
+### HOUSEKEEP · engine observations
+
+The 18 pages use the stock CDP WASM side modules. BAKUP and REPAIR reuse the Ordered source bank. HousekeepGate and HousekeepExtract use numbered WAV results. Batchexpand, Sort and extract mode 6 use the plain text controls or result player. The data-file panel precedes Render on every page. Named inputs are staged in the worker. Commands which refer to numbered copies never affect the files selected on disk.
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| HOUSEKEEP-BATCHEXPAND-001 | The CLI help leaves out the required output filename. Put it after the selected sounds, before the replacement values file. Mode 2 advances one source per template line and stops at the shorter list. |
+| HOUSEKEEP-BATCHEXPAND-002 | The native expansion loop concatenates a whole command into a 200-byte C buffer. The page checks the expanded line length against the active data files and source aliases. |
+| HOUSEKEEP-BUNDLE-001 | The property comparison in mode 4 already checks the channel count. For soundfiles modes 4 and 5 give the same selection. |
+| HOUSEKEEP-BUNDLE-002 | Mode 1 lists arbitrary later files, but the first entry goes through the CDP classifier and can be rejected even in this mode. |
+| HOUSEKEEP-COPY-001 | COPY’s word-list reader can split lines at the end of its fixed-size buffer, even within a word. The page checks text line length before rendering. |
+| HOUSEKEEP-DEGLITCH-001 | The CLI suggests a splice of zero when the silence threshold is zero. The engine uses at least one sample of splice, even at 0 ms. |
+| HOUSEKEEP-DISK-001 | `housekeep disk input.wav` returns `Invalid process_type 14: create_sized_outfile()` before running the disk calculation. Confirmed on the installed desktop CDP and with the packaged WASM. |
+| HOUSEKEEP-EXTRACT-001 | Mode 5 still parses as a command and then returns `THIS PROCESS IS NO LONGER AVAILABLE`. The mode remains visible with Render disabled. Confirmed on desktop and WASM. |
+| HOUSEKEEP-EXTRACT-002 | Mode 6 requires the onset text filename before the seven numeric arguments. The native one-line usage omits it. |
+| HOUSEKEEP-EXTRACT-003 | Mode 6 reserves one position array. A sounding segment at EOF calls the two-array recorder in clean.c. The two-onset regression with a sounding final segment succeeds in the current WASM build. |
+| HOUSEKEEP-GATE-001 | `housekeep gate` requires a mode. The mode limit falls through to BUNDLE’s five modes in `tklib1.c`. All five select the same splitter and were checked in WASM. |
+| HOUSEKEEP-GATE-002 | The output argument is required and can carry `-f`. The output filenames come from the input stem with its final character replaced by each segment number. |
+| HOUSEKEEP-GATE-003 | For multichannel input the silence test reads channel 1 only. The other channels are cut at the same boundaries. |
+| GATE-001 | Standalone GATE mode 1 can print a WAV truncation warning in WASM while returning a complete file. The test checks the output frame count. |
+| PAIREX-001 | The native channel check tests the first digit twice. The page checks both digits against the source before running. |
+| HOUSEKEEP-REMOVE-001 | `housekeep remove input.wav [-a]` returns `Invalid process_type 20: create_sized_outfile()` before the deletion routine. Confirmed with staged copies on the installed desktop CDP and in WASM. |
+| HOUSEKEEP-RESPEC-001 | Mode 1 takes any integer rate from 16000 through 96000 Hz. Mode 3 validates against a discrete rate and channel list and rejects the manual’s 64000 Hz example. |
+| HOUSEKEEP-RESPEC-002 | WASM writes 16-bit PCM in mode 3 with float input. Desktop CDP returned `Unknown case: initialise_param_values()` on the float WAV from its own mode 2. |
+| HOUSEKEEP-SORT-001 | Modes 3 and 4 take the duration band arguments, and modes 3–5 accept `-l`. The lists for quad audio and envelope data end in `.qdt` and `.ett`. |
+| HOUSEKEEP-SORT-002 | Modes 1 and 2 leave their output streams open. Desktop process exit flushes them. The family worker closes streams before reading the resulting list files. |
+| TOSTEREO-001 | The parser rejects explicit `-r0`. Omitting that flag supplies the default zero, which enables the documented multichannel fork when a centre channel is supplied. |
+
+Sources: [CDP HOUSEKEEP chapter](https://www.composersdesktop.com/docs/html/cgrohous.htm) · [CDP8 HOUSEKEEP source](https://github.com/ComposersDesktop/CDP8/tree/28bc42c/dev/houskeep) · [parameter declarations](https://github.com/ComposersDesktop/CDP8/blob/28bc42c/dev/cdp2k/parstruct.c) · [defaults and bounds](https://github.com/ComposersDesktop/CDP8/blob/28bc42c/dev/cdp2k/tklib1.c).
 
 ## EXTEND branch audit · 24 November 2026
 
