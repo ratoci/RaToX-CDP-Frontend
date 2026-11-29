@@ -22,3 +22,7 @@ main:has(.pitch-workspace){max-width:1440px}
 #dataPanel summary{cursor:pointer}.datafile textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;background:#fbfcf8;border:1px solid #cfd5c8;padding:6px}.datafile{margin:8px 0 14px}
 .specstrip{height:34px;cursor:copy;touch-action:none}.specbars{height:210px;background:#172e31;cursor:ns-resize;touch-action:none}.specheat{height:170px;background:#172e31;cursor:pointer;margin-top:8px}.spectrum .controls input[type=number]{width:7em}
 .tapplot{height:150px;background:#172e31;cursor:crosshair;touch-action:none}.tapecho{height:120px;background:#172e31}.taptable .tapcell,.taptable td.mono,.taptable td.subtle{white-space:nowrap}.taptable input[type=range]{width:9em;vertical-align:middle;margin-right:6px}.taptable input[type=number]{width:6.5em}.delaytaps .lanehead{padding-top:6px}.tapdetails{margin:10px 0}.tapdetails summary{padding:4px 0}
+/* Labelled sources and grain ranges (MODIFY). */
+.labelled-sources h3,.grain-ranges h3{font:600 14px system-ui,sans-serif;margin:10px 0 4px}.labelled-source{margin:3px 0;font-size:13px}.labelled-source b{min-width:16em}
+.grain-table{border-collapse:collapse;font-size:13px;margin:4px 0}.grain-table th{text-align:left;font-weight:600;padding:2px 10px 2px 0;border-bottom:1px solid var(--line)}.grain-table td{padding:2px 10px 2px 0;white-space:nowrap}
+.stackplot{height:220px;background:#172e31}

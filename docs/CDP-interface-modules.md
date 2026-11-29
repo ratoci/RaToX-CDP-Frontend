@@ -84,6 +84,12 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Render record** | Exact command arguments, auxiliary tables and captured stdout/stderr, associated with a render attempt. |
 | **Named file list** | Stage an ordered set of named inputs for CDP utilities. Each row shows the original name and the filename CDP sees. Reorder, remove or rename files. The worker consumes temporary copies in its own filesystem. BAKUP and REPAIR show the existing Ordered source bank as a list of inputs, and REPAIR identifies each row’s output channel and file. |
 | **Output file list** | Show every output filename and an individual download in one view. Audio and text sets reuse the numbered-WAV player or Text result preview. HOUSEKEEP COPY also accepts binary inputs and offers WAV audition when the result is playable. |
+| **Printed result** | For a process that prints its result and writes no file (FINDPAN, LOUDNESS 7, SPEED 3–4). Render runs CDP in a worker job that keeps the printed text as the result; the Text result module shows it and saves it as a text file. |
+| **Labelled sources** | Several input sounds, each with its role in the command (“Sound to convolve (insndfile1)”). Slot 1 is the sound in the Source player; each further role has its own Load button and ▶ Play. Swap exchanges sounds 1 and 2. A list form adds any number of further sources, moved with Earlier/Later. The roles can change with the mode. CDP receives the sounds in slot order. |
+| **Pan lane** | A Type 1 curve of pan position against time. Speaker lines at −1 and +1 and the centre are drawn on the lane; beyond the speakers the zone is shaded and labelled with CDP's law (one speaker only, level 2 ÷ (1 + pan²)). A line under the lanes gives the left and right gains at the cursor, prescale included. A pasted or handed-over pan file loads into the lane. |
+| **Transposition curve** | A transposition held as a speed ratio or in semitones, as CDP's paired modes do (SPEED 1–2, 3–4). Switching between the paired modes converts the curve (ratio = 2^(semitones ÷ 12)); a checkbox turns this off. A line under the lanes gives both forms at the cursor. A semitone breakpoint file (DSHIFT “Open in SPEED”) loads into the semitone lane. |
+| **Grain ranges** | Low and high limits of parameters for which CDP draws each grain's (or event's) value at random between them (BRASSAGE 7, SAUSAGE, SHUDDER). A table gives both limits at the cursor and “High = low”, which copies the low lane into the high lane; the band between the limits is shaded on both lanes, and the table notes where the high limit falls below the low one. |
+| **Stack layers** | Process-specific (STACK). Each transposed copy of the source is drawn as a bar: transposition, level (brightness) and position in time, with the attacks lined up at atk-offset and the end of the output marked. Layer order and levels are a port of CDP's own calculation, including its incomplete sort of a transposition list. With a list, the values are typed here and written as the transposition file. |
 
 ## Using a module in a definition
 
@@ -129,7 +135,7 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Event prediction** | `defs/rotor.js`, `defs/shifter.js` (process-specific) | Inside `rotorTable` and `shifterStreams`; each needs its own port of the engine schedule | Rotor (predicted events), Shifter (beat map, placement) |
 | **Speaker sets** | `cdp-lib.js` (`speakerSets`) | `modules: [{use: 'speakerSets', modes: [3], choices: ['Mono / stereo by width', 'Fixed eight-channel set', 'Timed eight-channel sets']}]` | Pulser (mode 3), PulserMulti (mode 3) |
 | **Transposition set** | `cdp-lib.js` (`transpositionSet`) | `modules: [{use: 'transpositionSet'}]` | IterlineF (25 WAVs), RTX IterlineF (generated from one WAV) |
-| **Result file set** | `cdp-lib.js` (`syllables`, `numberedWavs`); `defs/shrink.js` (`shrinkFiles`) | `modules: [{use: 'shrinkFiles'}]`; EnvSpeak gets it from `syllables`. Use `modules: [{use: 'numberedWavs'}]` for numbered WAVs | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales |
+| **Result file set** | `cdp-lib.js` (`syllables`, `numberedWavs`); `defs/shrink.js` (`shrinkFiles`) | `modules: [{use: 'shrinkFiles'}]`; EnvSpeak gets it from `syllables`. Use `modules: [{use: 'numberedWavs'}]` for numbered WAVs; `modes: [8]` limits it to the modes that write a set (with `outPattern` as a function of the mode) | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales, Loudness (mode 8) |
 | **Cycle phase editor** | `defs/tesselate.js` (`tesselatePhase`, process-specific) | `modules: [{use: 'tesselatePhase'}]` | Tesselate |
 | **Filter-bank table** | `cdp-lib.js` (`CDP.modules.filterBank`) | `modules: [{use: 'filterBank', file: '/bank.txt', midiModes: [2], q: 'q', gain: 'gain', double: 'double', label: '…'}]`, `argv: ['@module:filterBank', 'q', 'gain', …]` | Userbank (datafile), Iterated (fixed Q field: `q` may name a number parameter) |
 | **Chord view** | `cdp-lib.js` (`CDP.chordView(adapter)`) | Not a def entry: a module builds it over its own rows. `const v = CDP.chordView({id: 'xNotes', readOnly, pitchOnly, notes, selected, select, set, add, done, snap, pitchRange, label, describe, readout})`; put `v.html()` in the markup, call `v.wire()` after mounting and `v.draw()` on change. See `filterBank` and `chordInput`. | Userbank (filter bands), Bank and Bankfrqs (read-only), Chord and RTX Chord (pitch only), Varibank and Varibank2 (selected timepoint), Iterated (filter bands) |
@@ -149,6 +155,12 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Named file list** | HOUSEKEEP definitions, `defs/housekeep-common.js` and `defs/housekeep-files.js` | Use `input: 'bank', modules: [{use: 'housekeepBankList'}]` for a WAV bank. For raw assets, use `input: 'none'` and `HOUSEKEEP.assets({label: 'Add files'})`. The definition supplies the command order and declares any reserved names. | Bakup, Repair, Batchexpand, Bundle, Copy, Disk, Remove, Sort |
 | **Output file list** | HOUSEKEEP definitions, `defs/housekeep-common.js` and `defs/housekeep-files.js` | Use `HOUSEKEEP.wavSet('Audition result')` or `HOUSEKEEP.textSet('Sorted lists')` to compose the shared player with the list. COPY uses `{use: 'housekeepCopies', key: 'textResult'}` for mixed formats. | Chans, Copy, HousekeepExtract, HousekeepGate, Repair, Sort |
 
+| **Printed result** | `cdp-lib.js` (`CDP.modules.printedResult`; worker job `printed`) | `modules: [{use: 'printedResult', modes: [7], name: 'loudest.txt'}, {use: 'textResult', modes: [7], …}]`, `textResult: m => m === 7`, and `argv: ['@out', …]` with `outputPath: () => ''` when CDP takes no output name | Findpan, Loudness (mode 7), Speed (modes 3–4) |
+| **Labelled sources** | `cdp-lib.js` (`CDP.modules.labelledSources`) | `modules: [{use: 'labelledSources', roles: ['Sound to convolve (insndfile1)', 'Convolving sound (insndfile2)'], swap: true, check: (list, ctx) => ''}]`; `more: n => 'Source ' + n + …` and `min` for a list; `modes` and `byMode: {5: {roles, swap}, 7: {roles, more, min}}` when the inputs depend on the mode. Inputs are `/in.wav`, `/in2.wav` …; the file inputs are `#lsLoad1` … and `#lsAdd` (tests: `auxWav`/`auxWavs`) | Convolve, Sausage, Loudness (modes 5, 7, 8), Radical (mode 6) |
+| **Pan lane** | `cdp-lib.js` (`CDP.modules.panLane`) | A curve parameter (`MODIFY_COMMON.pan()`) and `modules: [{use: 'panLane', lane: 'pan', prescale: 'prescale'}]`; `loadText` reads `/pan.txt` | Space, Scaledpan, Dshift |
+| **Transposition curve** | `cdp-lib.js` (`CDP.modules.transposeCurve`) | `modules: [{use: 'transposeCurve', ratio: 'speed', semitones: 'semit', pairs: [[1, 2], [3, 4]]}]`; a semitone-only lane gives `semitones` alone | Speed, Convolve (mode 2) |
+| **Grain ranges** | `cdp-lib.js` (`CDP.modules.grainRanges`) | `modules: [{use: 'grainRanges', modes: [7], pairs: [['pitch', 'hpitch', 'Pitch shift'], …], help: '…'}]` | Brassage (mode 7), Sausage, Shudder |
+| **Stack layers** | `defs/stack.js` (`stackLayers`, process-specific; model `STACK_MODEL`) | `modules: [{use: 'stackLayers'}]` and `'@module:stackLayers'` in `argv` (a number, or `/transpos.txt`) | Stack |
 
 ### CDP help implementation
 
@@ -355,6 +367,44 @@ The other programs of the DISTORT chapter: CLIP, QUIRK, DISTCUT, DISTMARK, DISTM
 - **DISTORT-020 · DISTWARP.** Build. CDP8 has the source (dev/standnew/distwarp.c) but its build line is commented out (“OUT?”), and Release 8 does not install it; cdp-wasm 0.7.0 does not have it either. This page runs distwarp.wasm, compiled from that source (CDP8 commit 28bc42c) for this project.
 - **DISTORT-021 · DISTWARP.** Documentation. The usage text lists a GAIN parameter (“Maximum loudness of output”) that the program does not take: the output level follows the source envelope, measured in 20 ms windows. Mode 1 accepts mono or stereo; mode 2 needs mono. In mode 1 the warp curve is read at every sample, in mode 2 each time the warp increases.
 - **DISTORT-022 · DISTCUT.** Engine bug, mode 2. When it measures the elements, distcut.c (around line 1355) uses waveset_group_start both as a sample position and as a waveset number, and sums waveset_len[j] instead of waveset_len[jj]. With a larger cyclestep the sample position passes the number of wavesets at once, no element is found, and CDP writes one empty file (the page reports “zero audio frames”). With the 2 s test file this happens at cyclestep 55 or more. When it renders, each element is cyclecnt times the length of one waveset, not the sum of cyclecnt wavesets. Mode 1 is not affected.
+
+### MODIFY · findings of 29 November 2026
+
+The 17 MODIFY processes (BRASSAGE, CONVOLVE, DSHIFT, FINDPAN, LOUDNESS, NEWDELAY, PHASE, RADICAL, REVECHO, SAUSAGE, SCALEDPAN, SHUDDER, SPACE, SPACEFORM, SPEED, STACK, VERGES). Ranges from the CDP8 source (`cdp2k/tklib1.c`, `cdp2k/parstruct.c`; the standalone programs `dev/standalone/dshift.c`, `dev/standalone/phase.c`, `dev/new/newdelay.c`, `dev/science/verges.c`), checked with cdp-wasm 0.7.0. The engine is chosen in `defs/modify-common.js` (`MODIFY_CMD`). RADICAL mode 3 keeps its own page (Scrub.html); the RADICAL page links to it.
+
+- **BRASSAGE-001.** Engine. -c accepts −16 to 16 and the manual describes negative values as multichannel output; this build gives stereo.
+- **BRASSAGE-002.** Engine. -d is read but has no effect (GRS_NO_DECCEL is never used).
+- **BRASSAGE-003.** Engine. The lower grain size limit meant for modes 1, 2 and 4 (10 ms) is lost to a missing break; every mode accepts 2 ms.
+- **BRASSAGE-004.** Modes 1, 2, 4 and 5 keep the channel count of the source; modes 3, 6 and 7 write stereo. BRASSAGE and SAUSAGE seed their random numbers from the clock, so renders differ in timing and length.
+- **CONVOLVE-001.** Engine. Mode 2 divides the length of the second sound by the lowest transposition in semitones as if it were a ratio: a lowest value of 0 always fails, a negative one always passes. The page applies the same check.
+- **DSHIFT-001.** Engine. The last timepoint is dropped when the pan file has no final line break. The page always writes one.
+- **DSHIFT-002.** Engine. Each later segment starts at its time plus the turning time; a segment not longer than the turning time gives falling times, which SPEED rejects. The page warns in its readout.
+- **FINDPAN-001.** The position is only meaningful for a sound panned to one position (CDP's own warning).
+- **LOUDNESS-001.** Modes 9 and 10 exist in CDP8 but are not in the usage text or manual; not offered.
+- **LOUDNESS-002.** Engine. With a list of sources CDP does not recognise the -f prefix; mode 8 writes the sources' format and names its outputs out.wav, out1.wav … (usage text: outfile0, outfile1 …).
+- **LOUDNESS-003.** Modes 11–12 stretch the envelope to the sound; the page writes it over the source duration.
+- **LOUDNESS-004.** Mode 3 only raises the level: a louder sound stops CDP (“File is already above the specified level”).
+- **NEWDELAY-001.** The delay is one period of the given pitch.
+- **PHASE-001.** Mode 1 gives the same result as LOUDNESS mode 6.
+- **RADICAL-001.** Documentation. LOSE RESOLUTION also accepts stereo files.
+- **RADICAL-002.** The ring modulation default of 60 Hz is the MIDDLE_C_MIDI constant used as a frequency.
+- **RADICAL-003.** Shred works buffer by buffer on long sources.
+- **RADICAL-004.** Documentation. The sample-rate division is not rounded to a power of 2 in CDP8; any whole number is used.
+- **REVECHO-001.** Documentation. The usage text gives 1000 as the default echo count; CDP8 uses 23.
+- **SAUSAGE-001.** As BRASSAGE-001 and -002.
+- **SAUSAGE-002.** The output name must not end in “1”.
+- **SAUSAGE-003.** Engine. With several inputs the -f prefix is not recognised (CDP takes the last source as the output name); the page leaves it out. SAUSAGE needs at least two sources.
+- **SCALEDPAN-001.** CDP stretches the pan file to the sound; pasted files are stretched.
+- **SCALEDPAN-002.** Engine. A single pan value stops CDP with a system error after its warning. The page writes a fixed position as a two-timepoint file.
+- **SHUDDER-001.** Documentation. Mono sounds are accepted and become stereo.
+- **SPACE-001.** Mode 3 (MIRRORPAN) works on the pan file; the loaded sound only sets the timeline length.
+- **SPACE-002.** Mode 1 needs mono, modes 2 and 4 stereo.
+- **SPACEFORM-001.** Documentation. Phase 0 is the centre moving right (not full left); 90 is right, 270 left. The time step must be shorter than half the shortest cycle.
+- **SPEED-001.** Modes 3–4 need an output name but write nothing; they print the table of times.
+- **STACK-001.** Engine. CDP's sort of a transposition list is incomplete (its inner loop restarts at the second value); the layer editor shows CDP's order.
+- **STACK-002.** Documentation. lean is the level of the first (lowest) layer relative to the last, the opposite of the usage text.
+- **STACK-003.** lean 1 gives equal levels and -s prints nothing; dur is rounded to steps of 0.1; with a list the number of values is the count.
+- **VERGES-001.** Each verge needs room before the next mark; CDP stops with “Gap between verge times … insufficent”.
 
 ### Data files panel and page handoff
 
