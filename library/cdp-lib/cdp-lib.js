@@ -152,7 +152,7 @@ function spectralImage(a) {
 // Three kinds of job: one CDP run (argv), a batch of runs on the same inputs (batch, with progress
 // messages), or a named custom job (custom) that a definition adds with def.workerCode. A custom job
 // receives run(argv, inputs, tables), which returns the output files of one CDP run.
-function workerSource(extra, plain = false) {
+function workerSource(extra, plain = false, standalone) {
   // plain: an RTX page that runs no CDP program (RTX Ceracu). The worker holds only the custom job;
   // the job may post {progress, total} while it runs.
   if (plain) return `const CUSTOM={};(${extra})(CUSTOM);
@@ -161,23 +161,30 @@ self.onmessage = async ({data}) => {
     self.postMessage({out:outs[0].bytes,outs,...extra},outs.map(o=>o.bytes.buffer)); }
   catch (error) { self.postMessage({error:error.message}); }
 };`;
-  if (!window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
+  const standaloneGlue = standalone && window.CDP_ENGINE?.standalone?.[standalone];
+  if (standalone && !standaloneGlue) throw Error('Standalone CDP engine is missing: ' + standalone);
+  if (!standalone && !window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
   // Environment variables for one run (data.env): the glue's ENV object is replaced by Module.ENV
   // (ITERATED sets CDP_MEMORY_BBSIZE, as the CDP manual advises).
-  return CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};') + `
+  const glue = standaloneGlue || CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};');
+  const factory = standalone ? 'createCDPModule' : 'createCDPCore';
+  return glue + `
 let coreModule=null;
 ${parseWave.toString()}
 async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)?\\.wav$/){
-  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
+  const programWasm=${JSON.stringify(standalone || null)};
+  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(programWasm ? data.side[programWasm+'.wasm'] : data.core), c => c.charCodeAt(0)));
   const core=coreModule;
-  const engine = await createCDPCore({
+  const engine = await ${factory}({
     noInitialRun:true, instantiateWasm:(imports,done)=>{done(new WebAssembly.Instance(core,imports),core);return {};},
-    dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()],
+    ...(programWasm ? {} : {dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()]}),
     print:line=>stdout.push(String(line)), printErr:line=>stderr.push(String(line)), ENV:data.env||{}
   });
   for (const [path,bytes] of Object.entries(inputs||{})) engine.FS.writeFile(path, bytes);
   for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
-  const code=engine.callMain(argv.slice());
+  let code;
+  try { code=engine.callMain(argv.slice()); }
+  catch(error) { if(!programWasm || typeof error?.status!=='number')throw error; code=error.status; }
   if ((code ?? 0) !== (data.successCode ?? 0)) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
   const names=engine.FS.readdir('/').filter(n=>pattern.test(n)).sort();
   if(!names.length)throw Error('CDP wrote no output file.');
@@ -384,9 +391,9 @@ CDP.process = function (def) {
   $('outAudio').onplay = () => audio.pause();
 
   // ------------------------------------------------------------ MODULE: Source interval (marker handles)
-  // def.markers: [{id, label, get(state), set(state, t, ctx)}]; two markers shade the enclosed region.
+  // def.markers: [{id, label, get(state, ctx), set(state, t, ctx)}]; two markers shade the enclosed region.
   const markers = def.markers || [];
-  function markerTime(m) { return m.get(state); }
+  function markerTime(m) { return m.get(state, ctx); }
   function drawMarkers(c, w, h) {
     if (!markers.length) return;
     const x = m => clamp(markerTime(m) / source.d, 0, 1) * w;
@@ -709,7 +716,7 @@ CDP.process = function (def) {
     const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(engineMode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), ...out, ...args.map(String)], tables};
     return def.transformCommand?.(cmd, ctx) || cmd;
   }
-  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP)], 'text/javascript');
+  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP, def.standaloneEngine)], 'text/javascript');
   // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
   // {message, commandText, tables}; message names a custom job from def.workerCode.
   const renderJob = () => modules.find(m => m.renderJob)?.renderJob() || null;
@@ -744,7 +751,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: def.standaloneEngine ? undefined : CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -1971,7 +1978,7 @@ function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
 }
 
 CDP.modules.textFile = function (ctx, opts) {
-  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen} = opts;
+  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen, loadFromPanel} = opts;
   const stateKey = key || 'dataText';
   const suffix = key ? '-' + key : '';
   const active = () => (!modes || modes.includes(ctx.mode)) && (!activeWhen || activeWhen(ctx.state, ctx));
@@ -2002,6 +2009,11 @@ CDP.modules.textFile = function (ctx, opts) {
   }
   function setText(value) { invalidateLoad(); input.value = value; changed(); }
   return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, save: () => ({[stateKey]: text()}),
+    ...(loadFromPanel ? {loadText(name, value) {
+      if (name !== file || !active()) return undefined;
+      setText(value);
+      return fileName;
+    }} : {}),
     restore(preset) {
       if (typeof preset[stateKey] !== 'string') throw Error('Invalid text-file preset.');
       invalidateLoad(); input.value = preset[stateKey]; message.textContent = '';
@@ -2023,12 +2035,13 @@ CDP.modules.textFile = function (ctx, opts) {
 // last one, as CDP reads them.
 // opts: {key, file, native, label, init, modes, rows, timed (true), firstPartial(ctx) → required first partial number
 // or null, partialMin (1), levelRange ([lo, hi], or none for any value), fundamental(ctx, t) → Hz (shows and checks
-// the Nyquist limit), rate(ctx) → sample rate, help (extra caption text)}
+// the Nyquist limit), rate(ctx) → sample rate, help (extra caption text), unipolar (levels 0 and up only: zero line at
+// the bottom, no negative drawing; DISTORT HARMONIC), compact (lower bars and the text behind a “Show the text” click)}
 CDP.modules.spectrum = function (ctx, opts) {
   const timed = opts.timed !== false, key = opts.key || 'spectrum', file = opts.file, fileName = file.split('/').at(-1);
   const P = 'spec-' + key + '-';
   const active = () => !opts.modes || opts.modes.includes(ctx.mode);
-  const partialMin = opts.partialMin ?? 1;
+  const partialMin = opts.partialMin ?? 1, uni = !!opts.unipolar;
   const num = /^-?(?:\d+\.?\d*|\.\d+)$/;
   // ---- model: timepoints [{t, pairs: [[partial, level]], pre: [comment lines], note}] and comment lines after the last one
   let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, view = null, copied = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
@@ -2143,7 +2156,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   }
   // ---- geometry
   const PAD = {l: 38, r: 12, t: 8, b: 18};
-  function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
+  function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => uni ? PAD.t + ih - l / (frozenRange || levelSpan()) * ih : PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
   const point = (canvas, e) => { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; };
   // ---- drawing
   function schedule() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }
@@ -2156,7 +2169,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     const box = surface(P + 'bars'); if (!box || !tps.length) return; const {ctx: c, w, h} = box, g = barGeom(w, h), R = frozenRange || levelSpan();
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
     c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
-    for (const v of [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
+    for (const v of uni ? [R, R / 2, 0] : [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
     // view: a time between timepoints, shown read-only with the values CDP interpolates there
     const t = view === null ? tps[sel] : {t: view, pairs: pairsAt(view)}, sr = opts.rate?.(ctx), f0 = opts.fundamental?.(ctx, t.t), nyq = sr / 2, every = Math.ceil(n() / Math.max(1, Math.floor(g.iw / 34)));
     for (const [k, [p, l]] of t.pairs.entries()) {
@@ -2168,7 +2181,7 @@ CDP.modules.spectrum = function (ctx, opts) {
       if (k % every === 0 || on) { c.fillStyle = on ? '#ffffff' : Number.isInteger(p) ? '#9fb3ad' : '#ffd27a'; c.textAlign = 'center'; c.fillText(fmt(p, 3), x, h - 5); c.textAlign = 'left'; }
     }
     let caption = (view !== null ? 'Read-only view at ' + fmt(view, 4) + ' s: the spectrum CDP interpolates between timepoints. Click a timepoint (◆) to edit it. ' : '') +
-      'Bars: level of each partial' + (timed && view === null ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.';
+      'Bars: level of each partial' + (timed && view === null ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + (uni ? '. Levels from 0 up (no negative levels). Yellow numbers: inharmonic partials.' : '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.');
     if (f0 > 0 && sr > 0) caption += ' Fundamental ' + fmt(f0, 3) + ' Hz: the Nyquist frequency (' + fmt(nyq, 1) + ' Hz) is partial ' + fmt(nyq / f0, 2) + '; red bars are above it.';
     if (opts.help) caption += ' ' + opts.help;
     $(P + 'barInfo').textContent = caption;
@@ -2258,7 +2271,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   // ---- edits
   function setLevel(k, l) {
     const R = frozenRange || levelSpan(), lr = opts.levelRange;
-    tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, -R, R));
+    tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, uni ? 0 : -R, R));
   }
   // A new partial number keeps each line in increasing order. With the same numbers at every timepoint, the bars are
   // re-ordered (the same order on every line); otherwise the number must lie between its neighbours on this timepoint.
@@ -2322,7 +2335,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<button id="' + P + 'clearTps" title="Remove every timepoint except the first (0 s), which keeps its spectrum">Clear timepoints</button></div>' +
         '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: drag to view, Shift-click to add or remove, drag a timepoint to move it"></canvas>' +
         '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
-      '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"></canvas>' +
+      '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"' + (opts.compact ? ' style="height:140px"' : '') + '></canvas>' +
       '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
       '<div class="controls"><select id="' + P + 'slotPick" aria-label="Partial to edit"></select><label title="CDP calls this the partial number: frequency = ratio × fundamental frequency">Ratio (× f₀) <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
         '<label>Level <input id="' + P + 'l" type="number" step="any"></label><button id="' + P + 'add">Add partial</button><button id="' + P + 'remove">Remove partial</button>' +
@@ -2338,8 +2351,10 @@ CDP.modules.spectrum = function (ctx, opts) {
       '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
     input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
     message = el('div', {class: 'subtle', role: 'status'});
-    panel.append(el('div', {class: 'data-text'}, el('label', {for: input.id, text: opts.label}), input,
-      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message));
+    const textBox = el('div', {class: 'data-text'}, el('label', {for: input.id, text: opts.label}), input,
+      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message);
+    if (opts.compact) { const box = el('details', {}, el('summary', {text: 'Show the ' + (opts.native || 'data') + ' text (load, save, edit)'}), textBox); panel.append(box); }
+    else panel.append(textBox);
     holder.append(panel);
     input.value = opts.init || '';
     readText(input.value);
@@ -2350,7 +2365,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     // multislider
     const bars = $(P + 'bars');
     const slotAt = pt => clamp(Math.floor((pt.x - PAD.l) / barGeom(pt.w, pt.h).sw), 0, n() - 1);
-    const levelAt = pt => { const g = barGeom(pt.w, pt.h); return (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
+    const levelAt = pt => { const g = barGeom(pt.w, pt.h); return uni ? (PAD.t + g.ih - pt.y) / g.ih * (frozenRange || levelSpan()) : (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
     bars.onpointerdown = e => {
       if (!tps.length) return; if (view !== null) { say('This is a read-only view at ' + fmt(view, 4) + ' s. Click a timepoint (◆) to edit it, or Shift-click the timeline to add one here.'); return; }
       const pt = point(bars, e);
@@ -2392,14 +2407,15 @@ CDP.modules.spectrum = function (ctx, opts) {
       for (const t of only ? [tps[sel]] : tps) for (const q of t.pairs) q[1] = lv;
       written('Every partial ' + (only ? (timed ? 'at timepoint ' + (sel + 1) : '') : 'at every timepoint') + ' now has level ' + fmt(lv, 4) + '.');
     };
-    $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : v); written(); };
+    $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : uni ? Math.max(0, v) : v); written(); };
     $(P + 'add').onclick = addPartial; $(P + 'remove').onclick = removePartial;
     $(P + 'apply').onclick = () => {
       const which = $(P + 'preset').value, c = clamp(Math.round($(P + 'count').valueAsNumber) || 12, 1, 200);
       if (!which) { say('Choose a preset.', true); return; }
       if (which === 'example') { tps = example(); tail = []; sel = 0; slot = 0; $(P + 'same').checked = true; written('Example loaded: 12 partials at 0, 2, 4, 6 and 8 s. Set the output duration to 8 s or more to hear all of it.'); return; }
-      const others = tps.length > 1 && PRESETS[which](c).length !== n();
-      applyPairs(PRESETS[which](c)); if (timed) $(P + 'same').checked = sameNumbers();
+      // Partials below partialMin are left out (DISTORT HARMONIC starts at harmonic 2: the source is harmonic 1).
+      const chosen = PRESETS[which](c).filter(([q]) => q >= partialMin), others = tps.length > 1 && chosen.length !== n();
+      applyPairs(chosen); if (timed) $(P + 'same').checked = sameNumbers();
       written('Preset applied' + (timed ? ' to timepoint ' + (sel + 1) : '') + (others ? '; the other timepoints now have the same ratios.' : '.'));
     };
     if (timed) {
