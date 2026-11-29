@@ -1,0 +1,175 @@
+{
+ "page": "Synfilt",
+ "date": "2026-11-29T11:53:20.465Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "single pitch with breakpoint table",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "1",
+    "/out.wav",
+    "/pitch.txt",
+    "44100",
+    "1",
+    "15",
+    "1",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/pitch.txt": "0 60\n0.15 65\n0.3 65\n"
+   },
+   "status": "Rendered · 0.42805 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 0.4280498866213152
+  },
+  {
+   "name": "variable filter bank, stereo, Q curve",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "2",
+    "/out.wav",
+    "/bank.txt",
+    "44100",
+    "2",
+    "/Q.txt",
+    "1",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/bank.txt": "0 60 1 67 .5\n.5 62 1 69 .5\n",
+    "/Q.txt": "0 12\n0.5 18\n"
+   },
+   "status": "Rendered · 0.68798 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 0.6879818594104309
+  },
+  {
+   "name": "filtered noise follows three held pitches",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "1",
+    "/out.wav",
+    "/pitch.txt",
+    "44100",
+    "1",
+    "200",
+    "1",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/pitch.txt": "0 55\n0.3999829931972789 55\n0.39999433106575966 64\n0.799982993197279 64\n0.7999943310657597 72\n1.2 72\n"
+   },
+   "status": "Rendered · 2.0693 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 2.069297052154195,
+   "pitchesHz": [
+    195.99771799087463,
+    329.6275569128699,
+    523.2511306011972
+   ]
+  },
+  {
+   "name": "SYNFILT-006 fixed: 1 s at Q 2 sustains for the whole second",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "1",
+    "/out.wav",
+    "/pitch.txt",
+    "44100",
+    "1",
+    "2",
+    "1",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/pitch.txt": "0 60\n1 60\n"
+   },
+   "status": "Rendered · 1.01771 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 1.0177097505668935
+  },
+  {
+   "name": "SYNFILT-005/-006 fixed: 3 s, 8 harmonics, Q 30",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "1",
+    "/out.wav",
+    "/pitch.txt",
+    "44100",
+    "1",
+    "30",
+    "8",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/pitch.txt": "0 60\n3 60\n"
+   },
+   "status": "Rendered · 3.27961 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 3.2796145124716554
+  },
+  {
+   "name": "longer than one buffer: 7 s, tail trimmed",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "1",
+    "/out.wav",
+    "/pitch.txt",
+    "44100",
+    "1",
+    "20",
+    "1",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/pitch.txt": "0 60\n7 60\n"
+   },
+   "status": "Rendered · 7.23322 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 7.2332199546485265
+  },
+  {
+   "name": "SYNFILT-003 compares the plain Q curve with fixed Q 5, 200 and 20",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "synfilt",
+    "1",
+    "/out.wav",
+    "/pitch.txt",
+    "44100",
+    "1",
+    "/Q.txt",
+    "1",
+    "-6",
+    "1"
+   ],
+   "tables": {
+    "/pitch.txt": "0 60\n0.5 60\n",
+    "/Q.txt": "0 5\n0.25 200\n0.5 20\n"
+   },
+   "status": "Rendered · 0.7158 s · 1 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 0.7158049886621315
+  }
+ ]
+}

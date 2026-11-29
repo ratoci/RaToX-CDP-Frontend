@@ -1,6 +1,6 @@
 // Native envelope file input and result modules. No conversion is applied to CDP's binary files.
 (() => {
-  const {el, download, fmt, parseWave, surface, line} = CDP.util;
+  const {el, download, fmt, seconds, parseWave, surface, line} = CDP.util;
 
   function envelopeInfo(bytes) {
     const wave = parseWave(bytes, true);
@@ -12,11 +12,27 @@
       const size = new DataView(property.buffer).getFloat32(0, true);
       if (Number.isFinite(size) && size > 0) milliseconds = size;
     }
-    return {wave, milliseconds};
+    return {wave, milliseconds, duration: wave.samples.length * milliseconds / 1000};
   }
 
-  // opts.files: {path, label, modes, accept}. Include the shell's WAV as /in.wav when present.
-  CDP.modules.envelInput = (ctx, {files}) => {
+  function contour(graph, info) {
+    const g = surface(graph);
+    if (!g) return;
+    const {ctx: c, w, h} = g, envelope = info.wave.samples;
+    line(c, 0, h - 1, w, h - 1, '#3f5555', 1);
+    c.beginPath();
+    for (let i = 0; i < envelope.length; i++) {
+      const x = i * (w - 1) / Math.max(1, envelope.length - 1);
+      const y = (1 - Math.max(0, Math.min(1, envelope[i]))) * (h - 2);
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.strokeStyle = '#a4d2d1';
+    c.stroke();
+  }
+  const windowInfo = info => info.wave.samples.length + ' windows · ' + fmt(info.milliseconds, 7) + ' ms per window';
+
+  // opts.files: {path, label, modes, accept}, optionally preview and onEnvelope for .evl loads.
+  CDP.modules.envelInput = (ctx, {files, preview, onEnvelope}) => {
     const assets = new Map();
     const fields = [];
     const active = spec => !spec.modes || spec.modes.includes(ctx.mode);
@@ -26,7 +42,17 @@
           const id = 'envel-' + spec.path.slice(1).replace('.', '-');
           const message = el('span', {role: 'status', text: 'Choose a file.'});
           const input = el('input', {id, type: 'file', accept: spec.accept, 'aria-label': spec.label});
-          const wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, spec.label, input), message);
+          const controls = el('div', {class: 'controls'}, el('label', {class: 'button'}, spec.label, input), message);
+          const binary = spec.path.endsWith('.evl');
+          const graph = preview && binary ? el('canvas', {class: 'canvas wave', 'aria-label': 'Loaded binary envelope contour'}) : null;
+          const metadata = graph && el('p', {class: 'subtle'});
+          const pane = graph && el('div', {hidden: true}, graph, metadata);
+          const wrap = pane ? el('div', {}, controls, pane) : controls;
+          const draw = () => {
+            const info = assets.get(spec.path)?.info;
+            if (info) contour(graph, info);
+          };
+          if (graph) new ResizeObserver(draw).observe(graph);
           let request = 0;
           input.onchange = async () => {
             const file = input.files[0], sequence = ++request;
@@ -38,6 +64,12 @@
               if (sequence !== request) return;
               assets.set(spec.path, {bytes, info});
               message.textContent = file.name;
+              if (binary) onEnvelope?.(info, ctx);
+              if (pane) {
+                metadata.textContent = windowInfo(info) + ' · ' + seconds(info.duration);
+                pane.hidden = false;
+                draw();
+              }
               ctx.markChanged();
               ctx.update();
             } catch (error) {
@@ -75,20 +107,7 @@
     const binary = () => opts.binary?.(ctx.mode);
     const reportMode = () => opts.report?.(ctx.mode);
     function draw() {
-      if (!current?.info || !binary()) return;
-      const g = surface(graph);
-      if (!g) return;
-      const envelope = current.info.wave.samples;
-      const {ctx: c, w, h} = g;
-      line(c, 0, h - 1, w, h - 1, '#3f5555', 1);
-      c.beginPath();
-      for (let i = 0; i < envelope.length; i++) {
-        const x = i * (w - 1) / Math.max(1, envelope.length - 1);
-        const y = (1 - Math.max(0, Math.min(1, envelope[i]))) * (h - 2);
-        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
-      }
-      c.strokeStyle = '#a4d2d1';
-      c.stroke();
+      if (current?.info && binary()) contour(graph, current.info);
     }
     return {
       mountResult(holder) {
@@ -120,7 +139,7 @@
         if (!binary()) return text?.rendered(data);
         const info = envelopeInfo(data.out);
         current = {bytes: data.out, info};
-        metadata.textContent = info.wave.samples.length + ' windows · ' + fmt(info.milliseconds, 7) + ' ms per window';
+        metadata.textContent = windowInfo(info);
         save.disabled = false;
         draw();
         return 'Rendered · ' + metadata.textContent;

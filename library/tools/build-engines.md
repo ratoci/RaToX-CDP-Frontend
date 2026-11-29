@@ -1,16 +1,19 @@
 # Engines built for this project
 
 Most pages run the side modules that ship in npm `cdp-wasm` 0.7.0, copied as base64 into `cdp-lib/engines/<program>.js`.
-Two GENERATORS programs are in the CDP8 source but are not built by CDP8 and not installed with Release 8, so cdp-wasm
+Three programs are in the CDP8 source but are not built by CDP8 and not installed with Release 8, so cdp-wasm
 does not have them either:
 
 | Program | Source | Why CDP8 does not build it |
 |---|---|---|
 | `logistic` | `dev/science/logistic.c` | A plain C program with no build line (LOGISTIC-001). |
 | `extspeak` | `dev/standnew/extspeak.c` | Its build line in `dev/standnew/CMakeLists.txt` is commented out, “waiting for code fix from TW” (EXTSPEAK-001). |
+| `distwarp` | `dev/standnew/distwarp.c` | Its build line in `dev/standnew/CMakeLists.txt` is commented out, marked “OUT?” (DISTORT-020). |
 
-For these two the page loads a side module compiled here from the CDP8 source. It loads into the unchanged cdp-wasm
+For these the page loads a side module compiled here from the CDP8 source. It loads into the unchanged cdp-wasm
 0.7.0 core (`cdp-core.wasm`, built with `MAIN_MODULE=2`), in the same way as the npm side modules.
+
+`synfilt.js` holds `synfilt.wasm` from npm cdp-wasm 0.8.0 unchanged (sha256 `4dc77604cad5133ef2ca373efa91bc921c4350083ff9aaed310ff3e5ba0c5dbb`), built from cdp-wasm-suite/CDP8 fc20fa4 with Oliver Larkin’s SYNFILT fixes. It loads into the 0.7.0 core: the 0.8.0 core differs only by the `is_dB` fix (e032f0f), which changes nothing for numeric data words, and a direct run with the 0.8.0 core gives byte-identical output. See `defs/synfilt-kernel.js`.
 
 ## Build
 
@@ -25,22 +28,23 @@ CF="-Oz -fPIC -Wno-format -Wno-implicit-function-declaration -Dunix -Dlinux -D_X
 mkdir -p inc && ln -sf $R/dev/newinclude/osbind.h inc/Osbind.h      # logistic.c includes <Osbind.h>
 emcc $CF -I inc -c $R/dev/science/logistic.c -o logistic.o
 emcc $CF -c $R/dev/standnew/extspeak.c -o extspeak.o
+emcc $CF -c $R/dev/standnew/distwarp.c -o distwarp.o
 emcc $CF -c $W/scripts/cdp_core_stubs.c -o stubs.o
-for p in logistic extspeak; do emcc $p.o stubs.o -Oz -fPIC -s SIDE_MODULE=1 -Wl,--allow-multiple-definition -o $p.wasm; done
+for p in logistic extspeak distwarp; do emcc $p.o stubs.o -Oz -fPIC -s SIDE_MODULE=1 -Wl,--allow-multiple-definition -o $p.wasm; done
 ```
 
 Then write each file as a page engine script:
 
 ```
-for p in logistic extspeak; do
+for p in logistic extspeak distwarp; do
   printf "window.CDP_ENGINE=window.CDP_ENGINE||{};\nCDP_ENGINE['%s.wasm']=\"%s\";\n" $p "$(base64 -w0 $p.wasm)" > library/cdp-lib/engines/$p.js
 done
 ```
 
 ## Checks
 
-- `node library/tests/render.js Logistic` and `node library/tests/render.js Extspeak` render in the page and run the same
+- `node library/tests/render.js Logistic`, `… Extspeak` and `… Distwarp` render in the page and run the same
   command directly in a copy of the cdp-wasm package with these engines added (`extraEngines` in the scenario file).
 - The CDP core defines `drand48()` as `rand() / RAND_MAX` (`osbind.c`), so `srand(seed)` sets the sequence. A desktop
   build with the system `drand48` would give different random values for the same seed.
-- When cdp-wasm adds either program, replace the engine script with the npm side module and run the render tests again.
+- When cdp-wasm adds one of these programs, replace the engine script with the npm side module and run the render tests again.

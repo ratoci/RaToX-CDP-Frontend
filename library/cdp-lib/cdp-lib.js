@@ -152,7 +152,7 @@ function spectralImage(a) {
 // Three kinds of job: one CDP run (argv), a batch of runs on the same inputs (batch, with progress
 // messages), or a named custom job (custom) that a definition adds with def.workerCode. A custom job
 // receives run(argv, inputs, tables), which returns the output files of one CDP run.
-function workerSource(extra, plain = false) {
+function workerSource(extra, plain = false, standalone) {
   // plain: an RTX page that runs no CDP program (RTX Ceracu). The worker holds only the custom job;
   // the job may post {progress, total} while it runs.
   if (plain) return `const CUSTOM={};(${extra})(CUSTOM);
@@ -161,23 +161,30 @@ self.onmessage = async ({data}) => {
     self.postMessage({out:outs[0].bytes,outs,...extra},outs.map(o=>o.bytes.buffer)); }
   catch (error) { self.postMessage({error:error.message}); }
 };`;
-  if (!window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
+  const standaloneGlue = standalone && window.CDP_ENGINE?.standalone?.[standalone];
+  if (standalone && !standaloneGlue) throw Error('Standalone CDP engine is missing: ' + standalone);
+  if (!standalone && !window.CDP_ENGINE?.glue) throw Error('engines/core.js is missing.');
   // Environment variables for one run (data.env): the glue's ENV object is replaced by Module.ENV
   // (ITERATED sets CDP_MEMORY_BBSIZE, as the CDP manual advises).
-  return CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};') + `
+  const glue = standaloneGlue || CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};');
+  const factory = standalone ? 'createCDPModule' : 'createCDPCore';
+  return glue + `
 let coreModule=null;
 ${parseWave.toString()}
 async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)?\\.wav$/){
-  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
+  const programWasm=${JSON.stringify(standalone || null)};
+  if(!coreModule)coreModule=await WebAssembly.compile(Uint8Array.from(atob(programWasm ? data.side[programWasm+'.wasm'] : data.core), c => c.charCodeAt(0)));
   const core=coreModule;
-  const engine = await createCDPCore({
+  const engine = await ${factory}({
     noInitialRun:true, instantiateWasm:(imports,done)=>{done(new WebAssembly.Instance(core,imports),core);return {};},
-    dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()],
+    ...(programWasm ? {} : {dynamicLibraries:Object.keys(data.side), locateFile:name=>'data:application/wasm;base64,'+data.side[name.split('/').pop()]}),
     print:line=>stdout.push(String(line)), printErr:line=>stderr.push(String(line)), ENV:data.env||{}
   });
   for (const [path,bytes] of Object.entries(inputs||{})) engine.FS.writeFile(path, bytes);
   for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
-  const code=engine.callMain(argv.slice());
+  let code;
+  try { code=engine.callMain(argv.slice()); }
+  catch(error) { if(!programWasm || typeof error?.status!=='number')throw error; code=error.status; }
   if ((code ?? 0) !== (data.successCode ?? 0)) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
   const names=engine.FS.readdir('/').filter(n=>pattern.test(n)).sort();
   if(!names.length)throw Error('CDP wrote no output file.');
@@ -384,9 +391,9 @@ CDP.process = function (def) {
   $('outAudio').onplay = () => audio.pause();
 
   // ------------------------------------------------------------ MODULE: Source interval (marker handles)
-  // def.markers: [{id, label, get(state), set(state, t, ctx)}]; two markers shade the enclosed region.
+  // def.markers: [{id, label, get(state, ctx), set(state, t, ctx)}]; two markers shade the enclosed region.
   const markers = def.markers || [];
-  function markerTime(m) { return m.get(state); }
+  function markerTime(m) { return m.get(state, ctx); }
   function drawMarkers(c, w, h) {
     if (!markers.length) return;
     const x = m => clamp(markerTime(m) / source.d, 0, 1) * w;
@@ -709,7 +716,7 @@ CDP.process = function (def) {
     const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(engineMode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), ...out, ...args.map(String)], tables};
     return def.transformCommand?.(cmd, ctx) || cmd;
   }
-  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP)], 'text/javascript');
+  const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP, def.standaloneEngine)], 'text/javascript');
   // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
   // {message, commandText, tables}; message names a custom job from def.workerCode.
   const renderJob = () => modules.find(m => m.renderJob)?.renderJob() || null;
@@ -744,7 +751,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: def.standaloneEngine ? undefined : CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -766,7 +773,8 @@ CDP.process = function (def) {
     $('mode').onchange = () => { mode = Number($('mode').value); curves?.regroup(); markChanged(); syncFields(); };
   }
   if (needs.curves) curves = CDP.curveEditor(def, curveDefs, ctx, {evalLimit, active, markChanged, update, drawSource, fitPending: () => fitPending(), title,
-    timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); }});
+    timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); },
+    timeBound: () => modules.some(m => m.timeBound?.()), timeStretch: ratio => { for (const m of modules) m.timeStretch?.(ratio); }});
   if (needs.generator) curves?.fresh();
   if (SOURCE_CLOCK) { $('fitLoc').textContent = 'Fit curve times to source'; $('keepLoc').textContent = 'Keep curve times in seconds'; }
   syncFields(); new ResizeObserver(draw).observe($('source'));
@@ -1556,7 +1564,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // MODULE: Output timeline duration, units and tempo.
   let proposedTime = null;
   function commitDuration(secs, tempo, rescale) {
-    if (rescale) { const ratio = secs / duration; for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio; cursor *= ratio; }
+    if (rescale) { const ratio = secs / duration; for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio; cursor *= ratio; host.timeStretch?.(ratio); }   // timeStretch: timed module data (Spectrum editor timepoints)
     duration = secs; bpm = tempo; cursor = Math.min(cursor, secs); selected = null;
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm; changed();
   }
@@ -1566,8 +1574,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm;
       $('validation').textContent = durMin ? 'Enter a positive tempo and duration from ' + fmt(durMin, 7) + ' to ' + fmt(durMax, 7) + ' seconds.' : 'Enter a positive tempo and duration up to 32,767 seconds.'; return;
     }
-    if (Math.abs(secs - duration) > 1e-10 && Object.values(params).some(p => p.points.length)) {
-      proposedTime = {seconds: secs, tempo}; $(P + 'timeSummary').textContent = fmt(duration, 6) + ' s → ' + fmt(secs, 6) + ' s';
+    if (Math.abs(secs - duration) > 1e-10 && (Object.values(params).some(p => p.points.length) || host.timeBound?.())) {
+      proposedTime = {seconds: secs, tempo}; $(P + 'timeSummary').textContent = fmt(duration, 6) + ' s → ' + fmt(secs, 6) + ' s' + (host.timeBound?.() ? '. Rescale also moves the timepoints of the datafile editor (spectrum).' : '');
       $(P + 'timeDialog').showModal(); return;
     }
     commitDuration(secs, tempo, false);
@@ -1970,7 +1978,7 @@ function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
 }
 
 CDP.modules.textFile = function (ctx, opts) {
-  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen} = opts;
+  const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen, loadFromPanel} = opts;
   const stateKey = key || 'dataText';
   const suffix = key ? '-' + key : '';
   const active = () => (!modes || modes.includes(ctx.mode)) && (!activeWhen || activeWhen(ctx.state, ctx));
@@ -2001,10 +2009,519 @@ CDP.modules.textFile = function (ctx, opts) {
   }
   function setText(value) { invalidateLoad(); input.value = value; changed(); }
   return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, save: () => ({[stateKey]: text()}),
+    ...(loadFromPanel ? {loadText(name, value) {
+      if (name !== file || !active()) return undefined;
+      setText(value);
+      return fileName;
+    }} : {}),
     restore(preset) {
       if (typeof preset[stateKey] !== 'string') throw Error('Invalid text-file preset.');
       invalidateLoad(); input.value = preset[stateKey]; message.textContent = '';
     }};
+};
+
+// ---------------------------------------------------------------- MODULE: Spectrum editor (partial levels, static or at timepoints)
+// Edits a partial-level datafile graphically and as text. The text box is the datafile CDP reads; it stays in sync both
+// ways: an edit in the graphic rewrites the text, and typed or loaded text redraws the graphic when it can be read.
+// File format, timed (NEWSYNTH): lines of "time partial level partial level ...", the same number of pairs on every line,
+// times from 0 and increasing, partial numbers ≥ 1 and increasing along each line, signed levels (a negative level
+// inverts the phase of that partial). Lines whose first character is ';' are comments; text after ';' at the end of a
+// data line is kept as a trailing comment. CDP's reader takes digits, '-' and one '.', no '+' and no exponent.
+// Untimed (opts.timed false): one "partial level" pair per line (a fixed spectrum).
+// Views: a multislider for one timepoint (one bar per partial, drag up or down to set the level, below the zero line =
+// negative level; Add or Remove a partial; type a partial number such as 2.76 to make it inharmonic), presets (saw,
+// square / odd partials, formant peak, bell). Timed: a timepoint strip (click to add a timepoint, drag to move it in
+// time) and a time × partial heat map below, with values interpolated linearly between timepoints and held after the
+// last one, as CDP reads them.
+// opts: {key, file, native, label, init, modes, rows, timed (true), firstPartial(ctx) → required first partial number
+// or null, partialMin (1), levelRange ([lo, hi], or none for any value), fundamental(ctx, t) → Hz (shows and checks
+// the Nyquist limit), rate(ctx) → sample rate, help (extra caption text), unipolar (levels 0 and up only: zero line at
+// the bottom, no negative drawing; DISTORT HARMONIC), compact (lower bars and the text behind a “Show the text” click)}
+CDP.modules.spectrum = function (ctx, opts) {
+  const timed = opts.timed !== false, key = opts.key || 'spectrum', file = opts.file, fileName = file.split('/').at(-1);
+  const P = 'spec-' + key + '-';
+  const active = () => !opts.modes || opts.modes.includes(ctx.mode);
+  const partialMin = opts.partialMin ?? 1, uni = !!opts.unipolar;
+  const num = /^-?(?:\d+\.?\d*|\.\d+)$/;
+  // ---- model: timepoints [{t, pairs: [[partial, level]], pre: [comment lines], note}] and comment lines after the last one
+  let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, view = null, copied = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
+  const n = () => tps[0]?.pairs.length || 0;
+  const out = v => { const s = cdpNumber(Number(v.toFixed(5))); return s.replace(/^(-?)0\./, '$1.').replace(/^-0$/, '0'); };
+  function parse(src) {
+    const list = [], comments = [];
+    src.split(/\r?\n/).forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line) return;
+      if (line.startsWith(';')) { comments.push(raw); return; }
+      const cut = line.indexOf(';'), body = (cut < 0 ? line : line.slice(0, cut)).trim(), note = cut < 0 ? '' : line.slice(cut);
+      const words = body.split(/\s+/);
+      for (const w of words) if (!num.test(w)) throw Error('Line ' + (i + 1) + ': CDP cannot read “' + w + '” as a number (digits, one point and a leading minus only).');
+      const v = words.map(Number);
+      if (timed) {
+        if (v.length < 3 || v.length % 2 === 0) throw Error('Line ' + (i + 1) + ' has ' + v.length + ' numbers: CDP needs a time followed by partial and level pairs.');
+        const pairs = []; for (let k = 1; k < v.length; k += 2) pairs.push([v[k], v[k + 1]]);
+        list.push({t: v[0], pairs, pre: comments.splice(0), note, line: i + 1});
+      } else {
+        if (v.length !== 2) throw Error('Line ' + (i + 1) + ' needs one ratio (partial number) and one level.');
+        list.push({pair: v, pre: comments.splice(0), note, line: i + 1});
+      }
+    });
+    if (!timed) {
+      if (!list.length) throw Error('The file holds no partials.');
+      return {tps: [{t: 0, pairs: list.map(r => r.pair), pre: [], notes: list.map(r => r.note), pres: list.map(r => r.pre)}], tail: comments};
+    }
+    if (!list.length) throw Error('The file holds no timepoints.');
+    const count = list[0].pairs.length, bad = list.find(r => r.pairs.length !== count);
+    if (bad) throw Error('Line ' + bad.line + ' has ' + bad.pairs.length + ' partials; the first timepoint has ' + count + '. CDP needs the same number on every line.');
+    return {tps: list, tail: comments};
+  }
+  function format() {
+    if (!timed) {
+      const t = tps[0];
+      return t.pairs.map(([p, l], i) => [...(t.pres?.[i] || []), out(p) + ' ' + out(l) + (t.notes?.[i] ? ' ' + t.notes[i] : '')].join('\n')).join('\n') + (tail.length ? '\n' + tail.join('\n') : '') + '\n';
+    }
+    return tps.map(t => [...t.pre, [t.t, ...t.pairs.flat()].map(out).join(' ') + (t.note ? ' ' + t.note : '')].join('\n')).join('\n') + (tail.length ? '\n' + tail.join('\n') : '') + '\n';
+  }
+  function readText(src) {
+    try { const r = parse(src); tps = r.tps; tail = r.tail; textError = ''; sel = Math.min(sel, tps.length - 1); slot = Math.min(slot, n() - 1); $(P + 'same') && ($(P + 'same').checked = sameNumbers()); }
+    catch (e) { textError = e.message; }
+  }
+  // A graphic edit: rewrite the text box from the model.
+  function written(status) { input.value = format(); textError = ''; say(status || ''); schedule(); ctx.markChanged(); ctx.update(); }
+  function say(text, error) { message.textContent = text; message.className = error ? 'msg' : 'subtle'; }
+  // ---- CDP's rules for the file (handle_the_special_data in dev/science/synthesis.c), with the mode's first-partial rule
+  function rules() {
+    const first = opts.firstPartial?.(ctx) ?? null, lr = opts.levelRange;
+    let peak = 0;
+    for (const [i, t] of tps.entries()) {
+      const where = timed ? 'Timepoint ' + (i + 1) + ' (' + fmt(t.t, 5) + ' s)' : 'Partial list';
+      if (timed && i === 0 && t.t !== 0) return 'The first timepoint must be at 0 s.';
+      if (timed && i > 0 && !(t.t > tps[i - 1].t)) return where + ': times must increase.';
+      for (const [k, [p, l]] of t.pairs.entries()) {
+        if (p < partialMin) return where + ': partial ' + (k + 1) + ' is ' + fmt(p, 5) + '; ratios (partial numbers) start at ' + partialMin + '.';
+        if (k === 0 && first !== null && p !== first) return where + ': the first partial must be ' + first + ' in this mode.';
+        if (k > 0 && !(p > t.pairs[k - 1][0])) return where + ': ratios (partial numbers) must increase (' + fmt(t.pairs[k - 1][0], 5) + ', then ' + fmt(p, 5) + ').';
+        if (lr && (l < lr[0] || l > lr[1])) return where + ': levels go from ' + lr[0] + ' to ' + lr[1] + '.';
+        peak = Math.max(peak, Math.abs(l));
+      }
+    }
+    if (!(peak > 0)) return 'Every level is zero: CDP needs at least one partial with a level.';
+    const sr = opts.rate?.(ctx), nyq = sr / 2;
+    if (opts.fundamental && sr > 0) for (const t of tps) {
+      const f0 = opts.fundamental(ctx, t.t); if (!(f0 > 0)) continue;
+      const hit = t.pairs.find(([p]) => p * f0 >= nyq);
+      if (hit) return 'Partial ' + fmt(hit[0], 5) + (timed ? ' at ' + fmt(t.t, 5) + ' s' : '') + ' is at ' + fmt(hit[0] * f0, 2) + ' Hz, above the Nyquist frequency (' + fmt(nyq, 2) + ' Hz).';
+    }
+    return '';
+  }
+  function problem() {
+    if (!active()) return '';
+    const name = 'Spectrum datafile (' + opts.native + '): ', r = textError || rules();
+    return r ? name + r : '';
+  }
+  // ---- values between timepoints: linear in time, held before the first and after the last (incr_sinptr)
+  function pairsAt(t) {
+    if (t <= tps[0].t || tps.length === 1) return tps[0].pairs.map(p => [...p]);
+    const j = tps.findIndex(x => x.t >= t); if (j < 0) return tps.at(-1).pairs.map(p => [...p]);
+    const a = tps[j - 1], b = tps[j], f = (t - a.t) / (b.t - a.t);
+    return a.pairs.map(([p, l], k) => [p + (b.pairs[k][0] - p) * f, l + (b.pairs[k][1] - l) * f]);
+  }
+  const sameNumbers = () => tps.every(t => t.pairs.every(([p], k) => p === tps[0].pairs[k][0]));
+  const peakLevel = () => Math.max(0, ...tps.flatMap(t => t.pairs.map(([, l]) => Math.abs(l))));
+  const span = () => Math.max(ctx.duration || 0, tps.at(-1)?.t || 0, .001);
+  const levelSpan = () => opts.levelRange ? Math.max(Math.abs(opts.levelRange[0]), Math.abs(opts.levelRange[1])) : Math.max(1, Math.ceil(peakLevel() * 4 - 1e-9) / 4);
+  // ---- presets: partial numbers and levels for one timepoint
+  const PRESETS = {
+    saw: c => Array.from({length: c}, (_, i) => [i + 1, 1 / (i + 1)]),
+    odd: c => Array.from({length: c}, (_, i) => [2 * i + 1, 1 / (2 * i + 1)]),
+    formant: c => { const centre = Math.max(2, Math.round(c * .4)), width = Math.max(1, c / 6); return Array.from({length: c}, (_, i) => [i + 1, Math.max(.02, Math.exp(-(((i + 1 - centre) / width) ** 2)))]); },
+    bell: () => [[1, 1], [2.76, .6], [5.4, .4], [8.93, .3], [13.34, .2], [18.64, .1]]
+  };
+  const r4 = v => Number(v.toFixed(4));
+  // A new partial list on one timepoint: the other timepoints take the same partial numbers and keep the level of
+  // a partial they already have with that number (otherwise 0), so the pair count stays equal on every line.
+  function applyPairs(pairs) {
+    pairs = pairs.map(([p, l]) => [r4(p), r4(l)]);
+    for (const [i, t] of tps.entries()) {
+      if (i === sel) { t.pairs = pairs.map(p => [...p]); continue; }
+      t.pairs = pairs.map(([p]) => [p, t.pairs.find(q => Math.abs(q[0] - p) < 1e-9)?.[1] ?? 0]);
+    }
+    if (!timed) tps[0].notes = tps[0].pres = null;
+    slot = Math.min(slot, n() - 1);
+  }
+  function example() {   // 12 harmonics, five timepoints over 8 s: saw, odd partials, a formant peak, a high peak, saw
+    const c = 12, saw = PRESETS.saw(c), lv = [saw.map(p => p[1]), PRESETS.odd(6).reduce((a, [p, l]) => { a[p - 1] = l; return a; }, Array(c).fill(0)),
+      PRESETS.formant(c).map(p => p[1]), saw.map((_, i) => r4(Math.exp(-(((i + 1 - 9) / 2) ** 2)))), saw.map(p => p[1])];
+    return lv.map((levels, i) => ({t: i * 2, pairs: saw.map(([p], k) => [p, r4(levels[k])]), pre: [], note: ''}));
+  }
+  // ---- geometry
+  const PAD = {l: 38, r: 12, t: 8, b: 18};
+  function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => uni ? PAD.t + ih - l / (frozenRange || levelSpan()) * ih : PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
+  const point = (canvas, e) => { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; };
+  // ---- drawing
+  function schedule() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }
+  function draw() {
+    if (!panel || panel.hidden) return;
+    drawBars(); if (timed) { drawStrip(); drawHeat(); }
+    refreshControls();
+  }
+  function drawBars() {
+    const box = surface(P + 'bars'); if (!box || !tps.length) return; const {ctx: c, w, h} = box, g = barGeom(w, h), R = frozenRange || levelSpan();
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
+    for (const v of uni ? [R, R / 2, 0] : [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
+    // view: a time between timepoints, shown read-only with the values CDP interpolates there
+    const t = view === null ? tps[sel] : {t: view, pairs: pairsAt(view)}, sr = opts.rate?.(ctx), f0 = opts.fundamental?.(ctx, t.t), nyq = sr / 2, every = Math.ceil(n() / Math.max(1, Math.floor(g.iw / 34)));
+    for (const [k, [p, l]] of t.pairs.entries()) {
+      const x = g.x(k), bw = Math.max(2, Math.min(28, g.sw * .7)), y0 = g.y(0), y = clamp(g.y(l), PAD.t, h - PAD.b), on = k === slot && view === null;
+      const over = f0 > 0 && sr > 0 && p * f0 >= nyq, bad = (k > 0 && !(p > t.pairs[k - 1][0])) || p < partialMin;
+      c.fillStyle = over || bad ? '#e07a6a' : l < 0 ? (on ? '#ffd0a8' : '#ffb178') : (on ? '#d8ffff' : '#9cc5d6');
+      c.globalAlpha = view === null ? 1 : .6; c.fillRect(x - bw / 2, Math.min(y, y0), bw, Math.max(1, Math.abs(y - y0))); c.globalAlpha = 1;
+      if (on) { c.strokeStyle = '#ffffff'; c.lineWidth = 1; c.strokeRect(x - bw / 2 - 1.5, Math.min(y, y0) - 1.5, bw + 3, Math.max(1, Math.abs(y - y0)) + 3); }
+      if (k % every === 0 || on) { c.fillStyle = on ? '#ffffff' : Number.isInteger(p) ? '#9fb3ad' : '#ffd27a'; c.textAlign = 'center'; c.fillText(fmt(p, 3), x, h - 5); c.textAlign = 'left'; }
+    }
+    let caption = (view !== null ? 'Read-only view at ' + fmt(view, 4) + ' s: the spectrum CDP interpolates between timepoints. Click a timepoint (◆) to edit it. ' : '') +
+      'Bars: level of each partial' + (timed && view === null ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + (uni ? '. Levels from 0 up (no negative levels). Yellow numbers: inharmonic partials.' : '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.');
+    if (f0 > 0 && sr > 0) caption += ' Fundamental ' + fmt(f0, 3) + ' Hz: the Nyquist frequency (' + fmt(nyq, 1) + ' Hz) is partial ' + fmt(nyq / f0, 2) + '; red bars are above it.';
+    if (opts.help) caption += ' ' + opts.help;
+    $(P + 'barInfo').textContent = caption;
+  }
+  function drawStrip() {
+    const box = surface(P + 'strip'); if (!box) return; const {ctx: c, w, h} = box, S = span(), x = t => PAD.l + t / S * (w - PAD.l - PAD.r);
+    c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h); line(c, PAD.l, h / 2, w - PAD.r, h / 2, '#9ea99d');
+    if (ctx.duration > 0) { const xd = x(ctx.duration); c.fillStyle = '#d6dbcf'; c.fillRect(xd, 0, w - PAD.r - xd, h); }
+    c.font = '10px ui-monospace,monospace'; c.fillStyle = '#50625b'; c.fillText('time', 2, h / 2 + 3);
+    if (ctx.curves) { const xc = x(ctx.curves.cursor); line(c, xc, 0, xc, h, '#b96341', 1.5); }
+    for (const [i, t] of tps.entries()) {
+      const px = x(t.t), on = i === sel && view === null;
+      c.fillStyle = on ? '#172e31' : '#416957'; c.beginPath(); c.moveTo(px, h / 2 - (on ? 9 : 7)); c.lineTo(px + (on ? 7 : 5), h / 2); c.lineTo(px, h / 2 + (on ? 9 : 7)); c.lineTo(px - (on ? 7 : 5), h / 2); c.closePath(); c.fill();
+      if (on || tps.length < 16) { c.fillStyle = '#172e31'; c.textAlign = 'center'; c.fillText(fmt(t.t, 3), px, h - 2); c.textAlign = 'left'; }
+    }
+    if (view !== null) { const xv = x(view); line(c, xv, 0, xv, h, '#356981', 2); c.fillStyle = '#356981'; c.fillText(fmt(view, 3) + ' s', xv + 4, 10); }
+  }
+  function drawHeat() {
+    const box = surface(P + 'heat'); if (!box) return; const {ctx: c, w, h} = box, S = span(), iw = Math.max(1, Math.round(w - PAD.l - PAD.r)), ih = Math.max(1, Math.round(h - PAD.t - PAD.b)), rows = n(), peak = peakLevel() || 1;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    const img = c.createImageData(iw, ih), bg = [23, 46, 49], pos = [156, 197, 214], neg = [255, 177, 120];
+    for (let px = 0; px < iw; px++) {
+      const levels = pairsAt((px + .5) / iw * S).map(p => p[1]);
+      for (let py = 0; py < ih; py++) {
+        const k = Math.min(rows - 1, Math.floor((ih - 1 - py) / ih * rows)), v = levels[k] / peak, a = Math.sqrt(Math.min(1, Math.abs(v))), ink = v < 0 ? neg : pos, o = (py * iw + px) * 4;
+        img.data[o] = bg[0] + (ink[0] - bg[0]) * a; img.data[o + 1] = bg[1] + (ink[1] - bg[1]) * a; img.data[o + 2] = bg[2] + (ink[2] - bg[2]) * a; img.data[o + 3] = 255;
+      }
+    }
+    // putImageData ignores the canvas transform: place it in device pixels through a scratch canvas.
+    const tmp = document.createElement('canvas'); tmp.width = iw; tmp.height = ih; tmp.getContext('2d').putImageData(img, 0, 0);
+    c.imageSmoothingEnabled = false; c.drawImage(tmp, PAD.l, PAD.t, iw, ih);
+    const x = t => PAD.l + t / S * iw;
+    for (const [i, t] of tps.entries()) line(c, x(t.t), PAD.t, x(t.t), PAD.t + ih, i === sel && view === null ? '#ffffff' : '#ffffff55', i === sel && view === null ? 1.5 : 1);
+    if (view !== null) line(c, x(view), PAD.t, x(view), PAD.t + ih, '#d8ffff', 2);
+    if (ctx.curves) line(c, x(ctx.curves.cursor), PAD.t, x(ctx.curves.cursor), PAD.t + ih, '#b96341', 1.5);
+    const k = slot, yk = PAD.t + ih - (k + .5) / rows * ih; c.fillStyle = '#d8ffff'; c.fillRect(PAD.l - 5, yk - 1, 4, 2);
+    c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
+    const step = Math.ceil(rows / Math.max(1, Math.floor(ih / 12)));
+    if (!curveOn()) for (let r = 0; r < rows; r += step) c.fillText(fmt(tps[sel].pairs[r][0], 2), 2, PAD.t + ih - (r + .5) / rows * ih + 3);
+    c.fillText('0 s', PAD.l, h - 5); c.textAlign = 'right'; c.fillText(fmt(S, 3) + ' s', w - PAD.r, h - 5); c.textAlign = 'left';
+    if (curveOn()) drawCurve(c, x, ih);
+  }
+  // ---- experimental: the selected partial's number over time, drawn over the heat map with its own vertical scale.
+  // Faint lines: the partials below and above it, which bound it at every timepoint. A dot per timepoint, draggable.
+  const curveOn = () => timed && $(P + 'curve')?.checked;
+  function curveRange() {
+    if (drag?.range) return drag.range;
+    const k = slot, vals = tps.flatMap(t => [t.pairs[k][0], t.pairs[k - 1]?.[0] ?? partialMin, t.pairs[k + 1]?.[0] ?? t.pairs[k][0] + 1]);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * .06 || .5; return [Math.max(0, lo - pad), hi + pad];
+  }
+  function drawCurve(c, x, ih) {
+    const [lo, hi] = curveRange(), y = v => PAD.t + (1 - (v - lo) / (hi - lo)) * ih, k = slot;
+    const trace = (col, ink, width) => { if (col < 0 || col >= n()) return; c.beginPath(); tps.forEach((t, i) => { const px = x(t.t), py = y(t.pairs[col][0]); i ? c.lineTo(px, py) : c.moveTo(px, py); }); c.lineTo(x(span()), y(tps.at(-1).pairs[col][0])); c.strokeStyle = ink; c.lineWidth = width; c.stroke(); };
+    c.save(); c.fillStyle = '#172e31aa'; c.fillRect(PAD.l, PAD.t, x(span()) - PAD.l, ih);
+    trace(k - 1, '#ffffff66', 1); trace(k + 1, '#ffffff66', 1); trace(k, '#ffd27a', 2);
+    for (const [i, t] of tps.entries()) { c.fillStyle = i === sel && view === null ? '#ffffff' : '#ffd27a'; c.beginPath(); c.arc(x(t.t), y(t.pairs[k][0]), 4.5, 0, 7); c.fill(); }
+    c.fillStyle = '#ffd27a'; c.font = '10px ui-monospace,monospace'; c.textAlign = 'right';
+    c.fillText('partial ' + (k + 1) + ' ratio · ' + fmt(hi, 3), x(span()) - 3, PAD.t + 10); c.fillText(fmt(lo, 3), x(span()) - 3, PAD.t + ih - 3); c.textAlign = 'left'; c.restore();
+  }
+  function curveHit(pt) {
+    const iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, S = span(), [lo, hi] = curveRange();
+    let best = -1, dist = 9;
+    for (const [i, t] of tps.entries()) { const d = Math.hypot(PAD.l + t.t / S * iw - pt.x, PAD.t + (1 - (t.pairs[slot][0] - lo) / (hi - lo)) * ih - pt.y); if (d < dist) { dist = d; best = i; } }
+    return best;
+  }
+  function refreshControls() {
+    const viewing = view !== null, t = viewing ? {t: view, pairs: pairsAt(view)} : tps[sel], pair = t?.pairs[slot]; if (!pair) return;
+    for (const id of ['p', 'l', 'add', 'remove', 'apply', 'copyAll', 'dropTp']) if ($(P + id)) $(P + id).disabled = viewing;
+    const busy = id => document.activeElement === $(P + id);
+    if (!busy('p')) $(P + 'p').value = r4(pair[0]); if (!busy('l')) $(P + 'l').value = r4(pair[1]);
+    // partial selector: one entry per bar, "position · partial number"
+    const pick = $(P + 'slotPick'), labels = t.pairs.map(([q], k) => 'Partial ' + (k + 1) + ' of ' + n() + ' · ratio ' + fmt(q, 4));
+    if (pick.options.length !== n() || [...pick.options].some((o, k) => o.text !== labels[k])) pick.replaceChildren(...labels.map((text, k) => new Option(text, k)));
+    if (document.activeElement !== pick) pick.value = String(slot);
+    $(P + 'flat').disabled = viewing;
+    $(P + 'remove').disabled = viewing || n() < 2;
+    if (timed) {
+      if (!busy('t')) $(P + 't').value = r4(t.t);
+      $(P + 't').disabled = viewing || (sel === 0 && t.t === 0);
+      $(P + 'tpName').textContent = viewing ? 'Viewing ' + fmt(view, 4) + ' s (' + tps.length + ' timepoints)' : 'Timepoint ' + (sel + 1) + ' of ' + tps.length;
+      $(P + 'dropTp').disabled = viewing || tps.length < 2 || (sel === 0 && t.t === 0);
+      $(P + 'clearTps').disabled = tps.length < 2; $(P + 'pasteTp').disabled = !copied;
+      $(P + 'dropTp').title = sel === 0 && t.t === 0 ? 'CDP needs a timepoint at 0 s' : 'Remove this timepoint';
+    }
+    $(P + 'stale').hidden = !textError;
+  }
+  // ---- edits
+  function setLevel(k, l) {
+    const R = frozenRange || levelSpan(), lr = opts.levelRange;
+    tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, uni ? 0 : -R, R));
+  }
+  // A new partial number keeps each line in increasing order. With the same numbers at every timepoint, the bars are
+  // re-ordered (the same order on every line); otherwise the number must lie between its neighbours on this timepoint.
+  function setPartial(k, p) {
+    if (!Number.isFinite(p)) return 'Enter a ratio.';
+    p = r4(p);
+    if (p < partialMin) return 'Ratios (partial numbers) start at ' + partialMin + '.';
+    const here = tps[sel].pairs;
+    if (here.some(([q], j) => j !== k && q === p)) return 'Partial ' + fmt(p, 4) + ' is already in the list.';
+    if (!$(P + 'same').checked) {
+      const lo = here[k - 1]?.[0], hi = here[k + 1]?.[0];
+      if ((lo !== undefined && p <= lo) || (hi !== undefined && p >= hi)) return 'At this timepoint partial ' + (k + 1) + ' must lie between ' + (lo === undefined ? partialMin : fmt(lo, 4)) + ' and ' + (hi === undefined ? 'any higher number' : fmt(hi, 4)) + ', because CDP needs increasing ratios on every line. Turn on “Same ratios” to re-order the bars.';
+      here[k][0] = p; return '';
+    }
+    for (const t of tps) t.pairs[k][0] = p;
+    const order = here.map((_, j) => j).sort((a, b) => here[a][0] - here[b][0]);
+    for (const t of tps) t.pairs = order.map(j => t.pairs[j]);
+    const moved = order.indexOf(k); if (moved !== k) { slot = moved; return 'moved'; }
+    return '';
+  }
+  function addPartial() {
+    const k = slot;
+    for (const [i, t] of tps.entries()) {
+      const here = t.pairs[k][0], next = t.pairs[k + 1]?.[0], p = next === undefined ? Math.floor(here) + 1 : r4((here + next) / 2);
+      t.pairs.splice(k + 1, 0, [p, i === sel ? r4((t.pairs[k][1] || .5) / 2) : 0]);
+    }
+    if (!timed) tps[0].notes = tps[0].pres = null;
+    slot = k + 1; written('Partial added after partial ' + (k + 1) + '.');
+  }
+  function removePartial() {
+    if (n() < 2) return;
+    for (const t of tps) t.pairs.splice(slot, 1);
+    if (!timed) tps[0].notes = tps[0].pres = null;
+    slot = Math.min(slot, n() - 1); written('Partial removed.');
+  }
+  function addTimepoint(t) {
+    t = r4(clamp(t, 0, span()));
+    if (tps.some(x => Math.abs(x.t - t) < 1e-4)) { sel = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); view = null; schedule(); return; }
+    const tp = {t, pairs: pairsAt(t).map(([p, l]) => [r4(p), r4(l)]), pre: [], note: ''};
+    tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp); view = null;
+    written('Timepoint added at ' + fmt(t, 4) + ' s with the spectrum interpolated there.');
+  }
+  function moveTimepoint(i, t) {
+    if (i === 0 && tps[0].t === 0) return;
+    const lo = i > 0 ? tps[i - 1].t + 1e-4 : 0, hi = i < tps.length - 1 ? tps[i + 1].t - 1e-4 : Infinity;
+    tps[i].t = r4(clamp(t, lo, hi));
+  }
+  // ---- mount
+  function mount(holder) {
+    const loadId = P + 'load', saveId = P + 'save';
+    const presetOptions = '<option value="">Preset…</option><optgroup label="This timepoint"><option value="saw">Saw: every partial, level 1/n</option><option value="odd">Square: odd partials, level 1/n</option>' +
+      '<option value="formant">Formant peak: harmonics with a peak</option><option value="bell">Bell: six inharmonic partials</option></optgroup>' +
+      (timed ? '<optgroup label="Whole file"><option value="example">Changing spectrum: 12 partials, 5 timepoints over 8 s</option></optgroup>' : '');
+    panel = el('div', {class: 'filterbank spectrum', html:
+      '<h3>' + (opts.title || 'Spectrum') + '</h3>' +
+      (timed ? '<div class="controls"><b id="' + P + 'tpName" class="mono"></b><label>Time (s) <input id="' + P + 't" type="number" step="any" min="0"></label>' +
+        '<button id="' + P + 'prevTp" title="Previous timepoint">◀</button><button id="' + P + 'nextTp" title="Next timepoint">▶</button><button id="' + P + 'dropTp">Remove timepoint</button>' +
+        '<button id="' + P + 'copyAll" title="Give every timepoint the levels and ratios of this one">Copy to all timepoints</button>' +
+        '<button id="' + P + 'copyTp" title="Copy the spectrum shown in the bars (Ctrl/⌘ + C on the strip, bars or heat map)">Copy spectrum</button>' +
+        '<button id="' + P + 'pasteTp" title="Paste into the selected timepoint, or at the viewed time as a new timepoint (Ctrl/⌘ + V)">Paste spectrum</button>' +
+        '<button id="' + P + 'clearTps" title="Remove every timepoint except the first (0 s), which keeps its spectrum">Clear timepoints</button></div>' +
+        '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: drag to view, Shift-click to add or remove, drag a timepoint to move it"></canvas>' +
+        '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
+      '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"' + (opts.compact ? ' style="height:140px"' : '') + '></canvas>' +
+      '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
+      '<div class="controls"><select id="' + P + 'slotPick" aria-label="Partial to edit"></select><label title="CDP calls this the partial number: frequency = ratio × fundamental frequency">Ratio (× f₀) <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
+        '<label>Level <input id="' + P + 'l" type="number" step="any"></label><button id="' + P + 'add">Add partial</button><button id="' + P + 'remove">Remove partial</button>' +
+        '<button id="' + P + 'flat" title="Give every partial the level of the selected partial">Flatten levels</button>' +
+        (timed ? '<label><input type="checkbox" id="' + P + 'flatOne" checked> only this timepoint</label>' : '') +
+        '<label' + (timed ? '' : ' hidden') + '><input type="checkbox" id="' + P + 'same" checked> Same ratios at every timepoint (off: a changed ratio glides between timepoints)</label></div>' +
+      '<div class="controls"><select id="' + P + 'preset" aria-label="Spectrum preset">' + presetOptions + '</select><label>Partials <input id="' + P + 'count" type="number" min="1" max="200" step="1" value="12"></label>' +
+        '<button id="' + P + 'apply">Apply preset</button></div>' +
+      '<p class="subtle">Drag across the bars to draw levels. Option/Alt-drag a bar sideways to change its ratio (one bar width = 1; with Shift = 0.1); it stops just before its neighbours, because CDP needs increasing ratios on every line. Click a bar to select it; ←/→ select, ↑/↓ change its level by 0.01 (Shift: 0.1). Ratio (× f₀) is what CDP calls the partial number: the partial’s frequency divided by the fundamental. Type a ratio such as 2.76 for an inharmonic partial. A preset with a different partial count gives every timepoint the new ratios; partials that a timepoint already had keep their level, new ones start at 0.</p>' +
+      (timed ? '<canvas id="' + P + 'heat" class="canvas specheat" tabindex="0" aria-label="Levels over time, one row per partial; click to select the nearest timepoint"></canvas>' +
+        '<label class="subtle"><input type="checkbox" id="' + P + 'curve"> Experimental: draw the selected partial’s ratio over time on the heat map (drag a dot up or down to change it at that timepoint; Shift: finer)</label>' +
+        '<div class="subtle">Heat map: time across, one row per partial (first partial at the bottom; ratios of the selected timepoint at the left). Blue: positive level, orange: negative, brighter = louder relative to the loudest level in the file (CDP normalises to it). Between timepoints CDP moves partial numbers and levels in a straight line; after the last timepoint it holds them. Click or drag to view the spectrum at that time; click on a timepoint line to edit that timepoint.</div>' : '') +
+      '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
+    input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
+    message = el('div', {class: 'subtle', role: 'status'});
+    const textBox = el('div', {class: 'data-text'}, el('label', {for: input.id, text: opts.label}), input,
+      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message);
+    if (opts.compact) { const box = el('details', {}, el('summary', {text: 'Show the ' + (opts.native || 'data') + ' text (load, save, edit)'}), textBox); panel.append(box); }
+    else panel.append(textBox);
+    holder.append(panel);
+    input.value = opts.init || '';
+    readText(input.value);
+    if (!tps.length) { tps = [{t: 0, pairs: [[1, 1]], pre: [], note: ''}]; }
+    input.oninput = () => { invalidateLoad(); readText(input.value); say(''); schedule(); ctx.markChanged(); ctx.update(); };
+    invalidateLoad = wireTextFile(loadId, saveId, value => { input.value = value; readText(value); say(textError ? '' : 'Loaded.'); schedule(); ctx.markChanged(); ctx.update(); },
+      () => input.value, fileName, error => { say(error, true); });
+    // multislider
+    const bars = $(P + 'bars');
+    const slotAt = pt => clamp(Math.floor((pt.x - PAD.l) / barGeom(pt.w, pt.h).sw), 0, n() - 1);
+    const levelAt = pt => { const g = barGeom(pt.w, pt.h); return uni ? (PAD.t + g.ih - pt.y) / g.ih * (frozenRange || levelSpan()) : (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
+    bars.onpointerdown = e => {
+      if (!tps.length) return; if (view !== null) { say('This is a read-only view at ' + fmt(view, 4) + ' s. Click a timepoint (◆) to edit it, or Shift-click the timeline to add one here.'); return; }
+      const pt = point(bars, e);
+      // Option/Alt-drag sideways: detune the partial, clamped between its neighbours so every line stays increasing.
+      if (e.altKey) { slot = slotAt(pt); drag = {detune: slot, x: pt.x, p: tps[sel].pairs[slot][0], sw: barGeom(pt.w, pt.h).sw}; bars.setPointerCapture(e.pointerId); schedule(); return; }
+      frozenRange = levelSpan(); slot = slotAt(pt); drag = {k: slot};
+      setLevel(slot, levelAt(pt)); bars.setPointerCapture(e.pointerId); written();
+    };
+    bars.onpointermove = e => {
+      const pt = point(bars, e), k = slotAt(pt), lv = levelAt(pt);
+      if (!drag) { const p = (view === null ? tps[sel]?.pairs : pairsAt(view))?.[k]; if (p) $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · ratio ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4) + ' · pointer level ' + fmt(lv, 3); return; }
+      if (drag.detune !== undefined) {
+        const k = drag.detune, step = e.shiftKey ? .1 : 1, want = drag.p + (pt.x - drag.x) / drag.sw * step, lines = $(P + 'same').checked ? tps : [tps[sel]];
+        let lo = partialMin, hi = Infinity;
+        for (const t of lines) { if (k > 0) lo = Math.max(lo, Math.ceil((t.pairs[k - 1][0] + .001) * 1000 - 1e-6) / 1000); if (k < n() - 1) hi = Math.min(hi, Math.floor((t.pairs[k + 1][0] - .001) * 1000 + 1e-6) / 1000); }
+        const v = clamp(Number(want.toFixed(e.shiftKey ? 3 : 2)), lo, hi);   // rounded, then clamped, so it never meets a neighbour
+        for (const t of lines) t.pairs[k][0] = v;
+        $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · ratio ' + fmt(v, 4) + ' (between ' + fmt(lo - .001, 4) + ' and ' + (hi === Infinity ? '…' : fmt(hi + .001, 4)) + ')'; written(); return;
+      }
+      // fill the partials between the last and the current pointer position (a fast drag skips bars)
+      const a = drag.k, la = tps[sel].pairs[a][1];
+      for (let j = Math.min(a, k); j <= Math.max(a, k); j++) setLevel(j, a === k ? lv : la + (lv - la) * (j - a) / (k - a));
+      drag.k = k; slot = k; $(P + 'read').textContent = 'Partial ' + (k + 1) + ' · ratio ' + fmt(tps[sel].pairs[k][0], 4) + ' · level ' + fmt(tps[sel].pairs[k][1], 4); written();
+    };
+    bars.onpointerup = bars.onpointercancel = () => { drag = null; frozenRange = 0; schedule(); };
+    bars.onpointerleave = () => { if (!drag) $(P + 'read').textContent = ''; };
+    bars.onkeydown = e => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { slot = clamp(slot + (e.key === 'ArrowLeft' ? -1 : 1), 0, n() - 1); schedule(); e.preventDefault(); }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && view === null) { setLevel(slot, tps[sel].pairs[slot][1] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? .1 : .01)); written(); e.preventDefault(); }
+    };
+    $(P + 'p').onchange = () => {
+      const from = slot, r = setPartial(slot, $(P + 'p').valueAsNumber);
+      if (r && r !== 'moved') { say(r, true); $(P + 'p').value = r4(tps[sel].pairs[slot][0]); return; }
+      written(r === 'moved' ? 'Bars re-ordered: partial ' + fmt(tps[sel].pairs[slot][0], 4) + ' moved from position ' + (from + 1) + ' to ' + (slot + 1) + ' on every timepoint.' : '');
+    };
+    $(P + 'slotPick').onchange = () => { slot = clamp(Number($(P + 'slotPick').value), 0, n() - 1); schedule(); };
+    $(P + 'flat').onclick = () => {
+      const lv = tps[sel].pairs[slot][1], only = !timed || $(P + 'flatOne').checked;
+      for (const t of only ? [tps[sel]] : tps) for (const q of t.pairs) q[1] = lv;
+      written('Every partial ' + (only ? (timed ? 'at timepoint ' + (sel + 1) : '') : 'at every timepoint') + ' now has level ' + fmt(lv, 4) + '.');
+    };
+    $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : uni ? Math.max(0, v) : v); written(); };
+    $(P + 'add').onclick = addPartial; $(P + 'remove').onclick = removePartial;
+    $(P + 'apply').onclick = () => {
+      const which = $(P + 'preset').value, c = clamp(Math.round($(P + 'count').valueAsNumber) || 12, 1, 200);
+      if (!which) { say('Choose a preset.', true); return; }
+      if (which === 'example') { tps = example(); tail = []; sel = 0; slot = 0; $(P + 'same').checked = true; written('Example loaded: 12 partials at 0, 2, 4, 6 and 8 s. Set the output duration to 8 s or more to hear all of it.'); return; }
+      // Partials below partialMin are left out (DISTORT HARMONIC starts at harmonic 2: the source is harmonic 1).
+      const chosen = PRESETS[which](c).filter(([q]) => q >= partialMin), others = tps.length > 1 && chosen.length !== n();
+      applyPairs(chosen); if (timed) $(P + 'same').checked = sameNumbers();
+      written('Preset applied' + (timed ? ' to timepoint ' + (sel + 1) : '') + (others ? '; the other timepoints now have the same ratios.' : '.'));
+    };
+    if (timed) {
+      $(P + 't').onchange = () => { const v = $(P + 't').valueAsNumber; if (!Number.isFinite(v)) return; const tp = tps[sel]; moveTimepoint(sel, v); sel = tps.indexOf(tp); written(); };
+      // ◀ ▶ from a view go to the timepoint before or after the viewed time
+      $(P + 'prevTp').onclick = () => { sel = view === null ? Math.max(0, sel - 1) : Math.max(0, tps.findLastIndex(x => x.t < view)); view = null; schedule(); };
+      $(P + 'nextTp').onclick = () => { const j = view === null ? sel + 1 : tps.findIndex(x => x.t > view); sel = j < 0 ? tps.length - 1 : Math.min(tps.length - 1, j); view = null; schedule(); };
+      // Copy / paste one spectrum: paste replaces the selected timepoint, or makes a new timepoint at the viewed time.
+      const copyTp = () => { copied = (view === null ? tps[sel].pairs : pairsAt(view)).map(([p, l]) => [r4(p), r4(l)]); say('Spectrum copied from ' + (view === null ? 'timepoint ' + (sel + 1) : fmt(view, 4) + ' s') + ' (' + copied.length + ' partials).'); schedule(); };
+      const pasteTp = () => {
+        if (!copied) return;
+        if (view !== null) { const t = r4(view), same = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); if (same >= 0) sel = same; else { const tp = {t, pairs: copied.map(p => [...p]), pre: [], note: ''}; tps.push(tp); tps.sort((a, b) => a.t - b.t); sel = tps.indexOf(tp); } view = null; }
+        const others = tps.length > 1 && copied.length !== n();
+        applyPairs(copied); $(P + 'same').checked = sameNumbers();
+        written('Spectrum pasted into timepoint ' + (sel + 1) + ' (' + fmt(tps[sel].t, 4) + ' s)' + (others ? '; the other timepoints now have the same ratios.' : '.'));
+      };
+      $(P + 'copyTp').onclick = copyTp; $(P + 'pasteTp').onclick = pasteTp;
+      for (const c of panel.querySelectorAll('canvas')) c.addEventListener('keydown', e => {
+        if (!(e.metaKey || e.ctrlKey) || e.altKey) return; const k = e.key.toLowerCase();
+        if (k === 'c') { copyTp(); e.preventDefault(); } else if (k === 'v' && copied) { pasteTp(); e.preventDefault(); }
+      });
+      $(P + 'clearTps').onclick = () => { if (tps.length < 2) return; const keep = tps[0]; keep.pre = tps.flatMap(x => x.pre); tps = [keep]; sel = 0; view = null; written('Timepoints cleared: only the one at ' + fmt(keep.t, 4) + ' s is left, with its spectrum.'); };
+      $(P + 'dropTp').onclick = () => { if (tps.length < 2 || (sel === 0 && tps[0].t === 0)) return; const gone = tps.splice(sel, 1)[0]; if (gone.pre.length) (tps[sel] || {pre: tail}).pre.unshift(...gone.pre); sel = Math.min(sel, tps.length - 1); written('Timepoint removed.'); };
+      $(P + 'copyAll').onclick = () => { const src = tps[sel].pairs; for (const t of tps) t.pairs = src.map(p => [...p]); $(P + 'same').checked = true; written('Every timepoint now has the spectrum of timepoint ' + (sel + 1) + '.'); };
+      const strip = $(P + 'strip'), tOf = pt => (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * span();
+      strip.onpointerdown = e => {
+        const pt = point(strip, e), S = span(), xs = t => PAD.l + t / S * (pt.w - PAD.l - PAD.r);
+        let best = -1, dist = 9; for (const [i, t] of tps.entries()) { const d = Math.abs(xs(t.t) - pt.x); if (d < dist) { dist = d; best = i; } }
+        if (e.shiftKey) {   // Shift-click: add a timepoint, or remove the one under the pointer
+          if (best < 0) { addTimepoint(tOf(pt)); return; }
+          if (best === 0 && tps[0].t === 0) { say('The timepoint at 0 s stays: CDP needs it.', true); return; }
+          const gone = tps.splice(best, 1)[0]; if (gone.pre.length) (tps[best] || {pre: tail}).pre.unshift(...gone.pre);
+          sel = Math.min(best, tps.length - 1); view = null; written('Timepoint at ' + fmt(gone.t, 4) + ' s removed.'); return;
+        }
+        if (best < 0) { view = clamp(tOf(pt), 0, S); drag = {scrub: true, S}; strip.setPointerCapture(e.pointerId); schedule(); return; }
+        sel = best; view = null; drag = {tp: tps[best], S}; strip.setPointerCapture(e.pointerId); schedule();
+      };
+      strip.onpointermove = e => {
+        if (!drag) return; const pt = point(strip, e), t = (pt.x - PAD.l) / (pt.w - PAD.l - PAD.r) * drag.S;
+        if (drag.scrub) { view = clamp(t, 0, drag.S); schedule(); return; }
+        if (!drag.tp) return; moveTimepoint(tps.indexOf(drag.tp), t); written();
+      };
+      strip.onpointerup = strip.onpointercancel = () => { drag = null; schedule(); };
+      strip.onkeydown = e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { (e.key === 'ArrowLeft' ? $(P + 'prevTp') : $(P + 'nextTp')).onclick(); e.preventDefault(); } };
+      const heat = $(P + 'heat');
+      // Click on a timepoint line edits that timepoint; click or drag elsewhere views the interpolated spectrum.
+      heat.onpointerdown = e => {
+        if (curveOn()) {
+          const pt = point(heat, e), i = curveHit(pt);
+          if (i >= 0) {
+            if ($(P + 'same').checked) { $(P + 'same').checked = false; say('“Same ratios” is now off, so each timepoint can have its own ratio for this partial.'); }
+            sel = i; view = null; drag = {curve: i, y: pt.y, p: tps[i].pairs[slot][0], range: curveRange(), ih: pt.h - PAD.t - PAD.b}; heat.setPointerCapture(e.pointerId); schedule(); return;
+          }
+          // with the curve on, clicks away from its dots only view or select a timepoint; the selected partial stays
+          const keep = slot; heatDown(e); slot = keep; schedule(); return;
+        }
+        heatDown(e);
+      };
+      function heatDown(e) {
+        const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, S = span(), t = clamp((pt.x - PAD.l) / iw, 0, 1) * S;
+        let best = 0; for (const [i, x] of tps.entries()) if (Math.abs(x.t - t) < Math.abs(tps[best].t - t)) best = i;
+        const ih = pt.h - PAD.t - PAD.b; slot = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1);
+        if (Math.abs(tps[best].t - t) / S * iw <= 5) { sel = best; view = null; } else { view = t; drag = {scrub: true, S}; heat.setPointerCapture(e.pointerId); }
+        schedule();
+      }
+      heat.onpointerup = heat.onpointercancel = () => { if (drag?.scrub || drag?.curve !== undefined) { drag = null; schedule(); } };
+      heat.onpointermove = e => {
+        if (drag?.curve !== undefined) {   // drag a dot: that timepoint's number, between its neighbours there (Shift: ten times finer)
+          const pt = point(heat, e), [lo, hi] = drag.range, t = tps[drag.curve], k = slot;
+          const want = drag.p + (drag.y - pt.y) / drag.ih * (hi - lo) * (e.shiftKey ? .1 : 1);
+          const a = k > 0 ? Math.ceil((t.pairs[k - 1][0] + .001) * 1000 - 1e-6) / 1000 : partialMin, b = k < n() - 1 ? Math.floor((t.pairs[k + 1][0] - .001) * 1000 + 1e-6) / 1000 : Infinity;
+          t.pairs[k][0] = clamp(Number(want.toFixed(3)), a, b);
+          $(P + 'read').textContent = 'Timepoint ' + (drag.curve + 1) + ' (' + fmt(t.t, 4) + ' s) · partial ' + (k + 1) + ' · ratio ' + fmt(t.pairs[k][0], 4) + ' (between ' + fmt(a - .001, 4) + ' and ' + (b === Infinity ? '…' : fmt(b + .001, 4)) + ')'; written(); return;
+        }
+        if (drag?.scrub) { const pt = point(heat, e); view = clamp((pt.x - PAD.l) / (pt.w - PAD.l - PAD.r), 0, 1) * drag.S; schedule(); }
+        const pt = point(heat, e), iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, t = clamp((pt.x - PAD.l) / iw, 0, 1) * span(), k = clamp(Math.floor((PAD.t + ih - pt.y) / ih * n()), 0, n() - 1), p = pairsAt(t)[k];
+        $(P + 'read').textContent = fmt(t, 4) + ' s · partial ' + (k + 1) + ' · ratio ' + fmt(p[0], 4) + ' · level ' + fmt(p[1], 4);
+      };
+      heat.onpointerleave = () => { $(P + 'read').textContent = ''; };
+      $(P + 'curve').onchange = schedule;
+    }
+    $(P + 'same').checked = sameNumbers();
+    for (const c of panel.querySelectorAll('canvas')) new ResizeObserver(schedule).observe(c);
+  }
+  function argument(tables) { if (!active()) return null; tables[file] = input.value; return file; }
+  // loadText(name, text): the Data files panel loads a pasted datafile into the editor; returns a status line.
+  function loadText(name, src) {
+    if (name !== file) return null;
+    parse(src); input.value = src; readText(src); say(''); schedule();
+    return timed ? tps.length + ' timepoints, ' + n() + ' partials' : n() + ' partials';
+  }
+  // Output duration changed with “stretch”: timepoint times scale with the curves (the output clock).
+  function timeStretch(ratio) {
+    if (!timed || !active() || textError || !(ratio > 0) || tps.length < 2) return;
+    for (const t of tps) t.t = r4(t.t * ratio);
+    if (view !== null) view *= ratio;
+    written('Timepoints rescaled with the output duration (× ' + fmt(ratio, 4) + ').');
+  }
+  return {mount, problem, argument, loadText, text: () => input.value, timeStretch, timeBound: () => timed && active() && !textError && tps.length > 1,
+    update: () => { panel.hidden = !active(); schedule(); }, render: schedule, laneOverlay: schedule,
+    save: () => ({[key]: input.value}),
+    restore(preset) {
+      if (typeof preset[key] !== 'string') throw Error('Invalid ' + opts.native + ' preset text.');
+      invalidateLoad(); input.value = preset[key]; say(''); readText(input.value); schedule();
+    },
+    get timepoints() { return tps; }, pairsAt};
 };
 
 // ---------------------------------------------------------------- Handoff between pages
@@ -3260,6 +3777,445 @@ CDP.modules.filterBank = function (ctx, opts) {
   return {mount, render, problem, argument, save, restore, loadText, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, response, view, chord, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
 };
+// ---------------------------------------------------------------- MODULE: Delay tap editor (REVERB TAPDELAY)
+// Delay taps written as the CDP tap file: one "time amp [pan]" line per tap (tdelaymain.cpp, dev/externals/reverb).
+// CDP's rules, mirrored here: times in seconds and rising (a repeated non-zero time is ignored with a warning, an
+// earlier time is an error, so the file is written in time order); a time below one sample is a time-zero tap, which
+// sets the level and pan of the direct sound, and CDP then ignores the mix argument; amp 0–1; pan optional and
+// unbounded: −1 left, 0 centre, +1 right, constant power between the speakers, beyond ±1 one speaker only with
+// inverse-square attenuation (pancalc()). A pan value on any line makes the output stereo; a line without one is
+// centred. Lines starting with ';' are comments, kept in place; empty lines are skipped.
+// Views on one delay-time axis: Gain (a stem per tap: drag the head for time and amp), Pan (drag for time and pan;
+// speakers at ±1, the distance zone beyond), and Heard echoes (read-only: the level each tap and its feedback repeats
+// reach each output channel for a unit impulse, from a JS model of the engine's gain rule and feedback loop). Below:
+// Total time sets the length of the axis; a change offers to keep or rescale the tap times. Drags stay inside it.
+// One row per tap with sliders and numbers for time, gain and pan, and the heard level per channel, in a collapsible
+// section named Details (closed by default).
+// The text in the Data files panel is the same file both ways (loadText). Presets store the file text under opts.key.
+// opts: {key ('taps'), file, label, init (text), pan (true: offer the pan column), gain, feedback, mix (field ids read
+// by the engine model), forceStereo (always write pan values), params(ctx, {n, sums, mixInput}) → {tapgain, mix,
+// feedback} (values computed by the page instead of fields), extraRows(taps, pancalc, rate, stereo) → [{t, a, p}] (taps
+// the page appends after the last one)}
+CDP.modules.delayTaps = function (ctx, opts) {
+  const key = opts.key || 'taps', file = opts.file, fileName = file.split('/').at(-1), usePan = opts.pan !== false;
+  const P = 'tap';   // element id prefix
+  const clean = v => Number(Number(v).toFixed(6));
+  const dB = g => g > 0 ? 20 * Math.log10(g) : -Infinity;
+  const dbText = g => g > 0 ? (dB(g) >= 0 ? '+' : '−') + fmt(Math.abs(dB(g)), 1) + ' dB' : '−∞';
+  const panText = p => p === 0 ? '0' : (p > 0 ? '+' : '−') + fmt(Math.abs(p), 3);
+  const panInk = p => { const k = clamp((p + 1) / 2, 0, 1); return 'rgb(' + Math.round(127 + 113 * k) + ',' + Math.round(209 - 41 * k) + ',' + Math.round(199 - 95 * k) + ')'; };
+  const INK = {grid: '#2f4a4c', text: '#9db5b0', on: '#ffffff', bad: '#e07a6a', direct: '#ffb178', ignored: '#5d7573', left: '#7fd1c7', right: '#f0a868', mono: '#9cc5d6'};
+  let rows = [], stereo = usePan, span = 1, panRange = 2, selected = null, drag = null, loadNote = '';
+  const taps = () => rows.filter(r => r.comment === undefined);
+  // CDP's pancalc(): constant power inside the speakers, one speaker and 1/distance² outside.
+  function pancalc(p) {
+    const rel = Math.abs(p);
+    if (rel <= 1) { const reldist = 1.4142136 / Math.sqrt(1 + rel * rel), k = (p + 1) / 2; return [(1 - k) * reldist, k * reldist]; }
+    const reldist = Math.sqrt(rel * rel + 1) / 1.4142136, inv = 1 / (reldist * reldist);
+    return p < 0 ? [inv, 0] : [0, inv];
+  }
+  // The taps in file order (time order; ties keep their order), as written.
+  const ordered = () => taps().map((r, i) => [r, i]).sort((a, b) => (a[0].t - b[0].t) || (a[1] - b[1])).map(([r]) => r);
+  function text() {
+    const list = ordered(); let k = 0;
+    return rows.map(r => r.comment !== undefined ? ';' + r.comment
+      : tapLine(list[k++])).concat(extras().map(tapLine)).join('\n') + '\n';
+    function tapLine(q) { return cdpNumber(clean(q.t)) + ' ' + cdpNumber(clean(q.a)) + (stereo ? ' ' + cdpNumber(clean(q.p)) : ''); }
+  }
+  // Reads a tap file as CDP's sscanf("%lf%lf%lf") does: two or three leading numbers per line.
+  function parse(src) {
+    const out = []; let three = false, two = false, blank = 0, n = 0;
+    for (const [i, raw] of src.split('\n').entries()) {
+      const line = raw.replace(/\r$/, '');
+      if (line === '') continue;
+      if (line.startsWith(';')) { out.push({comment: line.slice(1)}); continue; }
+      if (!line.trim()) { blank++; continue; }
+      const nums = [];
+      for (const w of line.trim().split(/\s+/).slice(0, 3)) { const v = parseFloat(w); if (!Number.isFinite(v)) break; nums.push(v); }
+      if (nums.length < 2) throw Error('Line ' + (i + 1) + ': CDP needs a time and an amplitude (“' + line.trim() + '”).');
+      if (nums.length === 3) three = true; else two = true;
+      out.push({t: nums[0], a: nums[1], p: nums[2] ?? 0}); n++;
+    }
+    const times = out.filter(r => r.comment === undefined).map(r => r.t);
+    const notes = [n + (n === 1 ? ' tap' : ' taps'), three ? 'stereo (pan values)' : 'mono (no pan values)'];
+    if (three && two) notes.push('lines without a pan are centred (pan 0), as CDP reads them');
+    if (times.some((t, i) => i && t < times[i - 1])) notes.push('times out of order, which CDP rejects: the editor writes them in time order');
+    if (blank) notes.push(blank + ' line(s) holding only spaces left out (CDP rejects them)');
+    return {rows: out, stereo: three, note: notes.join(' · ')};
+  }
+  function adopt(parsed) {
+    rows = parsed.rows; stereo = usePan && (!!opts.forceStereo || parsed.stereo); selected = taps()[0] || null; loadNote = parsed.note;
+    fitSpan(); fitPan();
+  }
+  function fitSpan() { const last = Math.max(0, ...taps().map(r => r.t).filter(Number.isFinite)); span = niceSpan(Math.max(.1, last * 1.15)); }
+  function fitPan() { const m = Math.max(1, ...taps().map(r => Math.abs(r.p)).filter(Number.isFinite)); panRange = [1, 2, 4, 8, 16, 32, 64].find(v => v >= m * 1.05) || 64; }
+  function niceSpan(s) { const e = 10 ** Math.floor(Math.log10(s)), m = s / e; return clean((m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * e); }
+
+  // ---- engine model (tdelaymain.cpp + tapdelay in reverberator.cpp)
+  // Per output channel c, tap i carries k = amp·gain_c(pan). G = tapgain · ntaps / max_c Σ|k|. The delay line returns
+  // y(n) = Σ k·G/ntaps · w(n − D), w(n) = x(n) + feedback·y(n − 1), D = (int)(time · rate). The output is
+  // (y·(1 − mix) + x·mix)·G, or y·G when a time-zero tap replaces the mix. So a tap is heard at k·G²·(1 − mix)/ntaps.
+  // opts.extraRows(taps, pancalc, rate, stereo) → taps the page adds after the last one (RTX TAPDELAY: a silent carrier tap).
+  function extras() {
+    const list = ordered(); if (!opts.extraRows || !list.length || list.some(r => !Number.isFinite(r.t) || !Number.isFinite(r.a) || !Number.isFinite(r.p))) return [];
+    return opts.extraRows(list, pancalc, ctx.rate, stereo).map(r => ({...r, extra: true}));
+  }
+  function model() {
+    const rate = ctx.rate, s = ctx.state, list = [], status = new Map();
+    let last = 0, mixInput = true;
+    for (const r of [...ordered(), ...extras()]) {
+      let t = r.t;
+      if (t >= 0 && t < 1 / rate) { t = 0; mixInput = false; status.set(r, 'direct'); }
+      if (last !== 0 && t === last) { status.set(r, 'duplicate'); continue; }
+      last = t; list.push({r, t, D: Math.trunc(t * rate), k: stereo ? pancalc(r.p).map(g => r.a * g) : [r.a]});
+    }
+    const chans = stereo ? 2 : 1, n = list.length;
+    const sums = Array.from({length: chans}, (_, c) => list.reduce((a, q) => a + Math.abs(q.k[c]), 0));
+    // opts.params(ctx, {n, sums, mixInput}) → {tapgain, mix, feedback}: values the page computes for the command (RTX TAPDELAY).
+    const given = opts.params ? opts.params(ctx, {n, sums, mixInput}) : {tapgain: s[opts.gain] ?? .25, mix: s[opts.mix] ?? 0, feedback: s[opts.feedback] ?? 0};
+    const tapgain = given.tapgain, mix = Math.fround(given.mix), wet = 1 - mix, fb = Math.fround(given.feedback);
+    const fail = sums.findIndex(v => v === 0);
+    const G = fail >= 0 || !n ? 0 : tapgain * n / Math.max(...sums);
+    const scale = G * G / Math.max(n, 1) * (mixInput ? wet : 1);
+    for (const q of list) q.heard = q.k.map(k => k * scale);
+    // tailUnscaled: in mono output CDP does not apply G to the tail after the source ends (TAPDELAY-005).
+    return {list, status, chans, n, sums, fail, G, mixInput, mix, wet, fb, dry: mixInput ? mix * G : 0, rate, tailUnscaled: chans === 1, args: given};
+  }
+  // Heard echoes of a unit impulse up to `seconds`: the taps and their feedback repeats, per channel, as
+  // sample index → level. Repeats below −120 dB are dropped; at most 20000 echoes are kept per channel.
+  function echoes(m, seconds) {
+    const lim = Math.ceil(seconds * m.rate), out = [];
+    let truncated = false;
+    for (let c = 0; c < m.chans; c++) {
+      const coef = m.list.map(q => ({D: q.D, k: q.k[c] * m.G / m.n})), total = new Map();
+      let order = new Map();
+      for (const q of coef) if (q.D <= lim && q.k) order.set(q.D, (order.get(q.D) || 0) + q.k);
+      for (let pass = 0; order.size && pass < 2000; pass++) {
+        for (const [i, v] of order) total.set(i, (total.get(i) || 0) + v);
+        if (!m.fb || total.size > 20000) { truncated ||= total.size > 20000; break; }
+        const next = new Map();
+        for (const [i, v] of order) for (const q of coef) {
+          const j = i + 1 + q.D; if (j > lim) continue;
+          next.set(j, (next.get(j) || 0) + m.fb * q.k * v);
+        }
+        for (const [j, v] of next) if (Math.abs(v) < 1e-6) next.delete(j);
+        order = next;
+      }
+      const gain = m.G * (m.mixInput ? m.wet : 1);
+      out.push([...total].map(([i, v]) => [i / m.rate, v * gain]).sort((a, b) => a[0] - b[0]));
+    }
+    return {chans: out, truncated};
+  }
+
+  function problem() {
+    const list = taps();
+    if (!list.length) return 'Enter at least one delay tap.';
+    for (const r of ordered()) {
+      const n = ordered().indexOf(r) + 1;
+      if (!Number.isFinite(r.t) || r.t < 0) return 'Delay tap ' + n + ': time must be 0 s or more.';
+      if (!Number.isFinite(r.a) || r.a < 0 || r.a > 1) return 'Delay tap ' + n + ': gain (amp) must be 0 to 1.';
+      if (stereo && !Number.isFinite(r.p)) return 'Delay tap ' + n + ': enter a pan value.';
+    }
+    const m = model();
+    if (m.fail >= 0) return m.chans === 1 ? 'At least one delay tap needs a gain above 0 (CDP cannot build the delay line).'
+      : 'No delay tap reaches the ' + (m.fail ? 'right' : 'left') + ' channel (every pan is ' + (m.fail ? '−1 or below' : '+1 or above') + ', or the gain is 0). CDP then fails to build that delay line: move one tap ' + (m.fail ? 'right of −1.' : 'left of +1.');
+    return '';
+  }
+
+  // ---- drawing
+  const lanes = {gain: P + 'Gain', pan: P + 'Pan', echo: P + 'Echoes'};
+  const xOf = (t, w) => 8 + clamp(t / span, -.02, 1.02) * (w - 16), tOf = (x, w) => (x - 8) / (w - 16) * span;
+  const yGain = (a, h) => h - 14 - a * (h - 26), aOf = (y, h) => (h - 14 - y) / (h - 26);
+  const yPan = (p, h) => h / 2 - p / panRange * (h / 2 - 10), pOf = (y, h) => (h / 2 - y) / (h / 2 - 10) * panRange;
+  const ECHO_FLOOR = -72;
+  const yEcho = (g, h) => 12 + clamp(dB(g) / ECHO_FLOOR, 0, 1) * (h - 24);
+  function timeGrid(c, w, h, labels) {
+    const step = niceSpan(span / 10);
+    c.font = '11px ui-monospace, monospace'; c.fillStyle = INK.text;
+    for (let t = 0; t <= span + 1e-9; t += step) { const x = xOf(t, w); line(c, x, 0, x, h, INK.grid); if (labels) c.fillText(fmt(t, 4) + ' s', x + 3, h - 3); }
+  }
+  function draw() {
+    if (!$(lanes.gain)) return;
+    const m = model(), sel = selected;
+    $(P + 'PanWrap').hidden = !stereo;
+    // Gain lane
+    let box = surface(lanes.gain);
+    if (box) {
+      const {ctx: c, w, h} = box; timeGrid(c, w, h, true);
+      line(c, 0, yGain(1, h), w, yGain(1, h), INK.grid); line(c, 0, yGain(0, h), w, yGain(0, h), '#4d6a6a');
+      c.fillStyle = INK.text; c.fillText('amp 1', 4, yGain(1, h) - 3);
+      if (m.mixInput && m.dry > 0) { const x = xOf(0, w), y = yGain(Math.min(1, m.dry), h); c.setLineDash([3, 3]); line(c, x, yGain(0, h), x, y, INK.direct); c.setLineDash([]); c.fillStyle = INK.direct; c.fillText('dry heard at ' + fmt(m.dry, 3) + ' (' + dbText(m.dry) + ')', x + 6, y + 4); }
+      for (const r of taps()) {
+        if (!Number.isFinite(r.t) || !Number.isFinite(r.a)) continue;
+        const x = xOf(r.t, w), y = yGain(clamp(r.a, 0, 1), h), st = m.status.get(r), on = r === sel;
+        const bad = r.a < 0 || r.a > 1 || r.t < 0, ink = bad ? INK.bad : st === 'duplicate' ? INK.ignored : st === 'direct' ? INK.direct : stereo ? panInk(r.p) : INK.mono;
+        line(c, x, yGain(0, h), x, y, ink, on ? 3 : 2);
+        c.fillStyle = ink; c.beginPath(); c.arc(x, y, on ? 6.5 : 4.5, 0, 7); c.fill();
+        if (on) { c.strokeStyle = INK.on; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 9, 0, 7); c.stroke(); }
+      }
+    }
+    // Pan lane
+    box = stereo && surface(lanes.pan);
+    if (box) {
+      const {ctx: c, w, h} = box;
+      c.fillStyle = '#0f2224'; c.fillRect(0, 0, w, yPan(1, h)); c.fillRect(0, yPan(-1, h), w, h - yPan(-1, h));
+      timeGrid(c, w, h, false);
+      for (const [p, name] of [[1, 'R speaker +1'], [0, 'centre 0'], [-1, 'L speaker −1']]) { const y = yPan(p, h); line(c, 0, y, w, y, p ? '#6f8f8a' : '#4d6a6a', p ? 1.5 : 1); c.fillStyle = INK.text; c.fillText(name, 4, y - 3); }
+      c.fillStyle = INK.text;
+      if (panRange > 1) { c.fillText('+' + panRange + ' · beyond the right speaker: right only, level 1/distance²', 4, 12); c.fillText('−' + panRange + ' · beyond the left speaker: left only, level 1/distance²', 4, h - 4); }
+      for (const r of taps()) {
+        if (!Number.isFinite(r.t) || !Number.isFinite(r.p)) continue;
+        const x = xOf(r.t, w), y = clamp(yPan(r.p, h), 2, h - 2), on = r === sel, st = m.status.get(r);
+        const ink = st === 'duplicate' ? INK.ignored : st === 'direct' ? INK.direct : panInk(r.p), rad = 3 + 6 * Math.sqrt(clamp(r.a, 0, 1));
+        line(c, x, yPan(0, h), x, y, ink + '', 1);
+        c.fillStyle = ink; c.beginPath(); c.arc(x, y, rad, 0, 7); c.fill();
+        if (on) { c.strokeStyle = INK.on; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, rad + 3, 0, 7); c.stroke(); }
+      }
+    }
+    // Heard echoes
+    box = surface(lanes.echo);
+    if (box) {
+      const {ctx: c, w, h} = box; timeGrid(c, w, h, false);
+      c.textAlign = 'right';
+      for (const db of [0, -24, -48, -72]) { const y = yEcho(10 ** (db / 20), h); line(c, 0, y, w, y, INK.grid); c.fillStyle = INK.text; c.fillText((db ? '−' + -db : '0') + ' dB', w - 4, y - 2); }
+      c.textAlign = 'left';
+      if (!problem()) {
+        const e = echoes(m, span), inks = m.chans === 2 ? [INK.left, INK.right] : [INK.mono];
+        e.chans.forEach((list, ch) => {
+          for (const [t, g] of list) { const x = xOf(t, w) + (m.chans === 2 ? (ch ? 1.5 : -1.5) : 0); line(c, x, h - 12, x, yEcho(Math.abs(g), h), inks[ch], 1.5); }
+        });
+        if (m.mixInput && m.dry > 0) { const x = xOf(0, w); c.setLineDash([3, 3]); line(c, x, h - 12, x, yEcho(m.dry, h), INK.direct, 1.5); c.setLineDash([]); }
+        const count = e.chans.reduce((a, l) => a + l.length, 0);
+        $(P + 'EchoKey').textContent = (m.chans === 2 ? 'green: left · orange: right' : 'mono output') + ' · dB, with feedback';
+        $(P + 'EchoInfo').textContent = 'Read-only. The level each tap' + (m.fb ? ' and its feedback repeats' : '') + ' reach' + (m.chans === 2 ? ' the left (green) and right (orange) channel' : ' the output') +
+          ' for a single sample at full level in the source' + (m.mixInput ? ', dashed: the dry signal' : '') + '. Computed from the CDP gain rule and feedback loop. ' + count + ' echoes shown up to ' + seconds(span) + (e.truncated ? ' (limit of 20000 reached)' : '') + ', floor ' + ECHO_FLOOR + ' dB.' +
+          (m.tailUnscaled && m.G > 0 && Math.abs(dB(m.G)) > .05 ? ' Engine fault TAPDELAY-005: in mono output CDP leaves the tail after the end of the source unscaled, so echoes there are ' + dbText(1 / m.G) + ' against these levels. Write pan values (pan 0 on every tap gives two identical channels) to avoid it.' : '');
+      } else $(P + 'EchoInfo').textContent = 'Fix the tap file to see the heard echoes.';
+    }
+    $(P + 'Summary').textContent = summary(m);
+  }
+  function summary(m = model()) {
+    if (problem()) return '';
+    const added = m.list.filter(q => q.r.extra).length;
+    const parts = [m.n + (m.n === 1 ? ' tap' : ' taps') + ' read by CDP' + (added ? ' (' + added + ' silent tap added by the page)' : ''), (stereo ? 'stereo' : 'mono') + ' output'];
+    const dup = [...m.status.values()].filter(v => v === 'duplicate').length;
+    if (dup) parts.push(dup + ' ignored (repeated time)');
+    parts.push(m.mixInput ? 'dry signal at mix ' + fmt(m.mix, 3) + ' × ' + fmt(m.G, 4) + ' = ' + dbText(m.dry) : 'a time-zero tap sets the direct sound: CDP ignores mix');
+    parts.push('output scale G = ' + fmt(m.G, 4));
+    return parts.join(' · ');
+  }
+
+  // ---- tap table: one row per tap, sliders and numbers for time, gain and pan
+  let cells = new Map();
+  function renderTable() {
+    const body = $(P + 'Rows'); if (!body) return;
+    body.replaceChildren(); cells = new Map();
+    $(P + 'PanHead').hidden = !stereo;
+    let n = 0;
+    for (const [i, r] of rows.entries()) {
+      const tr = el('tr', {class: r === selected ? 'on' : ''});
+      tr.onpointerdown = e => { if (r.comment === undefined && selected !== r && !e.target.closest('button')) { selected = r; markRows(); draw(); } };
+      if (r.comment !== undefined) {
+        const t = el('input', {type: 'text', value: r.comment, 'aria-label': 'Comment'}); t.oninput = () => { r.comment = t.value.replace(/[\r\n]/g, ' '); changed(); };
+        const td = el('td', {colspan: stereo ? 5 : 4}); td.append('; ', t); tr.append(el('td'), td);
+      } else {
+        n++;
+        const pair = (field, lo, hi, step, label) => {
+          const slider = el('input', {type: 'range', min: lo, max: hi, step, 'aria-label': label + ' slider ' + n});
+          const num = el('input', {type: 'number', step: 'any', 'aria-label': label + ' ' + n});
+          slider.oninput = () => { r[field] = clean(slider.valueAsNumber); num.value = r[field]; edited(r); };
+          num.oninput = () => { r[field] = num.valueAsNumber; if (field === 't' && r.t > span) { span = niceSpan(r.t * 1.15); $(P + 'Span').value = span; } if (Number.isFinite(r[field])) slider.value = r[field]; edited(r); };
+          slider.onchange = num.onchange = () => settle();
+          const td = el('td', {class: 'tapcell'}); td.append(slider, num); return {td, slider, num};
+        };
+        const time = pair('t', 0, span, span / 1000, 'Time'), gain = pair('a', 0, 1, .001, 'Gain'), pan = pair('p', -panRange, panRange, panRange / 500, 'Pan');
+        const heard = el('td', {class: 'mono'}), status = el('td', {class: 'subtle'});
+        const del = el('button', {text: 'Remove', title: 'Remove this tap'}); del.onclick = () => { rows.splice(i, 1); if (selected === r) selected = taps()[0] || null; changed(true); };
+        tr.append(el('td', {class: 'mono', text: String(n)}), time.td, gain.td);
+        if (stereo) tr.append(pan.td);
+        tr.append(heard, status);
+        const dc = el('td'); dc.append(del); tr.append(dc);
+        cells.set(r, {tr, time, gain, pan, heard, status});
+      }
+      if (r.comment !== undefined) { const del = el('button', {text: 'Remove', title: 'Remove this comment'}); del.onclick = () => { rows.splice(i, 1); changed(true); }; const dc = el('td'); dc.append(del); tr.append(dc); }
+      body.append(tr);
+    }
+    $(P + 'Count').textContent = n + (n === 1 ? ' tap' : ' taps');
+    syncTable();
+  }
+  function markRows() { for (const [r, c] of cells) c.tr.className = r === selected ? 'on' : ''; }
+  // Refreshes values and readouts in place, so a slider being dragged keeps working.
+  function syncTable() {
+    const m = model(), heard = new Map(m.list.map(q => [q.r, q.heard]));
+    for (const [r, c] of cells) {
+      for (const [part, field] of [[c.time, 't'], [c.gain, 'a'], [c.pan, 'p']]) {
+        if (document.activeElement !== part.num && Number.isFinite(r[field])) part.num.value = clean(r[field]);
+        if (document.activeElement !== part.slider && Number.isFinite(r[field])) part.slider.value = r[field];
+      }
+      c.time.slider.max = span; c.time.slider.step = span / 1000; c.pan.slider.min = -panRange; c.pan.slider.max = panRange; c.pan.slider.step = panRange / 500;
+      const g = heard.get(r), st = m.status.get(r);
+      c.heard.textContent = !g || problem() ? '' : g.length === 2 ? 'L ' + dbText(g[0]) + ' · R ' + dbText(g[1]) : dbText(g[0]);
+      const notes = [];
+      if (st === 'direct') notes.push('time zero: direct sound');
+      if (st === 'duplicate') notes.push('ignored by CDP (repeated time)');
+      if (stereo && Math.abs(r.p) > 1) { const rel = Math.sqrt(r.p * r.p + 1) / 1.4142136; notes.push((r.p > 0 ? 'right' : 'left') + ' only · distance ×' + fmt(rel, 2) + ' · ' + dbText(1 / (rel * rel))); }
+      if (r.a < 0 || r.a > 1) notes.push('gain must be 0–1');
+      if (r.t < 0) notes.push('time must be ≥ 0');
+      c.status.textContent = notes.join('; ');
+      c.status.className = r.a < 0 || r.a > 1 || r.t < 0 ? 'msg' : 'subtle';
+    }
+  }
+  function edited(r) { selected = r; if (stereo && Math.abs(r.p) > panRange) { fitPan(); $(P + 'PanRange').value = panRange; } markRows(); ctx.markChanged(); ctx.update(); }
+  // A finished edit: rows go back into time order (comments keep their lines).
+  function settle() {
+    const slots = rows.map(r => r.comment !== undefined), list = ordered(); let k = 0;
+    const next = slots.map((c, i) => c ? rows[i] : list[k++]);
+    if (next.some((r, i) => r !== rows[i])) { rows = next; renderTable(); } else syncTable();
+  }
+  function changed(table) { if (table) renderTable(); ctx.markChanged(); ctx.update(); }
+
+  // ---- pointer editing on the lanes
+  function point(canvas, e) { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
+  function snapTime(t) { const s = $(P + 'Snap').checked ? ($(P + 'SnapStep').valueAsNumber || 10) / 1000 : 0; return clamp(s ? Math.round(t / s) * s : t, 0, span); }   // drags stay within the total time
+  function nearest(lane, pt) {
+    let best = null, dist = 12;
+    for (const r of taps()) {
+      if (!Number.isFinite(r.t)) continue;
+      const y = lane === 'gain' ? yGain(clamp(r.a, 0, 1), pt.h) : clamp(yPan(r.p, pt.h), 2, pt.h - 2);
+      const d = Math.hypot(xOf(r.t, pt.w) - pt.x, (y - pt.y) * .6); if (d < dist) { dist = d; best = r; }
+    }
+    if (!best && lane === 'gain') for (const r of taps()) { const d = Math.abs(xOf(r.t, pt.w) - pt.x); if (d < 6 && pt.y > yGain(clamp(r.a, 0, 1), pt.h)) { best = r; break; } }   // the stem
+    return best;
+  }
+  function apply(lane, r, pt, keepTime) {
+    if (!keepTime) r.t = clean(snapTime(tOf(pt.x, pt.w)));
+    if (lane === 'gain') r.a = clean(clamp(aOf(pt.y, pt.h), 0, 1));
+    else { let p = pOf(pt.y, pt.h); if ($(P + 'PanSnap').checked) p = Math.round(p * 4) / 4; r.p = clean(p); }
+  }
+  function hover(lane, pt) {
+    const t = tOf(pt.x, pt.w), v = lane === 'gain' ? 'amp ' + fmt(clamp(aOf(pt.y, pt.h), 0, 1), 3) : 'pan ' + panText(clean(pOf(pt.y, pt.h)));
+    return 'Pointer: ' + fmt(Math.max(0, t), 4) + ' s · ' + v;
+  }
+  function describe(r) {
+    if (!r) return '';
+    const m = model(), q = m.list.find(x => x.r === r), n = ordered().indexOf(r) + 1;
+    return 'Tap ' + n + ': ' + fmt(r.t, 5) + ' s · amp ' + fmt(r.a, 4) + (stereo ? ' · pan ' + panText(r.p) : '') + (q && !problem() ? ' · heard ' + (q.heard.length === 2 ? 'L ' + dbText(q.heard[0]) + ', R ' + dbText(q.heard[1]) : dbText(q.heard[0])) : '');
+  }
+  function addAt(lane, pt) {
+    const r = {t: 0, a: .5, p: 0};   // a new tap: centre, amp 0.5, then set by the pointer position
+    rows.push(r); apply(lane, r, pt, false); renderTable(); return r;
+  }
+  function wireLane(lane) {
+    const canvas = $(lanes[lane]);
+    canvas.onpointerdown = e => {
+      const pt = point(canvas, e);
+      let r = nearest(lane, pt);
+      if (!r && e.shiftKey) r = addAt(lane, pt);
+      if (!r) return;
+      selected = r; drag = {lane, r, keepTime: e.altKey}; canvas.setPointerCapture(e.pointerId); canvas.focus();
+      markRows(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(r);
+    };
+    canvas.onpointermove = e => {
+      const pt = point(canvas, e);
+      if (!drag) { $(P + 'Readout').textContent = hover(lane, pt); return; }
+      apply(drag.lane, drag.r, pt, drag.keepTime || e.altKey);
+      syncTable(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(drag.r);
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => { if (drag) { drag = null; settle(); $(P + 'Readout').textContent = describe(selected); } };
+    canvas.onpointerleave = () => { if (!drag) $(P + 'Readout').textContent = describe(selected); };
+    canvas.ondblclick = e => {   // double-click on an empty place adds a tap there
+      const pt = point(canvas, e); if (nearest(lane, pt)) return;
+      selected = addAt(lane, pt); settle(); markRows(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(selected);
+    };
+    canvas.onkeydown = e => {
+      if (!selected || !['Delete', 'Backspace'].includes(e.key)) return;
+      e.preventDefault(); rows.splice(rows.indexOf(selected), 1); selected = taps()[0] || null; changed(true);
+    };
+  }
+  function mount(holder) {
+    holder.append(el('div', {class: 'filterbank delaytaps', html:
+      '<h3>' + (opts.label || 'Delay taps') + '</h3>' +
+      '<div class="controls"><span id="' + P + 'Count" class="mono"></span><button id="' + P + 'Add">Add tap</button><button id="' + P + 'Comment">Add comment</button>' +
+      (usePan && !opts.forceStereo ? '<label><input type="checkbox" id="' + P + 'Stereo"> Write pan values (a pan on any line makes the output stereo)</label>' : '') +
+      '<label class="button">Load taps<input id="' + P + 'In" type="file" accept=".txt,text/plain"></label><button id="' + P + 'Out">Save taps</button><span class="subtle" role="status" id="' + P + 'Msg"></span></div>' +
+      '<div class="controls"><label>Total time <input type="number" id="' + P + 'Span" min="0.001" step="any"> s</label><button id="' + P + 'Fit">Fit to taps</button>' +
+      '<label><input type="checkbox" id="' + P + 'Snap"> Snap time to</label><label><input type="number" id="' + P + 'SnapStep" value="10" min="0.1" step="any"> ms</label>' +
+      (usePan ? '<label>Pan view ±<select id="' + P + 'PanRange">' + [1, 2, 4, 8, 16, 32, 64].map(v => '<option value="' + v + '">' + v + '</option>').join('') + '</select></label><label><input type="checkbox" id="' + P + 'PanSnap"> Snap pan to 0.25</label>' : '') + '</div>' +
+      '<div class="controls" id="' + P + 'Rescale" hidden><span id="' + P + 'RescaleText"></span><button id="' + P + 'Keep">Keep tap times</button><button id="' + P + 'Stretch">Rescale tap times</button><button id="' + P + 'Undo">Cancel</button></div>' +
+      '<div class="lanehead"><strong>Gain</strong><small>amp 0–1 per tap · x: delay time</small></div><canvas id="' + lanes.gain + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and gain"></canvas>' +
+      '<div id="' + P + 'PanWrap"><div class="lanehead"><strong>Pan</strong><small>−1 left · 0 centre · +1 right · beyond ±1: distance</small></div><canvas id="' + lanes.pan + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and pan"></canvas></div>' +
+      '<div class="mono readout" id="' + P + 'Readout" role="status"></div>' +
+      '<p class="subtle">Drag a tap in either lane to change its time and its gain or pan; hold Alt/Option to keep the time. Double-click (or Shift-click) an empty place adds a tap. Drags stay within the total time. Delete or Backspace removes the selected tap. The file is written in time order, as CDP requires.</p>' +
+      '<details class="tapdetails" id="' + P + 'Details"><summary><b>Details</b> <span class="subtle">· time, gain and pan of each tap as sliders and numbers, heard level</span></summary>' +
+      '<div class="tablewrap"><table class="banktable taptable"><thead><tr><th>#</th><th>Time (s, 0 or more)</th><th>Gain (amp, 0–1)</th><th id="' + P + 'PanHead">Pan (−1 left to +1 right, beyond ±1 for distance)</th><th>Heard level</th><th></th><th></th></tr></thead><tbody id="' + P + 'Rows"></tbody></table></div></details>' +
+      '<div class="lanehead"><strong>Heard echoes</strong><small id="' + P + 'EchoKey">dB per channel, with feedback</small></div><canvas id="' + lanes.echo + '" class="canvas tapecho" aria-label="Heard echoes, read-only"></canvas>' +
+      '<div class="subtle" id="' + P + 'EchoInfo"></div><div class="mono readout" id="' + P + 'Summary"></div>'}));
+    $(P + 'Add').onclick = () => {
+      const list = ordered(), last = list.at(-1), prev = list.at(-2);
+      const r = last ? {t: clean(last.t + (prev ? last.t - prev.t : .1) || .1), a: last.a, p: last.p} : {t: .1, a: .5, p: 0};
+      rows.push(r); selected = r; if (r.t > span) { span = niceSpan(r.t * 1.15); $(P + 'Span').value = span; } changed(true);
+    };
+    $(P + 'Comment').onclick = () => { rows.splice(selected ? rows.indexOf(selected) : rows.length, 0, {comment: ' '}); changed(true); };
+    if (usePan) {
+      if ($(P + 'Stereo')) $(P + 'Stereo').onchange = e => { stereo = e.target.checked; changed(true); };
+      $(P + 'PanRange').onchange = e => { panRange = Number(e.target.value); syncTable(); draw(); };
+    }
+    // Total time: the length of the delay-time axis. A change offers to keep the tap times or rescale them.
+    let pending = null;
+    const closeOffer = () => { pending = null; $(P + 'Rescale').hidden = true; $(P + 'Span').value = span; };
+    $(P + 'Span').onchange = e => {
+      const v = e.target.valueAsNumber;
+      if (!(v > 0) || v === span) { closeOffer(); return; }
+      const last = Math.max(0, ...taps().map(r => r.t).filter(Number.isFinite));
+      if (!taps().length) { span = v; closeOffer(); syncTable(); draw(); return; }
+      pending = v; $(P + 'Rescale').hidden = false;
+      $(P + 'RescaleText').textContent = 'Total time ' + fmt(span, 4) + ' s → ' + fmt(v, 4) + ' s:';
+      $(P + 'Keep').disabled = last > v; $(P + 'Keep').title = last > v ? 'A tap lies after ' + fmt(v, 4) + ' s' : '';
+      $(P + 'Stretch').textContent = 'Rescale tap times (× ' + fmt(v / span, 4) + ')';
+    };
+    $(P + 'Keep').onclick = () => { if (pending) span = pending; closeOffer(); syncTable(); draw(); };
+    $(P + 'Stretch').onclick = () => {
+      if (!pending) return; const f = pending / span;
+      for (const r of taps()) if (Number.isFinite(r.t)) r.t = clean(r.t * f);
+      span = pending; closeOffer(); changed(true);
+    };
+    $(P + 'Undo').onclick = closeOffer;
+    $(P + 'Fit').onclick = () => { fitSpan(); closeOffer(); syncTable(); draw(); };
+    $(P + 'Out').onclick = () => download(fileName, text(), 'text/plain');
+    $(P + 'In').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { adopt(parse(await f.text())); $(P + 'Msg').textContent = f.name + ' · ' + loadNote; refreshControls(); changed(true); }
+      catch (err) { $(P + 'Msg').textContent = err.message; }
+    };
+    wireLane('gain'); if (usePan) wireLane('pan');
+    refreshControls(); renderTable();
+    new ResizeObserver(() => draw()).observe($(lanes.gain));
+  }
+  function refreshControls() {
+    if (!$(P + 'Span')) return;
+    $(P + 'Span').value = span;
+    if (usePan) { if ($(P + 'Stereo')) $(P + 'Stereo').checked = stereo; $(P + 'PanRange').value = panRange; }
+  }
+  function argument(tables) { tables[file] = text(); return file; }
+  function save() { return {[key]: text(), [key + 'View']: {span, panRange}}; }
+  function restore(p) {
+    if (typeof p[key] !== 'string') throw Error('Invalid delay-tap preset.');
+    let parsed; try { parsed = parse(p[key]); } catch (err) { throw Error('Invalid tap file in preset: ' + err.message); }
+    adopt(parsed);
+    const v = p[key + 'View'];
+    if (v && v.span > 0) span = v.span;
+    if (v && [1, 2, 4, 8, 16, 32, 64].includes(v.panRange)) panRange = Math.max(panRange, v.panRange);
+    refreshControls(); renderTable();
+  }
+  function loadText(name, src) {
+    if (name !== file) return undefined;
+    adopt(parse(src)); refreshControls(); changed(true); return loadNote;
+  }
+  adopt(parse(opts.init || '0.1 0.5 -1\n0.3 0.8 0\n0.55 0.4 1\n')); loadNote = '';
+  return {mount, problem, argument, save, restore, loadText, update: () => { syncTable(); draw(); }, sourceLoaded: () => { syncTable(); draw(); },
+    summary: () => summary(), model, echoes, pancalc, get text() { return text(); }, get rows() { return rows; }};
+};
+
 // ---------------------------------------------------------------- MODULE: Time-varying filter-bank table (FILTER VARIBANK, VARIBANK2)
 // Lines of filter settings at successive times, written as the CDP datafile: "time pitch1 amp1 pitch2 amp2 ...",
 // the same number of bands on every line; pitch in Hz or MIDI by mode, amp as gain (dB accepted on loading);

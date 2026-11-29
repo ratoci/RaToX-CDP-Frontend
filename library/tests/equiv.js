@@ -1,5 +1,6 @@
 // Equivalence test: original single-file editor against the cdp-lib page.
-// Usage: node tests/equiv.js <Page> [--render] [--out report.json] [--only <regex>]
+// Usage: node tests/equiv.js <Page> [--render] [--out report.json] [--only <regex>] [--smoke]
+// --smoke: the first scenario only, no controls pass (the quick check used by tests/run.js).
 // For each scenario in tests/scenarios/<page>.js:
 //   1. load the same WAV(s) in both pages,
 //   2. apply the scenario to the ORIGINAL page through its own preset functions,
@@ -108,7 +109,9 @@ function captureArgv(reset) {
   const browser = await chromium.launch();
   const report = {page, scenarios: [], controls: []};
   const onlyIdx = process.argv.indexOf('--only'), only = onlyIdx > 0 ? new RegExp(process.argv[onlyIdx + 1]) : null;   // --only <regex>: selected scenarios, no controls pass
-  for (const sc of scenarios.cases.filter(c => !only || only.test(c.name))) {
+  const smoke = process.argv.includes('--smoke');
+  report.smoke = smoke || undefined;
+  for (const sc of smoke ? scenarios.cases.slice(0, 1) : scenarios.cases.filter(c => !only || only.test(c.name))) {
     const wavs = (sc.wavs || scenarios.wavs).map(w => path.join(__dirname, 'wav', w));
     const A = await open(browser, 'http://localhost:8765/orig/' + page + '.html', wavs, sc.loadMode, scenarios.setup);
     const B = await open(browser, 'http://localhost:8765/lib/' + (process.env.EQUIV_NEWPAGE || scenarios.newPage || page) + '.html', wavs, sc.loadMode, scenarios.setup);
@@ -183,7 +186,11 @@ function captureArgv(reset) {
     if (entry.pageErrors.length) console.log('   page errors: ' + entry.pageErrors.join(' | '));
     await A.ctx.close(); await B.ctx.close();
   }
-  if (only) { await browser.close(); return; }
+  if (only || smoke) {
+    await browser.close();
+    if (smoke && outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify(report, null, 1));
+    return;
+  }
   // Controls per mode, defaults after loading the first WAV set.
   const wavs = scenarios.wavs.map(w => path.join(__dirname, 'wav', w));
   const A = await open(browser, 'http://localhost:8765/orig/' + page + '.html', wavs, null, scenarios.setup);

@@ -131,7 +131,7 @@ Library additions: `input: 'none'` gives a generator its own output timeline. A 
 
 ## Remaining SYNTH processes
 
-Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT prepares a native render script. Its tests verify the script export everywhere and run it when desktop SYNFILT is available.
+Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT renders with the corrected `synfilt.wasm` from cdp-wasm 0.8.0 (Oliver Larkin’s fixes to the CDP8 source), loaded into the unchanged 0.7.0 core; the kernel is named in `defs/synfilt-kernel.js`. `node library/tests/render.js Synfilt` compares the page render with a direct run byte for byte, checks the pitch windows and the SYNFILT-003 Q readout, and checks that 1 s, 3 s and 7 s renders sustain at full level with a fade-in and a trimmed tail (SYNFILT-005, -006 fixed by the kernel).
 
 The render tests cover all synthesis modes, named arguments, breakpoint files, numbered WAV selection and text results. Unseeded processes use signal or timing checks in place of byte equality. The old preset check covers all 24 modes of the thirteen migrated pages. The review follow-up also checks the CLICKS-002 preflight in both modes, the Clicknew float label and repeated pointer drags in Drunk.
 
@@ -149,10 +149,37 @@ Not checked against desktop executables: Release 8 on the Mac has `chirikov` and
 
 CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.
 
+## REVERB and ENVNU
+
+Fastconv, Reverb, Roomresp, Roomverb, Tapdelay, Expdecay and Peakchop are faithful CDP pages. They expose the CDP commands and put the Data files panel before Render. ROOMRESP writes text and warns above 50 reflections per surface (nrefs), since large values can use gigabytes of browser memory. PEAKCHOP writes audio in mode 1 and an envelope in mode 2.
+
+`node library/tests/render.js <Page>` compares audio and text with direct cdp-wasm runs. The tests use both FASTCONV input forms, custom reflections and delay lines, stereo and multichannel output, EXPDECAY end times, and both PEAKCHOP modes with breakpoints. They also check that malformed FASTCONV text from the Data files panel is blocked before render and that both ROOMRESP resolution settings reproduce the same file. On desktop CDP, ROOMRESP reproduced the same resolution behaviour and PEAKCHOP wrote the extra silent envelope row for a stereo source.
+## DISTORT sub-processes (distort average … distort telescope)
+
+23 pages, one per process of the `distort` program: Average, Cyclecnt, Delete, Divide, Envel, Filter, Fractal (DISTORT FRACTAL, not FRACTAL WAVE), Harmonic, Interact, Interpolate, Multiply, Omit, Overload, Pitch, Pulsed, Reform, Repeat, Repeat2, Replace, Replim, Reverse, Shuffle and Telescope (files `Distort<Name>.html`, definitions `defs/distort<name>.js`). They run the `distort` side module from cdp-wasm 0.7.0, chosen in `defs/distort-kernel.js`, which also holds the shared mono check, the -s skipcycles field and the wavecycle-count curves. Plain controls: fixed numbers, integers, switches, Type 1 curves on the source clock (DISTORT PULSED: on the impulse-stream clock), and plain-text data files (ENVEL envfile, HARMONIC harmonics-file, PULSED env and transp) with the Data files panel.
+
+`node library/tests/render.js Distort<Name>` covers 68 scenarios: every mode, fixed and breakpoint values, the options, and one validation message where the page blocks input. Every render is byte-identical with a direct cdp-wasm run, except DISTORT PITCH, which CDP seeds from the clock (DISTORT-010): there only the format and valid samples are checked.
+
+Library additions: the Spectrum editor (`CDP.modules.spectrum`) gains two opt-in options used by DISTORT HARMONIC, `unipolar` and `compact`, and its presets leave out partials below `partialMin`; NEWSYNTH is unchanged. DISTORT CYCLECNT prints its count and writes no file; its page runs a custom worker job (`workerCode`) that keeps CDP's printed text as the Text result. `tests/render.js` gains `textStdout` to compare that text with a direct run.
+
+## DISTORT standalone programs (CLIP … DISTWARP)
+
+14 pages for the other programs of the DISTORT chapter: Clip, Quirk, Distcut, Distmark, DistmoreBright, DistmoreDouble, DistmoreSegsbkwd, DistmoreSegszig, Distortt, Distrep, Distshift, WavesetScramble (SCRAMBLE SCRAMBLE; `Scramble.html` is EXTEND SCRAMBLE), Splinter and Distwarp. Each program is chosen in `defs/distort-kernel.js`. The side modules come from cdp-wasm 0.7.0, except DISTWARP, which CDP8 does not build: its engine is compiled for this project (`tools/build-engines.md`, DISTORT-020). Marklists and cuts (DISTMARK, DISTMORE BRIGHT / SEGSBKWD / SEGSZIG mode 1, SCRAMBLE modes 5–8 and 11–14) use the source-cuts editor; DISTCUT writes a set of files (out0.wav …) shown as a Result file set.
+
+`node library/tests/render.js <Page>` covers 53 scenarios: every program, most modes, fixed and breakpoint values, the options, and the validation messages where the page blocks input (mono-only modes, SEGSZIG shrinkto 1–30 ms, DISTORTT duration). Every render is byte-identical with a direct cdp-wasm run (DISTWARP: with this project's engine added). One scenario expects CDP's empty output in DISTCUT mode 2 (DISTORT-022).
+
+Library additions: none in `cdp-lib.js`. `tests/render.js` gains `collectPrefix` for a numbered wav set with another name (DISTCUT /out0.wav …).
+
+## HOUSEKEEP browser render tests
+
+Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.
+
+The six side modules come from cdp-wasm 0.7.0. The HOUSEKEEP utility worker closes any remaining streams after CDP returns, which preserves the native process-exit behaviour of SORT 1 and 2. See the [HOUSEKEEP engine observations](../docs/CDP-interface-modules.md#housekeep--engine-observations).
+
 ## ENVEL
 
 The 27 pages cover all 22 commands in `envel`, FLATTEN, SPIKE, TOPANTAIL2, TREMENV and standalone width-controlled TREMOLO. WARP, RESHAPE and REPLOT offer all 16 native modes. Mode 16 shows CDP’s peak count in the result panel and keeps any write error in the render log.
 
-Run `node library/tests/render.js <Page>` for each editor. The tests exercise every mode and compare WAV data, breakpoint text, binary envelope samples and window metadata, and TIMEGRID’s numbered WAVs with direct CDP runs. The peak-count cases compare the displayed count with the native log. PLUCK uses unseeded noise and is checked by format, length and signal presence.
+Run `node library/tests/render.js <Page>` for each editor. The tests exercise every mode and compare WAV data, breakpoint text, binary envelope samples and window metadata, and TIMEGRID’s numbered WAVs with direct CDP runs. The peak-count cases compare the displayed count with the native log. CREATE tests graph gestures and synchronisation with typed and pasted text. RESHAPE tests the loaded contour and the Envelope authoring span from the file. PLUCK uses unseeded noise and is checked by format, length and signal presence.
 
-The binary envelope input and result modules are in `defs/envel-files.js`. The mode 16 worker hook is in `defs/envel-peak-faults.js`. The shared library is unchanged.
+The binary envelope input and result modules are in `defs/envel-files.js`. The mode 16 worker hook is in `defs/envel-peak-faults.js`.

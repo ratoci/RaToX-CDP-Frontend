@@ -57,14 +57,21 @@
       pitch('frq', 'Fundamental frequency', [.001, 10000], 220, 'Hz', {modes: [1, 2, 3, 4]}),
       ...packets, ...partials, ...spikes, ...chaos
     ],
-    modules: [text('spectrum', 'spectrum', 'Partial envelopes', 'time from 0 s, increasing partials ≥ 1 and signed relative levels, equal pair count per line',
-      '0 1 1 2 .5 3 .25 4 .125\n', {modes: [1, 2, 3]})],
+    // Spectrum editor: multislider per timepoint, timepoint strip and heat map, kept in sync with the datafile text.
+    modules: [{...text('spectrum', 'spectrum', 'Partial envelopes', 'time from 0 s, increasing partials ≥ 1 and signed relative levels, equal pair count per line',
+      '0 1 1 2 .5 3 .25 4 .125\n', {modes: [1, 2, 3]}), use: 'spectrum', title: 'Spectrum (partial levels at timepoints)',
+      // CDP mode 1 (tone generation) needs partial 1 first on every line; frq is read at each timepoint's time for the Nyquist check.
+      firstPartial: ctx => ctx.mode === 1 ? 1 : null, rate: ctx => ctx.state.sr,
+      fundamental: (ctx, t) => ctx.curves?.valueAt('frq', t),
+      help: 'CDP scales all levels so that the loudest is 1.'}],
+    dataPanel: true,
     argv: [tableArg('spectrum'), 'sr', '@duration', 'frq', ...[...packets, ...partials, ...spikes, ...chaos].map(p => p.id)],
     rollLookupRate: ({state}) => state.sr,
     check(state, ctx) {
       if (!(ctx.duration > 0)) return 'Enter a positive output duration.';
       if (ctx.mode < 4 && !rowsIn(ctx, 'spectrum').length) return 'Enter at least one spectrum row.';
       if (ctx.mode === 4 && state.even && ctx.curves.highest('rnd') > 0) return 'Choose even spike placement or spike randomisation.';
+      if (ctx.mode < 4 && ctx.module('spectrum').text().split(/\r?\n/).some(line => line.length > 7998)) return 'CDP fault NEWSYNTH-002: a spectrum line is longer than 7998 characters, which CDP would split. Use fewer partials or shorter numbers.';
       if (Math.round(ctx.duration * state.sr) * (ctx.mode === 3 ? state.chans : 1) > 0x7fffffff) return 'CDP fault NEWSYNTH-001: the output exceeds the native sample count.';
       return '';
     },
@@ -72,6 +79,8 @@
       if (ctx.mode === 3 && highest('rate') * 2 >= duration) return 'Mean change interval must be shorter than half the duration.';
       return '';
     },
-    notes: [{id: 'NEWSYNTH-001', text: 'Total output samples use a signed integer. The editor checks the duration, rate and channel count together.'}]
+    convertLegacy(p, saved) { if (typeof saved.fields?.spectrum?.value === 'string') p.spectrum = saved.fields.spectrum.value; return p; },
+    notes: [{id: 'NEWSYNTH-001', text: 'Total output samples use a signed integer. The editor checks the duration, rate and channel count together.'},
+      {id: 'NEWSYNTH-002', text: 'CDP reads each line of the spectrum datafile into an 8000-byte buffer (fgets in handle_the_special_data, dev/science/synthesis.c). A longer line is split and read as two lines. The editor blocks lines longer than 7998 characters.'}]
   });
 })();

@@ -34,7 +34,7 @@ const ENVEL_WARP_MODES = (() => {
   const timing = (kind, ctx) => {
     if (kind === 'reshape') {
       const evl = ctx.module('envelInput').get('/in.evl');
-      return {window: evl.milliseconds, duration: evl.wave.samples.length * evl.milliseconds};
+      return {window: evl.milliseconds, duration: evl.duration * 1000};
     }
     const duration = kind === 'replot' ? tableDuration(ctx, 'shape') : ctx.d;
     return {window: ctx.state.window, duration: duration * 1000};
@@ -60,7 +60,13 @@ const ENVEL_WARP_MODES = (() => {
         ...(text ? [reduce()] : [])
       ],
       modules: [
-        ...(binary ? [input('binary envelope')] : []),
+        ...(binary ? [{
+          ...input('binary envelope'), preview: true,
+          onEnvelope(info, ctx) {
+            ctx.curves.transfer(false, info.duration);
+            ctx.curves.sync();
+          }
+        }] : []),
         {use: 'textFile', key: 'ramp', file: '/ramp.txt', modes: [13],
           label: 'Trigger envelope (rampfile, time in seconds and gain 0–1)',
           init: '0 0\n0.015 1\n0.08 0.15\n0.12 0\n'},

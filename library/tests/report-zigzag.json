@@ -1,0 +1,281 @@
+{
+ "page": "ZigZag",
+ "scenarios": [
+  {
+   "name": "mode 2 route of four visits",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 2 /in.wav -f/out.wav /route.txt",
+   "argvNew": "zigzag 2 /in.wav -f/out.wav /route.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "aa66d2a31e4a3e3cc8877ea419c5122acf9b3a35113e74c352d2769bad022c6c",
+    "new": "aa66d2a31e4a3e3cc8877ea419c5122acf9b3a35113e74c352d2769bad022c6c",
+    "bytes": 593946
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 route, splice 30",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 2 /in.wav -f/out.wav /route.txt -s30",
+   "argvNew": "zigzag 2 /in.wav -f/out.wav /route.txt -s30",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "3b6ed0ebabbf36ef996e7fcd3eb861e223c923575ffb5c6383b7455d3445290c",
+    "new": "3b6ed0ebabbf36ef996e7fcd3eb861e223c923575ffb5c6383b7455d3445290c",
+    "bytes": 810042
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 defaults (seed 17)",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 1 /in.wav -f/out.wav 0 2 4 0.1 -m0.6666667 -r17",
+   "argvNew": "zigzag 1 /in.wav -f/out.wav 0 2 4 0.1 -m0.6666667 -r17",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "6e7189510829aa2ede1f920c306212c0bd47e5f468cd6fa069a4efd9a6509097",
+    "new": "6e7189510829aa2ede1f920c306212c0bd47e5f468cd6fa069a4efd9a6509097",
+    "bytes": 949674
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 interval, legs, seed 5",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 1 /in.wav -f/out.wav 0.3 1.7 6 0.12 -s8 -m0.6 -r5",
+   "argvNew": "zigzag 1 /in.wav -f/out.wav 0.3 1.7 6 0.12 -s8 -m0.6 -r5",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "f45df238eb5b3583d1b6c1fd2ec5c2e481d35bd481ecc6a2988a2cef229bfd78",
+    "new": "f45df238eb5b3583d1b6c1fd2ec5c2e481d35bd481ecc6a2988a2cef229bfd78",
+    "bytes": 1102938
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "stereo mode 2",
+   "oldProblem": "",
+   "newProblem": "",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 2 /in.wav -f/out.wav /route.txt",
+   "argvNew": "zigzag 2 /in.wav -f/out.wav /route.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "render": {
+    "old": "d01ad002a231d454b8f9cbd67abd4b2bb9d146a013c4d20cf8f27262bffa456e",
+    "new": "d01ad002a231d454b8f9cbd67abd4b2bb9d146a013c4d20cf8f27262bffa456e",
+    "bytes": 661866
+   },
+   "renderSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 2 visit outside source (error)",
+   "oldProblem": "Each visit must lie between 0 and 2.000 s.",
+   "newProblem": "Each visit must lie between 0 and 2.000 s.",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 2 /in.wav -f/out.wav /route.txt",
+   "argvNew": "zigzag 2 /in.wav -f/out.wav /route.txt",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 interval narrower than min leg (error)",
+   "oldProblem": "Place the turn interval inside the source and make it wider than the minimum leg.",
+   "newProblem": "Place the turn interval inside the source and make it wider than the minimum leg.",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 1 /in.wav -f/out.wav 0.5 0.55 4 0.1 -m0.6666667 -r17",
+   "argvNew": "zigzag 1 /in.wav -f/out.wav 0.5 0.55 4 0.1 -m0.6666667 -r17",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 duration not above source (error)",
+   "oldProblem": "Target duration must exceed 2.000 s.",
+   "newProblem": "Target duration must exceed 2.000 s.",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 1 /in.wav -f/out.wav 0 2 1 0.1 -m0.6666667 -r17",
+   "argvNew": "zigzag 1 /in.wav -f/out.wav 0 2 1 0.1 -m0.6666667 -r17",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  },
+  {
+   "name": "mode 1 min leg below two splices (error)",
+   "oldProblem": "Leg limits must fit the source and splice. The minimum is 0.081 s and the maximum is 1.970 s.",
+   "newProblem": "Leg limits must fit the source and splice. The minimum is 0.081 s and the maximum is 1.970 s.",
+   "roundTrip": "ok",
+   "argvOld": "zigzag 1 /in.wav -f/out.wav 0 2 4 0.05 -s40 -m0.6666667 -r17",
+   "argvNew": "zigzag 1 /in.wav -f/out.wav 0 2 4 0.05 -s40 -m0.6666667 -r17",
+   "argvSame": true,
+   "tablesSame": true,
+   "problemSame": true,
+   "pageErrors": []
+  }
+ ],
+ "controls": [
+  {
+   "mode": "2",
+   "diffs": [
+    {
+     "control": "f-splice",
+     "field": "label",
+     "old": "Splice (ms)",
+     "new": "Splice (-s splicelen, 1–5000 ms, CDP default 15 until edited)",
+     "intended": true
+    }
+   ]
+  },
+  {
+   "mode": "1",
+   "diffs": [
+    {
+     "control": "f-start",
+     "field": "max",
+     "old": "",
+     "new": "1.985",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-start",
+     "field": "label",
+     "old": "Start (s)",
+     "new": "Start (start, 0 s to source − 0.015 s)",
+     "intended": true
+    },
+    {
+     "control": "f-end",
+     "field": "min",
+     "old": "",
+     "new": "0.031",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-end",
+     "field": "max",
+     "old": "",
+     "new": "2",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-end",
+     "field": "label",
+     "old": "End (s)",
+     "new": "End (end, 0.031 s to source duration)",
+     "intended": true
+    },
+    {
+     "control": "f-min",
+     "field": "min",
+     "old": "",
+     "new": "0.031",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-min",
+     "field": "max",
+     "old": "",
+     "new": "1.97",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-min",
+     "field": "label",
+     "old": "Min leg (s)",
+     "new": "Min leg (minzig, 0.031 s to source − 0.03 s)",
+     "intended": true
+    },
+    {
+     "control": "f-max",
+     "field": "min",
+     "old": "",
+     "new": "0.031",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-max",
+     "field": "max",
+     "old": "",
+     "new": "1.97",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-max",
+     "field": "label",
+     "old": "Max leg (s)",
+     "new": "Max leg (-m maxzig, 0.031 s to source − 0.03 s)",
+     "intended": true
+    },
+    {
+     "control": "f-duration",
+     "field": "min",
+     "new": "0",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-duration",
+     "field": "max",
+     "new": "32767",
+     "intended": true,
+     "note": "limit now shown"
+    },
+    {
+     "control": "f-duration",
+     "field": "label",
+     "old": "Target duration",
+     "new": "Target duration (dur, above source duration, up to 32767 s)",
+     "intended": true
+    },
+    {
+     "control": "f-splice",
+     "field": "label",
+     "old": "Splice (ms)",
+     "new": "Splice (-s splicelen, 1–5000 ms, CDP default 15 until edited)",
+     "intended": true
+    },
+    {
+     "control": "f-seed",
+     "field": "label",
+     "old": "Seed",
+     "new": "Random seed (-r seed, 0–32767, 0 = fresh sequence)",
+     "intended": true
+    }
+   ]
+  }
+ ]
+}

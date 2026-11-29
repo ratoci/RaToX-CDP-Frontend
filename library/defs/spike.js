@@ -7,7 +7,7 @@
     timeline: sourceClock,
     params: [
       choice('peakForm', 'Peak input (peaks, time or triplet file)', ['One peak time', 'Triplet file'], 0, {args: ['', '']}),
-      number('peak', 'peak', 'Peak time', [0, d => d], d => d / 2, {unit: 's', rangeText: '0 to source duration', activeWhen: s => s.peakForm === 0}),
+      number('peak', 'peak', 'Peak time', [0, d => d], d => d / 2, {unit: 's', rangeText: '0 s to source duration', activeWhen: s => s.peakForm === 0}),
       curve('up', 'upslope', 'Rise exponent', [1, 100], 20, {group: 'Slope'}),
       curve('down', 'downslope', 'Fall exponent', [1, 100], 20, {group: 'Slope'}),
       number('maxup', 'maxup', 'Maximum rise time', [0, 1], 0, {flag: '-u', unit: 's', note: '0 = unlimited'}),

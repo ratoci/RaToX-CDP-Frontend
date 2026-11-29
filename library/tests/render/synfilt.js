@@ -1,63 +1,54 @@
+// Render scenarios for SYNFILT (tests/render.js). The engine (synfilt.wasm, defs/synfilt-kernel.js) comes from
+// cdp-wasm 0.8.0 and is not in the 0.7.0 package, so the direct run uses a copy of the package with it added.
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path');
-const {execFileSync, spawnSync} = require('node:child_process');
-const {midiHz, pitchWindows, checkPitchWindows} = require('../pitch-windows');
+const {pitchWindows, midiHz} = require('../pitch-windows');
 const notes = [[0, 55], [.4, 64], [.8, 72]];
 
-function runScript(dir, script) {
-  assert.match(script, /^#!\/bin\/sh\n/);
-  const file = path.join(dir, 'render.sh');
-  fs.writeFileSync(file, script);
-  execFileSync('sh', ['-n', file]);
-  const result = spawnSync('sh', [file], {timeout: 30000, encoding: 'utf8'});
-  if (result.error) throw result.error;
-  if (result.status === 127 && result.stderr.trim() === 'Install CDP SYNFILT and add it to PATH.') return null;
-  assert.equal(result.status, 0, result.stderr || result.stdout || result.signal);
-  const wav = fs.readFileSync(result.stdout.match(/^WAV: (.+)$/m)[1]);
-  assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
-  assert(wav.length > 1000 && wav.subarray(200).some(v => v), 'native render contains signal');
-  return wav;
+// Interleaved samples of a WAV file (16-bit PCM or 32-bit float), as numbers from -1 to 1.
+function samples(bytes) {
+  const b = Buffer.from(bytes);
+  let fmt, data;
+  for (let p = 12; p + 8 <= b.length;) {
+    const id = b.toString('latin1', p, p + 4), size = b.readUInt32LE(p + 4);
+    if (id === 'fmt ') fmt = b.subarray(p + 8, p + 8 + size);
+    if (id === 'data') data = b.subarray(p + 8, p + 8 + size);
+    p += 8 + size + (size & 1);
+  }
+  const float = fmt.readUInt16LE(0) === 3 || fmt.readUInt16LE(14) === 32, ch = fmt.readUInt16LE(2), sr = fmt.readUInt32LE(4);
+  const x = float ? Float32Array.from({length: data.length / 4}, (_, i) => data.readFloatLE(4 * i))
+    : Float32Array.from({length: data.length / 2}, (_, i) => data.readInt16LE(2 * i) / 32768);
+  return {x, ch, sr, seconds: x.length / ch / sr};
 }
-
-function monoPcm16(wav, frames) {
-  for (let pos = 12; pos + 8 <= wav.length;) {
-    const id = wav.toString('ascii', pos, pos + 4);
-    const size = wav.readUInt32LE(pos + 4), start = pos + 8;
-    if (id === 'fmt ') {
-      assert.equal(wav.readUInt16LE(start), 1, 'PCM format');
-      assert.equal(wav.readUInt16LE(start + 2), 1, 'mono');
-      assert.equal(wav.readUInt32LE(start + 4), 44100);
-      assert.equal(wav.readUInt16LE(start + 14), 16);
-    }
-    if (id === 'data') {
-      assert(size >= 2 * frames, 'audio covers the nominal duration');
-      return wav.subarray(start, start + 2 * frames);
-    }
-    pos = start + size + (size & 1);
-  }
-  assert.fail('missing WAV sample data');
+function rmsDb({x, ch, sr}, from, to) {
+  const a = Math.round(from * sr) * ch, b = Math.min(x.length, Math.round(to * sr) * ch);
+  let e = 0;
+  for (let i = a; i < b; i++) e += x[i] * x[i];
+  return 10 * Math.log10(e / (b - a) + 1e-24);
 }
-
-function residualDb(curve, fixed) {
-  let energy = 0, product = 0, error = 0, fixedEnergy = 0;
-  for (let i = 0; i < curve.length; i += 2) {
-    const a = curve.readInt16LE(i), b = fixed.readInt16LE(i);
-    energy += a * a;
-    product += a * b;
-    fixedEnergy += b * b;
-  }
-  assert(energy > 0 && fixedEnergy > 0, 'both renders have signal before the tail');
-  const gain = product / fixedEnergy;
-  for (let i = 0; i < curve.length; i += 2) {
-    error += (curve.readInt16LE(i) - gain * fixed.readInt16LE(i)) ** 2;
-  }
+async function renderPage(page, change) {
+  await page.evaluate(change => {
+    const p = CDP.page.preset();
+    for (const [id, a] of Object.entries(change)) Object.assign(p.automation.parameters[id], a);
+    CDP.page.restore(p);
+  }, change);
+  await page.click('#render');
+  await page.waitForFunction(() => /^(Rendered|Render failed)/.test(document.getElementById('status').textContent), null, {timeout: 120000});
+  return Buffer.from(await page.evaluate(() => Array.from(CDP.page.result.bytes)));
+}
+// Gain-matched residual (dB) of the first `frames` mono samples of a against b.
+function residualDb(a, b, frames) {
+  let energy = 0, product = 0, bEnergy = 0, error = 0;
+  for (let i = 0; i < frames; i++) { energy += a[i] * a[i]; product += a[i] * b[i]; bEnergy += b[i] * b[i]; }
+  const gain = product / bEnergy;
+  for (let i = 0; i < frames; i++) error += (a[i] - gain * b[i]) ** 2;
   return 10 * Math.log10(error / energy);
 }
 
 module.exports = {
-  generator: true, native: true,
+  program: 'synfilt', generator: true, extraEngines: ['synfilt'],
   afterRender: async (page, scenario) => {
-    const script = await page.evaluate(() => CDP.page.module('textResult').text);
+    const out = samples(await page.evaluate(() => Array.from(CDP.page.result.bytes)));
+    assert(await page.evaluate(() => document.getElementById('engineNotes').textContent.includes('Oliver Larkin')), 'the notes name the kernel');
     await page.selectOption('#layout', 'separate');
     const notice = page.locator('.lanehead:has(#Qmode) > #synfiltQNotice');
     if (scenario.qNotice) {
@@ -73,47 +64,43 @@ module.exports = {
       await bank.fill(original);
       assert.match(await notice.textContent(), new RegExp(scenario.qNotice));
     }
-
-    fs.mkdirSync('test-results', {recursive: true});
-    const dir = fs.mkdtempSync(path.resolve('test-results/synfilt-'));
-    try {
-      const wav = runScript(dir, script);
-      if (!wav) return 'desktop SYNFILT is unavailable';
-      if (scenario.pitchWindows) {
-        const pcm = monoPcm16(wav, Math.round(scenario.duration * 44100));
-        const samples = Float32Array.from({length: pcm.length / 2}, (_, i) => pcm.readInt16LE(2 * i) / 32768);
-        checkPitchWindows(samples, 44100, scenario.pitchWindows);
+    if (scenario.sustains) {
+      // SYNFILT-005/-006 fixed: the whole data duration sounds at full level, with a fade-in and a trimmed tail.
+      const d = scenario.duration, body = rmsDb(out, .02, d - .02);
+      assert(out.seconds >= d && out.seconds < d + scenario.sustains.maxTail, 'output ' + out.seconds.toFixed(3) + ' s');
+      for (const [a, b] of [[.02, d / 4], [d / 4, d / 2], [d / 2, 3 * d / 4], [3 * d / 4, d - .02]]) {
+        assert(Math.abs(rmsDb(out, a, b) - body) < 3, 'level ' + a.toFixed(2) + '–' + b.toFixed(2) + ' s within 3 dB of the body');
       }
-      if (scenario.compareFixedQ) {
-        // Compare the signal before the tail and account for CDP's level-matching gain.
-        const frames = Math.round(scenario.duration * 44100);
-        const curve = monoPcm16(wav, frames);
-        const qArg = "'44100' '1' 'Q.txt'";
-        assert(script.includes(qArg), 'render script passes the plain Q table to SYNFILT');
-        const residuals = [5, 200, 20].map(q => {
-          const fixedScript = script.replace(qArg, "'44100' '1' '" + q + "'");
-          const fixed = monoPcm16(runScript(dir, fixedScript), frames);
-          assert(!curve.equals(fixed), 'Q curve and fixed Q ' + q + ' differ in the rendered audio');
-          return residualDb(curve, fixed);
-        });
-        assert(residuals[2] < Math.min(residuals[0], residuals[1]) - 15,
-          'curve tracks fixed Q 20 most closely (gain-matched residuals for Q 5, 200, 20 in dB: ' + residuals.join(', ') + ')');
+      assert(rmsDb(out, 0, .002) < body - 10, 'fade-in at the start');
+    }
+    if (scenario.compareFixedQ) {
+      // SYNFILT-003: the plain Q curve is passed and the render is closest to the final Q (20) of the curve.
+      const frames = Math.round(scenario.duration * 44100), curve = out.x;
+      const residuals = [];
+      for (const q of [5, 200, 20]) {
+        const fixed = samples(await renderPage(page, {Q: {curve: false, value: q}})).x;
+        residuals.push(residualDb(curve, fixed, frames));
       }
-    } finally {
-      fs.rmSync(dir, {recursive: true});
+      assert(residuals[2] < Math.min(residuals[0], residuals[1]) - 15,
+        'curve tracks fixed Q 20 most closely (gain-matched residuals for Q 5, 200, 20 in dB: ' + residuals.map(r => r.toFixed(1)).join(', ') + ')');
     }
   },
   list: [
-    {name: 'single pitch with native breakpoint table', duration: .3,
+    {name: 'single pitch with breakpoint table', duration: .3,
       automation: {pitch: {curve: true, points: [[0, 60], [.15, 65]]}},
       argv: ['synfilt', '1', '/out.wav', '/pitch.txt', '44100', '1', '15', '1', '-6', '1'],
       tables: {'/pitch.txt': '0 60\n0.15 65\n0.3 65\n'}},
-    {name: 'variable filter bank native render', mode: 2, parameters: {chans: 2}, automation: {Q: {curve: true, points: [[0, 12], [.5, 18]]}},
+    {name: 'variable filter bank, stereo, Q curve', mode: 2, parameters: {chans: 2}, automation: {Q: {curve: true, points: [[0, 12], [.5, 18]]}},
       argv: ['synfilt', '2', '/out.wav', '/bank.txt', '44100', '2', '/Q.txt', '1', '-6', '1'],
       tables: {'/Q.txt': '0 12\n0.5 18\n'}, qNotice: 'SYNFILT-003 · Expected render Q 18'},
-    {name: 'native filtered noise follows three held pitches', duration: 1.2,
+    {name: 'filtered noise follows three held pitches', duration: 1.2,
       timeline: {pitchRoll: true}, automation: {pitch: {curve: true, points: notes}, Q: {value: 200}},
       pitchWindows: pitchWindows(notes, 1.2, midiHz)},
+    {name: 'SYNFILT-006 fixed: 1 s at Q 2 sustains for the whole second', duration: 1,
+      automation: {Q: {value: 2}}, sustains: {maxTail: .1}},
+    {name: 'SYNFILT-005/-006 fixed: 3 s, 8 harmonics, Q 30', duration: 3,
+      parameters: {hcnt: 8}, automation: {Q: {value: 30}}, sustains: {maxTail: 1}},
+    {name: 'longer than one buffer: 7 s, tail trimmed', duration: 7, automation: {Q: {value: 20}}, sustains: {maxTail: 1}},
     {name: 'SYNFILT-003 compares the plain Q curve with fixed Q 5, 200 and 20', duration: .5,
       automation: {Q: {curve: true, points: [[0, 5], [.25, 200], [.5, 20]]}},
       argv: ['synfilt', '1', '/out.wav', '/pitch.txt', '44100', '1', '/Q.txt', '1', '-6', '1'],

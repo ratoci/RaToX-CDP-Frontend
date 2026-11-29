@@ -1,6 +1,12 @@
+const assert = require('node:assert/strict');
 const {automation} = require('./envel-fixtures.cjs');
 module.exports = {
   program: 'spike', wav: 'gaps.wav', dataPanel: true,
+  async afterRender(page, scenario) {
+    if (scenario.parameters.peakForm !== 1) {
+      assert.equal(await page.getByLabel('Peak time (peak, 0 s to source duration)', {exact: true}).isVisible(), true);
+    }
+  },
   list: [
     {name: 'SPIKE-001 single peak uses the native -u flag', parameters: {peak: .5, maxup: .2, maxdown: .2},
       automation: {up: {value: 2}, down: {value: 2}},
