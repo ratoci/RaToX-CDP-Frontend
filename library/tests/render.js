@@ -97,6 +97,17 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
   let commandEnv = null;
   const cdp = {run: (...a) => cdpFor(commandEnv).run(...a)};
   const browser = await chromium.launch(), report = [];
+  let envelopeFixture;
+  async function envelopeAsset() {
+    if (!envelopeFixture) {
+      const data = new TextEncoder().encode('0 0.15\n0.2 0.85\n0.6 0.24\n1.2 0.93\n1.6 0.4\n2 0.2\n');
+      const r = await cdpPlain.run('envel', ['brktoenv', '/fixture.txt', '/fixture.evl', '20'],
+        {inputs: {'/fixture.txt': data}, outputs: ['/fixture.evl']});
+      if (!r.outputs['/fixture.evl']) throw Error('CDP could not make the .evl test fixture: ' + r.stdout);
+      envelopeFixture = r.outputs['/fixture.evl'];
+    }
+    return envelopeFixture;
+  }
   let failures = 0;
   const smoke = process.argv.includes('--smoke');
   const list = smoke ? [scenarios.list.find(sc => !sc.problem && !sc.renderError) || scenarios.list[0]] : scenarios.list;
@@ -120,11 +131,22 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       await pg.setInputFiles(sc.auxWav.selector, {name: sc.auxWav.file, mimeType: 'audio/wav', buffer: auxiliary});
       await pg.waitForFunction(() => !document.getElementById('render').disabled);
     }
-    const sourceInputs = () => {
-      const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
-      if (auxiliary) inputs[sc.auxWav.path] = new Uint8Array(auxiliary);
-      return inputs;
-    };
+    const assets = {};
+    for (const {path: target, wav, selector} of sc.assets || scenarios.assets || []) {
+      const name = wav || 'fixture.evl';
+      const bytes = wav ? fs.readFileSync(path.join(__dirname, 'wav', wav)) : await envelopeAsset();
+      await pg.setInputFiles(selector, {name, mimeType: wav ? 'audio/wav' : 'application/octet-stream', buffer: Buffer.from(bytes)});
+      await pg.waitForFunction(({selector, name}) => {
+        const field = document.querySelector(selector);
+        return field?.closest('.controls').querySelector('[role="status"]').textContent === name;
+      }, {selector, name});
+      assets[target] = new Uint8Array(bytes);
+    }
+    const sourceInputs = () => ({
+      ...(wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {}),
+      ...(auxiliary ? {[sc.auxWav.path]: new Uint8Array(auxiliary)} : {}),
+      ...assets
+    });
     let applied = await pg.evaluate(sc => {
       const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
       if (sc.duration !== undefined) p.automation.duration = sc.duration;
@@ -173,6 +195,31 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           } catch (e) { fail('native render: ' + e.message); }
         }
       } else if (!status.startsWith('Rendered')) fail(status);
+      else if (sc.peakCount !== undefined || scenarios.binaryResult || scenarios.binaryModes?.includes(sc.mode)) {
+        const inputs = sourceInputs();
+        for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
+        const outPath = argv.find(arg => /out\.(evl|txt|wav)$/.test(arg)).replace(/^-f/, '');
+        const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+        if (sc.peakCount !== undefined) {
+          const direct = r.stdout.match(/Number of peaks = (\d+)/);
+          const shown = await pg.evaluate(() => CDP.page.module('textResult').report);
+          row.peaks = direct ? Number(direct[1]) : null;
+          if (row.peaks !== sc.peakCount || shown !== direct?.[0]) fail('peak count differs: ' + shown);
+          if (sc.nativeMessage && !r.stdout.includes(sc.nativeMessage)) fail('expected native output-write error missing');
+        } else {
+          const bytes = await pg.evaluate(() => Array.from(CDP.page.module('textResult').bytes));
+          const actual = chunks(bytes);
+          const reference = r.outputs[outPath] ? chunks(r.outputs[outPath]) : {};
+          const meta = chunk => chunk?.toString('ascii').replace(/DATE\n[a-f0-9]+/i, 'DATE');
+          row.identical = !!reference.data && actual.fmt.equals(reference.fmt) && actual.data.equals(reference.data)
+            && meta(actual.LIST) === meta(reference.LIST);
+          if (!row.identical) fail('binary envelope differs from the direct engine');
+          if (scenarios.afterRender) {
+            try { await scenarios.afterRender(pg, sc); }
+            catch (e) { fail('editor interaction: ' + e.message); }
+          }
+        }
+      }
       else if (textPage || scenarios.numberedWavs) {
         try {
           const inputs = sourceInputs();
@@ -206,7 +253,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             }
           } else {
             const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
-            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: scenarios.collectPrefix || '/note', ext: 'wav'}]});
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: scenarios.collectPrefix || scenarios.numberedWavPrefix || '/note', ext: 'wav'}]});
             if (files.length !== Object.keys(r.outputs).length || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
             for (const [name, bytes] of files) {
               const direct = r.outputs['/' + name];
