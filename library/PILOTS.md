@@ -170,6 +170,14 @@ Library additions: the Spectrum editor (`CDP.modules.spectrum`) gains two opt-in
 
 Library additions: none in `cdp-lib.js`. `tests/render.js` gains `collectPrefix` for a numbered wav set with another name (DISTCUT /out0.wav …).
 
+## MODIFY (BRASSAGE … VERGES)
+
+17 pages, one per MODIFY process: Brassage, Convolve, Dshift, Findpan, Loudness, Newdelay, Phase, Radical, Revecho, Sausage, Scaledpan, Shudder, Space, Spaceform, Speed, Stack and Verges. RADICAL mode 3 is edited on Scrub.html; the Radical page links to it. Each program is chosen in `defs/modify-common.js` (`MODIFY_CMD`); the side modules (modify, newdelay, phase, verges, dshift) come from cdp-wasm 0.7.0. BRASSAGE and SAUSAGE share their grain parameters in `defs/modify-grains.js`. DSHIFT and SPACEFORM write pan or transposition files with “Open in” buttons (SPACE, SCALEDPAN, DSHIFT, SPEED mode 2).
+
+`node library/tests/render.js <Page>` covers 95 scenarios: every mode, fixed and breakpoint values, the options, the extra input sounds, and the validation messages where the page blocks input. Every render is byte-identical with a direct cdp-wasm run, except where CDP seeds its random numbers from the clock (BRASSAGE, SAUSAGE, SHUDDER, RADICAL shred): there the format (and for BRASSAGE and SAUSAGE not the length) is checked. Printed results (FINDPAN, LOUDNESS 7, SPEED 3–4) are compared with the text a direct run prints; LOUDNESS 8 compares each file of the set; STACK compares the levels CDP prints with the page's layer model.
+
+Library additions: modules `printedResult` (with the worker job `printed`), `labelledSources`, `panLane`, `transposeCurve` and `grainRanges` in `cdp-lib.js`, and the helper `curveFromText` (a time–value file into a curve lane, for the Data files panel and “Open in”). `numberedWavs` takes `modes`. `tests/render.js` gains `auxWavs` (several extra sounds; the scenario's mode is set first), per-scenario `textStdout`, `numberedWavs` and `collectPrefix`, and skips the float check for 16-bit random renders.
+
 ## HOUSEKEEP browser render tests
 
 Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.

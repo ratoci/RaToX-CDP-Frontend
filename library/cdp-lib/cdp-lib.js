@@ -191,6 +191,13 @@ async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)
   return names.map(name=>({name,bytes:engine.FS.readFile('/'+name)}));
 }
 const CUSTOM={};
+// Built-in job 'printed': a process that prints its result instead of writing a file (MODIFY FINDPAN, SNDINFO …).
+// CDP's printed lines become the result file.
+CUSTOM.printed=async({argv,name},run,stdout)=>{
+  try { await run(argv,undefined,undefined,/^$/); }
+  catch (e) { if (!/wrote no output file/.test(e.message)) throw e; }
+  return {outs:[{name:name||'printed.txt',bytes:new TextEncoder().encode(stdout.join('\\n')+'\\n')}]};
+};
 ${extra ? '(' + extra + ')(CUSTOM);' : ''}
 self.onmessage = async ({data}) => {
   const stdout=[],stderr=[];
@@ -368,7 +375,7 @@ CDP.process = function (def) {
     get duration() { return curves?.duration; }, get d() { return source?.d ?? reference?.seconds ?? 1; },
     get rate() { return source?.rate ?? reference?.rate ?? 48000; },
     get curves() { return curves; }, get slot() { return slot; }, generator: needs.generator,
-    command: () => command(),
+    command: () => command(), inputFiles: () => inputFiles(), program: () => (typeof program === 'function' ? program(state, mode) : program),
     setMode: m => { mode = m; curves?.regroup(); markChanged(); syncFields(); },
     setSource: (bytes, name) => setSource(bytes, name), clearSource: text => clearSource(text),
     setBank: list => { bank = list; },
@@ -2597,6 +2604,7 @@ CDP.modules.numberedWavs = function (ctx, opts) {
     ctx.showResult(file.bytes, {filename: file.name});
   }
   function rendered({outs}) {
+    if (opts.modes && !opts.modes.includes(ctx.mode)) { panel.hidden = true; return; }   // opts.modes: the modes that write a numbered set (MODIFY LOUDNESS 8)
     results = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
     menu.replaceChildren(...results.map((file, index) => new Option(file.name, index)));
     panel.hidden = results.length < 2; choose();
@@ -4578,6 +4586,287 @@ CDP.modules.bankPreview = function (ctx, opts) {
   return {mount, render: () => { draw(); chord.fit(); }, update: draw, laneOverlay: () => draw(), sourceLoaded: () => { draw(); chord.fit(); },
     problem: () => bands().problem || '', responseAt: f => response(f), get q() { return settings().q; }, get hz() { return bands().hz; }, view, chord};
 };
+// ---------------------------------------------------------------- MODULE: Printed result (text CDP prints, no output file)
+// opts: {modes, name}. In the listed modes (every mode when omitted) Render runs the command in the worker's built-in
+// 'printed' job and returns CDP's printed text as the result file. Pair it with a textResult module for the same modes.
+// MODIFY FINDPAN, LOUDNESS 7, SPEED 3–4.
+CDP.modules.printedResult = function (ctx, opts = {}) {
+  const on = () => !opts.modes || opts.modes.includes(ctx.mode);
+  return {renderJob() {
+    if (!on()) return null;
+    const {argv, tables, env} = ctx.command();
+    return {message: {custom: 'printed', argv, tables, env, inputs: ctx.inputFiles(), name: opts.name || 'printed.txt'},
+      commandText: Object.entries(env || {}).map(([k, v]) => k + '=' + v + ' ').join('') + ctx.program() + ' ' + argv.join(' '), tables};
+  }};
+};
+
+// ---------------------------------------------------------------- MODULE: Labelled sources (several input sounds, each with its role)
+// opts: {modes, roles: ['First sound (insndfile1)', 'Second sound (insndfile2)'], more: n => 'Source ' + n, min, swap,
+//        check(list, ctx) → message, byMode: {<mode>: {roles, more, min, swap, title}}}. Slot 1 is the sound in the Source
+// player (loaded with Load WAV); each further role has its own Load button. `more` lets the user add further sources,
+// move them and remove them (MODIFY SAUSAGE, LOUDNESS 7–8). `swap` adds “Swap 1 and 2”, which exchanges the first two
+// sounds (the second one then shows in the Source player). `byMode` replaces these options in the listed modes
+// (LOUDNESS: two roles in mode 5, a list in modes 7–8). CDP receives /in.wav, /in2.wav, /in3.wav … in slot order.
+// The preset lists the slot names.
+CDP.modules.labelledSources = function (ctx, opts = {}) {
+  const o = () => ({...opts, ...(opts.byMode?.[ctx.mode] || {})});
+  const on = () => !opts.modes || opts.modes.includes(ctx.mode);
+  const roles = () => o().roles || ['Source (infile)'];
+  const extra = [];   // slots 2 …
+  const label = i => roles()[i] ?? (o().more ? o().more(i + 1) : 'Source ' + (i + 1));
+  // The extra slots in use: one per further role, and every added source when the mode takes a list.
+  const used = () => { while (extra.length < roles().length - 1) extra.push(null); return o().more ? extra.length : roles().length - 1; };
+  const player = new Audio();
+  let panel, request = 0, playing = null;
+  const mainEntry = () => ctx.source ? {name: ctx.source.name, bytes: ctx.source.bytes, rate: ctx.source.rate, channels: ctx.source.channels, d: ctx.source.d} : null;
+  async function entry(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer()), w = parseWave(bytes);
+    return {name: file.name, bytes, rate: w.rate, channels: w.channels, d: w.d};
+  }
+  const describe = f => f ? f.name + ' · ' + f.channels + ' ch · ' + f.rate + ' Hz · ' + fmt(f.d, 3) + ' s' : 'not loaded';
+  function changed() { player.pause(); ctx.markChanged(); ctx.update(); render(); }
+  function play(f) {
+    if (!f) return; if (playing === f && !player.paused) { player.pause(); return; }
+    $('sourceAudio').pause(); $('outAudio').pause(); if (player.src) URL.revokeObjectURL(player.src);
+    player.src = blobURL([f.bytes], 'audio/wav'); playing = f; player.play().catch(() => {});
+  }
+  function swapFirst(k) {   // slot k + 2 becomes slot 1 (the Source player), slot 1 takes its place
+    const first = mainEntry(), next = extra[k]; if (!first || !next) return;
+    ctx.setSource(next.bytes, next.name); extra[k] = first; changed();
+  }
+  function row(i) {
+    const f = i ? extra[i - 1] : mainEntry(), k = i - 1, fixed = i < roles().length, more = o().more;
+    const box = el('div', {class: 'controls labelled-source', 'data-slot': String(i + 1)},
+      el('b', {text: (i + 1) + ' · ' + label(i)}), el('span', {class: f ? '' : 'subtle', text: i ? describe(f) : f ? describe(f) : 'load it with Load WAV above'}));
+    if (i) {
+      const pick = el('input', {type: 'file', accept: '.wav,.wave,audio/wav', id: 'lsLoad' + i, 'aria-label': 'Load ' + label(i)});
+      pick.onchange = async e => {
+        const file = e.target.files[0]; e.target.value = ''; if (!file) return; const n = ++request;
+        try { const x = await entry(file); if (n === request) { extra[k] = x; $('lsMsg').textContent = ''; changed(); } }
+        catch (err) { if (n === request) $('lsMsg').textContent = err.message; }
+      };
+      box.append(el('label', {class: 'button'}, f ? 'Replace' : 'Load WAV', pick));
+    }
+    if (f) box.append(el('button', {type: 'button', text: '▶ Play', onclick: () => play(f)}));
+    if (i && more && !fixed) {
+      box.append(el('button', {type: 'button', text: 'Earlier', disabled: i <= roles().length, onclick: () => { [extra[k - 1], extra[k]] = [extra[k], extra[k - 1]]; changed(); }}),
+        el('button', {type: 'button', text: 'Later', disabled: i >= extra.length, onclick: () => { [extra[k + 1], extra[k]] = [extra[k], extra[k + 1]]; changed(); }}),
+        el('button', {type: 'button', text: 'Remove', onclick: () => { extra.splice(k, 1); changed(); }}));
+    }
+    if (i && more && f) box.append(el('button', {type: 'button', text: 'Make it source 1', title: 'Exchange it with source 1, which then plays in the Source player', onclick: () => swapFirst(k)}));
+    return box;
+  }
+  function render() {
+    if (!panel) return;
+    panel.hidden = !on();   // the rows are built in every mode, so a sound can be loaded before the mode is chosen
+    const n = used(), more = o().more, loaded = extra.slice(0, n).filter(Boolean).length;
+    panel.querySelector('h3').textContent = o().title || 'Input sounds';
+    $('lsList').replaceChildren(...Array.from({length: 1 + n}, (_, i) => row(i)));
+    $('lsSwap').hidden = !o().swap; $('lsSwap').disabled = !mainEntry() || !extra[0];
+    $('lsAddLabel').hidden = !more;
+    $('lsInfo').textContent = more ? (1 + loaded) + ' source' + (loaded ? 's' : '') + ' · CDP reads them in this order' : '';
+  }
+  function mountSource(holder) {
+    panel = el('div', {id: 'labelledSources', class: 'labelled-sources'},
+      el('h3', {text: ''}), el('div', {id: 'lsList'}),
+      el('div', {class: 'controls'},
+        el('button', {type: 'button', id: 'lsSwap', text: 'Swap 1 and 2', onclick: () => swapFirst(0)}),
+        el('label', {class: 'button', id: 'lsAddLabel'}, 'Add sources', el('input', {type: 'file', multiple: true, id: 'lsAdd', accept: '.wav,.wave,audio/wav', 'aria-label': 'Add sources',
+          onchange: async e => {
+            const files = [...e.target.files]; e.target.value = ''; if (!files.length) return; const n = ++request;
+            try { const xs = []; for (const f of files) xs.push(await entry(f)); if (n !== request) return;
+              for (const x of xs) { const gap = extra.indexOf(null); if (gap >= 0) extra[gap] = x; else extra.push(x); }
+              $('lsMsg').textContent = ''; changed(); }
+            catch (err) { if (n === request) $('lsMsg').textContent = err.message; }
+          }})),
+        el('span', {class: 'subtle', id: 'lsInfo'})),
+      el('div', {class: 'msg', role: 'status', id: 'lsMsg'}));
+    holder.append(panel); render();
+  }
+  const list = () => [mainEntry(), ...extra.slice(0, used()).filter(Boolean)];
+  function problem() {
+    if (!on()) return '';
+    const n = roles().length - 1; used();
+    const missing = extra.slice(0, n).findIndex(f => !f);
+    if (missing >= 0) return 'Load source ' + (missing + 2) + ': ' + label(missing + 1) + '.';
+    const all = list();
+    if ((o().min || 0) > all.length) return 'Load at least ' + o().min + ' sources.';
+    if (all.some(f => f.rate !== all[0].rate)) return 'Every input sound must have the same sample rate (source 1: ' + all[0].rate + ' Hz).';
+    return opts.check?.(all, ctx) || '';
+  }
+  return {mountSource, render, update: render, earlyProblem: problem, sourceLoaded: render,
+    inputFiles() {
+      if (!ctx.source) return {};
+      const out = {'/in.wav': ctx.source.bytes};
+      if (on()) list().slice(1).forEach((f, k) => { out['/in' + (k + 2) + '.wav'] = f.bytes; });
+      return out;
+    },
+    list,
+    // The slot of a virtual input name (/in.wav = 1, /in2.wav = 2 …) and its file name, for printed results.
+    nameOf: path => { const m = /^\/in(\d*)\.wav$/.exec(path); if (!m) return null; const f = list()[(Number(m[1]) || 1) - 1]; return f ? f.name : null; },
+    save: () => ({sources: [mainEntry()?.name ?? null, ...extra.slice(0, used()).map(f => f?.name ?? null)]})};
+};
+
+// A time–value breakpoint text (CDP's brkfile format, ";" comments) read into the curve lane `id`; returns the number of
+// timepoints. Used by the Data files panel and by “Open in …” hand-overs (panLane, transposeCurve).
+function curveFromText(ctx, id, text, check) {
+  const rows = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith(';')).map(l => l.split(/[\s,]+/).map(Number));
+  if (!rows.length || rows.some(r => r.length < 2 || !Number.isFinite(r[0]) || !Number.isFinite(r[1]))) throw Error('Each line needs a time and a value.');
+  const pts = []; for (const [t, v] of rows) { if (pts.length && t <= pts.at(-1)[0]) throw Error('Times must rise from line to line (' + t + ').'); pts.push([t, v]); }
+  if (pts[0][0] < 0) throw Error('Negative time ' + pts[0][0] + '.');
+  if (pts[0][0] > 0) pts.unshift([0, pts[0][1]]);
+  const [lo, hi] = ctx.curves.lane(id).def.range.map(x => typeof x === 'function' ? x(ctx.source?.d ?? 1, ctx.source?.rate ?? 48000, ctx.source?.channels || 1) : x);
+  const bad = pts.find(([, v]) => v < lo || v > hi); if (bad) throw Error('Value ' + bad[1] + ' is outside ' + lo + ' to ' + hi + '.');
+  check?.(pts);
+  const doc = ctx.curves.snapshot();
+  Object.assign(doc.parameters[id], {curve: pts.length > 1, value: pts[0][1], points: pts, axis: null, distribution: null});
+  ctx.curves.restore(doc);
+  return pts.length + ' timepoints' + (pts.at(-1)[0] > ctx.curves.duration ? ' (the last ones lie beyond the timeline, ' + fmt(ctx.curves.duration, 3) + ' s)' : '');
+}
+
+// ---------------------------------------------------------------- MODULE: Pan lane (time × pan position)
+// opts: {lane: 'pan' (or a list), prescale: 'prescale' (field multiplied into the gains)}. On a Type 1 pan lane it draws
+// the speaker lines at −1 and +1 and the centre, and shades the zone beyond the speakers. There CDP's pan law
+// (pancalc() in modify/pan.c) feeds one speaker only, at level 2 ÷ (1 + pan²), which is heard as distance. Inside the
+// speakers: right = (pan + 1) ÷ 2 × √2 ÷ √(1 + pan²), left the same with 1 − (pan + 1) ÷ 2. A line under the lanes gives
+// both gains at the timeline cursor. Used by MODIFY SPACE (PAN), SCALEDPAN and DSHIFT.
+CDP.modules.panLane = function (ctx, opts = {}) {
+  const ids = [].concat(opts.lane || 'pan');
+  let info;
+  const gains = p => {
+    const r = Math.abs(p);
+    if (r <= 1) { const d = Math.SQRT2 / Math.sqrt(1 + r * r), t = (p + 1) / 2; return [(1 - t) * d, t * d]; }
+    const g = 2 / (1 + r * r); return p < 0 ? [g, 0] : [0, g];
+  };
+  function laneOverlay(c, w, h, id, lane) {
+    if (!ids.includes(id)) return;
+    const yR = lane.y(1), yC = lane.y(0), yL = lane.y(-1);
+    c.save(); c.fillStyle = 'rgba(23,45,49,.08)';
+    if (yR > 0) c.fillRect(0, 0, w, Math.min(h, yR));
+    if (yL < h) c.fillRect(0, Math.max(0, yL), w, h - Math.max(0, yL));
+    c.font = '10px ui-monospace,monospace'; c.textAlign = 'right'; c.fillStyle = '#50625b';
+    for (const [y, text, dash] of [[yR, 'R speaker +1', [5, 3]], [yC, 'centre 0', [2, 3]], [yL, 'L speaker −1', [5, 3]]]) {
+      if (y < 0 || y > h) continue;
+      c.setLineDash(dash); line(c, 0, y, w, y, '#6f8f8a', 1.2); c.setLineDash([]); c.fillText(text, w - 4, y > 12 ? y - 3 : y + 11);
+    }
+    if (yR > 26) c.fillText('beyond the right speaker: right only, level 2 ÷ (1 + pan²)', w - 4, 12);
+    if (h - yL > 26) c.fillText('beyond the left speaker: left only, level 2 ÷ (1 + pan²)', w - 4, h - 4);
+    c.restore();
+    showGains(id);
+  }
+  function showGains(id = ids.find(x => ctx.curves?.lane(x))) {
+    if (!info || !ctx.curves || !id) return;
+    const p = ctx.curves.atCursor(id), k = opts.prescale ? Number(ctx.state[opts.prescale]) : 1, [l, r] = gains(p).map(g => g * (Number.isFinite(k) ? k : 1));
+    const db = g => g > 0 ? fmt(20 * Math.log10(g), 2) + ' dB' : '−∞ dB';
+    info.textContent = 'Pan at the cursor ' + fmt(p, 4) + ' · left gain ' + fmt(l, 4) + ' (' + db(l) + ') · right gain ' + fmt(r, 4) + ' (' + db(r) + ')' +
+      (opts.prescale ? ', prescale included' : '') + (Math.abs(p) > 1 ? ' · beyond the speakers' : '');
+  }
+  // A pan file (time–position pairs) pasted in the Data files panel or handed over by another page (SPACEFORM, SPACE 3).
+  function loadText(name, text) {
+    const id = ids.find(x => { const l = name === '/' + x + '.txt' && ctx.curves?.lane(x); return l && (!l.def.modes || l.def.modes.includes(ctx.mode)); }); if (!id) return undefined;
+    const r = curveFromText(ctx, id, text); ctx.markChanged(); ctx.update(); return r;
+  }
+  return {mount(holder) { info = el('div', {class: 'subtle', id: 'panGains', role: 'status'}); holder.append(info); },
+    laneOverlay, update: () => showGains(), gains, loadText};
+};
+
+// ---------------------------------------------------------------- MODULE: Transposition curve (ratio or semitones)
+// opts: {ratio: 'speed', semitones: 'semit', pairs: [[1, 2], [3, 4]]}. The two lanes hold a transposition as a speed
+// ratio and in semitones, as CDP's paired modes do (MODIFY SPEED 1 and 2, 3 and 4). Switching between the modes of a
+// pair converts the curve (ratio = 2^(semitones ÷ 12)) unless “Convert” is cleared. A line under the lanes gives the
+// value at the cursor in both forms. loadText reads a time–semitone breakpoint file into the semitone lane (DSHIFT’s
+// “Open in SPEED”). A page with a semitone lane only (CONVOLVE mode 2) gives no `ratio` and no pairs.
+CDP.modules.transposeCurve = function (ctx, opts = {}) {
+  const pairs = opts.pairs || [];
+  const laneOf = m => { for (const [a, b] of pairs) { if (m === a) return opts.ratio; if (m === b) return opts.semitones; } return opts.semitones; };
+  const pairOf = m => pairs.findIndex(p => p.includes(m));
+  let last = null, box, info;
+  const tidy = v => Number(v.toPrecision(10));
+  function convert(from, to) {
+    const doc = ctx.curves.snapshot(), a = doc.parameters[from], b = doc.parameters[to];
+    const lane = ctx.curves.lane(to), [lo, hi] = lane.def.range, toSemis = to === opts.semitones;
+    const f = v => clamp(tidy(toSemis ? 12 * Math.log2(v) : Math.pow(2, v / 12)), lo, hi);
+    Object.assign(b, {value: f(a.value), curve: a.curve, points: a.points.map(([t, v]) => [t, f(v)]), axis: null, distribution: null});
+    ctx.curves.restore(doc);
+  }
+  function render() {
+    const m = ctx.mode;
+    if (last !== null && last !== m && pairOf(last) >= 0 && pairOf(last) === pairOf(m) && box?.checked && ctx.curves) convert(laneOf(last), laneOf(m));
+    last = m; if (box) box.parentElement.hidden = !pairs.length || pairOf(m) < 0;
+    show();
+  }
+  function show() {
+    if (!info || !ctx.curves) return;
+    const id = laneOf(ctx.mode); if (!ctx.curves.lane(id)) { info.textContent = ''; return; }
+    const v = ctx.curves.atCursor(id), semis = id === opts.semitones ? v : 12 * Math.log2(v), ratio = Math.pow(2, semis / 12);
+    info.textContent = 'At the cursor: ' + (semis > 0 ? '+' : semis < 0 ? '−' : '') + fmt(Math.abs(semis), 3) + ' semitones = speed ratio ' + fmt(ratio, 5) +
+      ' · the sound plays ' + (ratio >= 1 ? fmt(ratio, 4) + ' times as fast' : fmt(1 / ratio, 4) + ' times as slow') + ' there';
+  }
+  function loadText(name, text) {
+    if (name !== '/' + opts.semitones + '.txt' || laneOf(ctx.mode) !== opts.semitones) return undefined;
+    const r = curveFromText(ctx, opts.semitones, text); show(); return r;
+  }
+  return {mount(holder) {
+    box = el('input', {type: 'checkbox', id: 'transConvert', checked: true});
+    info = el('div', {class: 'subtle', id: 'transInfo', role: 'status'});
+    holder.append(el('label', {hidden: !pairs.length}, box, ' Convert the transposition curve when switching between ratio and semitones'), info);
+  }, render, update: show, laneOverlay: (c, w, h, id) => { if (id === laneOf(ctx.mode)) show(); }, loadText,
+    restore: p => { last = p.mode; }};   // a preset brings its own curves: no conversion
+};
+
+// ---------------------------------------------------------------- MODULE: Grain ranges (low and high limits of a parameter)
+// opts: {modes, pairs: [[low, high, name], …]}. For processes that draw each grain's value at random between a low and a
+// high limit, either of which may be a curve (MODIFY BRASSAGE mode 7, SAUSAGE). Each pair is one row of a table: the
+// two limits at the timeline cursor, and “High = low”, which copies the low lane into the high lane (no range). On
+// both lanes the band between the limits is shaded. The table notes where the high limit falls below the low one.
+CDP.modules.grainRanges = function (ctx, opts) {
+  const on = () => !opts.modes || opts.modes.includes(ctx.mode);
+  let panel;
+  const valueAt = (id, t) => ctx.curves.valueAt(id, t);
+  function crossing([lo, hi]) {
+    const d = ctx.curves.duration, n = 400;
+    for (let i = 0; i <= n; i++) { const t = d * i / n; if (valueAt(hi, t) < valueAt(lo, t) - 1e-9) return t; }
+    return null;
+  }
+  function copy(lo, hi) {
+    const doc = ctx.curves.snapshot(), a = doc.parameters[lo];
+    Object.assign(doc.parameters[hi], {value: a.value, curve: a.curve, points: a.points.map(p => p.slice()), distribution: null});
+    ctx.curves.restore(doc); ctx.markChanged(); ctx.update();
+  }
+  let shown = '';
+  function render() {
+    if (!panel) return;
+    panel.hidden = !on() || !ctx.curves; if (panel.hidden) return;
+    const unit = id => ctx.curves.lane(id).unit || '';
+    const sig = JSON.stringify(opts.pairs.map(([lo, hi]) => [ctx.curves.atCursor(lo), ctx.curves.atCursor(hi), crossing([lo, hi]), unit(lo)]));
+    if (sig === shown) return; shown = sig;
+    $('grTable').replaceChildren(el('tr', {}, ...['Grain parameter', 'Low at the cursor', 'High at the cursor', '', ''].map(t => el('th', {text: t}))),
+      ...opts.pairs.map(([lo, hi, name]) => {
+        const a = ctx.curves.atCursor(lo), b = ctx.curves.atCursor(hi), x = crossing([lo, hi]);
+        return el('tr', {}, el('td', {text: name}), el('td', {text: fmt(a, 4) + ' ' + unit(lo)}), el('td', {text: fmt(b, 4) + ' ' + unit(hi)}),
+          el('td', {}, el('button', {type: 'button', text: 'High = low', title: 'Copy the low limit into the high lane: every grain gets the same value', onclick: () => copy(lo, hi)})),
+          el('td', {class: x === null ? 'subtle' : 'msg', text: x === null ? '' : 'high below low from ' + fmt(x, 3) + ' s'}));
+      }));
+  }
+  function laneOverlay(c, w, h, id, lane) {
+    if (!on()) return;
+    const pair = opts.pairs.find(p => p[0] === id || p[1] === id); if (!pair) return;
+    const d = lane.duration, top = [], bottom = [];
+    for (let x = 0; x <= w; x += 3) { const t = x / w * d; top.push([x, lane.y(valueAt(pair[1], t))]); bottom.push([x, lane.y(valueAt(pair[0], t))]); }
+    c.save(); c.fillStyle = (lane.color || '#2d6b5f') + '26'; c.beginPath();
+    top.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); for (let i = bottom.length - 1; i >= 0; i--) c.lineTo(...bottom[i]);
+    c.closePath(); c.fill();
+    c.setLineDash([4, 3]); c.strokeStyle = lane.color || '#2d6b5f'; c.lineWidth = 1; c.beginPath();
+    (id === pair[0] ? top : bottom).forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); c.restore();
+  }
+  return {mount(holder) {
+    panel = el('div', {id: 'grainRanges', class: 'grain-ranges'}, el('h3', {text: 'Grain ranges'}),
+      el('p', {class: 'subtle', text: opts.help || 'Each grain takes a random value between the low and the high limit. Either limit may be a curve; the band between them is shaded on both lanes.'}),
+      el('table', {id: 'grTable', class: 'grain-table'}));
+    holder.append(panel);
+  }, render, update: render, laneOverlay: (...a) => { laneOverlay(...a); render(); }, crossing};
+};
+
 // ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
 // Event-score processes (SEQUENCE2) do not use parameter fields or curves. The editor places events
 // on an output-time × MIDI-pitch plane; each event names a bank slot, a gain and an optional length limit.

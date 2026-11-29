@@ -16,7 +16,7 @@
 //      and with `expectText` or `expectFrom: 'bankPreview'` (the page's own preview, printed as CDP prints it, %lf).
 // Scenario-file options for the GENERATORS pages: `extraEngines` (programs this page ships in cdp-lib/engines but cdp-wasm
 // 0.7.0 does not: the direct run uses a copy of the npm package with them added), `wavs` (several input files, /in0.wav …),
-// `textStdout` (the result is what CDP prints, DISTORT CYCLECNT), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
+// `textStdout` (the result is what CDP prints, DISTORT CYCLECNT; also per scenario), `numberedWavs` and `collectPrefix` (also per scenario), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
 // of a text set: LOGISTIC writes out1.txt, out2.txt …), `collectPrefix` (prefix of a numbered wav set, default /note; DISTCUT writes /out0.wav …).
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
@@ -126,11 +126,15 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       await pg.setInputFiles('#file', multi.map((buffer, i) => ({name: wavList[i], mimeType: 'audio/wav', buffer})));
       await pg.waitForTimeout(800);
     }
-    const auxiliary = sc.auxWav && fs.readFileSync(path.join(__dirname, 'wav', sc.auxWav.file));
-    if (auxiliary) {
-      await pg.setInputFiles(sc.auxWav.selector, {name: sc.auxWav.file, mimeType: 'audio/wav', buffer: auxiliary});
-      await pg.waitForFunction(() => !document.getElementById('render').disabled);
+    // `auxWav` (or a list, `auxWavs`): further input sounds loaded through the page's own file inputs (FASTCONV, MODIFY CONVOLVE …).
+    const auxList = sc.auxWavs || (sc.auxWav ? [sc.auxWav] : []), auxiliary = auxList.map(a => fs.readFileSync(path.join(__dirname, 'wav', a.file)));
+    // A page whose input list depends on the mode (MODIFY LOUDNESS) gets the scenario's mode before the extra sounds.
+    if (auxList.length && sc.mode) await pg.evaluate(m => { const p = CDP.page.preset(); if (p.mode !== m) { p.mode = m; CDP.page.restore(p); } }, sc.mode);
+    for (const [i, a] of auxList.entries()) {
+      await pg.setInputFiles(a.selector, {name: a.file, mimeType: 'audio/wav', buffer: auxiliary[i]});
+      await pg.waitForTimeout(150);
     }
+    if (auxList.length && !sc.problem) await pg.waitForFunction(() => !document.getElementById('render').disabled);
     const assets = {};
     for (const {path: target, wav, selector} of sc.assets || scenarios.assets || []) {
       const name = wav || 'fixture.evl';
@@ -142,11 +146,11 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       }, {selector, name});
       assets[target] = new Uint8Array(bytes);
     }
-    const sourceInputs = () => ({
-      ...(wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {}),
-      ...(auxiliary ? {[sc.auxWav.path]: new Uint8Array(auxiliary)} : {}),
-      ...assets
-    });
+    const sourceInputs = () => {
+      const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
+      auxList.forEach((a, i) => { inputs[a.path] = new Uint8Array(auxiliary[i]); });
+      return Object.assign(inputs, assets);
+    };
     let applied = await pg.evaluate(sc => {
       const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
       if (sc.duration !== undefined) p.automation.duration = sc.duration;
@@ -220,7 +224,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           }
         }
       }
-      else if (textPage || scenarios.numberedWavs) {
+      else if (textPage || (sc.numberedWavs ?? scenarios.numberedWavs)) {
         try {
           const inputs = sourceInputs();
           for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
@@ -235,7 +239,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
               if (!row.identical) fail('text files differ from the direct engine');
               if (sc.fileCount !== undefined && set.length !== sc.fileCount) fail(set.length + ' files, expected ' + sc.fileCount);
               if (sc.expectText !== undefined && set[0][1] !== sc.expectText) fail('first file differs: ' + JSON.stringify(set[0][1]));
-            } else if (scenarios.textStdout) {   // a process that prints its result and writes no file (DISTORT CYCLECNT)
+            } else if (sc.textStdout ?? scenarios.textStdout) {   // a process that prints its result and writes no file (DISTORT CYCLECNT, MODIFY FINDPAN)
               const r = await cdp.run(scenarios.program, argv, {inputs});
               const text = await pg.evaluate(() => CDP.page.module('textResult').text);
               row.identical = text.trim() === r.stdout.trim(); row.text = text.trim();
@@ -253,7 +257,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             }
           } else {
             const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
-            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: scenarios.collectPrefix || scenarios.numberedWavPrefix || '/note', ext: 'wav'}]});
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: sc.collectPrefix || scenarios.collectPrefix || scenarios.numberedWavPrefix || '/note', ext: 'wav'}]});
             if (files.length !== Object.keys(r.outputs).length || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
             for (const [name, bytes] of files) {
               const direct = r.outputs['/' + name];
@@ -289,7 +293,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             if (reference.some(part => !part.fmt.equals(b.fmt))) fail('reference runs have different WAV formats');
             b.data = Buffer.concat(reference.map(part => part.data));
           }
-          if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || (!sc.randomLength && a.data.length !== b.data.length)) fail('format or length differs from direct cdp-wasm run'); const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); }
+          if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt) || (!sc.randomLength && a.data.length !== b.data.length)) fail('format or length differs from direct cdp-wasm run'); if (a.fmt.readUInt16LE(14) === 32) { const v = floats(pageOut); if (v.some(x => !Number.isFinite(x))) fail('invalid samples'); } }   // 16-bit output (MODIFY SAUSAGE) has no invalid values
           else {
             row.identical = a.fmt.equals(b.fmt) && a.data.equals(b.data);
             if (scenarios.compareAudio) {
