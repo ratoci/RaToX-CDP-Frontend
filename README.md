@@ -102,6 +102,18 @@ npm install
 npx playwright install chromium
 ```
 
+Run the tests for a branch (automatic choice of what to test, several pages at the same time):
+
+```
+node library/tests/run.js              # picks the tier from the files changed against origin/main
+node library/tests/run.js --smoke      # one scenario on every page (a few minutes)
+node library/tests/run.js --full       # every scenario on every page
+node library/tests/run.js --pages Loop,Sorter
+node library/tests/run.js --dry-run    # show what would run
+```
+
+The tiers and the rules for when to run what are in AGENTS.md ("Test routine"). The runner calls the two test scripts below, one process per page, and judges an equivalence test against the committed `report-<page>.json`: a scenario must give the same result as recorded there.
+
 Run the equivalence test for one page:
 
 ```
@@ -114,14 +126,7 @@ For each scenario in `library/tests/scenarios/<page>.js` the test opens the orig
 
 Options: `EQUIV_NEWPAGE=single/Loop` tests a single-file build in place of the thin page; `EQUIV_ORIG=<folder>` uses another folder of originals.
 
-All pages (about 15 seconds per page with `--render`, longer for the large pages):
-
-```
-for f in library/*.html; do
-  p=$(basename "$f" .html); k=$(echo "$p" | tr A-Z a-z)
-  [ -f "library/tests/scenarios/$k.js" ] && node library/tests/equiv.js "$p" --render --out "library/tests/report-$k.json"
-done
-```
+All pages, with the reports stored as the new committed baseline: `node library/tests/run.js --full --save-reports`.
 
 Pass the page name as the page file is spelled (`PulserMulti`); the scenario file is the lower-case form (`pulsermulti.js`).
 
