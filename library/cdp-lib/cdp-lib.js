@@ -2006,10 +2006,11 @@ CDP.modules.textFile = function (ctx, opts) {
     tables[file] = raw;
     return flag + file;
   }
-  return {mount, update: () => { panel.hidden = !active(); }, text, argument, save: () => ({[stateKey]: text()}),
+  function setText(value) { invalidateLoad(); input.value = value; changed(); }
+  return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, save: () => ({[stateKey]: text()}),
     ...(loadFromPanel ? {loadText(name, value) {
       if (name !== file || !active()) return undefined;
-      invalidateLoad(); input.value = value; changed();
+      setText(value);
       return fileName;
     }} : {}),
     restore(preset) {
@@ -2829,13 +2830,15 @@ freqPlot.caption = (v, t, gain, label) => 'Green: ' + (v.spec === 'cursor' ? 'so
 // (microtonal) or snapped to semitones. The pitch view zooms between 6 semitones and the full pitch range.
 // The owner supplies an adapter:
 // {id, notes() → [{i, m (MIDI, fractional), db, bad}], selected() → i, select(i), set(i, m, db), add(m, db), done(),
-//  name(i) → text (optional), readOnly (select and read only), snap() → bool, pitchRange() → [lo, hi] MIDI, label(note) → text, describe(m, db) → text, readout(text | null)}
+//  name(i) → text (optional), readOnly (select and read only), pitchOnly (equal-width bars, click to add),
+//  snap() → bool, pitchRange() → [lo, hi] MIDI, label(note) → text, describe(m, db) → text, readout(text | null)}
 CDP.chordView = function (a) {
   const KEY = 34, DB_LO = -60, DB_HI = 30, SPAN_MIN = 6, id = a.id;
   let lo = 48, hi = 84, drag = null;
   const pc = n => ((Math.round(n) % 12) + 12) % 12, black = n => [1, 3, 6, 8, 10].includes(pc(n));
   const yOf = (m, h) => h - (m - lo) / (hi - lo) * h, mOf = (y, h) => lo + (h - y) / h * (hi - lo);
-  const xOf = (db, w) => KEY + (clamp(db, DB_LO, DB_HI) - DB_LO) / (DB_HI - DB_LO) * (w - KEY - 6);
+  const xOf = (db, w) => a.pitchOnly ? Math.min(KEY + 44, w - 12)
+    : KEY + (clamp(db, DB_LO, DB_HI) - DB_LO) / (DB_HI - DB_LO) * (w - KEY - 6);
   const dbOf = (x, w) => DB_LO + (x - KEY) / (w - KEY - 6) * (DB_HI - DB_LO);
   const canvas = () => $(id + 'Plot'), name = i => a.name ? a.name(i) + ': ' : '';
   function draw() {
@@ -2846,7 +2849,7 @@ CDP.chordView = function (a) {
       if (px >= 5 && black(n)) { c.fillStyle = '#1c3639'; c.fillRect(KEY, y - px / 2, w - KEY, px); }
       if (pc(n) === 0) { line(c, KEY, y + px / 2, w, y + px / 2, '#3c5a5c'); c.fillStyle = '#7f9b95'; c.fillText('C' + (Math.round(n) / 12 - 1), KEY + 3, y + px / 2 - 2); }
     }
-    for (let db = DB_LO + 10; db < DB_HI; db += 10) { const x = xOf(db, w); line(c, x, 0, x, h, db === 0 ? '#6f8d86' : '#26403f'); c.fillStyle = '#7f9b95'; c.fillText(db + ' dB', x + 2, h - 3); }
+    if (!a.pitchOnly) for (let db = DB_LO + 10; db < DB_HI; db += 10) { const x = xOf(db, w); line(c, x, 0, x, h, db === 0 ? '#6f8d86' : '#26403f'); c.fillStyle = '#7f9b95'; c.fillText(db + ' dB', x + 2, h - 3); }
     c.fillStyle = '#d9ddd2'; c.fillRect(0, 0, KEY, h);
     for (let n = Math.ceil(lo - 1); n <= Math.floor(hi + 1); n++) {
       const y = yOf(n, h);
@@ -2886,7 +2889,9 @@ CDP.chordView = function (a) {
   function point(e) { const b = canvas().getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
   function place(pt) { let m = mOf(pt.y, pt.h); if (a.snap()) m = Math.round(m); const [pl, ph] = a.pitchRange(); return {m: clamp(m, pl, ph), db: clamp(dbOf(pt.x, pt.w), DB_LO, DB_HI)}; }
   function html(label) {
-    return '<h4>' + (label || 'Notes') + '</h4><canvas id="' + id + 'Plot" class="canvas chordplot" tabindex="0" aria-label="Notes: pitch upward, level to the right"></canvas>' +
+    const pitchOnly = a.pitchOnly ? ' chord-pitch-only' : '';
+    const axes = a.pitchOnly ? 'Chord pitches, higher notes above lower notes' : 'Notes: pitch upward, level to the right';
+    return '<h4>' + (label || 'Notes') + '</h4><canvas id="' + id + 'Plot" class="canvas chordplot' + pitchOnly + '" tabindex="0" aria-label="' + axes + '"></canvas>' +
       '<div class="controls"><label>Pitch view, low <input id="' + id + 'Low" type="number" step="any"></label><label>high <input id="' + id + 'High" type="number" step="any"> (MIDI)</label>' +
       '<button id="' + id + 'In">Zoom in</button><button id="' + id + 'Out">Zoom out</button><button id="' + id + 'Fit">Fit notes</button></div>';
   }
@@ -2900,11 +2905,17 @@ CDP.chordView = function (a) {
       if (e.altKey) { const s = d * (hi - lo) / 10; setView(lo - s, hi - s); } else zoom(d > 0 ? 1.25 : .8, mOf(pt.y, pt.h));
     }, {passive: false});
     cv.onpointerdown = e => {
+      if (a.pitchOnly && e.button !== 0) return;
       const pt = point(e);
       if (e.shiftKey && !a.readOnly) { const p = place(pt); drag = {i: a.add(p.m, p.db)}; cv.setPointerCapture(e.pointerId); a.readout(name(drag.i) + a.describe(p.m, p.db)); return; }
-      const bh = Math.max(7, pt.h / (hi - lo) * .5); let best = null, dist = Infinity;
+      const halfRow = pt.h / (hi - lo) * .5;
+      const bh = a.pitchOnly ? halfRow : Math.max(7, halfRow); let best = null, dist = Infinity;
       for (const nt of a.notes()) { const dy = Math.abs(yOf(nt.m, pt.h) - pt.y); if (dy < bh && pt.x <= xOf(nt.db, pt.w) + 12 && dy < dist) { dist = dy; best = nt; } }
-      if (!best) return; a.select(best.i); if (a.readOnly) { a.readout(name(best.i) + a.describe(best.m, best.db)); return; } drag = {i: best.i}; cv.setPointerCapture(e.pointerId); a.readout(name(best.i) + a.describe(best.m, best.db));
+      if (!best) {
+        if (a.pitchOnly && !a.readOnly) { const p = place(pt); a.add(p.m, p.db); a.readout(a.describe(p.m, p.db)); }
+        return;
+      }
+      a.select(best.i); if (a.readOnly) { a.readout(name(best.i) + a.describe(best.m, best.db)); return; } drag = {i: best.i}; cv.setPointerCapture(e.pointerId); a.readout(name(best.i) + a.describe(best.m, best.db));
     };
     cv.onpointermove = e => {
       const pt = point(e), p = place(pt);
@@ -2917,6 +2928,160 @@ CDP.chordView = function (a) {
   }
   return {html, wire, draw, fit, setView, get view() { return [lo, hi]; }};
 };
+// ---------------------------------------------------------------- MODULE: Chord input
+// opts.files maps each mode to {key, unit: 'midi' or 'hz', range, separator? (values below it split chords), maxChords?}.
+// Edit the textFile module's native numbers through note names or the pitch-only Chord view.
+CDP.modules.chordInput = function (ctx, opts) {
+  const number = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i;
+  const semitones = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
+  const hzToMidi = hz => 69 + 12 * Math.log2(hz / 440), midiToHz = m => 440 * 2 ** ((m - 69) / 12);
+  const config = () => opts.files[ctx.mode - 1], file = () => ctx.module(config().key);
+  const toMidi = value => config().unit === 'hz' ? hzToMidi(value) : value;
+  const toValue = midi => config().unit === 'hz' ? midiToHz(midi) : midi;
+  const pitchRange = () => config().range.map(toMidi);
+  const name = m => freqPlot.noteName(m).replaceAll(' ', '').replace('−', '-');
+  const separatorValue = t => config().separator != null && number.test(t) && Number(t) < config().separator;
+  let raw, lastMode, selectedChord = 0, selectedNote = -1, chords, separators;
+  let edit, message, readout, pick, sequence, addButton, removeChord, removeNote, snap;
+
+  function readTokens(text) {
+    chords = [[]]; separators = [];
+    for (const line of text.matchAll(/[^\r\n]+/g)) {
+      if (line[0].trimStart().startsWith(';')) continue;
+      for (const word of line[0].matchAll(/\S+/g)) {
+        const token = word[0], start = line.index + word.index;
+        const entry = {token, start, end: start + token.length};
+        if (separatorValue(token)) { separators.push(entry); chords.push([]); }
+        else chords.at(-1).push(entry);
+      }
+    }
+  }
+  const entries = () => chords?.[selectedChord] || [];
+  const tokenMidi = token => number.test(token) ? toMidi(Number(token)) : NaN;
+  function tokenName(token) { const m = tokenMidi(token); return Number.isFinite(m) ? name(m) : token; }
+  function noteToken(text) {
+    const [lo, hi] = config().range;
+    let value = Number(text);
+    if (!number.test(text)) {
+      const match = text.match(/^([a-g])([#♯b♭]?)([+-]?\d+)(?:([+-](?:\d+(?:\.\d*)?|\.\d+))[c¢])?$/i);
+      if (!match) return null;
+      const [, letter, accidental, octave, cents] = match;
+      const m = 12 * (Number(octave) + 1) + semitones[letter.toUpperCase()] +
+        (accidental ? '#♯'.includes(accidental) ? 1 : -1 : 0) + Number(cents || 0) / 100;
+      const [low, high] = pitchRange();
+      value = m >= low && m <= high ? clamp(toValue(m), lo, hi) : NaN;
+    }
+    return value >= lo && value <= hi && !separatorValue(cdpNumber(value)) ? cdpNumber(value) : null;
+  }
+  function replaceTokens(replacements) {
+    let text = '', from = 0;
+    for (const {start, end, replacement} of replacements) {
+      text += raw.slice(from, start) + replacement;
+      from = end;
+    }
+    file().setText(text + raw.slice(from));
+  }
+  function writeNotes(tokens) {
+    const old = entries();
+    selectedNote = Math.min(selectedNote, tokens.length - 1);
+    if (!old.length) {
+      const at = separators[selectedChord - 1]?.end ?? 0;
+      if (tokens.length) replaceTokens([{start: at, end: at, replacement: (at ? '\n' : '') + tokens.join(' ') + '\n'}]);
+      return;
+    }
+    const replacements = old.map((entry, i) => ({...entry, replacement: tokens[i] ?? ''}));
+    if (tokens.length > old.length) replacements.at(-1).replacement += ' ' + tokens.slice(old.length).join(' ');
+    replaceTokens(replacements);
+  }
+  function applyNotes(event) {
+    event.preventDefault();
+    const words = edit.value.trim().split(/[\s,]+/).filter(Boolean);
+    const tokens = words.map((word, i) => {
+      const previous = entries()[i]?.token;
+      return previous && tokenName(previous) === word && noteToken(previous) !== null ? previous : noteToken(word);
+    });
+    const bad = tokens.indexOf(null);
+    message.textContent = bad < 0 ? '' : '“' + words[bad] + '” is outside the pitch range or is not a note. Try a name such as C4 or Eb5.';
+    if (bad < 0) writeNotes(tokens);
+  }
+  function update() {
+    const text = file().text();
+    if (lastMode === ctx.mode && text === raw) return;
+    if (lastMode !== ctx.mode) { selectedChord = 0; selectedNote = -1; }
+    lastMode = ctx.mode; raw = text;
+    readTokens(text);
+    selectedChord = Math.min(selectedChord, chords.length - 1);
+    selectedNote = Math.min(selectedNote, entries().length - 1);
+    refresh();
+  }
+  function refresh() {
+    edit.value = entries().map(entry => tokenName(entry.token)).join(' ');
+    message.textContent = '';
+    sequence.hidden = config().separator == null;
+    pick.replaceChildren(...chords.map((group, i) => new Option('Chord ' + (i + 1) + ' · ' + group.length + ' notes', i)));
+    pick.value = String(selectedChord);
+    addButton.disabled = chords.length >= (config().maxChords ?? Infinity) || chords.some(group => !group.length);
+    removeChord.disabled = chords.length < 2;
+    removeNote.disabled = selectedNote < 0;
+    view.draw();
+  }
+  function selectNote(i) { selectedNote = i; removeNote.disabled = i < 0; view.draw(); }
+  function setPitch(i, midi) {
+    const tokens = entries().map(entry => entry.token);
+    const value = clamp(toValue(midi), ...config().range), token = cdpNumber(value);
+    if (separatorValue(token)) return;
+    tokens[i] = token;
+    selectedNote = i;
+    writeNotes(tokens);
+  }
+  const view = CDP.chordView({
+    id: 'chordInput', pitchOnly: true, pitchRange, snap: () => snap.checked,
+    notes: () => entries().map((entry, i) => ({i, m: tokenMidi(entry.token), db: 0})).filter(note => Number.isFinite(note.m)),
+    selected: () => selectedNote, select: selectNote, set: setPitch,
+    add(midi) {
+      const i = entries().findIndex(entry => Math.abs(tokenMidi(entry.token) - midi) < 1e-8);
+      if (i >= 0) { selectNote(i); return i; }
+      const index = entries().length;
+      setPitch(index, midi);
+      return index;
+    },
+    done() {}, label: note => freqPlot.noteName(note.m),
+    describe: m => freqPlot.noteName(m) + ' · MIDI ' + fmt(m, 3) + ' · ' + fmt(midiToHz(m), 3) + ' Hz',
+    readout: text => { readout.textContent = text || ''; }
+  });
+  function mount(holder) {
+    pick = el('select', {id: 'chordPick', 'aria-label': 'Chord to edit'});
+    pick.onchange = () => { selectedChord = Number(pick.value); selectedNote = -1; refresh(); };
+    addButton = el('button', {text: 'Add chord', onclick() {
+      selectedChord = chords.length; selectedNote = -1;
+      file().setText(raw.trimEnd() + '\n' + (config().separator - 1) + '\n');
+    }});
+    removeChord = el('button', {text: 'Remove chord', onclick() {
+      const gap = separators[Math.max(0, selectedChord - 1)];
+      const remove = [...entries(), gap].sort((a, b) => a.start - b.start);
+      selectedChord = Math.min(selectedChord, chords.length - 2); selectedNote = -1;
+      replaceTokens(remove.map(entry => ({...entry, replacement: ''})));
+    }});
+    sequence = el('div', {class: 'controls'}, pick, addButton, removeChord);
+    edit = el('input', {id: 'chordNoteNames', type: 'text', size: 29, autocomplete: 'off', spellcheck: 'false',
+      placeholder: 'C4 Eb4 G4', oninput: () => { message.textContent = ''; }});
+    const entry = el('form', {class: 'controls', onsubmit: applyNotes},
+      el('label', {}, 'Note names ', edit), el('button', {text: 'Set notes', type: 'submit'}));
+    message = el('div', {class: 'msg', role: 'status'});
+    readout = el('div', {class: 'readout subtle'});
+    snap = el('input', {type: 'checkbox', checked: true});
+    removeNote = el('button', {text: 'Remove selected note', disabled: true, onclick() {
+      writeNotes(entries().filter((_, i) => i !== selectedNote).map(note => note.token));
+    }});
+    holder.append(el('section', {class: 'chord-editor'}, sequence, entry, message,
+      el('div', {class: 'controls'}, el('span', {class: 'subtle', text: 'Click an empty pitch to add a note. Drag a note to move it.'}),
+        el('label', {}, snap, ' Snap to semitones'), removeNote),
+      el('div', {html: view.html('Chord pitches')}), readout));
+    view.wire();
+  }
+  return {mount, update, groups: () => chords.map(group => group.map(entry => entry.token))};
+};
+
 // ---------------------------------------------------------------- MODULE: Filter-bank table + Filter response plot (FILTER USERBANK)
 // Rows of filter pitch and level, written as the CDP filter-bank datafile: one "pitch level" pair per line,
 // pitch in Hz or MIDI (by mode), level as gain (0.001–10000) or dB ("-6dB"); comment lines start with ';'.

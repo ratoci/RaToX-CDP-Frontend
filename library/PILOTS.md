@@ -145,8 +145,12 @@ Library additions: `textResult` and `outPattern` can depend on the mode (CHIRIKO
 
 Not checked against desktop executables: Release 8 on the Mac has `chirikov` and `fractal` but not `logistic` or `extspeak`.
 
+## CHORD and RTX Chord
+
+CHORD edits the same native MIDI and Hz datafiles with numeric text, note names and a pitch-only Chord view. The native mode 3 guard is unchanged. RTX Chord shares the preset ID and joins one CDP CHORD mode 1 render per chord in sequence mode. The tests measure the pitches after typing and clicking, compare the joined samples with independent mode 1 renders, and check every chord in both PCM16 and multichannel float output.
+
 ## REVERB and ENVNU
 
-Fastconv, Reverb, Roomresp, Roomverb, Tapdelay, Expdecay and Peakchop are faithful CDP pages. They expose the CDP commands and put the Data files panel before Render. ROOMRESP writes text. PEAKCHOP writes audio in mode 1 and an envelope in mode 2.
+Fastconv, Reverb, Roomresp, Roomverb, Tapdelay, Expdecay and Peakchop are faithful CDP pages. They expose the CDP commands and put the Data files panel before Render. ROOMRESP writes text and warns above 50 reflections per surface (nrefs), since large values can use gigabytes of browser memory. PEAKCHOP writes audio in mode 1 and an envelope in mode 2.
 
 `node library/tests/render.js <Page>` compares audio and text with direct cdp-wasm runs. The tests use both FASTCONV input forms, custom reflections and delay lines, stereo and multichannel output, EXPDECAY end times, and both PEAKCHOP modes with breakpoints. They also check that malformed FASTCONV text from the Data files panel is blocked before render and that both ROOMRESP resolution settings reproduce the same file. On desktop CDP, ROOMRESP reproduced the same resolution behaviour and PEAKCHOP wrote the extra silent envelope row for a stereo source.

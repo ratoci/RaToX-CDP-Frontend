@@ -15,8 +15,21 @@ module.exports = {
     assert.ok(pairs.length > 10);
     assert.equal(pairs[0][1], .8);
     assert.ok(pairs.every(([time, gain], i) => time > (pairs[i - 1]?.[0] || 0) && gain > 0 && gain <= 1));
-    if (sc.resolution === .1) fine = text;
-    // When both scenarios are run, the endpoints of the -r range give the same file.
-    else if (fine !== undefined) assert.equal(text, fine);
+    if (sc.resolution === .1) {
+      fine = text;
+      const reflections = page.locator('#f-nrefs');
+      const readout = page.locator('#readout');
+      const memoryWarning = /gigabytes of browser memory/;
+      await reflections.fill('50');
+      assert.doesNotMatch(await readout.textContent(), memoryWarning);
+      await reflections.fill('51');
+      assert.match(await readout.textContent(), memoryWarning);
+      assert.ok(await page.locator('#render').isEnabled());
+      await reflections.fill('50');
+      assert.doesNotMatch(await readout.textContent(), memoryWarning);
+    } else if (fine !== undefined) {
+      // When both scenarios are run, the endpoints of the -r range give the same file.
+      assert.equal(text, fine);
+    }
   }
 };

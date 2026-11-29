@@ -36,7 +36,11 @@
       }
       return ROOMRESP_FAULTS.check(s);
     },
-    readout: s => ((2 * s.nrefs + 1) ** 3).toLocaleString() + ' image positions before filtering and combining reflections',
+    readout(s) {
+      const positions = ((2 * s.nrefs + 1) ** 3).toLocaleString() + ' image positions before filtering and combining reflections';
+      const warning = s.nrefs > 50 ? ' Warning: Large nrefs values can use gigabytes of browser memory.' : '';
+      return positions + '.' + warning;
+    },
     notes: ROOMRESP_FAULTS.notes
   });
 })();
