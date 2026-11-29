@@ -183,3 +183,11 @@ Library additions: modules `printedResult` (with the worker job `printed`), `lab
 Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.
 
 The six side modules come from cdp-wasm 0.7.0. The HOUSEKEEP utility worker closes any remaining streams after CDP returns, which preserves the native process-exit behaviour of SORT 1 and 2. See the [HOUSEKEEP engine observations](../docs/CDP-interface-modules.md#housekeep--engine-observations).
+
+## ENVEL
+
+The 27 pages cover all 22 commands in `envel`, FLATTEN, SPIKE, TOPANTAIL2, TREMENV and standalone width-controlled TREMOLO. WARP, RESHAPE and REPLOT offer all 16 native modes. Mode 16 shows CDP’s peak count in the result panel and keeps any write error in the render log.
+
+Run `node library/tests/render.js <Page>` for each editor. The tests exercise every mode and compare WAV data, breakpoint text, binary envelope samples and window metadata, and TIMEGRID’s numbered WAVs with direct CDP runs. The peak-count cases compare the displayed count with the native log. CREATE tests graph gestures and synchronisation with typed and pasted text. RESHAPE tests the loaded contour and the Envelope authoring span from the file. PLUCK uses unseeded noise and is checked by format, length and signal presence.
+
+The binary envelope input and result modules are in `defs/envel-files.js`. The mode 16 worker hook is in `defs/envel-peak-faults.js`.
