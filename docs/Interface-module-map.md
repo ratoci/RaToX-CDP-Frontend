@@ -66,12 +66,13 @@ The page shell supplies these to all 73 transformations.
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
 | **Time-varying filter-bank table** *(new)*<br>bands at successive times, optional partials | Varibank (datafile), Varibank2 (datafile with partials) |
+| **Spectrum editor** *(new)*<br>partial levels per timepoint, heat map, synced text | Newsynth (spectrum, modes 1–3) |
 
 ### Files, readouts and layers
 
 | Module | Used by |
 |---|---|
-| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, Newsynth, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), RTX Chord, DistortEnvel (envfile), DistortHarmonic (harmonics-file), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line) |
+| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), RTX Chord, DistortEnvel (envfile), DistortHarmonic (harmonics-file), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line) |
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Iterated (repeats, buffer setting), Phasor, Chirikov (pitch range written), Logistic (R per file), Fractal (elements, pattern length) |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales |
@@ -151,7 +152,7 @@ Shell modules are left out.
 | **Multiosc** | Fixed number · Choice · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · Engine-fault layer |
 | **Multisynth** | Fixed number · Integer · Boolean · File or auxiliary table |
 | **Newscales** | Choice · File or auxiliary table · Result file set · Engine-fault layer |
-| **Newsynth** | Fixed number · Integer · Choice · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Engine-fault layer |
+| **Newsynth** | Fixed number · Integer · Choice · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · Spectrum editor (spectrum) · Engine-fault layer |
 | **Noise** | Choice (sample rate) · Integer (channels) · Boolean (output format) · Type 1 curve (amplitude) · Output timeline · Engine-fault layer |
 | **Phasing** | Fixed number · Choice (2 modes) · Boolean (-l) · Type 1 curve · numeric (delay in ms, source clock) · Filter response plot · Derived readout |
 | **Phasor** | Integer (streams, ochans) · Fixed number (-o) · Boolean (-s, -e) · Type 1 curve · numeric (phasfrq, shift, source clock) · Packet view · Derived readout |
