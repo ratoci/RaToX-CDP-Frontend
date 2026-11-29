@@ -178,6 +178,14 @@ Library additions: none in `cdp-lib.js`. `tests/render.js` gains `collectPrefix`
 
 Library additions: modules `printedResult` (with the worker job `printed`), `labelledSources`, `panLane`, `transposeCurve` and `grainRanges` in `cdp-lib.js`, and the helper `curveFromText` (a time–value file into a curve lane, for the Data files panel and “Open in”). `numberedWavs` takes `modes`. `tests/render.js` gains `auxWavs` (several extra sounds; the scenario's mode is set first), per-scenario `textStdout`, `numberedWavs` and `collectPrefix`, and skips the float check for 16-bit random renders.
 
+## SFEDIT (CUT … ZCUTS, CANTOR … WAVEFORM)
+
+33 pages: twenty for the `sfedit` program (SfeditCut, SfeditCutend, SfeditCutmany, SfeditExcise, SfeditExcises, SfeditInsert, SfeditInsil, SfeditJoin, SfeditJoindyn, SfeditJoinseq, SfeditMasks, SfeditNoisecut, SfeditRandchunks, SfeditRandcuts, SfeditReplace, SfeditSphinx, SfeditSyllables, SfeditTwixt, SfeditZcut, SfeditZcuts) and Cantor, Constrict, Envcut, Isolate, Manysil, Packet, Partition, PrefixSilence, Rejoin, Retime, Silend, Subtract and Waveform. Each program is chosen in `defs/sfedit-common.js` (`SFEDIT_CMD`); the side modules come from cdp-wasm 0.7.0. Time parameters of the three-unit `sfedit` modes (seconds, samples, grouped samples) come from `SFEDIT_COMMON.time()`.
+
+The render tests cover every mode, the options, the extra input sounds and the validation messages. Every render is byte-identical with a direct cdp-wasm run, except RANDCHUNKS, RANDCUTS and TWIXT modes 2–3 (clock seed: format, and for TWIXT length, only). Numbered output sets compare each file; RETIME 11 compares the printed text and RETIME 12 the text file. NOISECUT uses a new test sound, `tests/wav/noisy.wav` (300 Hz tone with white noise at 0.5–0.8 s and 1.3–1.6 s).
+
+Library additions: module `sourceRegions` (drag regions on the source; pairs, groups or time–duration lines; seconds, samples or frames) in `cdp-lib.js`. `sourceCuts` gains `ends`, `min`, `init` and `unit`, and works without `modes`; `textFile` gains `check`. `tests/render.js` accepts a list for `collectPrefix` and compares random numbered sets by format only.
+
 ## HOUSEKEEP browser render tests
 
 Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.
