@@ -13,10 +13,10 @@
     modes: [{label: 'Rising envelope'}, {label: 'Falling envelope'}, {label: 'Troughed envelope'}, {label: 'User-defined envelope'}],
     params: [
       D.count('cyclecnt', 'cyclecnt', 'Wavecycles under one envelope', 1, 1000, 4),
-      {id: 'useTrof', type: 'switch', label: 'Set the trough depth (-t on/off; off = CDP default 0)', modes: [1, 2]},
+      {id: 'useTrof', type: 'switch', regroup: true, label: 'Set the trough depth (-t on/off; off = CDP default 0)', modes: [1, 2]},
       {id: 'trof', native: 'troughing', flag: m => m === 3 ? '' : '-t', type: 'curve', desc: 'Trough depth', range: [0, 1], rangeText: '0 = deepest trough, 1 = none', init: 0,
         modes: [1, 2, 3], activeWhen: (s, c) => c.mode === 3 || s.useTrof},
-      {id: 'useExp', type: 'switch', label: 'Shape the rise or decay with an exponent (-e on/off; off = linear)', modes: [1, 2, 3]},
+      {id: 'useExp', type: 'switch', regroup: true, label: 'Shape the rise or decay with an exponent (-e on/off; off = linear)', modes: [1, 2, 3]},
       {id: 'expon', native: 'exponent', flag: '-e', type: 'curve', desc: 'Exponent of the rise or decay', range: [.02, 50], rangeText: '0.02–50, < 1 starts fast, > 1 starts slowly', init: 1, view: [.02, 4],
         modes: [1, 2, 3], activeWhen: s => s.useExp}
     ],
