@@ -16,8 +16,8 @@
 //      and with `expectText` or `expectFrom: 'bankPreview'` (the page's own preview, printed as CDP prints it, %lf).
 // Scenario-file options for the GENERATORS pages: `extraEngines` (programs this page ships in cdp-lib/engines but cdp-wasm
 // 0.7.0 does not: the direct run uses a copy of the npm package with them added), `wavs` (several input files, /in0.wav …),
-// `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
-// of a text set: LOGISTIC writes out1.txt, out2.txt …).
+// `textStdout` (the result is what CDP prints, DISTORT CYCLECNT), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
+// of a text set: LOGISTIC writes out1.txt, out2.txt …), `collectPrefix` (prefix of a numbered wav set, default /note; DISTCUT writes /out0.wav …).
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
@@ -188,6 +188,11 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
               if (!row.identical) fail('text files differ from the direct engine');
               if (sc.fileCount !== undefined && set.length !== sc.fileCount) fail(set.length + ' files, expected ' + sc.fileCount);
               if (sc.expectText !== undefined && set[0][1] !== sc.expectText) fail('first file differs: ' + JSON.stringify(set[0][1]));
+            } else if (scenarios.textStdout) {   // a process that prints its result and writes no file (DISTORT CYCLECNT)
+              const r = await cdp.run(scenarios.program, argv, {inputs});
+              const text = await pg.evaluate(() => CDP.page.module('textResult').text);
+              row.identical = text.trim() === r.stdout.trim(); row.text = text.trim();
+              if (!row.identical) fail('printed text differs from the direct engine: ' + JSON.stringify([text, r.stdout]));
             } else {
               const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
               const text = await pg.evaluate(() => CDP.page.module('textResult').text);
@@ -201,8 +206,8 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             }
           } else {
             const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
-            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: '/note', ext: 'wav'}]});
-            if (files.length !== Object.keys(r.outputs).length || files.length !== sc.fileCount) fail('unexpected output file count');
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: scenarios.collectPrefix || '/note', ext: 'wav'}]});
+            if (files.length !== Object.keys(r.outputs).length || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
             for (const [name, bytes] of files) {
               const direct = r.outputs['/' + name];
               if (!direct) { fail('missing direct output ' + name); continue; }
