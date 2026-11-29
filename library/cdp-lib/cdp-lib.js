@@ -3784,7 +3784,8 @@ CDP.modules.filterBank = function (ctx, opts) {
 // Views on one delay-time axis: Gain (a stem per tap: drag the head for time and amp), Pan (drag for time and pan;
 // speakers at ±1, the distance zone beyond), and Heard echoes (read-only: the level each tap and its feedback repeats
 // reach each output channel for a unit impulse, from a JS model of the engine's gain rule and feedback loop). Below:
-// one row per tap with sliders and numbers for time, gain and pan, and the heard level per channel.
+// one row per tap with sliders and numbers for time, gain and pan, and the heard level per channel, in a collapsible
+// section named Details (closed by default).
 // The text in the Data files panel is the same file both ways (loadText). Presets store the file text under opts.key.
 // opts: {key ('taps'), file, label, init (text), pan (true: offer the pan column), gain, feedback, mix (field ids read
 // by the engine model)}
@@ -4121,7 +4122,8 @@ CDP.modules.delayTaps = function (ctx, opts) {
       '<div id="' + P + 'PanWrap"><div class="lanehead"><strong>Pan</strong><small>−1 left · 0 centre · +1 right · beyond ±1: distance</small></div><canvas id="' + lanes.pan + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and pan"></canvas></div>' +
       '<div class="mono readout" id="' + P + 'Readout" role="status"></div>' +
       '<p class="subtle">Drag a tap in either lane to change its time and its gain or pan; hold Alt/Option to keep the time. Shift-click an empty place adds a tap. Delete or Backspace removes the selected tap. The file is written in time order, as CDP requires.</p>' +
-      '<div class="tablewrap"><table class="banktable taptable"><thead><tr><th>#</th><th>Time (s, 0 or more)</th><th>Gain (amp, 0–1)</th><th id="' + P + 'PanHead">Pan (−1 left to +1 right, beyond ±1 for distance)</th><th>Heard level</th><th></th><th></th></tr></thead><tbody id="' + P + 'Rows"></tbody></table></div>' +
+      '<details class="tapdetails" id="' + P + 'Details"><summary><b>Details</b> <span class="subtle">· time, gain and pan of each tap as sliders and numbers, heard level</span></summary>' +
+      '<div class="tablewrap"><table class="banktable taptable"><thead><tr><th>#</th><th>Time (s, 0 or more)</th><th>Gain (amp, 0–1)</th><th id="' + P + 'PanHead">Pan (−1 left to +1 right, beyond ±1 for distance)</th><th>Heard level</th><th></th><th></th></tr></thead><tbody id="' + P + 'Rows"></tbody></table></div></details>' +
       '<div class="lanehead"><strong>Heard echoes</strong><small id="' + P + 'EchoKey">dB per channel, with feedback</small></div><canvas id="' + lanes.echo + '" class="canvas tapecho" aria-label="Heard echoes, read-only"></canvas>' +
       '<div class="subtle" id="' + P + 'EchoInfo"></div><div class="mono readout" id="' + P + 'Summary"></div>'}));
     $(P + 'Add').onclick = () => {
