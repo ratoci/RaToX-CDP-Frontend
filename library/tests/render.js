@@ -76,7 +76,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
 (async () => {
   const engines = engineDir(scenarios.extraEngines);
   const {CDP} = await import(path.join(engines, 'src', 'index.js'));
-  const cdpPlain = new CDP();
+  const cdpPlain = new CDP({simd: scenarios.simd});
   // A page may run CDP with environment variables (ITERATED: CDP_MEMORY_BBSIZE, ITERATED-001). The page's worker
   // passes them as Module.ENV; for the direct run a copy of the cdp-wasm files is made whose glue reads
   // globalThis.CDP_TEST_ENV, so the direct run gets the same environment.
@@ -115,8 +115,17 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       await pg.setInputFiles('#file', multi.map((buffer, i) => ({name: wavList[i], mimeType: 'audio/wav', buffer})));
       await pg.waitForTimeout(800);
     }
-    const sourceInputs = () => wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
-    const applied = await pg.evaluate(sc => {
+    const auxiliary = sc.auxWav && fs.readFileSync(path.join(__dirname, 'wav', sc.auxWav.file));
+    if (auxiliary) {
+      await pg.setInputFiles(sc.auxWav.selector, {name: sc.auxWav.file, mimeType: 'audio/wav', buffer: auxiliary});
+      await pg.waitForFunction(() => !document.getElementById('render').disabled);
+    }
+    const sourceInputs = () => {
+      const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
+      if (auxiliary) inputs[sc.auxWav.path] = new Uint8Array(auxiliary);
+      return inputs;
+    };
+    let applied = await pg.evaluate(sc => {
       const p = CDP.page.preset(); p.mode = sc.mode ?? p.mode; Object.assign(p.parameters, sc.parameters || {});
       if (sc.duration !== undefined) p.automation.duration = sc.duration;
       if (sc.timeline) Object.assign(p.automation, sc.timeline);
@@ -125,8 +134,22 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       try { CDP.page.restore(p); } catch (e) { return {error: e.message}; }
       return {problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()};
     }, sc);
+    if (!applied.error && sc.paste) {
+      const {path, text, edit} = sc.paste;
+      await pg.locator('#dataBox > summary').click();
+      const file = pg.getByRole('textbox', {name: 'Text of ' + path, exact: true});
+      await file.fill(text);
+      await pg.locator('.datafile').filter({has: file}).getByRole('button', {
+        name: edit ? 'Load into the editor' : 'Use for the render', exact: true
+      }).click();
+      applied = await pg.evaluate(() => ({problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()}));
+    }
     const row = {name: sc.name, problem: applied.problem ?? applied.error, errors};
     const fail = msg => { row.fail = (row.fail ? row.fail + '; ' : '') + msg; };
+    if (scenarios.dataPanel && !(await pg.evaluate(() => {
+      const panel = document.getElementById('dataPanel'), render = document.getElementById('render');
+      return !!(panel?.compareDocumentPosition(render) & Node.DOCUMENT_POSITION_FOLLOWING);
+    }))) fail('Data files panel must precede Render');
     if (applied.error) fail('preset: ' + applied.error);
     else if (sc.problem instanceof RegExp ? !sc.problem.test(applied.problem || '') : (sc.problem || '') !== applied.problem) fail('validation “' + applied.problem + '”, expected “' + (sc.problem || '') + '”');
     if (!row.fail && !sc.problem) {
