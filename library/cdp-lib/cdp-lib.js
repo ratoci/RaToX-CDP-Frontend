@@ -2023,12 +2023,13 @@ CDP.modules.textFile = function (ctx, opts) {
 // last one, as CDP reads them.
 // opts: {key, file, native, label, init, modes, rows, timed (true), firstPartial(ctx) → required first partial number
 // or null, partialMin (1), levelRange ([lo, hi], or none for any value), fundamental(ctx, t) → Hz (shows and checks
-// the Nyquist limit), rate(ctx) → sample rate, help (extra caption text)}
+// the Nyquist limit), rate(ctx) → sample rate, help (extra caption text), unipolar (levels 0 and up only: zero line at
+// the bottom, no negative drawing; DISTORT HARMONIC), compact (lower bars and the text behind a “Show the text” click)}
 CDP.modules.spectrum = function (ctx, opts) {
   const timed = opts.timed !== false, key = opts.key || 'spectrum', file = opts.file, fileName = file.split('/').at(-1);
   const P = 'spec-' + key + '-';
   const active = () => !opts.modes || opts.modes.includes(ctx.mode);
-  const partialMin = opts.partialMin ?? 1;
+  const partialMin = opts.partialMin ?? 1, uni = !!opts.unipolar;
   const num = /^-?(?:\d+\.?\d*|\.\d+)$/;
   // ---- model: timepoints [{t, pairs: [[partial, level]], pre: [comment lines], note}] and comment lines after the last one
   let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, view = null, copied = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
@@ -2143,7 +2144,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   }
   // ---- geometry
   const PAD = {l: 38, r: 12, t: 8, b: 18};
-  function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
+  function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => uni ? PAD.t + ih - l / (frozenRange || levelSpan()) * ih : PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
   const point = (canvas, e) => { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; };
   // ---- drawing
   function schedule() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); }); }
@@ -2156,7 +2157,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     const box = surface(P + 'bars'); if (!box || !tps.length) return; const {ctx: c, w, h} = box, g = barGeom(w, h), R = frozenRange || levelSpan();
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
     c.font = '10px ui-monospace,monospace'; c.fillStyle = '#9fb3ad';
-    for (const v of [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
+    for (const v of uni ? [R, R / 2, 0] : [R, R / 2, 0, -R / 2, -R]) { const y = g.y(v); line(c, PAD.l, y, w - PAD.r, y, v ? '#2c4a4d' : '#7f9c97', v ? 1 : 1.5); c.fillText(fmt(v, 3), 2, y + 3); }
     // view: a time between timepoints, shown read-only with the values CDP interpolates there
     const t = view === null ? tps[sel] : {t: view, pairs: pairsAt(view)}, sr = opts.rate?.(ctx), f0 = opts.fundamental?.(ctx, t.t), nyq = sr / 2, every = Math.ceil(n() / Math.max(1, Math.floor(g.iw / 34)));
     for (const [k, [p, l]] of t.pairs.entries()) {
@@ -2168,7 +2169,7 @@ CDP.modules.spectrum = function (ctx, opts) {
       if (k % every === 0 || on) { c.fillStyle = on ? '#ffffff' : Number.isInteger(p) ? '#9fb3ad' : '#ffd27a'; c.textAlign = 'center'; c.fillText(fmt(p, 3), x, h - 5); c.textAlign = 'left'; }
     }
     let caption = (view !== null ? 'Read-only view at ' + fmt(view, 4) + ' s: the spectrum CDP interpolates between timepoints. Click a timepoint (◆) to edit it. ' : '') +
-      'Bars: level of each partial' + (timed && view === null ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.';
+      'Bars: level of each partial' + (timed && view === null ? ' at timepoint ' + (sel + 1) + ' (' + fmt(t.t, 4) + ' s)' : '') + (uni ? '. Levels from 0 up (no negative levels). Yellow numbers: inharmonic partials.' : '. Below the zero line: negative level (phase inverted). Yellow numbers: inharmonic partials.');
     if (f0 > 0 && sr > 0) caption += ' Fundamental ' + fmt(f0, 3) + ' Hz: the Nyquist frequency (' + fmt(nyq, 1) + ' Hz) is partial ' + fmt(nyq / f0, 2) + '; red bars are above it.';
     if (opts.help) caption += ' ' + opts.help;
     $(P + 'barInfo').textContent = caption;
@@ -2258,7 +2259,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   // ---- edits
   function setLevel(k, l) {
     const R = frozenRange || levelSpan(), lr = opts.levelRange;
-    tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, -R, R));
+    tps[sel].pairs[k][1] = r4(lr ? clamp(l, lr[0], lr[1]) : clamp(l, uni ? 0 : -R, R));
   }
   // A new partial number keeps each line in increasing order. With the same numbers at every timepoint, the bars are
   // re-ordered (the same order on every line); otherwise the number must lie between its neighbours on this timepoint.
@@ -2322,7 +2323,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<button id="' + P + 'clearTps" title="Remove every timepoint except the first (0 s), which keeps its spectrum">Clear timepoints</button></div>' +
         '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: drag to view, Shift-click to add or remove, drag a timepoint to move it"></canvas>' +
         '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
-      '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"></canvas>' +
+      '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"' + (opts.compact ? ' style="height:140px"' : '') + '></canvas>' +
       '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
       '<div class="controls"><select id="' + P + 'slotPick" aria-label="Partial to edit"></select><label title="CDP calls this the partial number: frequency = ratio × fundamental frequency">Ratio (× f₀) <input id="' + P + 'p" type="number" step="any" min="' + partialMin + '"></label>' +
         '<label>Level <input id="' + P + 'l" type="number" step="any"></label><button id="' + P + 'add">Add partial</button><button id="' + P + 'remove">Remove partial</button>' +
@@ -2338,8 +2339,10 @@ CDP.modules.spectrum = function (ctx, opts) {
       '<p class="msg" id="' + P + 'stale" hidden>The text below cannot be read; the graphic shows the last readable version. Correct the text, or edit the graphic to replace the text.</p>'});
     input = el('textarea', {id: 'dataText-' + key, rows: opts.rows || 6, spellcheck: 'false'});
     message = el('div', {class: 'subtle', role: 'status'});
-    panel.append(el('div', {class: 'data-text'}, el('label', {for: input.id, text: opts.label}), input,
-      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message));
+    const textBox = el('div', {class: 'data-text'}, el('label', {for: input.id, text: opts.label}), input,
+      el('div', {class: 'controls', html: textFileControls(loadId, saveId)}), message);
+    if (opts.compact) { const box = el('details', {}, el('summary', {text: 'Show the ' + (opts.native || 'data') + ' text (load, save, edit)'}), textBox); panel.append(box); }
+    else panel.append(textBox);
     holder.append(panel);
     input.value = opts.init || '';
     readText(input.value);
@@ -2350,7 +2353,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     // multislider
     const bars = $(P + 'bars');
     const slotAt = pt => clamp(Math.floor((pt.x - PAD.l) / barGeom(pt.w, pt.h).sw), 0, n() - 1);
-    const levelAt = pt => { const g = barGeom(pt.w, pt.h); return (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
+    const levelAt = pt => { const g = barGeom(pt.w, pt.h); return uni ? (PAD.t + g.ih - pt.y) / g.ih * (frozenRange || levelSpan()) : (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
     bars.onpointerdown = e => {
       if (!tps.length) return; if (view !== null) { say('This is a read-only view at ' + fmt(view, 4) + ' s. Click a timepoint (◆) to edit it, or Shift-click the timeline to add one here.'); return; }
       const pt = point(bars, e);
@@ -2392,7 +2395,7 @@ CDP.modules.spectrum = function (ctx, opts) {
       for (const t of only ? [tps[sel]] : tps) for (const q of t.pairs) q[1] = lv;
       written('Every partial ' + (only ? (timed ? 'at timepoint ' + (sel + 1) : '') : 'at every timepoint') + ' now has level ' + fmt(lv, 4) + '.');
     };
-    $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : v); written(); };
+    $(P + 'l').onchange = () => { const v = $(P + 'l').valueAsNumber; if (!Number.isFinite(v)) return; tps[sel].pairs[slot][1] = r4(opts.levelRange ? clamp(v, ...opts.levelRange) : uni ? Math.max(0, v) : v); written(); };
     $(P + 'add').onclick = addPartial; $(P + 'remove').onclick = removePartial;
     $(P + 'apply').onclick = () => {
       const which = $(P + 'preset').value, c = clamp(Math.round($(P + 'count').valueAsNumber) || 12, 1, 200);
