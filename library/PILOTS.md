@@ -170,3 +170,8 @@ Library additions: the Spectrum editor (`CDP.modules.spectrum`) gains two opt-in
 
 Library additions: none in `cdp-lib.js`. `tests/render.js` gains `collectPrefix` for a numbered wav set with another name (DISTCUT /out0.wav …).
 
+## HOUSEKEEP browser render tests
+
+Run `node library/tests/housekeep.cjs` from the repository root. An optional regular expression selects page names. The suite visits every HOUSEKEEP page and engine mode, checks the data-file panel and commands, and compares all resulting WAVs and lists with a direct CDP WASM run. Audio checks cover polarity, ordered channels, gating, deglitching, and the difference between resampling and changing only the header. When desktop `housekeep` is on PATH, the suite also checks the reported DISK, EXTRACT mode 5 and REMOVE failures in a temporary directory.
+
+The six side modules come from cdp-wasm 0.7.0. The HOUSEKEEP utility worker closes any remaining streams after CDP returns, which preserves the native process-exit behaviour of SORT 1 and 2. See the [HOUSEKEEP engine observations](../docs/CDP-interface-modules.md#housekeep--engine-observations).
