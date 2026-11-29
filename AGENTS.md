@@ -58,10 +58,29 @@ Old presets must keep loading. When a definition changes its preset format, exte
 
 ## Checks before you finish a change
 
-1. `node library/tests/equiv.js <Page> --render` for each affected page (`node library/tests/render.js <Page>` for pages with no original, such as the FILTER pages). Commands, table files and rendered audio must stay identical unless the change is meant to alter them; say so in the commit message when it is.
+1. Run `node library/tests/run.js` on your branch (see "Test routine" below). It must end with `All passed.` Commands, table files and rendered audio must stay identical unless the change is meant to alter them; say so in the commit message when it is, and update the committed report (`--save-reports`, then review the diff of `library/tests/report-<page>.json`).
 2. `node library/tools/doc-lint.js` after any label or text change; it rewrites `library/DOC-LINT.md`.
 3. `python3 library/tools/build-single.py` if you need the single-file copies to open or hand out.
 4. Pages open in a normal browser from a local server (`python3 library/tools/serve.py`, which turns caching off). They do not work inside sandboxed previews that block Workers.
+
+## Test routine
+
+`node library/tests/run.js` compares your branch with `origin/main` and picks one of three tiers. Run `git fetch` first so that `origin/main` is current.
+
+- **pages**: only files that belong to some pages changed (a page, its definition, manual, engine side module, test scenarios, original editor or report). Those pages run every scenario; every other page runs the smoke test. This is the normal case for a pull request that adds or changes one family's pages.
+- **full**: a shared file changed (`cdp-lib.js`, `cdp-lib.css`, `engines/core.js`, `legal.js`, the test runners, the test sounds, `serve.py`, `index.html`, `package.json`), or a file that no page loads. Every scenario on every page.
+- **smoke**: nothing a page loads changed (documentation only). One scenario on every page.
+
+A file belongs to the pages that load it: the runner reads each page's script and stylesheet tags and the files its test scenarios require. When more than half of the pages are affected, it runs full. When in doubt it runs full; do not work around the tier choice.
+
+Flags: `--smoke`, `--full`, `--pages Loop,Sorter` (these pages in full), `-j <n>` (pages at the same time), `--dry-run` (show the tier and the pages, run nothing), `--save-reports` (store the new reports as the committed baseline). Logs are in `library/tests/out/`.
+
+Rules:
+
+1. Every pull request runs `run.js` in automatic mode before review. Paste its last lines (tier, page count, time, result) into the pull request description.
+2. A pull request that touches shared code gets the full tier automatically. Several such pull requests may be merged after one full run on the combined result (for example a run of `main` after a group of merges, or an overnight run), but `main` must have a passing full run at least once a day on days with merges.
+3. Never skip, disable or loosen a scenario to make a run pass.
+4. New pages: add their scenario file in the same pull request. A page without scenarios is not tested at all.
 
 ## Writing style
 
