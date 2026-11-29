@@ -5,7 +5,7 @@ CDP.process({
   engine: ['tapdelay'], standaloneEngine: 'tapdelay', dataPanel: true, plotsBesideTimeline: true,
   intro: 'Repeat the source at the times in a tap file. Each row sets a delay in seconds, a level and an optional stereo pan. Feedback repeats the pattern.',
   params: [
-    {id: 'tapgain', native: 'tapgain', type: 'number', desc: 'Delay output gain', range: [0, Infinity], rangeText: 'above 0', init: .25, common: 'gain'},
+    {id: 'tapgain', native: 'tapgain', type: 'number', desc: 'Delay output gain', range: [0, Infinity], rangeText: 'above 0, applied twice to the delayed sound, see TAPDELAY-003', init: .25, common: 'gain'},
     {id: 'feedback', native: 'feedback', type: 'number', desc: 'Feedback', range: [-1, 1], init: 0},
     {id: 'mix', native: 'mix', type: 'number', desc: 'Dry proportion', range: [0, 1], rangeText: '0 to below 1, overridden by a time-zero tap', init: .5},
     {id: 'tail', native: 'trailtime', type: 'number', desc: 'Tail', unit: 's', range: [0, Infinity], rangeText: '0 s or more', init: 1, common: 'duration'},

@@ -3784,7 +3784,8 @@ CDP.modules.filterBank = function (ctx, opts) {
 // Views on one delay-time axis: Gain (a stem per tap: drag the head for time and amp), Pan (drag for time and pan;
 // speakers at ±1, the distance zone beyond), and Heard echoes (read-only: the level each tap and its feedback repeats
 // reach each output channel for a unit impulse, from a JS model of the engine's gain rule and feedback loop). Below:
-// one row per tap with sliders and numbers for time, gain and pan, and the heard level per channel, in a collapsible
+// Total time sets the length of the axis; a change offers to keep or rescale the tap times. Drags stay inside it.
+// One row per tap with sliders and numbers for time, gain and pan, and the heard level per channel, in a collapsible
 // section named Details (closed by default).
 // The text in the Data files panel is the same file both ways (loadText). Presets store the file text under opts.key.
 // opts: {key ('taps'), file, label, init (text), pan (true: offer the pan column), gain, feedback, mix (field ids read
@@ -4008,7 +4009,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
           const slider = el('input', {type: 'range', min: lo, max: hi, step, 'aria-label': label + ' slider ' + n});
           const num = el('input', {type: 'number', step: 'any', 'aria-label': label + ' ' + n});
           slider.oninput = () => { r[field] = clean(slider.valueAsNumber); num.value = r[field]; edited(r); };
-          num.oninput = () => { r[field] = num.valueAsNumber; if (Number.isFinite(r[field])) slider.value = r[field]; edited(r); };
+          num.oninput = () => { r[field] = num.valueAsNumber; if (field === 't' && r.t > span) { span = niceSpan(r.t * 1.15); $(P + 'Span').value = span; } if (Number.isFinite(r[field])) slider.value = r[field]; edited(r); };
           slider.onchange = num.onchange = () => settle();
           const td = el('td', {class: 'tapcell'}); td.append(slider, num); return {td, slider, num};
         };
@@ -4060,7 +4061,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
 
   // ---- pointer editing on the lanes
   function point(canvas, e) { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
-  function snapTime(t) { const s = $(P + 'Snap').checked ? ($(P + 'SnapStep').valueAsNumber || 10) / 1000 : 0; return Math.max(0, s ? Math.round(t / s) * s : t); }
+  function snapTime(t) { const s = $(P + 'Snap').checked ? ($(P + 'SnapStep').valueAsNumber || 10) / 1000 : 0; return clamp(s ? Math.round(t / s) * s : t, 0, span); }   // drags stay within the total time
   function nearest(lane, pt) {
     let best = null, dist = 12;
     for (const r of taps()) {
@@ -4085,12 +4086,16 @@ CDP.modules.delayTaps = function (ctx, opts) {
     const m = model(), q = m.list.find(x => x.r === r), n = ordered().indexOf(r) + 1;
     return 'Tap ' + n + ': ' + fmt(r.t, 5) + ' s · amp ' + fmt(r.a, 4) + (stereo ? ' · pan ' + panText(r.p) : '') + (q && !problem() ? ' · heard ' + (q.heard.length === 2 ? 'L ' + dbText(q.heard[0]) + ', R ' + dbText(q.heard[1]) : dbText(q.heard[0])) : '');
   }
+  function addAt(lane, pt) {
+    const r = {t: 0, a: .5, p: 0};   // a new tap: centre, amp 0.5, then set by the pointer position
+    rows.push(r); apply(lane, r, pt, false); renderTable(); return r;
+  }
   function wireLane(lane) {
     const canvas = $(lanes[lane]);
     canvas.onpointerdown = e => {
       const pt = point(canvas, e);
       let r = nearest(lane, pt);
-      if (!r && e.shiftKey) { r = {t: 0, a: lane === 'gain' ? .5 : (selected?.a ?? .5), p: lane === 'pan' ? 0 : (selected?.p ?? 0)}; rows.push(r); apply(lane, r, pt, false); renderTable(); }
+      if (!r && e.shiftKey) r = addAt(lane, pt);
       if (!r) return;
       selected = r; drag = {lane, r, keepTime: e.altKey}; canvas.setPointerCapture(e.pointerId); canvas.focus();
       markRows(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(r);
@@ -4099,11 +4104,14 @@ CDP.modules.delayTaps = function (ctx, opts) {
       const pt = point(canvas, e);
       if (!drag) { $(P + 'Readout').textContent = hover(lane, pt); return; }
       apply(drag.lane, drag.r, pt, drag.keepTime || e.altKey);
-      if (pt.x > pt.w - 4 && drag.r.t >= span * .98) { span = niceSpan(span * 1.25); $(P + 'Span').value = span; }
       syncTable(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(drag.r);
     };
     canvas.onpointerup = canvas.onpointercancel = () => { if (drag) { drag = null; settle(); $(P + 'Readout').textContent = describe(selected); } };
     canvas.onpointerleave = () => { if (!drag) $(P + 'Readout').textContent = describe(selected); };
+    canvas.ondblclick = e => {   // double-click on an empty place adds a tap there
+      const pt = point(canvas, e); if (nearest(lane, pt)) return;
+      selected = addAt(lane, pt); settle(); markRows(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(selected);
+    };
     canvas.onkeydown = e => {
       if (!selected || !['Delete', 'Backspace'].includes(e.key)) return;
       e.preventDefault(); rows.splice(rows.indexOf(selected), 1); selected = taps()[0] || null; changed(true);
@@ -4115,13 +4123,14 @@ CDP.modules.delayTaps = function (ctx, opts) {
       '<div class="controls"><span id="' + P + 'Count" class="mono"></span><button id="' + P + 'Add">Add tap</button><button id="' + P + 'Comment">Add comment</button>' +
       (usePan ? '<label><input type="checkbox" id="' + P + 'Stereo"> Write pan values (a pan on any line makes the output stereo)</label>' : '') +
       '<label class="button">Load taps<input id="' + P + 'In" type="file" accept=".txt,text/plain"></label><button id="' + P + 'Out">Save taps</button><span class="subtle" role="status" id="' + P + 'Msg"></span></div>' +
-      '<div class="controls"><label>View span <input type="number" id="' + P + 'Span" min="0.001" step="any"> s</label><button id="' + P + 'Fit">Fit taps</button>' +
+      '<div class="controls"><label>Total time <input type="number" id="' + P + 'Span" min="0.001" step="any"> s</label><button id="' + P + 'Fit">Fit to taps</button>' +
       '<label><input type="checkbox" id="' + P + 'Snap"> Snap time to</label><label><input type="number" id="' + P + 'SnapStep" value="10" min="0.1" step="any"> ms</label>' +
       (usePan ? '<label>Pan view ±<select id="' + P + 'PanRange">' + [1, 2, 4, 8, 16, 32, 64].map(v => '<option value="' + v + '">' + v + '</option>').join('') + '</select></label><label><input type="checkbox" id="' + P + 'PanSnap"> Snap pan to 0.25</label>' : '') + '</div>' +
+      '<div class="controls" id="' + P + 'Rescale" hidden><span id="' + P + 'RescaleText"></span><button id="' + P + 'Keep">Keep tap times</button><button id="' + P + 'Stretch">Rescale tap times</button><button id="' + P + 'Undo">Cancel</button></div>' +
       '<div class="lanehead"><strong>Gain</strong><small>amp 0–1 per tap · x: delay time</small></div><canvas id="' + lanes.gain + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and gain"></canvas>' +
       '<div id="' + P + 'PanWrap"><div class="lanehead"><strong>Pan</strong><small>−1 left · 0 centre · +1 right · beyond ±1: distance</small></div><canvas id="' + lanes.pan + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and pan"></canvas></div>' +
       '<div class="mono readout" id="' + P + 'Readout" role="status"></div>' +
-      '<p class="subtle">Drag a tap in either lane to change its time and its gain or pan; hold Alt/Option to keep the time. Shift-click an empty place adds a tap. Delete or Backspace removes the selected tap. The file is written in time order, as CDP requires.</p>' +
+      '<p class="subtle">Drag a tap in either lane to change its time and its gain or pan; hold Alt/Option to keep the time. Double-click (or Shift-click) an empty place adds a tap. Drags stay within the total time. Delete or Backspace removes the selected tap. The file is written in time order, as CDP requires.</p>' +
       '<details class="tapdetails" id="' + P + 'Details"><summary><b>Details</b> <span class="subtle">· time, gain and pan of each tap as sliders and numbers, heard level</span></summary>' +
       '<div class="tablewrap"><table class="banktable taptable"><thead><tr><th>#</th><th>Time (s, 0 or more)</th><th>Gain (amp, 0–1)</th><th id="' + P + 'PanHead">Pan (−1 left to +1 right, beyond ±1 for distance)</th><th>Heard level</th><th></th><th></th></tr></thead><tbody id="' + P + 'Rows"></tbody></table></div></details>' +
       '<div class="lanehead"><strong>Heard echoes</strong><small id="' + P + 'EchoKey">dB per channel, with feedback</small></div><canvas id="' + lanes.echo + '" class="canvas tapecho" aria-label="Heard echoes, read-only"></canvas>' +
@@ -4136,8 +4145,27 @@ CDP.modules.delayTaps = function (ctx, opts) {
       $(P + 'Stereo').onchange = e => { stereo = e.target.checked; changed(true); };
       $(P + 'PanRange').onchange = e => { panRange = Number(e.target.value); syncTable(); draw(); };
     }
-    $(P + 'Span').onchange = e => { const v = e.target.valueAsNumber; if (v > 0) { span = v; syncTable(); draw(); } };
-    $(P + 'Fit').onclick = () => { fitSpan(); $(P + 'Span').value = span; syncTable(); draw(); };
+    // Total time: the length of the delay-time axis. A change offers to keep the tap times or rescale them.
+    let pending = null;
+    const closeOffer = () => { pending = null; $(P + 'Rescale').hidden = true; $(P + 'Span').value = span; };
+    $(P + 'Span').onchange = e => {
+      const v = e.target.valueAsNumber;
+      if (!(v > 0) || v === span) { closeOffer(); return; }
+      const last = Math.max(0, ...taps().map(r => r.t).filter(Number.isFinite));
+      if (!taps().length) { span = v; closeOffer(); syncTable(); draw(); return; }
+      pending = v; $(P + 'Rescale').hidden = false;
+      $(P + 'RescaleText').textContent = 'Total time ' + fmt(span, 4) + ' s → ' + fmt(v, 4) + ' s:';
+      $(P + 'Keep').disabled = last > v; $(P + 'Keep').title = last > v ? 'A tap lies after ' + fmt(v, 4) + ' s' : '';
+      $(P + 'Stretch').textContent = 'Rescale tap times (× ' + fmt(v / span, 4) + ')';
+    };
+    $(P + 'Keep').onclick = () => { if (pending) span = pending; closeOffer(); syncTable(); draw(); };
+    $(P + 'Stretch').onclick = () => {
+      if (!pending) return; const f = pending / span;
+      for (const r of taps()) if (Number.isFinite(r.t)) r.t = clean(r.t * f);
+      span = pending; closeOffer(); changed(true);
+    };
+    $(P + 'Undo').onclick = closeOffer;
+    $(P + 'Fit').onclick = () => { fitSpan(); closeOffer(); syncTable(); draw(); };
     $(P + 'Out').onclick = () => download(fileName, text(), 'text/plain');
     $(P + 'In').onchange = async e => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
