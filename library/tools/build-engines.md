@@ -9,7 +9,10 @@ does not have them either:
 | `logistic` | `dev/science/logistic.c` | A plain C program with no build line (LOGISTIC-001). |
 | `extspeak` | `dev/standnew/extspeak.c` | Its build line in `dev/standnew/CMakeLists.txt` is commented out, “waiting for code fix from TW” (EXTSPEAK-001). |
 
-For these two the page loads a side module compiled here from the CDP8 source. It loads into the unchanged cdp-wasm
+For these two the page loads a side module compiled here from the CDP8 source.
+
+`synfilt.js` holds `synfilt.wasm` from npm cdp-wasm 0.8.0 unchanged (sha256 `4dc77604cad5133ef2ca373efa91bc921c4350083ff9aaed310ff3e5ba0c5dbb`), built from cdp-wasm-suite/CDP8 fc20fa4 with Oliver Larkin’s SYNFILT fixes. It loads into the 0.7.0 core: the 0.8.0 core differs only by the `is_dB` fix (e032f0f), which changes nothing for numeric data words, and a direct run with the 0.8.0 core gives byte-identical output. See `defs/synfilt-kernel.js`.
+ It loads into the unchanged cdp-wasm
 0.7.0 core (`cdp-core.wasm`, built with `MAIN_MODULE=2`), in the same way as the npm side modules.
 
 ## Build

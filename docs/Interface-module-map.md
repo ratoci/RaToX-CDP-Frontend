@@ -76,7 +76,7 @@ The page shell supplies these to all 73 transformations.
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Iterated (repeats, buffer setting), Phasor, Chirikov (pitch range written), Logistic (R per file), Fractal (elements, pattern length) |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales |
-| **Text result** | Tsconvert (converted text), Synfilt (native script), Bankfrqs, Vfilters (file set), Filtrage (VARIBANK datafile), Chirikov (modes 3–4), Logistic (file set) |
+| **Text result** | Tsconvert (converted text), Bankfrqs, Vfilters (file set), Filtrage (VARIBANK datafile), Chirikov (modes 3–4), Logistic (file set) |
 | **Chord view**<br>pitch only or pitch with level, snapped or microtonal | Userbank (filter bands), Bank, Bankfrqs (read-only), Varibank (selected line), Varibank2 (selected line), Iterated (filter bands), Chord and RTX Chord (pitch only) |
 | **Chord input**<br>note names and numeric text | Chord, RTX Chord |
 | **Filter bank preview** *(new)*<br>computed bands, read-only | Bank, Bankfrqs |
@@ -151,7 +151,7 @@ Shell modules are left out.
 | **Spectra** | Fixed number · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve |
 | **Stutter** | Fixed number · Integer · Boolean · Type 1 curve · numeric · Output timeline · Segment boundaries (source cuts) · File or auxiliary table (cuts) |
 | **Sweeping** | Fixed number · Choice (4 modes) · Type 1 curve · numeric (acuity, lofrq, hifrq, sweepfrq, source clock) · Monophonic roll (lofrq and hifrq, Hz) · Sweep path · Filter response plot (at the cursor) · Engine-fault layer (SWEEPING-003) · Derived readout |
-| **Synfilt** | Fixed number · Integer · Choice · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Text result · Engine-fault layer (SYNFILT-003) |
+| **Synfilt** | Fixed number · Integer · Choice · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · File or auxiliary table · Engine-fault layer (SYNFILT-003) |
 | **Synspline** | Integer · Boolean · Type 1 curve · numeric · Output timeline · Monophonic roll · Glissando curve · Engine-fault layer |
 | **Tesselate** | Fixed number · Choice (routing type) · Ordered source bank · Cycle phase editor · File or auxiliary table (datafile) |
 | **Tsconvert** | Fixed number · Boolean · File or auxiliary table · Text result · Engine-fault layer |

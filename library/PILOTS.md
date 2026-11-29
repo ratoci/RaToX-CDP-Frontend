@@ -131,7 +131,7 @@ Library additions: `input: 'none'` gives a generator its own output timeline. A 
 
 ## Remaining SYNTH processes
 
-Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT prepares a native render script. Its tests verify the script export everywhere and run it when desktop SYNFILT is available.
+Chord, Spectra, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Pulser Synth, Synspline, TS Oscil, TS Trace and TSConvert render with the existing CDP core and side modules from cdp-wasm 0.7.0. Pulser Synth offers the PULSERSYNTH-001 option to send two identical fixed-spectrum rows to CDP mode 2. SYNFILT renders with the corrected `synfilt.wasm` from cdp-wasm 0.8.0 (Oliver Larkin’s fixes to the CDP8 source), loaded into the unchanged 0.7.0 core; the kernel is named in `defs/synfilt-kernel.js`. `node library/tests/render.js Synfilt` compares the page render with a direct run byte for byte, checks the pitch windows and the SYNFILT-003 Q readout, and checks that 1 s, 3 s and 7 s renders sustain at full level with a fade-in and a trimmed tail (SYNFILT-005, -006 fixed by the kernel).
 
 The render tests cover all synthesis modes, named arguments, breakpoint files, numbered WAV selection and text results. Unseeded processes use signal or timing checks in place of byte equality. The old preset check covers all 24 modes of the thirteen migrated pages. The review follow-up also checks the CLICKS-002 preflight in both modes, the Clicknew float label and repeated pointer drags in Drunk.
 
