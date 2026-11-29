@@ -21,3 +21,4 @@ main:has(.pitch-workspace){max-width:1440px}
 #tbTables>summary{cursor:pointer;font:600 13px system-ui,sans-serif;margin:8px 0}
 #dataPanel summary{cursor:pointer}.datafile textarea{width:100%;box-sizing:border-box;font:12px/1.4 ui-monospace,monospace;background:#fbfcf8;border:1px solid #cfd5c8;padding:6px}.datafile{margin:8px 0 14px}
 .specstrip{height:34px;cursor:copy;touch-action:none}.specbars{height:210px;background:#172e31;cursor:ns-resize;touch-action:none}.specheat{height:170px;background:#172e31;cursor:pointer;margin-top:8px}.spectrum .controls input[type=number]{width:7em}
+.tapplot{height:150px;background:#172e31;cursor:crosshair;touch-action:none}.tapecho{height:120px;background:#172e31}.taptable .tapcell,.taptable td.mono,.taptable td.subtle{white-space:nowrap}.taptable input[type=range]{width:9em;vertical-align:middle;margin-right:6px}.taptable input[type=number]{width:6.5em}.delaytaps .lanehead{padding-top:6px}

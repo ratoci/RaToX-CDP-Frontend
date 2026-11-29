@@ -3773,6 +3773,404 @@ CDP.modules.filterBank = function (ctx, opts) {
   return {mount, render, problem, argument, save, restore, loadText, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, response, view, chord, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
 };
+// ---------------------------------------------------------------- MODULE: Delay tap editor (REVERB TAPDELAY)
+// Delay taps written as the CDP tap file: one "time amp [pan]" line per tap (tdelaymain.cpp, dev/externals/reverb).
+// CDP's rules, mirrored here: times in seconds and rising (a repeated non-zero time is ignored with a warning, an
+// earlier time is an error, so the file is written in time order); a time below one sample is a time-zero tap, which
+// sets the level and pan of the direct sound, and CDP then ignores the mix argument; amp 0–1; pan optional and
+// unbounded: −1 left, 0 centre, +1 right, constant power between the speakers, beyond ±1 one speaker only with
+// inverse-square attenuation (pancalc()). A pan value on any line makes the output stereo; a line without one is
+// centred. Lines starting with ';' are comments, kept in place; empty lines are skipped.
+// Views on one delay-time axis: Gain (a stem per tap: drag the head for time and amp), Pan (drag for time and pan;
+// speakers at ±1, the distance zone beyond), and Heard echoes (read-only: the level each tap and its feedback repeats
+// reach each output channel for a unit impulse, from a JS model of the engine's gain rule and feedback loop). Below:
+// one row per tap with sliders and numbers for time, gain and pan, and the heard level per channel.
+// The text in the Data files panel is the same file both ways (loadText). Presets store the file text under opts.key.
+// opts: {key ('taps'), file, label, init (text), pan (true: offer the pan column), gain, feedback, mix (field ids read
+// by the engine model)}
+CDP.modules.delayTaps = function (ctx, opts) {
+  const key = opts.key || 'taps', file = opts.file, fileName = file.split('/').at(-1), usePan = opts.pan !== false;
+  const P = 'tap';   // element id prefix
+  const clean = v => Number(Number(v).toFixed(6));
+  const dB = g => g > 0 ? 20 * Math.log10(g) : -Infinity;
+  const dbText = g => g > 0 ? (dB(g) >= 0 ? '+' : '−') + fmt(Math.abs(dB(g)), 1) + ' dB' : '−∞';
+  const panText = p => p === 0 ? '0' : (p > 0 ? '+' : '−') + fmt(Math.abs(p), 3);
+  const panInk = p => { const k = clamp((p + 1) / 2, 0, 1); return 'rgb(' + Math.round(127 + 113 * k) + ',' + Math.round(209 - 41 * k) + ',' + Math.round(199 - 95 * k) + ')'; };
+  const INK = {grid: '#2f4a4c', text: '#9db5b0', on: '#ffffff', bad: '#e07a6a', direct: '#ffb178', ignored: '#5d7573', left: '#7fd1c7', right: '#f0a868', mono: '#9cc5d6'};
+  let rows = [], stereo = usePan, span = 1, panRange = 2, selected = null, drag = null, loadNote = '';
+  const taps = () => rows.filter(r => r.comment === undefined);
+  // CDP's pancalc(): constant power inside the speakers, one speaker and 1/distance² outside.
+  function pancalc(p) {
+    const rel = Math.abs(p);
+    if (rel <= 1) { const reldist = 1.4142136 / Math.sqrt(1 + rel * rel), k = (p + 1) / 2; return [(1 - k) * reldist, k * reldist]; }
+    const reldist = Math.sqrt(rel * rel + 1) / 1.4142136, inv = 1 / (reldist * reldist);
+    return p < 0 ? [inv, 0] : [0, inv];
+  }
+  // The taps in file order (time order; ties keep their order), as written.
+  const ordered = () => taps().map((r, i) => [r, i]).sort((a, b) => (a[0].t - b[0].t) || (a[1] - b[1])).map(([r]) => r);
+  function text() {
+    const list = ordered(); let k = 0;
+    return rows.map(r => r.comment !== undefined ? ';' + r.comment
+      : (q => cdpNumber(clean(q.t)) + ' ' + cdpNumber(clean(q.a)) + (stereo ? ' ' + cdpNumber(clean(q.p)) : ''))(list[k++])).join('\n') + '\n';
+  }
+  // Reads a tap file as CDP's sscanf("%lf%lf%lf") does: two or three leading numbers per line.
+  function parse(src) {
+    const out = []; let three = false, two = false, blank = 0, n = 0;
+    for (const [i, raw] of src.split('\n').entries()) {
+      const line = raw.replace(/\r$/, '');
+      if (line === '') continue;
+      if (line.startsWith(';')) { out.push({comment: line.slice(1)}); continue; }
+      if (!line.trim()) { blank++; continue; }
+      const nums = [];
+      for (const w of line.trim().split(/\s+/).slice(0, 3)) { const v = parseFloat(w); if (!Number.isFinite(v)) break; nums.push(v); }
+      if (nums.length < 2) throw Error('Line ' + (i + 1) + ': CDP needs a time and an amplitude (“' + line.trim() + '”).');
+      if (nums.length === 3) three = true; else two = true;
+      out.push({t: nums[0], a: nums[1], p: nums[2] ?? 0}); n++;
+    }
+    const times = out.filter(r => r.comment === undefined).map(r => r.t);
+    const notes = [n + (n === 1 ? ' tap' : ' taps'), three ? 'stereo (pan values)' : 'mono (no pan values)'];
+    if (three && two) notes.push('lines without a pan are centred (pan 0), as CDP reads them');
+    if (times.some((t, i) => i && t < times[i - 1])) notes.push('times out of order, which CDP rejects: the editor writes them in time order');
+    if (blank) notes.push(blank + ' line(s) holding only spaces left out (CDP rejects them)');
+    return {rows: out, stereo: three, note: notes.join(' · ')};
+  }
+  function adopt(parsed) {
+    rows = parsed.rows; stereo = usePan && parsed.stereo; selected = taps()[0] || null; loadNote = parsed.note;
+    fitSpan(); fitPan();
+  }
+  function fitSpan() { const last = Math.max(0, ...taps().map(r => r.t).filter(Number.isFinite)); span = niceSpan(Math.max(.1, last * 1.15)); }
+  function fitPan() { const m = Math.max(1, ...taps().map(r => Math.abs(r.p)).filter(Number.isFinite)); panRange = [1, 2, 4, 8, 16, 32, 64].find(v => v >= m * 1.05) || 64; }
+  function niceSpan(s) { const e = 10 ** Math.floor(Math.log10(s)), m = s / e; return clean((m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * e); }
+
+  // ---- engine model (tdelaymain.cpp + tapdelay in reverberator.cpp)
+  // Per output channel c, tap i carries k = amp·gain_c(pan). G = tapgain · ntaps / max_c Σ|k|. The delay line returns
+  // y(n) = Σ k·G/ntaps · w(n − D), w(n) = x(n) + feedback·y(n − 1), D = (int)(time · rate). The output is
+  // (y·(1 − mix) + x·mix)·G, or y·G when a time-zero tap replaces the mix. So a tap is heard at k·G²·(1 − mix)/ntaps.
+  function model() {
+    const rate = ctx.rate, s = ctx.state, list = [], status = new Map();
+    let last = 0, mixInput = true;
+    for (const r of ordered()) {
+      let t = r.t;
+      if (t >= 0 && t < 1 / rate) { t = 0; mixInput = false; status.set(r, 'direct'); }
+      if (last !== 0 && t === last) { status.set(r, 'duplicate'); continue; }
+      last = t; list.push({r, t, D: Math.trunc(t * rate), k: stereo ? pancalc(r.p).map(g => r.a * g) : [r.a]});
+    }
+    const chans = stereo ? 2 : 1, n = list.length;
+    const sums = Array.from({length: chans}, (_, c) => list.reduce((a, q) => a + Math.abs(q.k[c]), 0));
+    const tapgain = s[opts.gain] ?? .25, mix = Math.fround(s[opts.mix] ?? 0), wet = 1 - mix, fb = Math.fround(s[opts.feedback] ?? 0);
+    const fail = sums.findIndex(v => v === 0);
+    const G = fail >= 0 || !n ? 0 : tapgain * n / Math.max(...sums);
+    const scale = G * G / Math.max(n, 1) * (mixInput ? wet : 1);
+    for (const q of list) q.heard = q.k.map(k => k * scale);
+    // tailUnscaled: in mono output CDP does not apply G to the tail after the source ends (TAPDELAY-005).
+    return {list, status, chans, n, sums, fail, G, mixInput, mix, wet, fb, dry: mixInput ? mix * G : 0, rate, tailUnscaled: chans === 1};
+  }
+  // Heard echoes of a unit impulse up to `seconds`: the taps and their feedback repeats, per channel, as
+  // sample index → level. Repeats below −120 dB are dropped; at most 20000 echoes are kept per channel.
+  function echoes(m, seconds) {
+    const lim = Math.ceil(seconds * m.rate), out = [];
+    let truncated = false;
+    for (let c = 0; c < m.chans; c++) {
+      const coef = m.list.map(q => ({D: q.D, k: q.k[c] * m.G / m.n})), total = new Map();
+      let order = new Map();
+      for (const q of coef) if (q.D <= lim && q.k) order.set(q.D, (order.get(q.D) || 0) + q.k);
+      for (let pass = 0; order.size && pass < 2000; pass++) {
+        for (const [i, v] of order) total.set(i, (total.get(i) || 0) + v);
+        if (!m.fb || total.size > 20000) { truncated ||= total.size > 20000; break; }
+        const next = new Map();
+        for (const [i, v] of order) for (const q of coef) {
+          const j = i + 1 + q.D; if (j > lim) continue;
+          next.set(j, (next.get(j) || 0) + m.fb * q.k * v);
+        }
+        for (const [j, v] of next) if (Math.abs(v) < 1e-6) next.delete(j);
+        order = next;
+      }
+      const gain = m.G * (m.mixInput ? m.wet : 1);
+      out.push([...total].map(([i, v]) => [i / m.rate, v * gain]).sort((a, b) => a[0] - b[0]));
+    }
+    return {chans: out, truncated};
+  }
+
+  function problem() {
+    const list = taps();
+    if (!list.length) return 'Enter at least one delay tap.';
+    for (const r of ordered()) {
+      const n = ordered().indexOf(r) + 1;
+      if (!Number.isFinite(r.t) || r.t < 0) return 'Delay tap ' + n + ': time must be 0 s or more.';
+      if (!Number.isFinite(r.a) || r.a < 0 || r.a > 1) return 'Delay tap ' + n + ': gain (amp) must be 0 to 1.';
+      if (stereo && !Number.isFinite(r.p)) return 'Delay tap ' + n + ': enter a pan value.';
+    }
+    const m = model();
+    if (m.fail >= 0) return m.chans === 1 ? 'At least one delay tap needs a gain above 0 (CDP cannot build the delay line).'
+      : 'No delay tap reaches the ' + (m.fail ? 'right' : 'left') + ' channel (every pan is ' + (m.fail ? '−1 or below' : '+1 or above') + ', or the gain is 0). CDP then fails to build that delay line: move one tap ' + (m.fail ? 'right of −1.' : 'left of +1.');
+    return '';
+  }
+
+  // ---- drawing
+  const lanes = {gain: P + 'Gain', pan: P + 'Pan', echo: P + 'Echoes'};
+  const xOf = (t, w) => 8 + clamp(t / span, -.02, 1.02) * (w - 16), tOf = (x, w) => (x - 8) / (w - 16) * span;
+  const yGain = (a, h) => h - 14 - a * (h - 26), aOf = (y, h) => (h - 14 - y) / (h - 26);
+  const yPan = (p, h) => h / 2 - p / panRange * (h / 2 - 10), pOf = (y, h) => (h / 2 - y) / (h / 2 - 10) * panRange;
+  const ECHO_FLOOR = -72;
+  const yEcho = (g, h) => 12 + clamp(dB(g) / ECHO_FLOOR, 0, 1) * (h - 24);
+  function timeGrid(c, w, h, labels) {
+    const step = niceSpan(span / 10);
+    c.font = '11px ui-monospace, monospace'; c.fillStyle = INK.text;
+    for (let t = 0; t <= span + 1e-9; t += step) { const x = xOf(t, w); line(c, x, 0, x, h, INK.grid); if (labels) c.fillText(fmt(t, 4) + ' s', x + 3, h - 3); }
+  }
+  function draw() {
+    if (!$(lanes.gain)) return;
+    const m = model(), sel = selected;
+    $(P + 'PanWrap').hidden = !stereo;
+    // Gain lane
+    let box = surface(lanes.gain);
+    if (box) {
+      const {ctx: c, w, h} = box; timeGrid(c, w, h, true);
+      line(c, 0, yGain(1, h), w, yGain(1, h), INK.grid); line(c, 0, yGain(0, h), w, yGain(0, h), '#4d6a6a');
+      c.fillStyle = INK.text; c.fillText('amp 1', 4, yGain(1, h) - 3);
+      if (m.mixInput && m.dry > 0) { const x = xOf(0, w), y = yGain(Math.min(1, m.mix), h); c.setLineDash([3, 3]); line(c, x, yGain(0, h), x, y, INK.direct); c.setLineDash([]); c.fillStyle = INK.direct; c.fillText('dry (mix ' + fmt(m.mix, 3) + ')', x + 6, y + 4); }
+      for (const r of taps()) {
+        if (!Number.isFinite(r.t) || !Number.isFinite(r.a)) continue;
+        const x = xOf(r.t, w), y = yGain(clamp(r.a, 0, 1), h), st = m.status.get(r), on = r === sel;
+        const bad = r.a < 0 || r.a > 1 || r.t < 0, ink = bad ? INK.bad : st === 'duplicate' ? INK.ignored : st === 'direct' ? INK.direct : stereo ? panInk(r.p) : INK.mono;
+        line(c, x, yGain(0, h), x, y, ink, on ? 3 : 2);
+        c.fillStyle = ink; c.beginPath(); c.arc(x, y, on ? 6.5 : 4.5, 0, 7); c.fill();
+        if (on) { c.strokeStyle = INK.on; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 9, 0, 7); c.stroke(); }
+      }
+    }
+    // Pan lane
+    box = stereo && surface(lanes.pan);
+    if (box) {
+      const {ctx: c, w, h} = box;
+      c.fillStyle = '#0f2224'; c.fillRect(0, 0, w, yPan(1, h)); c.fillRect(0, yPan(-1, h), w, h - yPan(-1, h));
+      timeGrid(c, w, h, false);
+      for (const [p, name] of [[1, 'R speaker +1'], [0, 'centre 0'], [-1, 'L speaker −1']]) { const y = yPan(p, h); line(c, 0, y, w, y, p ? '#6f8f8a' : '#4d6a6a', p ? 1.5 : 1); c.fillStyle = INK.text; c.fillText(name, 4, y - 3); }
+      c.fillStyle = INK.text;
+      if (panRange > 1) { c.fillText('+' + panRange + ' · beyond the right speaker: right only, level 1/distance²', 4, 12); c.fillText('−' + panRange + ' · beyond the left speaker: left only, level 1/distance²', 4, h - 4); }
+      for (const r of taps()) {
+        if (!Number.isFinite(r.t) || !Number.isFinite(r.p)) continue;
+        const x = xOf(r.t, w), y = clamp(yPan(r.p, h), 2, h - 2), on = r === sel, st = m.status.get(r);
+        const ink = st === 'duplicate' ? INK.ignored : st === 'direct' ? INK.direct : panInk(r.p), rad = 3 + 6 * Math.sqrt(clamp(r.a, 0, 1));
+        line(c, x, yPan(0, h), x, y, ink + '', 1);
+        c.fillStyle = ink; c.beginPath(); c.arc(x, y, rad, 0, 7); c.fill();
+        if (on) { c.strokeStyle = INK.on; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, rad + 3, 0, 7); c.stroke(); }
+      }
+    }
+    // Heard echoes
+    box = surface(lanes.echo);
+    if (box) {
+      const {ctx: c, w, h} = box; timeGrid(c, w, h, false);
+      c.textAlign = 'right';
+      for (const db of [0, -24, -48, -72]) { const y = yEcho(10 ** (db / 20), h); line(c, 0, y, w, y, INK.grid); c.fillStyle = INK.text; c.fillText((db ? '−' + -db : '0') + ' dB', w - 4, y - 2); }
+      c.textAlign = 'left';
+      if (!problem()) {
+        const e = echoes(m, span), inks = m.chans === 2 ? [INK.left, INK.right] : [INK.mono];
+        e.chans.forEach((list, ch) => {
+          for (const [t, g] of list) { const x = xOf(t, w) + (m.chans === 2 ? (ch ? 1.5 : -1.5) : 0); line(c, x, h - 12, x, yEcho(Math.abs(g), h), inks[ch], 1.5); }
+        });
+        if (m.mixInput && m.dry > 0) { const x = xOf(0, w); c.setLineDash([3, 3]); line(c, x, h - 12, x, yEcho(m.dry, h), INK.direct, 1.5); c.setLineDash([]); }
+        const count = e.chans.reduce((a, l) => a + l.length, 0);
+        $(P + 'EchoKey').textContent = (m.chans === 2 ? 'green: left · orange: right' : 'mono output') + ' · dB, with feedback';
+        $(P + 'EchoInfo').textContent = 'Read-only. The level each tap' + (m.fb ? ' and its feedback repeats' : '') + ' reach' + (m.chans === 2 ? ' the left (green) and right (orange) channel' : ' the output') +
+          ' for a single sample at full level in the source' + (m.mixInput ? ', dashed: the dry signal' : '') + '. Computed from the CDP gain rule and feedback loop. ' + count + ' echoes shown up to ' + seconds(span) + (e.truncated ? ' (limit of 20000 reached)' : '') + ', floor ' + ECHO_FLOOR + ' dB.' +
+          (m.tailUnscaled && m.G > 0 && Math.abs(dB(m.G)) > .05 ? ' Engine fault TAPDELAY-005: in mono output CDP leaves the tail after the end of the source unscaled, so echoes there are ' + dbText(1 / m.G) + ' against these levels. Write pan values (pan 0 on every tap gives two identical channels) to avoid it.' : '');
+      } else $(P + 'EchoInfo').textContent = 'Fix the tap file to see the heard echoes.';
+    }
+    $(P + 'Summary').textContent = summary(m);
+  }
+  function summary(m = model()) {
+    if (problem()) return '';
+    const parts = [m.n + (m.n === 1 ? ' tap' : ' taps') + ' read by CDP', (stereo ? 'stereo' : 'mono') + ' output'];
+    const dup = [...m.status.values()].filter(v => v === 'duplicate').length;
+    if (dup) parts.push(dup + ' ignored (repeated time)');
+    parts.push(m.mixInput ? 'dry signal at mix ' + fmt(m.mix, 3) + ' × ' + fmt(m.G, 4) + ' = ' + dbText(m.dry) : 'a time-zero tap sets the direct sound: CDP ignores mix');
+    parts.push('output scale G = ' + fmt(m.G, 4));
+    return parts.join(' · ');
+  }
+
+  // ---- tap table: one row per tap, sliders and numbers for time, gain and pan
+  let cells = new Map();
+  function renderTable() {
+    const body = $(P + 'Rows'); if (!body) return;
+    body.replaceChildren(); cells = new Map();
+    $(P + 'PanHead').hidden = !stereo;
+    let n = 0;
+    for (const [i, r] of rows.entries()) {
+      const tr = el('tr', {class: r === selected ? 'on' : ''});
+      tr.onpointerdown = e => { if (r.comment === undefined && selected !== r && !e.target.closest('button')) { selected = r; markRows(); draw(); } };
+      if (r.comment !== undefined) {
+        const t = el('input', {type: 'text', value: r.comment, 'aria-label': 'Comment'}); t.oninput = () => { r.comment = t.value.replace(/[\r\n]/g, ' '); changed(); };
+        const td = el('td', {colspan: stereo ? 5 : 4}); td.append('; ', t); tr.append(el('td'), td);
+      } else {
+        n++;
+        const pair = (field, lo, hi, step, label) => {
+          const slider = el('input', {type: 'range', min: lo, max: hi, step, 'aria-label': label + ' slider ' + n});
+          const num = el('input', {type: 'number', step: 'any', 'aria-label': label + ' ' + n});
+          slider.oninput = () => { r[field] = clean(slider.valueAsNumber); num.value = r[field]; edited(r); };
+          num.oninput = () => { r[field] = num.valueAsNumber; if (Number.isFinite(r[field])) slider.value = r[field]; edited(r); };
+          slider.onchange = num.onchange = () => settle();
+          const td = el('td', {class: 'tapcell'}); td.append(slider, num); return {td, slider, num};
+        };
+        const time = pair('t', 0, span, span / 1000, 'Time'), gain = pair('a', 0, 1, .001, 'Gain'), pan = pair('p', -panRange, panRange, panRange / 500, 'Pan');
+        const heard = el('td', {class: 'mono'}), status = el('td', {class: 'subtle'});
+        const del = el('button', {text: 'Remove', title: 'Remove this tap'}); del.onclick = () => { rows.splice(i, 1); if (selected === r) selected = taps()[0] || null; changed(true); };
+        tr.append(el('td', {class: 'mono', text: String(n)}), time.td, gain.td);
+        if (stereo) tr.append(pan.td);
+        tr.append(heard, status);
+        const dc = el('td'); dc.append(del); tr.append(dc);
+        cells.set(r, {tr, time, gain, pan, heard, status});
+      }
+      if (r.comment !== undefined) { const del = el('button', {text: 'Remove', title: 'Remove this comment'}); del.onclick = () => { rows.splice(i, 1); changed(true); }; const dc = el('td'); dc.append(del); tr.append(dc); }
+      body.append(tr);
+    }
+    $(P + 'Count').textContent = n + (n === 1 ? ' tap' : ' taps');
+    syncTable();
+  }
+  function markRows() { for (const [r, c] of cells) c.tr.className = r === selected ? 'on' : ''; }
+  // Refreshes values and readouts in place, so a slider being dragged keeps working.
+  function syncTable() {
+    const m = model(), heard = new Map(m.list.map(q => [q.r, q.heard]));
+    for (const [r, c] of cells) {
+      for (const [part, field] of [[c.time, 't'], [c.gain, 'a'], [c.pan, 'p']]) {
+        if (document.activeElement !== part.num && Number.isFinite(r[field])) part.num.value = clean(r[field]);
+        if (document.activeElement !== part.slider && Number.isFinite(r[field])) part.slider.value = r[field];
+      }
+      c.time.slider.max = span; c.time.slider.step = span / 1000; c.pan.slider.min = -panRange; c.pan.slider.max = panRange; c.pan.slider.step = panRange / 500;
+      const g = heard.get(r), st = m.status.get(r);
+      c.heard.textContent = !g || problem() ? '' : g.length === 2 ? 'L ' + dbText(g[0]) + ' · R ' + dbText(g[1]) : dbText(g[0]);
+      const notes = [];
+      if (st === 'direct') notes.push('time zero: direct sound');
+      if (st === 'duplicate') notes.push('ignored by CDP (repeated time)');
+      if (stereo && Math.abs(r.p) > 1) { const rel = Math.sqrt(r.p * r.p + 1) / 1.4142136; notes.push((r.p > 0 ? 'right' : 'left') + ' only · distance ×' + fmt(rel, 2) + ' · ' + dbText(1 / (rel * rel))); }
+      if (r.a < 0 || r.a > 1) notes.push('gain must be 0–1');
+      if (r.t < 0) notes.push('time must be ≥ 0');
+      c.status.textContent = notes.join('; ');
+      c.status.className = r.a < 0 || r.a > 1 || r.t < 0 ? 'msg' : 'subtle';
+    }
+  }
+  function edited(r) { selected = r; if (stereo && Math.abs(r.p) > panRange) { fitPan(); $(P + 'PanRange').value = panRange; } markRows(); ctx.markChanged(); ctx.update(); }
+  // A finished edit: rows go back into time order (comments keep their lines).
+  function settle() {
+    const slots = rows.map(r => r.comment !== undefined), list = ordered(); let k = 0;
+    const next = slots.map((c, i) => c ? rows[i] : list[k++]);
+    if (next.some((r, i) => r !== rows[i])) { rows = next; renderTable(); } else syncTable();
+  }
+  function changed(table) { if (table) renderTable(); ctx.markChanged(); ctx.update(); }
+
+  // ---- pointer editing on the lanes
+  function point(canvas, e) { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
+  function snapTime(t) { const s = $(P + 'Snap').checked ? ($(P + 'SnapStep').valueAsNumber || 10) / 1000 : 0; return Math.max(0, s ? Math.round(t / s) * s : t); }
+  function nearest(lane, pt) {
+    let best = null, dist = 12;
+    for (const r of taps()) {
+      if (!Number.isFinite(r.t)) continue;
+      const y = lane === 'gain' ? yGain(clamp(r.a, 0, 1), pt.h) : clamp(yPan(r.p, pt.h), 2, pt.h - 2);
+      const d = Math.hypot(xOf(r.t, pt.w) - pt.x, (y - pt.y) * .6); if (d < dist) { dist = d; best = r; }
+    }
+    if (!best && lane === 'gain') for (const r of taps()) { const d = Math.abs(xOf(r.t, pt.w) - pt.x); if (d < 6 && pt.y > yGain(clamp(r.a, 0, 1), pt.h)) { best = r; break; } }   // the stem
+    return best;
+  }
+  function apply(lane, r, pt, keepTime) {
+    if (!keepTime) r.t = clean(snapTime(tOf(pt.x, pt.w)));
+    if (lane === 'gain') r.a = clean(clamp(aOf(pt.y, pt.h), 0, 1));
+    else { let p = pOf(pt.y, pt.h); if ($(P + 'PanSnap').checked) p = Math.round(p * 4) / 4; r.p = clean(p); }
+  }
+  function hover(lane, pt) {
+    const t = tOf(pt.x, pt.w), v = lane === 'gain' ? 'amp ' + fmt(clamp(aOf(pt.y, pt.h), 0, 1), 3) : 'pan ' + panText(clean(pOf(pt.y, pt.h)));
+    return 'Pointer: ' + fmt(Math.max(0, t), 4) + ' s · ' + v;
+  }
+  function describe(r) {
+    if (!r) return '';
+    const m = model(), q = m.list.find(x => x.r === r), n = ordered().indexOf(r) + 1;
+    return 'Tap ' + n + ': ' + fmt(r.t, 5) + ' s · amp ' + fmt(r.a, 4) + (stereo ? ' · pan ' + panText(r.p) : '') + (q && !problem() ? ' · heard ' + (q.heard.length === 2 ? 'L ' + dbText(q.heard[0]) + ', R ' + dbText(q.heard[1]) : dbText(q.heard[0])) : '');
+  }
+  function wireLane(lane) {
+    const canvas = $(lanes[lane]);
+    canvas.onpointerdown = e => {
+      const pt = point(canvas, e);
+      let r = nearest(lane, pt);
+      if (!r && e.shiftKey) { r = {t: 0, a: lane === 'gain' ? .5 : (selected?.a ?? .5), p: lane === 'pan' ? 0 : (selected?.p ?? 0)}; rows.push(r); apply(lane, r, pt, false); renderTable(); }
+      if (!r) return;
+      selected = r; drag = {lane, r, keepTime: e.altKey}; canvas.setPointerCapture(e.pointerId); canvas.focus();
+      markRows(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(r);
+    };
+    canvas.onpointermove = e => {
+      const pt = point(canvas, e);
+      if (!drag) { $(P + 'Readout').textContent = hover(lane, pt); return; }
+      apply(drag.lane, drag.r, pt, drag.keepTime || e.altKey);
+      if (pt.x > pt.w - 4 && drag.r.t >= span * .98) { span = niceSpan(span * 1.25); $(P + 'Span').value = span; }
+      syncTable(); ctx.markChanged(); ctx.update(); $(P + 'Readout').textContent = describe(drag.r);
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => { if (drag) { drag = null; settle(); $(P + 'Readout').textContent = describe(selected); } };
+    canvas.onpointerleave = () => { if (!drag) $(P + 'Readout').textContent = describe(selected); };
+    canvas.onkeydown = e => {
+      if (!selected || !['Delete', 'Backspace'].includes(e.key)) return;
+      e.preventDefault(); rows.splice(rows.indexOf(selected), 1); selected = taps()[0] || null; changed(true);
+    };
+  }
+  function mount(holder) {
+    holder.append(el('div', {class: 'filterbank delaytaps', html:
+      '<h3>' + (opts.label || 'Delay taps') + '</h3>' +
+      '<div class="controls"><span id="' + P + 'Count" class="mono"></span><button id="' + P + 'Add">Add tap</button><button id="' + P + 'Comment">Add comment</button>' +
+      (usePan ? '<label><input type="checkbox" id="' + P + 'Stereo"> Write pan values (a pan on any line makes the output stereo)</label>' : '') +
+      '<label class="button">Load taps<input id="' + P + 'In" type="file" accept=".txt,text/plain"></label><button id="' + P + 'Out">Save taps</button><span class="subtle" role="status" id="' + P + 'Msg"></span></div>' +
+      '<div class="controls"><label>View span <input type="number" id="' + P + 'Span" min="0.001" step="any"> s</label><button id="' + P + 'Fit">Fit taps</button>' +
+      '<label><input type="checkbox" id="' + P + 'Snap"> Snap time to</label><label><input type="number" id="' + P + 'SnapStep" value="10" min="0.1" step="any"> ms</label>' +
+      (usePan ? '<label>Pan view ±<select id="' + P + 'PanRange">' + [1, 2, 4, 8, 16, 32, 64].map(v => '<option value="' + v + '">' + v + '</option>').join('') + '</select></label><label><input type="checkbox" id="' + P + 'PanSnap"> Snap pan to 0.25</label>' : '') + '</div>' +
+      '<div class="lanehead"><strong>Gain</strong><small>amp 0–1 per tap · x: delay time</small></div><canvas id="' + lanes.gain + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and gain"></canvas>' +
+      '<div id="' + P + 'PanWrap"><div class="lanehead"><strong>Pan</strong><small>−1 left · 0 centre · +1 right · beyond ±1: distance</small></div><canvas id="' + lanes.pan + '" class="canvas tapplot" tabindex="0" aria-label="Delay taps: time and pan"></canvas></div>' +
+      '<div class="mono readout" id="' + P + 'Readout" role="status"></div>' +
+      '<p class="subtle">Drag a tap in either lane to change its time and its gain or pan; hold Alt/Option to keep the time. Shift-click an empty place adds a tap. Delete or Backspace removes the selected tap. The file is written in time order, as CDP requires.</p>' +
+      '<div class="tablewrap"><table class="banktable taptable"><thead><tr><th>#</th><th>Time (s, 0 or more)</th><th>Gain (amp, 0–1)</th><th id="' + P + 'PanHead">Pan (−1 left to +1 right, beyond ±1 for distance)</th><th>Heard level</th><th></th><th></th></tr></thead><tbody id="' + P + 'Rows"></tbody></table></div>' +
+      '<div class="lanehead"><strong>Heard echoes</strong><small id="' + P + 'EchoKey">dB per channel, with feedback</small></div><canvas id="' + lanes.echo + '" class="canvas tapecho" aria-label="Heard echoes, read-only"></canvas>' +
+      '<div class="subtle" id="' + P + 'EchoInfo"></div><div class="mono readout" id="' + P + 'Summary"></div>'}));
+    $(P + 'Add').onclick = () => {
+      const list = ordered(), last = list.at(-1), prev = list.at(-2);
+      const r = last ? {t: clean(last.t + (prev ? last.t - prev.t : .1) || .1), a: last.a, p: last.p} : {t: .1, a: .5, p: 0};
+      rows.push(r); selected = r; if (r.t > span) { span = niceSpan(r.t * 1.15); $(P + 'Span').value = span; } changed(true);
+    };
+    $(P + 'Comment').onclick = () => { rows.splice(selected ? rows.indexOf(selected) : rows.length, 0, {comment: ' '}); changed(true); };
+    if (usePan) {
+      $(P + 'Stereo').onchange = e => { stereo = e.target.checked; changed(true); };
+      $(P + 'PanRange').onchange = e => { panRange = Number(e.target.value); syncTable(); draw(); };
+    }
+    $(P + 'Span').onchange = e => { const v = e.target.valueAsNumber; if (v > 0) { span = v; syncTable(); draw(); } };
+    $(P + 'Fit').onclick = () => { fitSpan(); $(P + 'Span').value = span; syncTable(); draw(); };
+    $(P + 'Out').onclick = () => download(fileName, text(), 'text/plain');
+    $(P + 'In').onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      try { adopt(parse(await f.text())); $(P + 'Msg').textContent = f.name + ' · ' + loadNote; refreshControls(); changed(true); }
+      catch (err) { $(P + 'Msg').textContent = err.message; }
+    };
+    wireLane('gain'); if (usePan) wireLane('pan');
+    refreshControls(); renderTable();
+    new ResizeObserver(() => draw()).observe($(lanes.gain));
+  }
+  function refreshControls() {
+    if (!$(P + 'Span')) return;
+    $(P + 'Span').value = span;
+    if (usePan) { $(P + 'Stereo').checked = stereo; $(P + 'PanRange').value = panRange; }
+  }
+  function argument(tables) { tables[file] = text(); return file; }
+  function save() { return {[key]: text(), [key + 'View']: {span, panRange}}; }
+  function restore(p) {
+    if (typeof p[key] !== 'string') throw Error('Invalid delay-tap preset.');
+    let parsed; try { parsed = parse(p[key]); } catch (err) { throw Error('Invalid tap file in preset: ' + err.message); }
+    adopt(parsed);
+    const v = p[key + 'View'];
+    if (v && v.span > 0) span = v.span;
+    if (v && [1, 2, 4, 8, 16, 32, 64].includes(v.panRange)) panRange = Math.max(panRange, v.panRange);
+    refreshControls(); renderTable();
+  }
+  function loadText(name, src) {
+    if (name !== file) return undefined;
+    adopt(parse(src)); refreshControls(); changed(true); return loadNote;
+  }
+  adopt(parse(opts.init || '0.1 0.5 -1\n0.3 0.8 0\n0.55 0.4 1\n')); loadNote = '';
+  return {mount, problem, argument, save, restore, loadText, update: () => { syncTable(); draw(); }, sourceLoaded: () => { syncTable(); draw(); },
+    summary: () => summary(), model, echoes, pancalc, get text() { return text(); }, get rows() { return rows; }};
+};
+
 // ---------------------------------------------------------------- MODULE: Time-varying filter-bank table (FILTER VARIBANK, VARIBANK2)
 // Lines of filter settings at successive times, written as the CDP datafile: "time pitch1 amp1 pitch2 amp2 ...",
 // the same number of bands on every line; pitch in Hz or MIDI by mode, amp as gain (dB accepted on loading);
