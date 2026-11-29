@@ -2398,8 +2398,9 @@ CDP.modules.spectrum = function (ctx, opts) {
       const which = $(P + 'preset').value, c = clamp(Math.round($(P + 'count').valueAsNumber) || 12, 1, 200);
       if (!which) { say('Choose a preset.', true); return; }
       if (which === 'example') { tps = example(); tail = []; sel = 0; slot = 0; $(P + 'same').checked = true; written('Example loaded: 12 partials at 0, 2, 4, 6 and 8 s. Set the output duration to 8 s or more to hear all of it.'); return; }
-      const others = tps.length > 1 && PRESETS[which](c).length !== n();
-      applyPairs(PRESETS[which](c)); if (timed) $(P + 'same').checked = sameNumbers();
+      // Partials below partialMin are left out (DISTORT HARMONIC starts at harmonic 2: the source is harmonic 1).
+      const chosen = PRESETS[which](c).filter(([q]) => q >= partialMin), others = tps.length > 1 && chosen.length !== n();
+      applyPairs(chosen); if (timed) $(P + 'same').checked = sameNumbers();
       written('Preset applied' + (timed ? ' to timepoint ' + (sel + 1) : '') + (others ? '; the other timepoints now have the same ratios.' : '.'));
     };
     if (timed) {

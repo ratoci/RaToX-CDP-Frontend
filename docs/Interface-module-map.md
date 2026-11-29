@@ -66,13 +66,13 @@ The page shell supplies these to all 73 transformations.
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
 | **Time-varying filter-bank table** *(new)*<br>bands at successive times, optional partials | Varibank (datafile), Varibank2 (datafile with partials) |
-| **Spectrum editor** *(new)*<br>partial levels per timepoint, heat map, synced text | Newsynth (spectrum, modes 1–3) |
+| **Spectrum editor** *(new)*<br>partial levels per timepoint, heat map, synced text | Newsynth (spectrum, modes 1–3), DistortHarmonic (harmonics-file, whole ratios only) |
 
 ### Files, readouts and layers
 
 | Module | Used by |
 |---|---|
-| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), RTX Chord, DistortEnvel (envfile), DistortHarmonic (harmonics-file), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line) |
+| **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line) |
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Iterated (repeats, buffer setting), Phasor, Chirikov (pitch range written), Logistic (R per file), Fractal (elements, pattern length) |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales |
@@ -110,7 +110,7 @@ Shell modules are left out.
 | **DistortEnvel** | Choice (4 modes, envfile drawn or text) · Boolean (-t, -e on/off) · Type 1 curve · numeric (cyclecnt, troughing, exponent, source clock) · Event envelope (envfile drawn, spline, mode 4) · File or auxiliary table (envfile) |
 | **DistortFilter** | Integer (-s) · Choice (3 modes) · Type 1 curve · numeric (freq, freq1, freq2, source clock) |
 | **DistortFractal** | Fixed number (-p) · Type 1 curve · numeric (scaling, loudness, source clock) |
-| **DistortHarmonic** | Fixed number (-p) · File or auxiliary table (harmonics-file) |
+| **DistortHarmonic** | Fixed number (-p) · Spectrum editor (harmonics-file, whole ratios only) · Engine-fault layer (DISTORT-023) |
 | **DistortInteract** | Choice (2 modes) · Ordered source bank (infile1 and infile2) |
 | **DistortInterpolate** | Integer (-s) · Type 1 curve · numeric (multiplier, source clock) |
 | **DistortMultiply** | Boolean (-s) · Type 1 curve · numeric (N, source clock) |
