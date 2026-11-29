@@ -3789,7 +3789,9 @@ CDP.modules.filterBank = function (ctx, opts) {
 // section named Details (closed by default).
 // The text in the Data files panel is the same file both ways (loadText). Presets store the file text under opts.key.
 // opts: {key ('taps'), file, label, init (text), pan (true: offer the pan column), gain, feedback, mix (field ids read
-// by the engine model)}
+// by the engine model), forceStereo (always write pan values), params(ctx, {n, sums, mixInput}) → {tapgain, mix,
+// feedback} (values computed by the page instead of fields), extraRows(taps, pancalc, rate, stereo) → [{t, a, p}] (taps
+// the page appends after the last one)}
 CDP.modules.delayTaps = function (ctx, opts) {
   const key = opts.key || 'taps', file = opts.file, fileName = file.split('/').at(-1), usePan = opts.pan !== false;
   const P = 'tap';   // element id prefix
@@ -3813,7 +3815,8 @@ CDP.modules.delayTaps = function (ctx, opts) {
   function text() {
     const list = ordered(); let k = 0;
     return rows.map(r => r.comment !== undefined ? ';' + r.comment
-      : (q => cdpNumber(clean(q.t)) + ' ' + cdpNumber(clean(q.a)) + (stereo ? ' ' + cdpNumber(clean(q.p)) : ''))(list[k++])).join('\n') + '\n';
+      : tapLine(list[k++])).concat(extras().map(tapLine)).join('\n') + '\n';
+    function tapLine(q) { return cdpNumber(clean(q.t)) + ' ' + cdpNumber(clean(q.a)) + (stereo ? ' ' + cdpNumber(clean(q.p)) : ''); }
   }
   // Reads a tap file as CDP's sscanf("%lf%lf%lf") does: two or three leading numbers per line.
   function parse(src) {
@@ -3837,7 +3840,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     return {rows: out, stereo: three, note: notes.join(' · ')};
   }
   function adopt(parsed) {
-    rows = parsed.rows; stereo = usePan && parsed.stereo; selected = taps()[0] || null; loadNote = parsed.note;
+    rows = parsed.rows; stereo = usePan && (!!opts.forceStereo || parsed.stereo); selected = taps()[0] || null; loadNote = parsed.note;
     fitSpan(); fitPan();
   }
   function fitSpan() { const last = Math.max(0, ...taps().map(r => r.t).filter(Number.isFinite)); span = niceSpan(Math.max(.1, last * 1.15)); }
@@ -3848,10 +3851,15 @@ CDP.modules.delayTaps = function (ctx, opts) {
   // Per output channel c, tap i carries k = amp·gain_c(pan). G = tapgain · ntaps / max_c Σ|k|. The delay line returns
   // y(n) = Σ k·G/ntaps · w(n − D), w(n) = x(n) + feedback·y(n − 1), D = (int)(time · rate). The output is
   // (y·(1 − mix) + x·mix)·G, or y·G when a time-zero tap replaces the mix. So a tap is heard at k·G²·(1 − mix)/ntaps.
+  // opts.extraRows(taps, pancalc, rate, stereo) → taps the page adds after the last one (RTX TAPDELAY: a silent carrier tap).
+  function extras() {
+    const list = ordered(); if (!opts.extraRows || !list.length || list.some(r => !Number.isFinite(r.t) || !Number.isFinite(r.a) || !Number.isFinite(r.p))) return [];
+    return opts.extraRows(list, pancalc, ctx.rate, stereo).map(r => ({...r, extra: true}));
+  }
   function model() {
     const rate = ctx.rate, s = ctx.state, list = [], status = new Map();
     let last = 0, mixInput = true;
-    for (const r of ordered()) {
+    for (const r of [...ordered(), ...extras()]) {
       let t = r.t;
       if (t >= 0 && t < 1 / rate) { t = 0; mixInput = false; status.set(r, 'direct'); }
       if (last !== 0 && t === last) { status.set(r, 'duplicate'); continue; }
@@ -3859,13 +3867,15 @@ CDP.modules.delayTaps = function (ctx, opts) {
     }
     const chans = stereo ? 2 : 1, n = list.length;
     const sums = Array.from({length: chans}, (_, c) => list.reduce((a, q) => a + Math.abs(q.k[c]), 0));
-    const tapgain = s[opts.gain] ?? .25, mix = Math.fround(s[opts.mix] ?? 0), wet = 1 - mix, fb = Math.fround(s[opts.feedback] ?? 0);
+    // opts.params(ctx, {n, sums, mixInput}) → {tapgain, mix, feedback}: values the page computes for the command (RTX TAPDELAY).
+    const given = opts.params ? opts.params(ctx, {n, sums, mixInput}) : {tapgain: s[opts.gain] ?? .25, mix: s[opts.mix] ?? 0, feedback: s[opts.feedback] ?? 0};
+    const tapgain = given.tapgain, mix = Math.fround(given.mix), wet = 1 - mix, fb = Math.fround(given.feedback);
     const fail = sums.findIndex(v => v === 0);
     const G = fail >= 0 || !n ? 0 : tapgain * n / Math.max(...sums);
     const scale = G * G / Math.max(n, 1) * (mixInput ? wet : 1);
     for (const q of list) q.heard = q.k.map(k => k * scale);
     // tailUnscaled: in mono output CDP does not apply G to the tail after the source ends (TAPDELAY-005).
-    return {list, status, chans, n, sums, fail, G, mixInput, mix, wet, fb, dry: mixInput ? mix * G : 0, rate, tailUnscaled: chans === 1};
+    return {list, status, chans, n, sums, fail, G, mixInput, mix, wet, fb, dry: mixInput ? mix * G : 0, rate, tailUnscaled: chans === 1, args: given};
   }
   // Heard echoes of a unit impulse up to `seconds`: the taps and their feedback repeats, per channel, as
   // sample index → level. Repeats below −120 dB are dropped; at most 20000 echoes are kept per channel.
@@ -3930,7 +3940,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
       const {ctx: c, w, h} = box; timeGrid(c, w, h, true);
       line(c, 0, yGain(1, h), w, yGain(1, h), INK.grid); line(c, 0, yGain(0, h), w, yGain(0, h), '#4d6a6a');
       c.fillStyle = INK.text; c.fillText('amp 1', 4, yGain(1, h) - 3);
-      if (m.mixInput && m.dry > 0) { const x = xOf(0, w), y = yGain(Math.min(1, m.mix), h); c.setLineDash([3, 3]); line(c, x, yGain(0, h), x, y, INK.direct); c.setLineDash([]); c.fillStyle = INK.direct; c.fillText('dry (mix ' + fmt(m.mix, 3) + ')', x + 6, y + 4); }
+      if (m.mixInput && m.dry > 0) { const x = xOf(0, w), y = yGain(Math.min(1, m.dry), h); c.setLineDash([3, 3]); line(c, x, yGain(0, h), x, y, INK.direct); c.setLineDash([]); c.fillStyle = INK.direct; c.fillText('dry heard at ' + fmt(m.dry, 3) + ' (' + dbText(m.dry) + ')', x + 6, y + 4); }
       for (const r of taps()) {
         if (!Number.isFinite(r.t) || !Number.isFinite(r.a)) continue;
         const x = xOf(r.t, w), y = yGain(clamp(r.a, 0, 1), h), st = m.status.get(r), on = r === sel;
@@ -3982,7 +3992,8 @@ CDP.modules.delayTaps = function (ctx, opts) {
   }
   function summary(m = model()) {
     if (problem()) return '';
-    const parts = [m.n + (m.n === 1 ? ' tap' : ' taps') + ' read by CDP', (stereo ? 'stereo' : 'mono') + ' output'];
+    const added = m.list.filter(q => q.r.extra).length;
+    const parts = [m.n + (m.n === 1 ? ' tap' : ' taps') + ' read by CDP' + (added ? ' (' + added + ' silent tap added by the page)' : ''), (stereo ? 'stereo' : 'mono') + ' output'];
     const dup = [...m.status.values()].filter(v => v === 'duplicate').length;
     if (dup) parts.push(dup + ' ignored (repeated time)');
     parts.push(m.mixInput ? 'dry signal at mix ' + fmt(m.mix, 3) + ' × ' + fmt(m.G, 4) + ' = ' + dbText(m.dry) : 'a time-zero tap sets the direct sound: CDP ignores mix');
@@ -4121,7 +4132,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     holder.append(el('div', {class: 'filterbank delaytaps', html:
       '<h3>' + (opts.label || 'Delay taps') + '</h3>' +
       '<div class="controls"><span id="' + P + 'Count" class="mono"></span><button id="' + P + 'Add">Add tap</button><button id="' + P + 'Comment">Add comment</button>' +
-      (usePan ? '<label><input type="checkbox" id="' + P + 'Stereo"> Write pan values (a pan on any line makes the output stereo)</label>' : '') +
+      (usePan && !opts.forceStereo ? '<label><input type="checkbox" id="' + P + 'Stereo"> Write pan values (a pan on any line makes the output stereo)</label>' : '') +
       '<label class="button">Load taps<input id="' + P + 'In" type="file" accept=".txt,text/plain"></label><button id="' + P + 'Out">Save taps</button><span class="subtle" role="status" id="' + P + 'Msg"></span></div>' +
       '<div class="controls"><label>Total time <input type="number" id="' + P + 'Span" min="0.001" step="any"> s</label><button id="' + P + 'Fit">Fit to taps</button>' +
       '<label><input type="checkbox" id="' + P + 'Snap"> Snap time to</label><label><input type="number" id="' + P + 'SnapStep" value="10" min="0.1" step="any"> ms</label>' +
@@ -4142,7 +4153,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     };
     $(P + 'Comment').onclick = () => { rows.splice(selected ? rows.indexOf(selected) : rows.length, 0, {comment: ' '}); changed(true); };
     if (usePan) {
-      $(P + 'Stereo').onchange = e => { stereo = e.target.checked; changed(true); };
+      if ($(P + 'Stereo')) $(P + 'Stereo').onchange = e => { stereo = e.target.checked; changed(true); };
       $(P + 'PanRange').onchange = e => { panRange = Number(e.target.value); syncTable(); draw(); };
     }
     // Total time: the length of the delay-time axis. A change offers to keep the tap times or rescale them.
@@ -4179,7 +4190,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
   function refreshControls() {
     if (!$(P + 'Span')) return;
     $(P + 'Span').value = span;
-    if (usePan) { $(P + 'Stereo').checked = stereo; $(P + 'PanRange').value = panRange; }
+    if (usePan) { if ($(P + 'Stereo')) $(P + 'Stereo').checked = stereo; $(P + 'PanRange').value = panRange; }
   }
   function argument(tables) { tables[file] = text(); return file; }
   function save() { return {[key]: text(), [key + 'View']: {span, panRange}}; }

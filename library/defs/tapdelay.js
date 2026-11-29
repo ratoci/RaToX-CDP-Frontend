@@ -19,6 +19,8 @@ CDP.process({
     if (ctx.state.float) cmd.argv.unshift(cmd.argv.pop());
     return cmd;
   },
+  // An RTX TAPDELAY preset: same tap file; it stores no tapgain or mix, so CDP's typical values are used.
+  importPreset: p => p?.parameters && p.parameters.tapgain === undefined ? {...p, parameters: {tapgain: .25, mix: .5, ...p.parameters}} : p,
   sourceCheck: (_s, c) => c.source.channels > 2 ? 'CDP requires a mono or stereo source.' : '',
   check(s, c) {
     if (s.tapgain <= 0) return 'Delay output gain (tapgain) must be above 0.';
