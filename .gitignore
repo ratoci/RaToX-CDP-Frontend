@@ -17,3 +17,6 @@ __MACOSX/
 Thumbs.db
 .vscode/
 .idea/
+
+package-lock.json
+library/tests/out/
