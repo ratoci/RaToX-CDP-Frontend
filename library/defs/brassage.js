@@ -23,7 +23,7 @@
       ...base,
       // Mode 3 (REVERB): density 2–16384 (default 8), pitch ±0.33 semitones, search range 0–50 ms.
       {id: 'density3', native: 'density', type: 'curve', desc: 'Grain overlap', range: [2, 16384], rangeText: '2–16384', init: 8, view: [0, 32], modes: [3]},
-      {id: 'pitch3', native: 'pitch', type: 'curve', desc: 'Pitch spread', unit: 'semitones', range: [-.33, .33], rangeText: '−0.33 to 0.33 semitones', init: 0, modes: [3]},
+      {id: 'pitch3', native: 'pitch', type: 'curve', desc: 'Pitch spread', unit: 'semitones', range: [-.33, .33], rangeText: '−0.33 to 0.33 semitones', init: 0, pitch: 'st', snapInit: 0, glissando: true, rollTransitions: true, modes: [3]},
       {id: 'range3', native: 'range', flag: '-r', type: 'curve', desc: 'Search range for the next grain', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', init: 0, modes: [3]},
       // Mode 5 (GRANULATE): density FLTERR–2 (default 2).
       {id: 'density5', native: 'density', type: 'curve', desc: 'Grain overlap', range: [2e-6, 2], rangeText: '0.000002–2, below 1 leaves gaps', init: 2, modes: [5]},

@@ -4,6 +4,10 @@ module.exports = {
   program: 'modify', wav: 'mono-a.wav', dataPanel: true,
   list: [
     {name: 'mode 1 pitch shift +5', mode: 1, random: true, randomLength: true, automation: {pitch: {value: 5}}},
+    {name: 'mode 1 Curved pitch shift, quarter-tone snap', mode: 1, random: true, randomLength: true,
+      automation: {pitch: {curve: true, glissando: true, pitchStep: .5, points: [[0, 0], [1, 7.5], [2, -2]], handles: [[[.3, 4], [.7, -2]], null, null]}}},
+    {name: 'mode 1 pitch shift on the roll, curved transition', mode: 1, random: true, randomLength: true, timeline: {pitchRoll: true},
+      automation: {pitch: {curve: true, points: [[0, 0], [.7, 5], [1.4, -7]], slides: [['curved', .2], null, null]}}},
     {name: 'mode 2 time stretch curve', mode: 2, random: true, randomLength: true, automation: {velocity: {curve: true, points: [[0, 1], [2, .25]]}}},
     {name: 'mode 3 reverb', mode: 3, random: true, randomLength: true, automation: {density3: {value: 12}, pitch3: {value: .2}, amp: {value: .8}, range3: {value: 20}}},
     {name: 'mode 4 scramble', mode: 4, random: true, randomLength: true, automation: {grainsize: {value: 80}, range: {value: 300}}},

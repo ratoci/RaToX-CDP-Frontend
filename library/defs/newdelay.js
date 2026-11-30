@@ -11,7 +11,7 @@
     intro: 'A delay line whose delay time is set as a pitch: the delay is one period of that pitch, so with feedback the sound resonates at it. The pitch may change over time.',
     params: [
       {id: 'pitch', native: 'midipitch', type: 'curve', desc: 'Pitch of the delay', unit: 'MIDI', range: [midi(.1), (_d, r) => midi(r / 2)],
-        rangeText: 'MIDI −76.4 (0.1 Hz) to the MIDI pitch of the nyquist', init: 30, view: [0, 108], pitch: 'midi'},
+        rangeText: 'MIDI −76.4 (0.1 Hz) to the MIDI pitch of the nyquist', init: 30, view: [0, 108], pitch: 'midi', glissando: true, rollTransitions: true},
       {id: 'mix', native: 'mix', type: 'number', desc: 'Delayed signal in the mix', range: [.001, 1], rangeText: '0.001–1', init: .5},
       {id: 'feedback', native: 'feedback', type: 'number', desc: 'Feedback, gives the resonance', range: [-1, 1], rangeText: '−1 to 1', init: .7}
     ],

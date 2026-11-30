@@ -821,7 +821,9 @@ CDP.process = function (def) {
 
 // ---------------------------------------------------------------- MODULE: Type 1 curve editor
 // Fixed value or breakpoints per parameter, lane groups and overlays, Y view and scale, curve files,
-// optional Monophonic roll on the pitch lane (param.pitch: 'midi' | 'st' | 'hz') and Glissando (param.glissando).
+// optional Monophonic roll on the pitch lane (param.pitch: 'midi' | 'st' | 'hz' | 'ratio') and the Curved mode
+// (param.glissando; shown as "Curved"). param.rollTransitions: the roll writes a held start and end per note and a
+// transition into the next note (Step, Linear or Curved, with a length). param.snapInit: initial pitch snap (0, .5, 1).
 // Hooks from the definition: param.modes / activeWhen (lane visibility), param.view (initial Y view),
 // param.nearestModes (nearest-breakpoint reading), param.alwaysFile, param.startAsCurve,
 // def.timeline {init, range}, def.curveCheck(params, helpers).
@@ -830,9 +832,10 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // Pitch lanes offer a Monophonic roll. ROTOR has two (minp, maxp); the first keeps the ids 'pitchSnap' and 'rollHint'.
   const PITCHES = defs.filter(p => p.pitch).map(p => p.id), PITCH = PITCHES[0], rolls = {};
   const isPitch = id => PITCHES.includes(id), rollOn = id => isPitch(id) && !!rolls[id];
-  const hertzPitch = id => params[id].def.pitch === 'hz';
-  const pitchNumber = (id, value) => hertzPitch(id) ? 69 + 12 * Math.log2(value / 440) : value;
-  const pitchValue = (id, note) => hertzPitch(id) ? 440 * 2 ** ((note - 69) / 12) : note;
+  // 'hz' and 'ratio' lanes are drawn on a log scale in the roll and Curved modes. A speed ratio is edited in semitones.
+  const hertzPitch = id => ['hz', 'ratio'].includes(params[id].def.pitch);
+  const pitchNumber = (id, value) => params[id].def.pitch === 'hz' ? 69 + 12 * Math.log2(value / 440) : params[id].def.pitch === 'ratio' ? 12 * Math.log2(value) : value;
+  const pitchValue = (id, note) => params[id].def.pitch === 'hz' ? 440 * 2 ** ((note - 69) / 12) : params[id].def.pitch === 'ratio' ? 2 ** (note / 12) : note;
   const snapBox = id => $(id === PITCH ? 'pitchSnap' : id + 'PitchSnap'), hintId = id => id === PITCH ? 'rollHint' : id + 'RollHint';
   const pitchStep = id => params[id].def.glissando ? Number(snapBox(id).value) : Number(snapBox(id).checked);
   function snapPitch(id, value) {
@@ -844,6 +847,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const midi = pitchNumber(id, value);
     if (!Number.isFinite(midi)) return '';
     if (params[id].def.pitch === 'st') return (midi > 0 ? '+' : '') + fmt(midi, 3) + ' st';
+    if (params[id].def.pitch === 'ratio') return (midi > 0 ? '+' : '') + fmt(midi, 3) + ' st · ratio ' + fmt(value, 5);
     const note = Math.round(midi - 1e-10), cents = Math.round((midi - note) * 100);
     const name = noteNames[(note % 12 + 12) % 12] + (Math.floor(note / 12) - 1);
     return name + (cents ? ' ' + (cents > 0 ? '+' : '−') + Math.abs(cents) + '¢' : '') + ' · MIDI ' + fmt(midi, 3);
@@ -874,6 +878,12 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       $(id + 'dist').disabled = !!stepKind(p) || glissOn(p);
       $(id + 'mode').value = p.curve ? (rollOn(id) ? 'roll' : glissOn(p) ? 'glissando' : 'curve') : 'fixed';
       if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = !on; $(id).style.height = on && !p.def.glissando ? '320px' : ''; }
+      if (p.def.rollTransitions) {
+        const on = p.curve && rollOn(id), note = selected?.id === id && p.points.includes(selected.node) ? selected.node : null;
+        $(id + 'slideControls').hidden = !on;
+        if (note && document.activeElement !== $(id + 'slideLen')) { $(id + 'slideShape').value = slideShape(note); $(id + 'slideLen').value = fmt((note.slide ?? .02) * 1000, 4); }
+        $(id + 'slideTarget').textContent = note ? 'Selected note at ' + timeText(note.t) + '.' : 'No note selected: settings for new notes.';
+      }
       if (p.def.glissando) {
         const segment = currentSegment(p);
         $(id + 'glissControls').hidden = !glissOn(p);
@@ -1150,6 +1160,17 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // MODULE: Monophonic roll. A roll point starts a pitch that lasts until the next point.
   function editRoll(e, start, PITCH) {
     const p = params[PITCH], canvas = $(PITCH), {x, y} = position(e), t = snapTime(x * duration);
+    if (start && p.def.rollTransitions) {
+      const w = canvas.clientWidth, h = canvas.clientHeight, px = x * w, py = e.clientY - canvas.getBoundingClientRect().top;
+      const handle = nearest(transitionHandles(p, w, h), k => Math.hypot(k.x - px, k.y - py), 7);
+      if (handle) { selected = {id: PITCH, node: handle.a}; drag = {kind: 'slide', node: handle.a, next: handle.b}; cursor = handle.a.t; sync(); return; }
+    }
+    if (drag?.kind === 'slide') {
+      const {node, next} = drag, gap = rollGap();
+      node.slide = clamp(next.t - x * duration, gap, Math.max(gap, next.t - node.t - gap));
+      if (slideShape(node) === 'step') node.slideShape = 'linear';
+      cursor = next.t - node.slide; changed(); return;
+    }
     if (start) {
       const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
       if (hit) { selected = {id: PITCH, node: hit}; drag = {kind: 'edge', node: hit}; cursor = hit.t; sync(); return; }
@@ -1167,12 +1188,13 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       p.points = base.filter(n => n.t < a || n.t > b);
       const node = setPoint(PITCH, a, drag.v);
       if (b > a && b < duration && prior !== drag.v) { p.points.push({t: b, v: prior}); p.points.sort((l, r) => l.t - r.t); }
+      if (p.def.rollTransitions) for (const n of p.points) if (n === node || !n.slideShape) Object.assign(n, slideDefaults(PITCH));
       selected = {id: PITCH, node}; cursor = a;
     }
     changed();
   }
   function paintRollGrid(c, w, h, PITCH) {
-    const [lo, hi] = axisRange(PITCH).map(value => pitchNumber(PITCH, value)), midi = params[PITCH].def.pitch !== 'st';
+    const [lo, hi] = axisRange(PITCH).map(value => pitchNumber(PITCH, value)), midi = ['hz', 'midi'].includes(params[PITCH].def.pitch);
     c.save();
     for (let n = Math.ceil(lo); n <= hi; n++) {
       const y = laneY(PITCH, pitchValue(PITCH, n), h), top = laneY(PITCH, pitchValue(PITCH, n + .5), h), bottom = laneY(PITCH, pitchValue(PITCH, n - .5), h);
@@ -1183,6 +1205,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   function paintRollNotes(c, w, h, p) {
     const points = p.points.length ? p.points : [{t: 0, v: p.value}];
+    if (p.def.rollTransitions) { paintTransitionNotes(c, w, h, p, transitionNotes(p)); return; }
     c.fillStyle = p.color;
     for (let i = 0; i < points.length; i++) {
       const n = points[i]; if (n.t >= duration) break;
@@ -1191,6 +1214,35 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       c.fillRect(x, y - height / 2, Math.max(1, (end - n.t) / duration * w - 1), height);
       c.fillStyle = selected?.node === n ? '#a34728' : '#193d55'; c.fillRect(x, y - height / 2 - 2, 3, height + 4); c.fillStyle = p.color;
     }
+  }
+  // Transition roll: a bar per note up to its transition, the transition as a line, and a round handle at the start
+  // of each transition (drag it to lengthen the slide).
+  function transitionHandles(p, w, h) {
+    const notes = transitionNotes(p), out = [];
+    for (let i = 0; i + 1 < notes.length; i++) {
+      const a = notes[i], b = notes[i + 1]; if (b.v === a.v) continue;
+      out.push({a, b, x: (b.t - slideLength(a, b)) / duration * w, y: laneY(p.id, a.v, h)});
+    }
+    return out;
+  }
+  function paintTransitionNotes(c, w, h, p, notes) {
+    c.save();
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i], next = notes[i + 1], y = laneY(p.id, n.v, h), x = n.t / duration * w;
+      const end = next ? (next.v === n.v ? next.t : next.t - slideLength(n, next)) : duration;
+      const height = clamp(Math.abs(laneY(p.id, pitchValue(p.id, pitchNumber(p.id, n.v) + .8), h) - y), 3, 16);
+      c.fillStyle = p.color; c.fillRect(x, y - height / 2, Math.max(1, (end - n.t) / duration * w - 1), height);
+      c.fillStyle = selected?.node === n ? '#a34728' : '#193d55'; c.fillRect(x, y - height / 2 - 2, 3, height + 4);
+      if (next && next.v !== n.v) {
+        const t0 = next.t - slideLength(n, next), path = [{t: t0, v: n.v}, ...slideRows(p.id, n, next, t0)];
+        c.strokeStyle = p.color; c.lineWidth = 2.4; c.beginPath();
+        path.forEach((r, k) => { const px = r.t / duration * w, py = laneY(p.id, r.v, h); if (k) c.lineTo(px, py); else c.moveTo(px, py); });
+        c.stroke();
+        c.fillStyle = '#fffef7'; c.strokeStyle = slideShape(n) === 'step' ? '#6f8f8a' : '#ad4b2e'; c.lineWidth = 2;
+        c.beginPath(); c.arc(t0 / duration * w, y, 4.5, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
+    }
+    c.restore();
   }
   // Roll style 'frame-step' (ITERLINE pages): each change is a two-point step a quarter frame either side of
   // the frame boundary. The default style spreads the change over equal cubic pieces inside one frame.
@@ -1229,6 +1281,76 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     if (rows.length > 1) rows.push({t: duration, v: previous});
     return rows;
+  }
+  // MODULE: Roll transitions (param.rollTransitions). Each note holds its pitch from its start; before the next note
+  // a transition of slide seconds leads to the next pitch, reached at the next note's start. Shapes: 'step' (the shortest
+  // possible change, two sample frames), 'linear', 'curved' (the S-shaped Bezier of the Curved mode, handles at half
+  // the length). Rows lie at least two sample frames apart: CDP rounds breakpoint times to frames, and SPEED refuses two
+  // timepoints on the same frame (timevents() in modify/strans.c).
+  const rollGap = () => 2 / (ctx.source?.rate ?? def.rollRate?.(ctx) ?? 48000);
+  const SLIDE_SHAPES = ['step', 'linear', 'curved'];
+  const slideShape = n => SLIDE_SHAPES.includes(n.slideShape) ? n.slideShape : 'step';
+  function slideDefaults(id) {
+    const shape = $(id + 'slideShape')?.value, ms = Number($(id + 'slideLen')?.value);
+    return {slideShape: SLIDE_SHAPES.includes(shape) ? shape : 'step', slide: Number.isFinite(ms) && ms > 0 ? ms / 1000 : .02};
+  }
+  function slideLength(a, b) {
+    const gap = rollGap(), room = b.t - a.t - gap;
+    return slideShape(a) === 'step' ? gap : clamp(a.slide ?? .02, gap, Math.max(gap, room));
+  }
+  const sCurve = (id, a, b) => { const d = (pitchNumber(id, b.v) - pitchNumber(id, a.v)) / 2; return [[.5, -d], [.5, d]]; };
+  function slideRows(id, a, b, t0) {   // the rows after (t0, a.v) up to (b.t, b.v)
+    if (slideShape(a) !== 'curved') return [{t: b.t, v: b.v}];
+    const from = {t: t0, v: a.v, handles: sCurve(id, a, b)}, to = {t: b.t, v: b.v}, spline = splineFor(id, from, to), span = b.t - t0;
+    const k = clamp(Math.ceil(span / .004), 4, 24), rows = [];
+    for (let i = 1; i < k; i++) { const w = i / k; rows.push({t: t0 + span * w, v: glissValue(id, from, to, w, spline)}); }
+    return [...rows, to];
+  }
+  function transitionNotes(p) {
+    const notes = p.points.filter(n => n.t < duration);
+    return notes.length ? notes : [{t: 0, v: p.value}];
+  }
+  function transitionRows(p) {
+    const gap = rollGap(), notes = transitionNotes(p), rows = [{t: 0, v: notes[0].v}];
+    const push = n => { if (n.t - rows.at(-1).t >= gap - 1e-12) rows.push(n); };
+    for (let i = 0; i + 1 < notes.length; i++) {
+      const a = notes[i], b = notes[i + 1];
+      if (b.v === a.v) continue;
+      const t0 = b.t - slideLength(a, b);
+      push({t: t0, v: a.v});
+      for (const n of slideRows(p.id, a, b, Math.max(t0, rows.at(-1).t))) push(n);
+    }
+    if (duration - rows.at(-1).t >= gap) rows.push({t: duration, v: rows.at(-1).v});
+    return rows;
+  }
+  // Roll → Linear or Curved: the notes become breakpoints (flat holds, then the transition). Curved transitions keep
+  // their handles in the Curved mode and are sampled in the Linear mode.
+  function pointsFromNotes(p, curved) {
+    const notes = transitionNotes(p), out = [{t: notes[0].t, v: notes[0].v}];
+    for (let i = 0; i + 1 < notes.length; i++) {
+      const a = notes[i], b = notes[i + 1];
+      if (b.v === a.v) continue;
+      const t0 = Math.max(b.t - slideLength(a, b), out.at(-1).t), last = out.at(-1);
+      const start = t0 > last.t + 1e-9 ? (out.push({t: t0, v: a.v}), out.at(-1)) : last;
+      if (curved && slideShape(a) === 'curved') { start.handles = sCurve(p.id, a, b); out.push({t: b.t, v: b.v}); }
+      else out.push(...slideRows(p.id, a, b, t0).filter(n => n.t > out.at(-1).t + 1e-9));
+    }
+    return out;
+  }
+  // Linear or Curved → roll: a run of equal values is one note; a sloping segment out of a note is its transition.
+  function notesFromPoints(points) {
+    const notes = [], gap = rollGap();
+    for (let i = 0; i < points.length; i++) {
+      const n = points[i], last = notes.at(-1), prev = points[i - 1];
+      if (last && n.v === last.v) continue;
+      if (last) {
+        const len = n.t - prev.t;
+        if (prev.v === last.v && len > 1.5 * gap) { last.slideShape = prev.handles ? 'curved' : 'linear'; last.slide = len; }
+        else last.slideShape = 'step';
+      }
+      notes.push({t: n.t, v: n.v});
+    }
+    return notes.length ? notes : [{t: 0, v: points[0]?.v ?? 0}];
   }
   // MODULE: lane groups and overlays.
   const tracks = {}, editFocus = {};
@@ -1420,7 +1542,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const f = file.files[0]; file.value = ''; if (!f) return;
       try {
         const s = JSON.parse(await f.text()); if (!validCurve(s)) throw Error('Choose a CDP breakpoint curve file.');
-        if (s.interpolation === 'glissando' && (!params[id].def.glissando || s.pitch !== params[id].def.pitch || (hertzPitch(id) && s.range[0] <= 0))) throw Error('Choose a glissando curve in this lane’s pitch units.');
+        if (s.interpolation === 'glissando' && (!params[id].def.glissando || s.pitch !== params[id].def.pitch || (hertzPitch(id) && s.range[0] <= 0))) throw Error('Choose a Curved pitch curve in this lane’s pitch units.');
         if (fitPending()) throw Error('Resolve the source duration before importing a curve.');
         importCurve = {s, id}; $(P + 'curveInfo').textContent = f.name + ' → ' + params[id].title + ' · ' + fmt(s.durationSeconds) + ' s → ' + fmt(duration) + ' s · Y ' + s.range.map(v => fmt(v)).join('…') + ' → ' + axisRange(id).map(v => fmt(v)).join('…');
         $(P + 'curveDialog').showModal();
@@ -1443,7 +1565,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const snapId = id === PITCH ? 'pitchSnap' : id + 'PitchSnap';
     if (params[id].def.glissando) {
       const choice = el('select', {id: snapId, onchange: sync});
-      choice.add(new Option('Off', 0)); choice.add(new Option('Semitone', 1)); choice.add(new Option('Quarter tone', .5)); choice.value = '1';
+      choice.add(new Option('Off', 0)); choice.add(new Option('Semitone', 1)); choice.add(new Option('Quarter tone', .5)); choice.value = String(params[id].def.snapInit ?? 1);
       row.append(el('label', {}, 'Pitch snap ', choice));
     } else if (isPitch(id)) {
       const toggle = el('input', {id: snapId, type: 'checkbox'}); toggle.checked = true;
@@ -1495,9 +1617,12 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const menu = $(id + 'mode'), label = el('label', {for: menu.id, text: 'Pitch editor '}); menu.parentNode.insertBefore(label, menu);
       menu.add(new Option('Monophonic roll', 'roll'));
       if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
-      track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.'}), $(id));
+      track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.' +
+        (p.def.rollTransitions ? ' The round handle before each change starts the transition into the next note: drag it left to lengthen the slide.' : '')}), $(id));
       if (p.def.glissando) {
-        menu.add(new Option('Glissando', 'glissando'));
+        // Curve shapes are named Step (roll), Linear and Curved; the stored value stays 'glissando' for old presets.
+        menu.querySelector('option[value="curve"]')?.replaceChildren('Linear');
+        menu.add(new Option('Curved', 'glissando'), menu.querySelector('option[value="roll"]'));
         const note = el('output', {id: id + 'noteReadout', class: 'pitch-note', for: id + 'val'});
         $(id + 'unit').after(note);
         $(id + 'val').oninput = e => { note.textContent = pitchReadout(id, e.target.valueAsNumber); };
@@ -1511,8 +1636,26 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
           straighten, el('output', {id: id + 'segmentRange'}),
           el('span', {class: 'subtle', text: 'Alt/Option-click a segment and drag either handle. Shift-drag gives a handle priority over an overlapping pitch point.'})), $(id));
       }
+      if (p.def.rollTransitions) {
+        const shape = el('select', {id: id + 'slideShape', 'aria-label': p.title + ' transition shape'});
+        for (const [v, label] of [['step', 'Step'], ['linear', 'Linear'], ['curved', 'Curved']]) shape.add(new Option(label, v));
+        const len = el('input', {id: id + 'slideLen', type: 'number', min: 0, step: 'any', value: 20, size: 6, 'aria-label': p.title + ' transition length (ms)'});
+        const all = el('button', {id: id + 'slideAll', text: 'Apply to all notes'});
+        const target = () => selected?.id === id && p.points.includes(selected.node) ? [selected.node] : [];
+        const set = nodes => { const d = slideDefaults(id); for (const n of nodes) Object.assign(n, d); changed(); };
+        shape.onchange = len.onchange = () => set(target());
+        all.onclick = () => set(p.points);
+        track.insertBefore(el('div', {id: id + 'slideControls', class: 'controls', hidden: true},
+          el('label', {}, 'Transition into the next note ', shape), el('label', {}, ' length ', len, ' ms'), all,
+          el('span', {class: 'subtle', id: id + 'slideTarget'})), $(id));
+      }
     }
     $(id + 'mode').onchange = e => {
+      const wasRoll = p.curve && rollOn(id), toRoll = e.target.value === 'roll';
+      if (p.def.rollTransitions && p.points.length) {
+        if (wasRoll && ['curve', 'glissando'].includes(e.target.value)) p.points = pointsFromNotes(p, e.target.value === 'glissando');
+        else if (!wasRoll && p.curve && toRoll) p.points = notesFromPoints(p.points.filter(n => n.t < duration));
+      }
       if (isPitch(id)) rolls[id] = e.target.value === 'roll';
       if (p.def.glissando) p.glissando = e.target.value === 'glissando';
       p.curve = e.target.value !== 'fixed';
@@ -1658,6 +1801,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
           Object.assign(data, handlesOf(p.points));
           if (pitchStep(id) === .5) data.pitchStep = .5;
         }
+        if (p.def.rollTransitions && p.points.some(n => slideShape(n) !== 'step')) data.slides = p.points.map(n => slideShape(n) === 'step' ? null : [slideShape(n), n.slide ?? .02]);
         return [id, data];
       }))};
   }
@@ -1670,7 +1814,9 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       return p && Number.isFinite(p.value) && typeof p.curve === 'boolean' && validDistribution(p.distribution) &&
         (p.axis === null || (Array.isArray(p.axis) && p.axis.length === 2 && p.axis.every(Number.isFinite) && p.axis[1] > p.axis[0])) &&
         Array.isArray(p.points) && p.points.every((pt, i) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite) && (i === 0 ? pt[0] === 0 : pt[0] > p.points[i - 1][0])) &&
-        (!params[id].def.glissando || (validBends(p.bends, p.points) && validHandles(p.handles, p.points)));
+        (!params[id].def.glissando || (validBends(p.bends, p.points) && validHandles(p.handles, p.points))) &&
+        (p.slides === undefined || (params[id].def.rollTransitions && Array.isArray(p.slides) && p.slides.length === p.points.length &&
+          p.slides.every(x => x === null || (Array.isArray(x) && SLIDE_SHAPES.includes(x[0]) && Number.isFinite(x[1]) && x[1] >= 0))));
     });
   }
   function restore(doc) {
@@ -1684,7 +1830,9 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const p = doc.parameters[id], target = params[id], glide = target.def.glissando;
       Object.assign(target, p, {glissando: !!(glide && p.glissando && !rollOn(id)),
         points: p.points.map(([t, v], i) => ({t, v, ...(glide && p.bends ? {bend: p.bends[i]} : {}),
-          ...(glide && p.handles?.[i] ? {handles: p.handles[i].map(pair => pair.slice())} : {})}))});
+          ...(glide && p.handles?.[i] ? {handles: p.handles[i].map(pair => pair.slice())} : {}),
+          ...(target.def.rollTransitions && p.slides?.[i] ? {slideShape: p.slides[i][0], slide: p.slides[i][1]} : {})}))});
+      delete target.slides;
     }
     duration = doc.duration; bpm = doc.bpm; unit = doc.unit; cursor = 0; selected = null; selectedSegment = null; drag = null;
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'unit').value = unit; $(P + 'bpm').value = bpm; setGrid(); $(P + 'grid').value = String(doc.grid);
@@ -1710,7 +1858,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (!p.curve || !p.points.length) rows = [{t: 0, v: p.value}, {t: duration, v: p.value}];
     // rollFile 'steps': write each held note as one time-value row, as CDP step tables read them (FRACTAL shape).
     else if (rollOn(id) && p.def.rollFile === 'steps') { rows = p.points.filter(n => n.t < duration); if (rows[0].t > 0) rows.unshift({t: 0, v: rows[0].v}); rows = [...rows, {t: duration, v: rows.at(-1).v}]; }
-    else if (rollOn(id)) { rows = rollRows(p); if (rows.length === 1 && !p.def.alwaysFile) return cdpNumber(rows[0].v); }
+    else if (rollOn(id)) { rows = p.def.rollTransitions ? transitionRows(p) : rollRows(p); if (rows.length === 1 && !p.def.alwaysFile) return cdpNumber(rows[0].v); }
     else if (stepKind(p)) { rows = p.points.slice(); if (rows.length === 1) rows.push({t: duration, v: rows[0].v}); }
     else rows = enginePoints(p);
     const domain = def.curveDomain?.(id, ctx);   // SORTER: CDP interpolates esiz (Hz) and opch as periods, so lines are densified there
@@ -4957,7 +5105,12 @@ CDP.modules.transposeCurve = function (ctx, opts = {}) {
     const doc = ctx.curves.snapshot(), a = doc.parameters[from], b = doc.parameters[to];
     const lane = ctx.curves.lane(to), [lo, hi] = lane.def.range, toSemis = to === opts.semitones;
     const f = v => clamp(tidy(toSemis ? 12 * Math.log2(v) : Math.pow(2, v / 12)), lo, hi);
-    Object.assign(b, {value: f(a.value), curve: a.curve, points: a.points.map(([t, v]) => [t, f(v)]), axis: null, distribution: null});
+    Object.assign(b, {value: f(a.value), curve: a.curve, points: a.points.map(([t, v]) => [t, f(v)]), distribution: null});   // b keeps its own Y view
+    // Curved handles and roll transitions are in semitones on both lanes ('st' and 'ratio'), so they carry over.
+    for (const k of ['glissando', 'bends', 'handles', 'slides', 'pitchStep']) { if (a[k] !== undefined && ctx.curves.lane(to).def[k === 'slides' ? 'rollTransitions' : 'glissando']) b[k] = a[k]; else delete b[k]; }
+    const own = id => doc.rolls && id in doc.rolls;
+    const roll = own(from) ? doc.rolls[from] : doc.pitchRoll;
+    if (ctx.curves.lane(from).def.pitch && ctx.curves.lane(to).def.pitch) { if (own(to)) doc.rolls[to] = roll; else doc.pitchRoll = roll; }
     ctx.curves.restore(doc);
   }
   function render() {
@@ -5002,6 +5155,8 @@ CDP.modules.grainRanges = function (ctx, opts) {
   function copy(lo, hi) {
     const doc = ctx.curves.snapshot(), a = doc.parameters[lo];
     Object.assign(doc.parameters[hi], {value: a.value, curve: a.curve, points: a.points.map(p => p.slice()), distribution: null});
+    for (const k of ['glissando', 'bends', 'handles', 'slides']) { if (a[k] !== undefined) doc.parameters[hi][k] = a[k]; else delete doc.parameters[hi][k]; }
+    if (doc.rolls && hi in doc.rolls) doc.rolls[hi] = lo in doc.rolls ? doc.rolls[lo] : doc.pitchRoll;
     ctx.curves.restore(doc); ctx.markChanged(); ctx.update();
   }
   let shown = '';

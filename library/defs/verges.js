@@ -10,7 +10,7 @@
     paths: D.paths('VERGES', 'verges verges'), manual: 'verges', output: '-f', dataPanel: true, timeline: D.timeline,
     intro: 'Plays the source and, at the marked times, makes a short glide up or down in pitch (a verge). Mark the times on the waveform; by default CDP moves each mark to the nearest peak.',
     params: [
-      {id: 'transp', native: 'transp', flag: '-t', type: 'curve', desc: 'Transposition at the start of a verge', unit: 'semitones', range: [-24, 24], rangeText: '−24 to 24 semitones', init: 5, view: [-24, 24]},
+      {id: 'transp', native: 'transp', flag: '-t', type: 'curve', desc: 'Transposition at the start of a verge', unit: 'semitones', range: [-24, 24], rangeText: '−24 to 24 semitones', init: 5, view: [-24, 24], pitch: 'st', glissando: true, rollTransitions: true},
       {id: 'slope', native: 'exp', flag: '-e', type: 'curve', desc: 'Slope of the glide', range: [1, 8], rangeText: '1–8, higher = faster glide', init: 1},
       {id: 'glide', native: 'dur', flag: '-d', type: 'curve', desc: 'Duration of a glide', unit: 'ms', range: [20, 1000], rangeText: '20–1000 ms', init: 100, view: [0, 400]},
       {id: 'exact', flag: '-n', type: 'switch', desc: 'Use the times as given (-n; default: nearest peak)'},
