@@ -819,9 +819,11 @@ CDP.process = function (def) {
   if (handed) {
     try {
       if (handed.mode && def.modes) { $('mode').value = String(handed.mode); $('mode').onchange(); }
+      // handed.wav (base64): a sound for the Source player as well (FOFEX EXTRACT hands its fofbank to FOFEX CONSTRUCT).
+      if (handed.wav) { setSource(Uint8Array.from(atob(handed.wav), c => c.charCodeAt(0)), handed.wavName || 'handed.wav'); for (const m of modules) m.sourceLoaded?.(false); }
       const r = modules.map(m => m.loadText?.(handed.file, handed.text)).find(x => typeof x === 'string');
       if (r === undefined) throw Error('this page has no editor for ' + handed.file);
-      $('filemsg').textContent = 'Opened ' + handed.name + ' from ' + handed.from + ' · ' + r + '. Load a source to render.';
+      $('filemsg').textContent = 'Opened ' + (handed.wav ? (handed.wavName || 'a sound') + ' and ' : '') + handed.name + ' from ' + handed.from + (handed.wav ? '.' : ' · ' + r + '. Load a source to render.');
     } catch (e) { $('filemsg').textContent = 'Could not open ' + handed.name + ' from ' + handed.from + ': ' + e.message; }
     markChanged(); update();
   }
@@ -2181,7 +2183,8 @@ CDP.modules.sourceCuts = function (ctx, opts) {
 };
 
 // ---------------------------------------------------------------- MODULE: Source regions (start–end pairs on the waveform)
-// opts: {modes, file ('/regions.txt'), label, min (regions needed, default 1), format (or format(mode)), unit(mode), overlap, title, hint, init}.
+// opts: {modes, file ('/regions.txt'), label, min (regions needed, default 1), format (or format(mode)), unit(mode), overlap, title, hint, init,
+// zero (with min 0: no regions writes the argument 0 instead of a file)}.
 // format: 'pairs' (one "start end" per line, SFEDIT CUTMANY, EXCISES, MASKS, ZCUTS, ISOLATE 1), 'groups' (several pairs on a
 // line; each line is one group, ISOLATE 2), 'timedur' (one "time duration" per line, MANYSIL).
 // unit(mode): how CDP reads the times: 's' (seconds, default), 'samples' (sample count, rounded to whole frames × channels)
@@ -2232,6 +2235,8 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     return String(u === 'samples' ? frames * s.channels : frames);
   }
   function argument(tables) {
+    if (!on()) return null;   // a mode without the file (FOFEX EXTRACT 2)
+    if (opts.zero && !regions().length) return '0';   // opts.zero: no regions is written as the word 0 (TWEET, FOFEX exclude)
     const byLine = [];
     for (const r of regions()) (byLine[r.line] ||= []).push(fmtOf() === 'timedur' ? value(r.a) + ' ' + value(r.dur) : value(r.a) + ' ' + value(r.b));
     tables[file] = byLine.filter(Boolean).map(l => l.join(' ')).join('\n') + '\n';
@@ -5564,6 +5569,8 @@ const PSOW_JOBS = function (CUSTOM) {
     return {outs: [{name: 'cuts.txt', bytes: new TextEncoder().encode(cuts.join(' '))}]};
   };
 };
+// PTOBRK renders with the pitchtrace job (def.workerCode = CDP.psowJobs).
+CDP.psowJobs = PSOW_JOBS;
 function psowWorker(job, message, engines, onDone, onProgress) {
   const w = new Worker(blobURL([workerSource(PSOW_JOBS)], 'text/javascript'), {type: 'module'});
   w.onmessage = ({data}) => { if (data.progress !== undefined) { onProgress?.(data.progress); return; } w.terminate(); onDone(data); };
@@ -5592,6 +5599,8 @@ function noteName(m) {
 CDP.modules.pitchTrace = function (ctx, opts = {}) {
   // opts.source(ctx): another mono source than the Source player (PSOW INTERLEAVE, REPLACE: infile2), with opts.prefix for
   // the element ids, opts.key for the preset ('pitchTrace' by default) and opts.name for messages.
+  // opts.minDur(ctx): min-pitch-dur comes from the page (PTOBRK), so the panel has no field for it. opts.readOnly: the trace
+  // is a view of CDP's file (PTOBRK, which writes it unchanged): no editing tools, and no checks on the trace.
   const SRC = () => opts.source ? opts.source(ctx) : ctx.source, ID = s => (opts.prefix || '') + s, KEY = opts.key || 'pitchTrace', NAME = opts.name || 'Pitch trace';
   const file = opts.file || '/pitch.txt', ENGINES = ['pvoc', 'repitch', 'ptobrk'];
   const nyq = () => ctx.rate / 2;
@@ -5653,13 +5662,14 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     if (detect.a) f.push('-a');
     return f;
   }
-  const chain = () => 'pvoc anal 1 · repitch getpitch 1' + (flags().length ? ' ' + flags().join(' ') : '') + ' · ptobrk withzeros ' + detect.minDur;
+  const MIN = () => opts.minDur ? opts.minDur(ctx) : detect.minDur;
+  const chain = () => 'pvoc anal 1 · repitch getpitch 1' + (flags().length ? ' ' + flags().join(' ') : '') + ' · ptobrk withzeros ' + MIN();
   function run() {
     if (!SRC()) return;
     if (SRC().channels !== 1) { pts = null; status = 'PSOW needs a mono source (the CDP manual: “They apply only to mono sources”).'; showStatus(); paint(); return; }
     const issue = detectProblem(); if (issue) { status = issue; showStatus(); return; }
     worker?.terminate(); status = 'CDP is finding the pitch trace (' + chain() + ')…'; showStatus();
-    const w = worker = psowWorker('pitchtrace', {wav: SRC().bytes, flags: flags(), minDur: detect.minDur}, ENGINES, data => {
+    const w = worker = psowWorker('pitchtrace', {wav: SRC().bytes, flags: flags(), minDur: MIN()}, ENGINES, data => {
       if (worker !== w) return; worker = null;
       if (data.error) { status = 'CDP could not make a pitch trace · ' + data.error.split('\n').filter(Boolean).pop(); showStatus(); return; }
       try { if (pts) remember(); pts = parse(new TextDecoder().decode(data.out)); } catch (e) { status = 'CDP wrote a pitch trace this page cannot read: ' + e.message; showStatus(); return; }
@@ -5671,6 +5681,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
       const v = detect[d.id]; if (v === null) continue;
       if (!Number.isFinite(v) || v < d.lo || v > d.hi() || (d.integer && !Number.isInteger(v))) return 'Pitch detection: ' + d.desc.toLowerCase() + ' (-' + d.id + ') must lie between ' + fmt(d.lo, 4) + ' and ' + fmt(d.hi(), 4) + '.';
     }
+    if (opts.minDur) { const m = MIN(); return Number.isFinite(m) && m >= 1 && m <= 1000 ? '' : 'min-pitch-dur must be 1–1000 ms.'; }
     if (!Number.isInteger(detect.minDur) || detect.minDur < 1 || detect.minDur > 1000) return 'ptobrk min-pitch-dur must be a whole number of milliseconds from 1 to 1000.';
     return '';
   }
@@ -5736,6 +5747,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     canvas.addEventListener('pointerdown', e => {
       if (!pts || e.button !== 0) return;
       const [px, py, w, h] = at(e), i = hit(px, py, w, h);
+      if (opts.readOnly) { sel = i; readout(i); paint(); return; }
       if ($(ID('ptTool')).value === 'draw') { remember(); drag = {draw: true, last: T(px, w)}; paintAt(px, py, w, h); canvas.setPointerCapture(e.pointerId); return; }
       if (e.altKey && i >= 0) { remember(); pts.splice(i, 1); sel = -1; readout(-1); changed(); return; }
       if (e.shiftKey && i < 0) {
@@ -5755,7 +5767,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     });
     canvas.addEventListener('lostpointercapture', () => { drag = null; });
     canvas.addEventListener('keydown', e => {
-      if (sel < 0 || !pts?.[sel]) return;
+      if (sel < 0 || !pts?.[sel] || opts.readOnly) return;
       if (e.key === 'Delete' || e.key === 'Backspace') { remember(); pts.splice(sel, 1); sel = -1; readout(-1); changed(); e.preventDefault(); }
       else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && pts[sel][1] > 0) {
         remember(); const s = Number($(ID('ptSnap')).value) || 1; pts[sel][1] = hzOf(snap(midiOf(pts[sel][1]) + (e.key === 'ArrowUp' ? s : -s))); readout(sel); changed(); e.preventDefault();
@@ -5785,14 +5797,14 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     panel = el('div', {id: ID('pitchTrace'), class: 'grain-ranges'},
       el('h3', {text: NAME + ' (' + (opts.native || 'pitch-brkpnt-data') + ', time and Hz)'}),
       el('output', {id: ID('ptStatus'), class: 'subtle', 'aria-live': 'polite', text: status}),
-      el('p', {class: 'subtle', text: 'PSOW cuts the source into grains one pitch period long, so this trace decides where every grain starts and ends. Drag a timepoint to move it; Shift-click adds one; Alt/Option-click or Delete removes one; ↑ ↓ move the selected timepoint by the snap step. A deliberately wrong trace is a musical control too: an octave low gives grains two periods long.'}),
-      el('div', {class: 'controls'},
+      el('p', {class: 'subtle', text: opts.help || 'PSOW cuts the source into grains one pitch period long, so this trace decides where every grain starts and ends. Drag a timepoint to move it; Shift-click adds one; Alt/Option-click or Delete removes one; ↑ ↓ move the selected timepoint by the snap step. A deliberately wrong trace is a musical control too: an octave low gives grains two periods long.'}),
+      el('div', {class: 'controls'}, ...(opts.readOnly ? [] : [
         el('label', {}, 'Tool ', el('select', {id: ID('ptTool')}, new Option('Edit timepoints', 'edit'), new Option('Draw', 'draw'))),
         el('label', {}, 'Snap ', el('select', {id: ID('ptSnap')}, new Option('Off', '0'), new Option('Semitone', '1'), new Option('Quarter-tone', '0.5'))),
         el('label', {}, 'Shape ', el('select', {id: ID('ptShape'), onchange: e => { shape = e.target.value; changed(origin === 'cdp' ? 'edited' : origin); }}, new Option('Linear', 'linear'), new Option('Step', 'step'), new Option('Curved', 'curved'))),
         el('button', {type: 'button', text: 'Octave down', onclick: () => octave(.5)}), el('button', {type: 'button', text: 'Octave up', onclick: () => octave(2)}),
         el('button', {type: 'button', text: 'No signal ↔ pitched', title: 'Turn the selected timepoint into a no-signal marker (−2), or back into a pitch', onclick: setMarker}),
-        el('button', {type: 'button', text: 'Undo', onclick: () => { if (!history.length) return; pts = JSON.parse(history.pop()); sel = -1; readout(-1); changed(); }}),
+        el('button', {type: 'button', text: 'Undo', onclick: () => { if (!history.length) return; pts = JSON.parse(history.pop()); sel = -1; readout(-1); changed(); }})]),
         el('button', {type: 'button', text: 'Fit view', onclick: () => { fit(); paint(); }}),
         el('button', {type: 'button', id: ID('ptDetect'), text: 'Re-detect (CDP)', onclick: run})),
       el('canvas', {id: ID('ptCanvas'), class: 'canvas', tabindex: '0', style: 'width:100%;height:200px;display:block;touch-action:none', 'aria-label': 'Pitch trace editor'}),
@@ -5800,7 +5812,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
       el('details', {}, el('summary', {text: 'Pitch detection settings (repitch getpitch 1, ptobrk withzeros)'}),
         el('p', {class: 'subtle', text: 'Empty fields leave the flag out, so CDP uses its default. The -z flag (keep unpitched windows as −1) is not offered: the PSOW manual says to leave it out. Analysis: pvoc anal mode 1 with its default settings.'}),
         el('div', {class: 'controls'}, ...DETECT.map(num), el('label', {}, el('input', {type: 'checkbox', id: ID('pt-a'), onchange: e => { detect.a = e.target.checked; showDetect(); }}), ' Alternative pitch-finding algorithm (-a)'),
-          el('label', {}, 'ptobrk min-pitch-dur (1–1000 ms, manual recommends 20) ', el('input', {type: 'number', id: ID('pt-min'), step: '1', value: '20', oninput: e => { detect.minDur = Number(e.target.value); showDetect(); }}))),
+          opts.minDur ? '' : el('label', {}, 'ptobrk min-pitch-dur (1–1000 ms, manual recommends 20) ', el('input', {type: 'number', id: ID('pt-min'), step: '1', value: '20', oninput: e => { detect.minDur = Number(e.target.value); showDetect(); }}))),
         el('output', {id: ID('ptChain'), class: 'subtle mono'})));
     holder.append(panel); bind(); new ResizeObserver(paint).observe($(ID('ptCanvas'))); showDetect();
   }
@@ -5808,6 +5820,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
   function problem() {
     if (!SRC()) return '';
     if (SRC().channels !== 1) return 'PSOW needs a mono source.';
+    if (opts.readOnly) return '';
     if (!pts) return worker ? 'Waiting for the pitch trace from CDP…' : status;
     if (!voiced().length) return 'The pitch trace needs at least one pitch above 0 Hz (CDP: “It must contain SOME significant frequency information”).';
     if (pts.some((p, i) => i && p[0] <= pts[i - 1][0])) return NAME + ': each time must be later than the one before.';
@@ -5834,7 +5847,8 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     version++; paint(); showStatus();
   }
   return {mountSource, render: () => { follow(); paint(); }, update: follow, problem, argument, loadText, sourceLoaded, save, restore, text, valueAt,
-    get points() { return pts; }, get version() { return version; }, get ready() { return !!pts && !problem(); }, get busy() { return !!worker; }};
+    get points() { return pts; }, get version() { return version; }, get ready() { return !!pts && !problem(); }, get busy() { return !!worker; },
+    detection: () => ({flags: flags(), minDur: MIN(), chain: chain()})};
 };
 
 // ---------------------------------------------------------------- MODULE: FOF map (PSOW)

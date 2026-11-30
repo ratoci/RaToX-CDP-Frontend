@@ -5,7 +5,7 @@
 // psowcuts (a measurement build of psow.c, library/tools/psowcuts.patch) or with psow locate. Renders use psow.wasm unchanged.
 window.PSOW_KERNEL = {
   name: 'CDP8 PSOW chapter programs (cdp-wasm 0.7.0)',
-  engines: {psow: ['psow']}
+  engines: {psow: ['psow'], fofex: ['fofex'], tweet: ['tweet'], ptobrk: ['pvoc', 'repitch', 'ptobrk']}
 };
 window.PSOW_CMD = (program, argv0) => ({program, argv0, engine: window.PSOW_KERNEL.engines[program] || [program]});
 
@@ -48,6 +48,12 @@ window.PSOW_COMMON = (() => {
     {use: 'fofMap', key: 'fofMap2', prefix: 'b-', title: 'FOF map · infile2', trace: 'pitchTrace2', source: second, ...extra2}];
   // Single grains from the start of the sound: 0–cut 0, cut 0–cut 1 … (REINFORCE, SPACE, SYNTH).
   const grains = cuts => cuts.map((b, i) => ({a: i ? cuts[i - 1] : 0, b}));
+  // FOFEX: the FOF unit length from a fofbank header (“is a fofbank file”, then the int as 8 hex digits of its little-endian
+  // bytes); 0 when the sound is not a fofbank.
+  function fofUnit(bytes) {
+    const text = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 8192))), m = /is a fofbank file\n([0-9A-Fa-f]{8})/.exec(text);
+    if (!m) return 0; const h = m[1]; return parseInt(h.slice(6, 8) + h.slice(4, 6) + h.slice(2, 4) + h.slice(0, 2), 16);
+  }
   const secs = (c, n) => Number((n / c.source.rate).toFixed(3)) + ' s';
   const NOTES = [
     note('PSOW-001', 'Documentation. The usage text says the pitch data “may contain zeros (no signal) but NOT pitch-zeros (no pitch)”. CDP writes both as negative values: −2 for no signal (NOT_SOUND, as ptobrk withzeros writes it) and −1 for no pitch (NOT_PITCH, only with repitch getpitch -z). When PSOW finds the grains it treats any negative value as unpitched and uses the nearest pitched timepoint; only GRAB and SUSTAIN tell −2 and −1 apart.'),
@@ -55,5 +61,5 @@ window.PSOW_COMMON = (() => {
     note('PSOW-003', 'Engine. PSOW LOCATE reports the first grain start at or after the given time, not the nearest one: psow.c compares the distance to the next grain with a negative difference, so the test never chooses the earlier grain. The FOF map’s “psow locate” finder relies on this to step from grain to grain.'),
     note('FOF map', 'The grain positions come from CDP. The fast finder runs psowcuts.wasm, which is psow.c from CDP8 28bc42c with one added loop that prints the cut list PSOW computes (library/tools/psowcuts.patch, build in library/tools/build-engines.md). The check finder runs the unchanged psow.wasm (psow locate) once per grain; when both have run on the same trace the map says whether they agree. Renders always use the unchanged psow.wasm.')
   ];
-  return {note, paths, timeline, holdTimeline, durProblem, segcnt, modules, chunks, at, marker, grainAt, nextGrain, vibrato, grains, second, modules2, secs, NOTES};
+  return {note, paths, timeline, holdTimeline, durProblem, segcnt, modules, chunks, at, marker, grainAt, nextGrain, vibrato, grains, second, modules2, secs, fofUnit, NOTES};
 })();
