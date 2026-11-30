@@ -18,7 +18,8 @@
 // 0.7.0 does not: the direct run uses a copy of the npm package with them added), `wavs` (several input files, /in0.wav …),
 // `textStdout` (the result is what CDP prints, DISTORT CYCLECNT; also per scenario), `numberedWavs` and `collectPrefix` (also per scenario), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
 // of a text set: LOGISTIC writes out1.txt, out2.txt …), `collectPrefix` (prefix of a numbered wav set, default /note; DISTCUT writes /out0.wav …),
-// `flushed` (SYSUTILS: the direct run closes the engine's files before reading them).
+// `flushed` (SYSUTILS: the direct run closes the engine's files before reading them), `directText` (PTOBRK: the reference text
+// comes from the scenario file's own chain of runs).
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
@@ -173,6 +174,11 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       try { CDP.page.restore(p); } catch (e) { return {error: e.message}; }
       return {problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()};
     }, sc);
+    // `waitProblem: true`: a check that needs a result the page computes in the background (PSOW: the grains CDP finds).
+    if (!applied.error && sc.waitProblem && sc.problem instanceof RegExp) {
+      await pg.waitForFunction(re => new RegExp(re).test(CDP.page.problem()), sc.problem.source, {timeout: 30000}).catch(() => {});
+      applied.problem = await pg.evaluate(() => CDP.page.problem());
+    }
     if (!applied.error && sc.paste) {
       const {path, text, edit} = sc.paste;
       await pg.locator('#dataBox > summary').click();
@@ -260,9 +266,10 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
               row.identical = plain(text) === plain(r.stdout); row.text = text.trim();
               if (!row.identical) fail('printed text differs from the direct engine: ' + JSON.stringify([text, r.stdout]));
             } else {
-              const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
+              // `directText(cdp, inputs, argv, sc)`: a page that runs several programs (PTOBRK) makes the reference itself.
+              const r = scenarios.directText ? null : await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
               const text = await pg.evaluate(() => CDP.page.module('textResult').text);
-              const direct = r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
+              const direct = scenarios.directText ? await scenarios.directText(cdp, inputs, argv, sc) : r.outputs[outPath] ? new TextDecoder().decode(r.outputs[outPath]) : null;
               row.identical = text === direct;
               row.lines = text.split('\n').filter(Boolean).length;
               if (!row.identical) fail('text differs from the direct engine');

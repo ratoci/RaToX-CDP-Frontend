@@ -574,6 +574,8 @@ CDP.process = function (def) {
     if (sourceURL) URL.revokeObjectURL(sourceURL); sourceURL = blobURL([bytes], 'audio/wav'); audio.src = sourceURL; audio.hidden = false;
     if (!reference) { reference = {seconds: source.d, rate: source.rate, name}; for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = evalLimit(f.initial); curves?.fresh(source.d); }
     if (!fitPending()) reference = {seconds: source.d, rate: source.rate, name};
+    // timeline.extend(d): an output duration that must exceed the source (PSOW SUSTAIN dur) follows a longer source.
+    if (curves && def.timeline?.extend && curves.duration <= next.d) curves.transfer(false, def.timeline.extend(next.d));
     $('filename').textContent = name; $('srcinfo').textContent = source.channels + ' ch · ' + source.rate + ' Hz'; $('sourceend').textContent = seconds(source.d);
     $('sourceSeek').max = source.d; $('sourceSeek').value = 0; $('sourceSeek').disabled = false; $('playread').textContent = seconds(0); $('playline').hidden = false; $('playline').style.left = '0%';
     $('filemsg').textContent = ''; markChanged(); syncFields();
@@ -817,9 +819,11 @@ CDP.process = function (def) {
   if (handed) {
     try {
       if (handed.mode && def.modes) { $('mode').value = String(handed.mode); $('mode').onchange(); }
+      // handed.wav (base64): a sound for the Source player as well (FOFEX EXTRACT hands its fofbank to FOFEX CONSTRUCT).
+      if (handed.wav) { setSource(Uint8Array.from(atob(handed.wav), c => c.charCodeAt(0)), handed.wavName || 'handed.wav'); for (const m of modules) m.sourceLoaded?.(false); }
       const r = modules.map(m => m.loadText?.(handed.file, handed.text)).find(x => typeof x === 'string');
       if (r === undefined) throw Error('this page has no editor for ' + handed.file);
-      $('filemsg').textContent = 'Opened ' + handed.name + ' from ' + handed.from + ' · ' + r + '. Load a source to render.';
+      $('filemsg').textContent = 'Opened ' + (handed.wav ? (handed.wavName || 'a sound') + ' and ' : '') + handed.name + ' from ' + handed.from + (handed.wav ? '.' : ' · ' + r + '. Load a source to render.');
     } catch (e) { $('filemsg').textContent = 'Could not open ' + handed.name + ' from ' + handed.from + ': ' + e.message; }
     markChanged(); update();
   }
@@ -2179,7 +2183,8 @@ CDP.modules.sourceCuts = function (ctx, opts) {
 };
 
 // ---------------------------------------------------------------- MODULE: Source regions (start–end pairs on the waveform)
-// opts: {modes, file ('/regions.txt'), label, min (regions needed, default 1), format (or format(mode)), unit(mode), overlap, title, hint, init}.
+// opts: {modes, file ('/regions.txt'), label, min (regions needed, default 1), format (or format(mode)), unit(mode), overlap, title, hint, init,
+// zero (with min 0: no regions writes the argument 0 instead of a file)}.
 // format: 'pairs' (one "start end" per line, SFEDIT CUTMANY, EXCISES, MASKS, ZCUTS, ISOLATE 1), 'groups' (several pairs on a
 // line; each line is one group, ISOLATE 2), 'timedur' (one "time duration" per line, MANYSIL).
 // unit(mode): how CDP reads the times: 's' (seconds, default), 'samples' (sample count, rounded to whole frames × channels)
@@ -2230,6 +2235,8 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     return String(u === 'samples' ? frames * s.channels : frames);
   }
   function argument(tables) {
+    if (!on()) return null;   // a mode without the file (FOFEX EXTRACT 2)
+    if (opts.zero && !regions().length) return '0';   // opts.zero: no regions is written as the word 0 (TWEET, FOFEX exclude)
     const byLine = [];
     for (const r of regions()) (byLine[r.line] ||= []).push(fmtOf() === 'timedur' ? value(r.a) + ' ' + value(r.dur) : value(r.a) + ' ' + value(r.b));
     tables[file] = byLine.filter(Boolean).map(l => l.join(' ')).join('\n') + '\n';
@@ -2347,14 +2354,20 @@ CDP.modules.textFile = function (ctx, opts) {
   const stateKey = key || 'dataText';
   const suffix = key ? '-' + key : '';
   const active = () => (!modes || modes.includes(ctx.mode)) && (!activeWhen || activeWhen(ctx.state, ctx));
-  let panel, input, message, invalidateLoad;
+  let panel, input, message, invalidateLoad, shownMode = ctx.mode;
   const fileName = file.split('/').at(-1);
+  // opts.initFor(mode): a starting text per mode; an unedited text follows the mode (PSOW SYNTH Hz / MIDI / varibank).
+  function followMode() {
+    if (!opts.initFor || ctx.mode === shownMode) return;
+    if (input.value === opts.initFor(shownMode) && active()) input.value = opts.initFor(ctx.mode);
+    if (active()) shownMode = ctx.mode;
+  }
   const text = () => input.value;
   function changed() { message.textContent = ''; ctx.markChanged(); ctx.update(); }
   function mount(holder) {
     const loadId = 'loadDataText' + suffix, saveId = 'saveDataText' + suffix;
     input = el('textarea', {id: 'dataText' + suffix, rows, spellcheck: 'false'});
-    input.value = init;
+    input.value = opts.initFor ? opts.initFor(ctx.mode) : init;
     input.oninput = () => { invalidateLoad(); changed(); };
     message = el('div', {class: 'msg', role: 'status'});
     panel = el('div', {class: 'data-text'},
@@ -2375,7 +2388,7 @@ CDP.modules.textFile = function (ctx, opts) {
   function setText(value) { invalidateLoad(); input.value = value; changed(); }
   // opts.check(text, ctx) → message: validation of the text before rendering (SFEDIT JOINSEQ pattern …).
   const problem = () => active() && opts.check ? opts.check(text(), ctx) || '' : '';
-  return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, problem, save: () => ({[stateKey]: text()}),
+  return {mount, update: () => { followMode(); panel.hidden = !active(); }, text, setText, argument, problem, save: () => ({[stateKey]: text()}),
     ...(loadFromPanel ? {loadText(name, value) {
       if (name !== file || !active()) return undefined;
       setText(value);
@@ -2969,7 +2982,8 @@ CDP.modules.numberedWavs = function (ctx, opts) {
   }
   function rendered({outs}) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) { panel.hidden = true; return; }   // opts.modes: the modes that write a numbered set (MODIFY LOUDNESS 8)
-    results = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+    const stem = name => name.replace(/\.wav$/i, '');   // out.wav before out_001.wav (PSOW CHOP)
+    results = outs.slice().sort((a, b) => stem(a.name).localeCompare(stem(b.name), undefined, {numeric: true}));
     menu.replaceChildren(...results.map((file, index) => new Option(file.name, index)));
     panel.hidden = results.length < 2; $('resultZip').textContent = 'Download all ' + results.length + ' files as ZIP'; choose();
     return 'Rendered · ' + results.length + ' WAV ' + (results.length === 1 ? 'file' : 'files');
@@ -5517,6 +5531,514 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
   function restore(p) { if (EDIT === 'code' && typeof p.grainCode === 'string') $('grainCode').value = p.grainCode; else if (EDIT && EDIT !== 'code' && typeof p.grainList === 'string') $('grainList').value = p.grainList; }
   return {mountSource, render, update: () => { detect(); }, drawSource, pointerDown, pointerMove, pointerLost, problem, argument, loadText, sourceLoaded, save, restore,
     get onsets() { return onsets; }, get status() { return status; }};
+};
+
+// ---------------------------------------------------------------- MODULE: PSOW worker jobs (Pitch trace, FOF map)
+// Custom worker jobs for the PSOW pages. Each step runs one CDP program with only its own side module loaded.
+//   pitchtrace: pvoc anal 1 → repitch getpitch 1 (flags) → ptobrk withzeros (min-pitch-dur), as the PSOW manual gives it.
+//   psowcuts:   one run of psowcuts.wasm (psow.c with one added print loop, library/tools/psowcuts.patch): prints every
+//               cut point (grain start, in samples) that the PSOW programs compute from the source and the pitch trace.
+//   psowlocate: the unchanged psow.wasm, `psow locate` once per grain start (slow; it checks the measurement build).
+const PSOW_JOBS = function (CUSTOM) {
+  const step = (data, prog, argv, inputs, tables, out, so, se) =>
+    cdpRun({...data, side: {[prog + '.wasm']: data.side[prog + '.wasm']}}, argv, inputs, tables, so, se, out);
+  const printed = async (...a) => { try { await step(...a); } catch (e) { if (!/wrote no output file/.test(e.message)) throw e; } };
+  CUSTOM.pitchtrace = async data => {
+    const so = [], se = [];
+    const ana = (await step(data, 'pvoc', ['anal', '1', '/in.wav', '/a.ana'], {'/in.wav': data.wav}, {}, /^a\.ana$/, so, se))[0].bytes;
+    const frq = (await step(data, 'repitch', ['getpitch', '1', '/a.ana', '/o.ana', '/p.frq', ...data.flags], {'/a.ana': ana}, {}, /^p\.frq$/, so, se))[0].bytes;
+    const txt = (await step(data, 'ptobrk', ['withzeros', '/p.frq', '/p.txt', String(data.minDur)], {'/p.frq': frq}, {}, /^p\.txt$/, so, se))[0].bytes;
+    return {outs: [{name: 'p.txt', bytes: txt}], log: so.join('\n')};
+  };
+  CUSTOM.psowcuts = async data => {
+    const so = [], se = [];
+    await printed(data, 'psowcuts', ['locate', '/in.wav', '/p.txt', '0'], {'/in.wav': data.wav}, {'/p.txt': data.trace}, /^$/, so, se);
+    const cuts = [...so.join('\n').matchAll(/CUT (\d+)/g)].map(m => m[1]).join(' ');
+    return {outs: [{name: 'cuts.txt', bytes: new TextEncoder().encode(cuts)}]};
+  };
+  CUSTOM.psowlocate = async data => {
+    const cuts = []; let t = 0;
+    for (;;) {
+      const so = [], se = [];
+      try { await printed(data, 'psow', ['locate', '/in.wav', '/p.txt', t.toFixed(6)], {'/in.wav': data.wav}, {'/p.txt': data.trace}, /^$/, so, se); }
+      catch (e) { if (/too close to end/i.test(e.message)) break; throw e; }
+      const m = /NEAREST GRAIN START ([\d.]+)/.exec(so.join('\n')); if (!m) break;
+      const s = Math.round(Number(m[1]) * data.rate); if (cuts.length && s <= cuts[cuts.length - 1]) break;
+      cuts.push(s); t = (s + 1) / data.rate; self.postMessage({progress: cuts.length});
+    }
+    return {outs: [{name: 'cuts.txt', bytes: new TextEncoder().encode(cuts.join(' '))}]};
+  };
+};
+// PTOBRK renders with the pitchtrace job (def.workerCode = CDP.psowJobs).
+CDP.psowJobs = PSOW_JOBS;
+function psowWorker(job, message, engines, onDone, onProgress) {
+  const w = new Worker(blobURL([workerSource(PSOW_JOBS)], 'text/javascript'), {type: 'module'});
+  w.onmessage = ({data}) => { if (data.progress !== undefined) { onProgress?.(data.progress); return; } w.terminate(); onDone(data); };
+  w.onerror = e => { w.terminate(); onDone({error: e.message}); };
+  w.postMessage({custom: job, ...message, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
+  return w;
+}
+const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
+const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+function noteName(m) {
+  const r = Math.round(m), c = Math.round((m - r) * 100);
+  return NOTE_NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? '+' : '−') + Math.abs(c) + 'c' : '');
+}
+
+// ---------------------------------------------------------------- MODULE: Pitch trace (PSOW pitch-brkpnt-data)
+// The time/Hz breakpoint file every PSOW program reads first. On loading a mono source the page makes it with CDP, by the
+// chain of the PSOW manual: pvoc anal 1 → repitch getpitch 1 (without -z) → ptobrk withzeros … 20. Negative values are
+// CDP's markers: −2 no signal (NOT_SOUND), −1 no pitch (NOT_PITCH). The trace is drawn on a pitch axis with note names,
+// aligned in time with the Source display, and can be edited: drag a timepoint (time and pitch), Shift-click to add one,
+// Alt/Option-click or Delete to remove one, the Draw tool to paint a line, octave shifts, Undo and Re-detect.
+// Shape (Linear, Step, Curved) sets how the file is written between timepoints: Linear keeps the timepoints, Step holds each
+// value until the next timepoint, Curved writes 8 rows per segment of a Catmull-Rom curve in pitch. The dashed line shows the
+// value PSOW uses to size its grain windows: the nearest timepoint (psow.c read_validpitch_wsize_in_samps_from_brktable).
+// Options: file (default '/pitch.txt'). Other modules read it through ctx.module('pitchTrace'): text, points, version,
+// ready, valueAt(t) (Hz or null).
+CDP.modules.pitchTrace = function (ctx, opts = {}) {
+  // opts.source(ctx): another mono source than the Source player (PSOW INTERLEAVE, REPLACE: infile2), with opts.prefix for
+  // the element ids, opts.key for the preset ('pitchTrace' by default) and opts.name for messages.
+  // opts.minDur(ctx): min-pitch-dur comes from the page (PTOBRK), so the panel has no field for it. opts.readOnly: the trace
+  // is a view of CDP's file (PTOBRK, which writes it unchanged): no editing tools, and no checks on the trace.
+  const SRC = () => opts.source ? opts.source(ctx) : ctx.source, ID = s => (opts.prefix || '') + s, KEY = opts.key || 'pitchTrace', NAME = opts.name || 'Pitch trace';
+  const file = opts.file || '/pitch.txt', ENGINES = ['pvoc', 'repitch', 'ptobrk'];
+  const nyq = () => ctx.rate / 2;
+  // repitch getpitch 1 options (cdp2k/parstruct.c "tgsnlh" + "a"; ranges and defaults cdp2k/tklib1.c, case PITCH).
+  const DETECT = [
+    {id: 't', desc: 'Tuning range within which harmonics count as in tune', unit: 'semitones', lo: 0, hi: () => 6, init: () => 1},
+    {id: 'g', desc: 'Adjacent pitched windows needed to register a pitch', lo: 0, hi: () => 32767, init: () => 2, integer: true},
+    {id: 's', desc: 'Signal to noise ratio: quieter windows count as noise', unit: 'dB', lo: 0, hi: () => 1000, init: () => 80},
+    {id: 'n', desc: 'How many of the 8 loudest peaks must be harmonics', lo: 1, hi: () => 8, init: () => 5, integer: true},
+    {id: 'l', desc: 'Lowest acceptable pitch', unit: 'Hz', lo: 10, hi: () => nyq() / 8, init: () => 10},
+    {id: 'h', desc: 'Highest acceptable pitch', unit: 'Hz', lo: 10, hi: () => nyq() / 8, init: () => nyq() / 8}];
+  let pts = null, shape = 'linear', origin = 'none', version = 0, status = 'Load a mono source: CDP will find its pitch trace.';
+  let worker = null, sel = -1, drag = null, history = [], view = [45, 70], detect = {a: false, minDur: 20}, panel = null, log = '';
+  for (const d of DETECT) detect[d.id] = null;   // null: CDP's default, flag left out
+  const voiced = () => (pts || []).filter(p => p[1] > 0);
+  const changed = (why = 'edited') => { origin = why; version++; ctx.markChanged(); ctx.update(); paint(); ctx.redrawSource(); showStatus(); };
+  const remember = () => { history.push(JSON.stringify(pts)); if (history.length > 50) history.shift(); };
+  // ---- the file
+  function runs() {   // voiced runs as [t, midi] lists; markers stay single rows
+    const out = []; let cur = null;
+    for (const [t, v] of pts || []) { if (v > 0) { if (!cur) out.push(cur = []); cur.push([t, midiOf(v)]); } else { cur = null; out.push({marker: [t, v]}); } }
+    return out;
+  }
+  function written() {   // rows [t, v] as written to the file, by the shape
+    const rows = [];
+    for (const r of runs()) {
+      if (r.marker) { rows.push(r.marker); continue; }
+      if (shape === 'step') r.forEach((p, i) => { if (i && p[0] - r[i - 1][0] > 2e-4) rows.push([p[0] - 1e-4, hzOf(r[i - 1][1])]); rows.push([p[0], hzOf(p[1])]); });
+      else if (shape === 'curved' && r.length > 2) {
+        for (let i = 0; i < r.length - 1; i++) {
+          const p0 = r[Math.max(0, i - 1)], p1 = r[i], p2 = r[i + 1], p3 = r[Math.min(r.length - 1, i + 2)];
+          for (let k = 0; k < 8; k++) {
+            const s = k / 8, f = (a, b, c, d) => .5 * (2 * b + (c - a) * s + (2 * a - 5 * b + 4 * c - d) * s * s + (3 * b - a - 3 * c + d) * s * s * s);
+            rows.push([p1[0] + (p2[0] - p1[0]) * s, hzOf(f(p0[1], p1[1], p2[1], p3[1]))]);
+          }
+        }
+        const e = r[r.length - 1]; rows.push([e[0], hzOf(e[1])]);
+      } else r.forEach(p => rows.push([p[0], hzOf(p[1])]));
+    }
+    return rows;
+  }
+  const text = () => written().map(([t, v]) => t.toFixed(6) + '\t' + v.toFixed(6)).join('\n') + '\n';
+  function valueAt(t) {   // the written curve, linearly between rows (Hz, or null where unvoiced)
+    const rows = written(); if (!rows.length) return null;
+    let i = rows.findIndex(r => r[0] >= t); if (i < 0) i = rows.length - 1;
+    const b = rows[i], a = rows[Math.max(0, i - 1)];
+    if (a[1] <= 0 || b[1] <= 0) return (t - a[0] < b[0] - t ? a : b)[1] > 0 ? (t - a[0] < b[0] - t ? a : b)[1] : null;
+    return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
+  }
+  function parse(t) {
+    const rows = t.split(/\n/).map(l => l.trim()).filter(l => l && !l.startsWith(';')).map(l => l.split(/[\s,]+/).map(Number));
+    if (!rows.length || rows.some(r => r.length < 2 || !r.slice(0, 2).every(Number.isFinite))) throw Error('each line needs a time and a frequency in Hz');
+    return rows.map(r => [r[0], r[1]]);
+  }
+  // ---- detection by CDP
+  function flags() {
+    const f = [];
+    for (const d of DETECT) if (detect[d.id] !== null) f.push('-' + d.id + cdpNumber(detect[d.id]));
+    if (detect.a) f.push('-a');
+    return f;
+  }
+  const MIN = () => opts.minDur ? opts.minDur(ctx) : detect.minDur;
+  const chain = () => 'pvoc anal 1 · repitch getpitch 1' + (flags().length ? ' ' + flags().join(' ') : '') + ' · ptobrk withzeros ' + MIN();
+  function run() {
+    if (!SRC()) return;
+    if (SRC().channels !== 1) { pts = null; status = 'PSOW needs a mono source (the CDP manual: “They apply only to mono sources”).'; showStatus(); paint(); return; }
+    const issue = detectProblem(); if (issue) { status = issue; showStatus(); return; }
+    worker?.terminate(); status = 'CDP is finding the pitch trace (' + chain() + ')…'; showStatus();
+    const w = worker = psowWorker('pitchtrace', {wav: SRC().bytes, flags: flags(), minDur: MIN()}, ENGINES, data => {
+      if (worker !== w) return; worker = null;
+      if (data.error) { status = 'CDP could not make a pitch trace · ' + data.error.split('\n').filter(Boolean).pop(); showStatus(); return; }
+      try { if (pts) remember(); pts = parse(new TextDecoder().decode(data.out)); } catch (e) { status = 'CDP wrote a pitch trace this page cannot read: ' + e.message; showStatus(); return; }
+      log = data.log || ''; fit(); sel = -1; changed('cdp');
+    });
+  }
+  function detectProblem() {
+    for (const d of DETECT) {
+      const v = detect[d.id]; if (v === null) continue;
+      if (!Number.isFinite(v) || v < d.lo || v > d.hi() || (d.integer && !Number.isInteger(v))) return 'Pitch detection: ' + d.desc.toLowerCase() + ' (-' + d.id + ') must lie between ' + fmt(d.lo, 4) + ' and ' + fmt(d.hi(), 4) + '.';
+    }
+    if (opts.minDur) { const m = MIN(); return Number.isFinite(m) && m >= 1 && m <= 1000 ? '' : 'min-pitch-dur must be 1–1000 ms.'; }
+    if (!Number.isInteger(detect.minDur) || detect.minDur < 1 || detect.minDur > 1000) return 'ptobrk min-pitch-dur must be a whole number of milliseconds from 1 to 1000.';
+    return '';
+  }
+  // ---- drawing
+  function fit() { const v = voiced().map(p => midiOf(p[1])); if (v.length) view = [Math.floor(Math.min(...v)) - 3, Math.ceil(Math.max(...v)) + 3]; if (view[1] - view[0] < 12) { const c = (view[0] + view[1]) / 2; view = [c - 6, c + 6]; } }
+  const X = (t, w) => t / (SRC()?.d || 1) * w, Y = (m, h) => 6 + (h - 18) * (1 - (m - view[0]) / (view[1] - view[0]));
+  const T = (x, w) => clamp(x / w, 0, 1) * (SRC()?.d || 1), M = (y, h) => view[0] + (1 - (y - 6) / (h - 18)) * (view[1] - view[0]);
+  function paint() {
+    const canvas = $(ID('ptCanvas')); if (!canvas || panel?.hidden) return;
+    const b = surface(canvas); if (!b) return;
+    const {ctx: c, w, h} = b; c.fillStyle = '#16292b'; c.fillRect(0, 0, w, h);
+    const src = SRC();
+    if (src) { c.fillStyle = '#25403f'; for (let x = 0; x < w; x++) { const i = Math.floor(x / w * src.low.length), a = Math.max(-src.low[i], src.high[i]); c.fillRect(x, h - 12 - a * (h - 18), 1, a * (h - 18)); } }
+    c.font = '11px system-ui'; c.textBaseline = 'middle';
+    for (let m = Math.ceil(view[0]); m <= view[1]; m++) {
+      const y = Y(m, h), cc = m % 12 === 0; line(c, 0, y, w, y, cc ? '#4b6664' : '#22393a');
+      if (cc || (view[1] - view[0] <= 26 && m % 2 === 0)) { c.fillStyle = '#9fb7b4'; c.fillText(noteName(m), 3, y); }
+    }
+    c.textBaseline = 'alphabetic';
+    if (!pts) { c.fillStyle = '#9fb7b4'; c.fillText(status, 40, h / 2); return; }
+    for (let i = 0; i < pts.length; i++) if (pts[i][1] <= 0) {   // marker spans: to the next timepoint
+      const x0 = X(pts[i][0], w), x1 = X((pts[i + 1] || [src?.d || 1])[0], w);
+      c.fillStyle = pts[i][1] === -1 ? '#ff8f6b40' : '#ffffff14'; c.fillRect(x0, 0, Math.max(2, x1 - x0), h - 12);
+    }
+    // PSOW's grain-window reading: the nearest timepoint, held to the midpoint between timepoints (dashed)
+    const rows = written();
+    c.save(); c.setLineDash([3, 3]); c.strokeStyle = '#ffd59a99'; c.lineWidth = 1; c.beginPath();
+    rows.forEach((r, i) => { if (r[1] <= 0) return; const a = i ? (rows[i - 1][0] + r[0]) / 2 : r[0], z = i < rows.length - 1 ? (r[0] + rows[i + 1][0]) / 2 : r[0], y = Y(midiOf(r[1]), h); c.moveTo(X(a, w), y); c.lineTo(X(z, w), y); });
+    c.stroke(); c.restore();
+    c.strokeStyle = '#7fd0ff'; c.lineWidth = 2; c.beginPath(); let pen = false;
+    for (const [t, v] of rows) { if (v <= 0) { pen = false; continue; } const x = X(t, w), y = Y(midiOf(v), h); if (pen) c.lineTo(x, y); else c.moveTo(x, y); pen = true; }
+    c.stroke();
+    pts.forEach(([t, v], i) => {
+      if (v <= 0) { c.fillStyle = v === -1 ? '#ff8f6b' : '#9fb7b4'; c.fillRect(X(t, w) - 1, h - 12, 3, 8); return; }
+      c.beginPath(); c.arc(X(t, w), Y(midiOf(v), h), i === sel ? 5 : 3, 0, 7); c.fillStyle = i === sel ? '#ffdf77' : '#16292b'; c.fill();
+      c.strokeStyle = i === sel ? '#ffdf77' : '#7fd0ff'; c.lineWidth = 1.5; c.stroke();
+    });
+    c.fillStyle = '#9fb7b4'; c.fillText('blue: file as written (' + shape + ') · dashed: value PSOW uses for each grain window · grey band: no signal (−2)', 40, h - 2);
+  }
+  function readout(i) {
+    const r = $(ID('ptRead')); if (!r) return;
+    if (i < 0 || !pts?.[i]) { r.textContent = ''; return; }
+    const [t, v] = pts[i];
+    r.textContent = 'Timepoint ' + (i + 1) + ' of ' + pts.length + ' · ' + fmt(t, 4) + ' s · ' + (v > 0 ? fmt(v, 2) + ' Hz · ' + noteName(midiOf(v)) + ' · period ' + fmt(1000 / v, 3) + ' ms' : v === -2 ? 'no signal (−2)' : v === -1 ? 'no pitch (−1)' : fmt(v, 4));
+  }
+  function showStatus() { if ($(ID('ptStatus'))) $(ID('ptStatus')).textContent = status_(); }
+  function status_() {
+    if (!pts) return status;
+    const n = pts.length, by = {cdp: 'found by CDP (' + chain() + ')', edited: 'edited here', file: 'loaded from a file', preset: 'from the preset'}[origin] || '';
+    return n + ' timepoints, ' + by + '.';
+  }
+  // ---- editing
+  function hit(px, py, w, h) {
+    let best = -1, bd = 64;
+    (pts || []).forEach(([t, v], i) => { if (v <= 0) return; const dx = X(t, w) - px, dy = Y(midiOf(v), h) - py, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  const snap = m => { const s = Number($(ID('ptSnap'))?.value || 0); return s ? Math.round(m / s) * s : m; };
+  const pitchFromY = (py, h) => hzOf(clamp(snap(M(py, h)), midiOf(10), midiOf(nyq())));
+  function bind() {
+    const canvas = $(ID('ptCanvas'));
+    const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, r.width, r.height]; };
+    canvas.addEventListener('pointerdown', e => {
+      if (!pts || e.button !== 0) return;
+      const [px, py, w, h] = at(e), i = hit(px, py, w, h);
+      if (opts.readOnly) { sel = i; readout(i); paint(); return; }
+      if ($(ID('ptTool')).value === 'draw') { remember(); drag = {draw: true, last: T(px, w)}; paintAt(px, py, w, h); canvas.setPointerCapture(e.pointerId); return; }
+      if (e.altKey && i >= 0) { remember(); pts.splice(i, 1); sel = -1; readout(-1); changed(); return; }
+      if (e.shiftKey && i < 0) {
+        remember(); const t = T(px, w); let k = pts.findIndex(p => p[0] > t); if (k < 0) k = pts.length;
+        if (pts.some(p => Math.abs(p[0] - t) < 1e-4)) return;
+        pts.splice(k, 0, [Number(t.toFixed(6)), pitchFromY(py, h)]); sel = k; readout(k); changed(); drag = {i: k}; canvas.setPointerCapture(e.pointerId); return;
+      }
+      sel = i; readout(i); paint(); if (i < 0) return;
+      remember(); drag = {i}; canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      const [px, py, w, h] = at(e);
+      if (!drag) { if (pts) { const m = M(py, h); $(ID('ptHover')).textContent = fmt(T(px, w), 3) + ' s · ' + noteName(snap(m)) + ' · ' + fmt(hzOf(snap(m)), 2) + ' Hz'; } return; }
+      if (drag.draw) { paintAt(px, py, w, h); return; }
+      const i = drag.i, lo = i ? pts[i - 1][0] + 1e-4 : 0, hi = i < pts.length - 1 ? pts[i + 1][0] - 1e-4 : SRC().d + .05;
+      pts[i] = [Number(clamp(T(px, w), lo, hi).toFixed(6)), pitchFromY(py, h)]; readout(i); changed();
+    });
+    canvas.addEventListener('lostpointercapture', () => { drag = null; });
+    canvas.addEventListener('keydown', e => {
+      if (sel < 0 || !pts?.[sel] || opts.readOnly) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') { remember(); pts.splice(sel, 1); sel = -1; readout(-1); changed(); e.preventDefault(); }
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && pts[sel][1] > 0) {
+        remember(); const s = Number($(ID('ptSnap')).value) || 1; pts[sel][1] = hzOf(snap(midiOf(pts[sel][1]) + (e.key === 'ArrowUp' ? s : -s))); readout(sel); changed(); e.preventDefault();
+      }
+    });
+  }
+  function paintAt(px, py, w, h) {   // Draw tool: replace the timepoints between the last and this pointer time, one every 10 ms
+    const t = clamp(T(px, w), 0, SRC().d), a = Math.min(drag.last, t), z = Math.max(drag.last, t), v = pitchFromY(py, h);
+    pts = pts.filter(p => p[0] < a - 1e-6 || p[0] > z + 1e-6);
+    const add = []; for (let x = a; x <= z + 1e-9; x += .01) add.push([Number(x.toFixed(6)), v]);
+    if (!add.length || Math.abs(add[add.length - 1][0] - t) > 1e-6) add.push([Number(t.toFixed(6)), v]);
+    pts = [...pts, ...add].sort((p, q) => p[0] - q[0]).filter((p, i, l) => !i || p[0] - l[i - 1][0] > 1e-6);
+    drag.last = t; sel = -1; changed();
+  }
+  function octave(k) { if (!pts) return; remember(); pts = pts.map(([t, v]) => [t, v > 0 ? clamp(v * k, 10, nyq()) : v]); fit(); changed(); }
+  function setMarker() {
+    if (sel < 0 || !pts?.[sel]) { status = 'Select a timepoint first.'; showStatus(); return; }
+    remember(); const v = pts[sel][1];
+    if (v > 0) pts[sel][1] = -2;
+    else { const n = voiced(); const near = n.reduce((a, p) => !a || Math.abs(p[0] - pts[sel][0]) < Math.abs(a[0] - pts[sel][0]) ? p : a, null); pts[sel][1] = near ? near[1] : 220; }
+    readout(sel); changed();
+  }
+  // ---- panel
+  function mountSource(holder) {
+    const num = d => el('label', {}, d.desc + ' (-' + d.id + ', ' + fmt(d.lo, 4) + '–' + (d.id === 'l' || d.id === 'h' ? 'nyquist ÷ 8' : d.id === 'g' ? 'analysis windows' : fmt(d.hi(), 4)) + (d.unit ? ' ' + d.unit : '') + ', default ' + (d.id === 'h' ? 'nyquist ÷ 8' : fmt(d.init(), 4)) + ') ',
+      el('input', {type: 'number', id: ID('pt-') + d.id, step: d.integer ? '1' : 'any', placeholder: 'default', oninput: e => { detect[d.id] = e.target.value === '' ? null : Number(e.target.value); showDetect(); }}));
+    panel = el('div', {id: ID('pitchTrace'), class: 'grain-ranges'},
+      el('h3', {text: NAME + ' (' + (opts.native || 'pitch-brkpnt-data') + ', time and Hz)'}),
+      el('output', {id: ID('ptStatus'), class: 'subtle', 'aria-live': 'polite', text: status}),
+      el('p', {class: 'subtle', text: opts.help || 'PSOW cuts the source into grains one pitch period long, so this trace decides where every grain starts and ends. Drag a timepoint to move it; Shift-click adds one; Alt/Option-click or Delete removes one; ↑ ↓ move the selected timepoint by the snap step. A deliberately wrong trace is a musical control too: an octave low gives grains two periods long.'}),
+      el('div', {class: 'controls'}, ...(opts.readOnly ? [] : [
+        el('label', {}, 'Tool ', el('select', {id: ID('ptTool')}, new Option('Edit timepoints', 'edit'), new Option('Draw', 'draw'))),
+        el('label', {}, 'Snap ', el('select', {id: ID('ptSnap')}, new Option('Off', '0'), new Option('Semitone', '1'), new Option('Quarter-tone', '0.5'))),
+        el('label', {}, 'Shape ', el('select', {id: ID('ptShape'), onchange: e => { shape = e.target.value; changed(origin === 'cdp' ? 'edited' : origin); }}, new Option('Linear', 'linear'), new Option('Step', 'step'), new Option('Curved', 'curved'))),
+        el('button', {type: 'button', text: 'Octave down', onclick: () => octave(.5)}), el('button', {type: 'button', text: 'Octave up', onclick: () => octave(2)}),
+        el('button', {type: 'button', text: 'No signal ↔ pitched', title: 'Turn the selected timepoint into a no-signal marker (−2), or back into a pitch', onclick: setMarker}),
+        el('button', {type: 'button', text: 'Undo', onclick: () => { if (!history.length) return; pts = JSON.parse(history.pop()); sel = -1; readout(-1); changed(); }})]),
+        el('button', {type: 'button', text: 'Fit view', onclick: () => { fit(); paint(); }}),
+        el('button', {type: 'button', id: ID('ptDetect'), text: 'Re-detect (CDP)', onclick: run})),
+      el('canvas', {id: ID('ptCanvas'), class: 'canvas', tabindex: '0', style: 'width:100%;height:200px;display:block;touch-action:none', 'aria-label': 'Pitch trace editor'}),
+      el('div', {class: 'axis'}, el('span', {id: ID('ptRead')}), el('span', {id: ID('ptHover')})),
+      el('details', {}, el('summary', {text: 'Pitch detection settings (repitch getpitch 1, ptobrk withzeros)'}),
+        el('p', {class: 'subtle', text: 'Empty fields leave the flag out, so CDP uses its default. The -z flag (keep unpitched windows as −1) is not offered: the PSOW manual says to leave it out. Analysis: pvoc anal mode 1 with its default settings.'}),
+        el('div', {class: 'controls'}, ...DETECT.map(num), el('label', {}, el('input', {type: 'checkbox', id: ID('pt-a'), onchange: e => { detect.a = e.target.checked; showDetect(); }}), ' Alternative pitch-finding algorithm (-a)'),
+          opts.minDur ? '' : el('label', {}, 'ptobrk min-pitch-dur (1–1000 ms, manual recommends 20) ', el('input', {type: 'number', id: ID('pt-min'), step: '1', value: '20', oninput: e => { detect.minDur = Number(e.target.value); showDetect(); }}))),
+        el('output', {id: ID('ptChain'), class: 'subtle mono'})));
+    holder.append(panel); bind(); new ResizeObserver(paint).observe($(ID('ptCanvas'))); showDetect();
+  }
+  function showDetect() { const p = detectProblem(); if ($(ID('ptChain'))) $(ID('ptChain')).textContent = p || chain(); if ($(ID('ptDetect'))) $(ID('ptDetect')).disabled = !!p; }
+  function problem() {
+    if (!SRC()) return '';
+    if (SRC().channels !== 1) return 'PSOW needs a mono source.';
+    if (opts.readOnly) return '';
+    if (!pts) return worker ? 'Waiting for the pitch trace from CDP…' : status;
+    if (!voiced().length) return 'The pitch trace needs at least one pitch above 0 Hz (CDP: “It must contain SOME significant frequency information”).';
+    if (pts.some((p, i) => i && p[0] <= pts[i - 1][0])) return NAME + ': each time must be later than the one before.';
+    if (pts.some(p => p[1] > nyq() || (p[1] <= 0 && p[1] !== -1 && p[1] !== -2) || p[0] < 0)) return NAME + ': values are Hz up to the Nyquist frequency (' + fmt(nyq(), 1) + ' Hz), or the markers −2 (no signal) and −1 (no pitch).';
+    const end = pts[pts.length - 1][0];
+    if (Math.abs(end - SRC().d) > .05) return NAME + ': the last timepoint (' + fmt(end, 4) + ' s) must lie within 0.05 s of the end of the source (' + fmt(SRC().d, 4) + ' s), or CDP stops with “PITCH DATA FILE DOES NOT CORRESPOND IN LENGTH”.';
+    return '';
+  }
+  function argument(tables) { tables[file] = text(); return file; }
+  function loadText(name, t) { if (name !== file) return undefined; const p = parse(t); if (pts) remember(); pts = p; fit(); changed('file'); return p.length + ' timepoints'; }
+  let followed;
+  function follow() { if (!opts.source) return; const s = SRC(), k = s?.bytes || null; if (k === followed) return; followed = k; if (s && origin === 'preset' && pts && Math.abs(pts[pts.length - 1][0] - s.d) <= .05) { status = ''; } else if (s) { pts = null; history = []; sel = -1; origin = 'none'; version++; run(); } else { pts = null; status = 'Load ' + (opts.what || 'the second sound') + '.'; } paint(); showStatus(); }
+  function sourceLoaded() {
+    if (opts.source) { follow(); return; }
+    if (origin === 'preset' && pts && SRC() && Math.abs(pts[pts.length - 1][0] - SRC().d) <= .05) { status = ''; showStatus(); paint(); return; }
+    pts = null; history = []; sel = -1; origin = 'none'; version++; paint(); run();
+  }
+  function save() { return {[KEY]: {points: pts, shape, origin, detect: {...detect}}}; }
+  function restore(p) {
+    const s = p[KEY]; if (!s) return;
+    if (Array.isArray(s.points)) { worker?.terminate(); worker = null; pts = s.points.map(r => [Number(r[0]), Number(r[1])]); origin = 'preset'; fit(); }
+    if (['linear', 'step', 'curved'].includes(s.shape)) { shape = s.shape; if ($(ID('ptShape'))) $(ID('ptShape')).value = shape; }
+    if (s.detect) { Object.assign(detect, s.detect); for (const d of DETECT) if ($(ID('pt-') + d.id)) $(ID('pt-') + d.id).value = detect[d.id] ?? ''; if ($(ID('pt-a'))) $(ID('pt-a')).checked = !!detect.a; if ($(ID('pt-min'))) $(ID('pt-min')).value = detect.minDur; showDetect(); }
+    version++; paint(); showStatus();
+  }
+  return {mountSource, render: () => { follow(); paint(); }, update: follow, problem, argument, loadText, sourceLoaded, save, restore, text, valueAt,
+    get points() { return pts; }, get version() { return version; }, get ready() { return !!pts && !problem(); }, get busy() { return !!worker; },
+    detection: () => ({flags: flags(), minDur: MIN(), chain: chain()})};
+};
+
+// ---------------------------------------------------------------- MODULE: FOF map (PSOW)
+// The grains (FOFs) of the source as the PSOW programs cut them, with the current pitch trace. The positions come from CDP:
+//   Fast (default): one run of psowcuts.wasm, a measurement build of psow.c that prints its cut list (about 0.1–0.3 s).
+//   psow locate: the unchanged psow.wasm, `psow locate` once per grain (one run per grain, so far slower). When both have run
+//   on the same trace the status says whether they agree.
+// Grain starts are drawn on the Source display and, zoomed, in the map; chunks of segcnt grains are shaded and numbered, with
+// a label under each chunk saying what the process does to it. A click selects a chunk for the grain lens (one chunk
+// enlarged, with its period and pitch). Options:
+//   trace: id of the Pitch trace module (default 'pitchTrace'); segcnt: id of the segcnt field (default 'segcnt');
+//   chunks(cuts, ctx): the chunks the process reads, as [{a, b, label, kept}] in samples (default: PSOW STRETCH's grouping);
+//   predict(chunks, ctx): {segments: [{t0, t1, chunk}], caption} on the output clock, drawn as the Predicted output strip.
+CDP.modules.fofMap = function (ctx, opts = {}) {
+  // opts.source(ctx), opts.prefix: the grains of another source (PSOW INTERLEAVE, REPLACE: infile2), with opts.trace naming its
+  // Pitch trace; nothing is drawn on the Source display then.
+  const SRC = () => opts.source ? opts.source(ctx) : ctx.source, ID = s => (opts.prefix || '') + s;
+  let lastSrc = null;
+  const traceId = opts.trace || 'pitchTrace', segId = opts.segcnt || 'segcnt';
+  let cuts = null, cutsFor = null, other = null, status = 'The grains appear once the pitch trace is ready.', worker = null, lastKey = '', timer = 0;
+  let win = null, selChunk = 0, panning = null, panel = null;
+  const trace = () => ctx.module(traceId);
+  const rate = () => SRC()?.rate || 44100;
+  const segcnt = () => Math.max(1, Math.round(ctx.state[segId] || 1));
+  // PSOW STRETCH, DUPL, STRTRANS: chunk n runs from the end of the previous chunk (0 for the first) to cut j−1, 2j−1 …
+  const stretchChunks = (c, j) => { const out = []; let here = 0; for (let n = j - 1; n < c.length; n += j) { out.push({a: here, b: c[n]}); here = c[n]; } return out; };
+  function chunks() {
+    if (!cuts?.length) return [];
+    const list = opts.chunks ? opts.chunks(cuts, ctx) : stretchChunks(cuts, segcnt());
+    return list.map((ch, i) => ({...ch, i}));
+  }
+  // ---- detection
+  const finder = () => $(ID('fofFinder'))?.value || 'fast';
+  function detect() {
+    const tr = trace(); if (!SRC() || !tr?.points || tr.problem?.()) { cuts = null; status = tr?.points ? 'Fix the pitch trace first.' : 'The grains appear once the pitch trace is ready.'; showStatus(); paintAll(); return; }
+    if (SRC().bytes !== lastSrc) { const keep = lastSrc === null; lastSrc = SRC().bytes; if (!keep) { cuts = null; cutsFor = null; other = null; win = null; selChunk = 0; autoSel = null; } }
+    const key = finder() + '|' + tr.version + '|' + SRC().name + SRC().d;
+    if (key === lastKey) return; lastKey = key;
+    clearTimeout(timer); timer = setTimeout(() => run(tr.text(), finder()), 300);
+  }
+  function run(text, how) {
+    worker?.terminate(); const t0 = performance.now();
+    status = how === 'fast' ? 'CDP is finding the grains (measurement build, one run)…' : 'CDP psow locate is finding the grains one by one…'; showStatus();
+    const msg = {wav: SRC().bytes, trace: new TextEncoder().encode(text), rate: rate()};
+    const w = worker = psowWorker(how === 'fast' ? 'psowcuts' : 'psowlocate', msg, [how === 'fast' ? 'psowcuts' : 'psow'], data => {
+      if (worker !== w) return; worker = null;
+      if (data.error) { cuts = []; status = 'CDP could not find grains with this pitch trace · ' + data.error.split('\n').filter(Boolean).pop(); showStatus(); paintAll(); ctx.update(); return; }
+      const list = new TextDecoder().decode(data.out).trim().split(/\s+/).filter(Boolean).map(Number);
+      const secs = fmt((performance.now() - t0) / 1000, 2);
+      if (other && other.text === text && other.how !== how) {
+        const same = other.cuts.length === list.length && other.cuts.every((v, i) => v === list[i]);
+        const diff = same ? 0 : list.filter((v, i) => v !== other.cuts[i]).length + Math.abs(other.cuts.length - list.length);
+        status = list.length + ' grain starts · ' + (how === 'fast' ? 'measurement build' : 'psow locate') + ', ' + secs + ' s · ' + (same ? 'identical to the ' + (how === 'fast' ? 'psow locate' : 'measurement build') + ' result' : 'differs from the ' + (how === 'fast' ? 'psow locate' : 'measurement build') + ' result at ' + diff + ' positions');
+      } else status = list.length + ' grain starts found by CDP · ' + (how === 'fast' ? 'measurement build (psowcuts), one run' : 'psow locate, ' + list.length + ' runs') + ', ' + secs + ' s';
+      cuts = list; cutsFor = text; other = {text, how, cuts: list};
+      if (!win) home();
+      showStatus(); paintAll(); ctx.redrawSource(); ctx.update();
+    }, n => { status = 'CDP psow locate: ' + n + ' grain starts so far…'; showStatus(); });
+  }
+  function showStatus() { if ($(ID('fofStatus'))) $(ID('fofStatus')).textContent = status; }
+  // ---- view window (seconds)
+  function home() {   // a window of about 0.12 s a third of the way in, with its first chunk selected
+    const d = SRC()?.d || 1, a = cuts?.length ? cuts[Math.floor(cuts.length / 3)] / rate() : 0, span = Math.min(d, .12);
+    win = [clamp(a, 0, d - span), clamp(a, 0, d - span) + span];
+    const first = chunks().find(ch => ch.a / rate() >= win[0]); selChunk = first ? first.i : 0;
+  }
+  function zoom(k) { if (!win || !SRC()) return; const d = SRC().d, c = (win[0] + win[1]) / 2, span = clamp((win[1] - win[0]) * k, .005, d); win = [clamp(c - span / 2, 0, d - span), 0]; win[1] = win[0] + span; paintAll(); ctx.redrawSource(); }
+  // ---- drawing
+  function drawSource(box) {
+    if (opts.source || !cuts || !SRC()) return;
+    const {ctx: c, w, h} = box, d = SRC().d;
+    c.strokeStyle = '#7fd0ff66'; c.lineWidth = 1; c.beginPath();
+    for (const s of cuts) { const x = Math.round(s / rate() / d * w) + .5; c.moveTo(x, 0); c.lineTo(x, 6); }
+    c.stroke();
+    if (win) { c.strokeStyle = '#ffb178'; c.lineWidth = 1.5; c.strokeRect(win[0] / d * w, 1, Math.max(2, (win[1] - win[0]) / d * w), h - 2); }
+  }
+  function wave(c, a, b, x0, x1, h, ink) {   // samples a..b (s) drawn between x0 and x1
+    const s = SRC().samples, r = rate(); c.strokeStyle = ink; c.lineWidth = 1; c.beginPath();
+    for (let x = Math.floor(x0); x < x1; x++) {
+      const i0 = Math.floor((a + (x - x0) / (x1 - x0) * (b - a)) * r), i1 = Math.max(i0 + 1, Math.floor((a + (x + 1 - x0) / (x1 - x0) * (b - a)) * r));
+      let lo = 1, hi = -1; for (let i = Math.max(0, i0); i < Math.min(s.length, i1); i++) { lo = Math.min(lo, s[i]); hi = Math.max(hi, s[i]); }
+      if (hi < lo) continue; c.moveTo(x + .5, h * (.5 - .46 * hi)); c.lineTo(x + .5, h * (.5 - .46 * lo) + .6);
+    }
+    c.stroke();
+  }
+  function paintMap() {
+    const canvas = $(ID('fofCanvas')); if (!canvas || panel?.hidden) return;
+    const b = surface(canvas); if (!b) return; const {ctx: c, w, h} = b;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    if (!SRC() || !cuts || !win) { c.fillStyle = '#9fb7b4'; c.font = '12px system-ui'; c.fillText(status, 8, h / 2); return; }
+    const r = rate(), X = t => (t - win[0]) / (win[1] - win[0]) * w, list = chunks();
+    c.font = '11px system-ui';
+    for (const ch of list) {
+      const x0 = X(ch.a / r), x1 = X(ch.b / r); if (x1 < 0 || x0 > w) continue;
+      c.fillStyle = ch.i === selChunk ? '#ad4b2e88' : ch.kept === false ? '#00000055' : ch.i % 2 ? '#7fd0ff14' : '#7fd0ff2a'; c.fillRect(x0, 0, x1 - x0, h);
+    }
+    wave(c, win[0], win[1], 0, w, h, '#c1d4b5');
+    c.strokeStyle = '#e8f2efcc'; c.beginPath();
+    for (const s of cuts) { const x = Math.round(X(s / r)) + .5; if (x < 0 || x > w) continue; c.moveTo(x, 0); c.lineTo(x, 9); c.moveTo(x, h - 9); c.lineTo(x, h); }
+    c.stroke();
+    for (const ch of list) {
+      const x0 = X(ch.a / r), x1 = X(ch.b / r); if (x1 < 0 || x0 > w || x1 - x0 < 14) continue;
+      c.fillStyle = '#d8f0ff'; c.fillText(String(ch.i + 1), x0 + 3, 21);
+      if (ch.label && c.measureText(ch.label).width + 6 < x1 - x0) { c.fillStyle = ch.kept === false ? '#9fb7b4' : '#ffd59a'; c.fillText(ch.label, x0 + 3, h - 12); }
+    }
+    $(ID('fofWin')).textContent = fmt(win[0], 4) + '–' + fmt(win[1], 4) + ' s · ' + list.length + ' chunks of ' + segcnt() + (segcnt() > 1 ? ' grains' : ' grain');
+  }
+  function paintLens() {
+    const canvas = $(ID('fofLens')); if (!canvas || panel?.hidden) return;
+    const b = surface(canvas); if (!b) return; const {ctx: c, w, h} = b;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    const ch = chunks()[selChunk]; if (!ch || !SRC()) { $(ID('fofLensInfo')).textContent = ''; return; }
+    const r = rate(), pad = Math.max(8, (ch.b - ch.a) * .08), a = (ch.a - pad) / r, z = (ch.b + pad) / r, X = t => (t - a) / (z - a) * w;
+    c.fillStyle = '#ad4b2e33'; c.fillRect(X(ch.a / r), 0, X(ch.b / r) - X(ch.a / r), h);
+    wave(c, a, z, 0, w, h, '#e8f2ef');
+    c.strokeStyle = '#7fd0ffaa'; c.beginPath(); for (const s of cuts) if (s > ch.a && s < ch.b) { const x = Math.round(X(s / r)) + .5; c.moveTo(x, 0); c.lineTo(x, h); } c.stroke();
+    line(c, X(ch.a / r), 0, X(ch.a / r), h, '#ffb178', 2); line(c, X(ch.b / r), 0, X(ch.b / r), h, '#ffb178', 2);
+    const n = cuts.filter(s => s >= ch.a && s < ch.b).length || 1, per = (ch.b - ch.a) / n / r, tv = trace()?.valueAt(ch.a / r);
+    $(ID('fofLensInfo')).textContent = 'Chunk ' + (ch.i + 1) + ' of ' + chunks().length + ' · ' + fmt(ch.a / r, 6) + '–' + fmt(ch.b / r, 6) + ' s · ' + (ch.b - ch.a) + ' samples · ' + n + (n > 1 ? ' grains' : ' grain') +
+      ' · mean grain ' + fmt(per * 1000, 3) + ' ms (' + fmt(1 / per, 1) + ' Hz)' + (tv ? ' · trace ' + fmt(tv, 1) + ' Hz' : '') + (ch.label ? ' · ' + ch.label : '');
+  }
+  function paintOut() {
+    const canvas = $(ID('fofOut')); if (!canvas || !opts.predict) return;
+    const b = surface(canvas); if (!b) return; const {ctx: c, w, h} = b;
+    c.fillStyle = '#16292b'; c.fillRect(0, 0, w, h);
+    const list = chunks(); if (!list.length) { $(ID('fofOutInfo')).textContent = ''; return; }
+    const p = opts.predict(list, ctx), end = Math.max(1e-6, ...p.segments.map(s => s.t1)), X = t => t / end * w;
+    for (const s of p.segments) { c.fillStyle = s.chunk === selChunk ? '#ffb178' : s.chunk % 2 ? '#6f9c86' : '#8fbca6'; c.fillRect(X(s.t0), 8, Math.max(1, X(s.t1) - X(s.t0)), h - 16); }
+    $(ID('fofOutInfo')).textContent = p.caption || '';
+  }
+  // opts.select(list, ctx) → index of the chunk the process acts on (GRAB, SUSTAIN, LOCATE …): selected and scrolled into view
+  // whenever it changes.
+  let autoSel = null;
+  function follow() {
+    if (!opts.select || !cuts?.length || !SRC()) return;
+    const list = chunks(), i = opts.select(list, ctx); if (i == null || i < 0 || i >= list.length) return;
+    const key = i + ':' + list[i].a + ':' + list[i].b; if (key === autoSel) return; autoSel = key; selChunk = i;
+    const r = rate(), ch = list[i], d = SRC().d, span = Math.min(d, Math.max(win ? win[1] - win[0] : .12, (ch.b - ch.a) / r * 1.6));
+    if (!win || ch.a / r < win[0] || ch.b / r > win[1] || win[1] - win[0] < span) { const a = clamp((ch.a + ch.b) / 2 / r - span / 2, 0, d - span); win = [a, a + span]; ctx.redrawSource(); }
+  }
+  function paintAll() { follow(); if (selChunk >= chunks().length) selChunk = 0; paintMap(); paintLens(); paintOut(); }
+  // ---- interaction on the map
+  function bind() {
+    const canvas = $(ID('fofCanvas'));
+    canvas.addEventListener('pointerdown', e => {
+      if (!win || !cuts) return;
+      const r = canvas.getBoundingClientRect(), t = win[0] + (e.clientX - r.left) / r.width * (win[1] - win[0]), s = t * rate();
+      const ch = chunks().find(x => s >= x.a && s < x.b);
+      panning = {x: e.clientX, win: win.slice(), moved: false, ch}; canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!panning) return; const r = canvas.getBoundingClientRect(), dx = e.clientX - panning.x; if (Math.abs(dx) > 3) panning.moved = true;
+      if (!panning.moved) return;
+      const d = SRC().d, span = panning.win[1] - panning.win[0], a = clamp(panning.win[0] - dx / r.width * span, 0, d - span); win = [a, a + span]; paintMap(); ctx.redrawSource();
+    });
+    canvas.addEventListener('lostpointercapture', () => { if (panning && !panning.moved && panning.ch) { selChunk = panning.ch.i; paintAll(); } panning = null; });
+    canvas.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : .8); }, {passive: false});
+  }
+  function mountSource(holder) {
+    panel = el('div', {id: ID('fofMap'), class: 'grain-ranges'},
+      el('h3', {text: opts.title || 'FOF map'}), el('output', {id: ID('fofStatus'), class: 'subtle', 'aria-live': 'polite', text: status}),
+      el('p', {class: 'subtle', text: opts.help || 'Grain starts found by CDP with the pitch trace above. Chunks of segcnt grains are shaded and numbered; the label under each chunk says what the process does to it. Click a chunk to see it in the grain lens; drag to scroll; Ctrl/⌘ + wheel zooms. The orange frame on the Source display marks this window.'}),
+      el('div', {class: 'controls'},
+        el('label', {}, 'Grain finder ', el('select', {id: ID('fofFinder'), onchange: () => { lastKey = ''; detect(); }},
+          new Option('Fast: one CDP run (measurement build of psow)', 'fast'), new Option('Check: psow locate, one run per grain (slow)', 'locate'))),
+        el('button', {type: 'button', text: 'Zoom in', onclick: () => zoom(.5)}), el('button', {type: 'button', text: 'Zoom out', onclick: () => zoom(2)}),
+        el('button', {type: 'button', text: 'Whole source', onclick: () => { if (SRC()) { win = [0, SRC().d]; paintAll(); ctx.redrawSource(); } }}),
+        el('button', {type: 'button', text: '◀ Chunk', onclick: () => step(-1)}), el('button', {type: 'button', text: 'Chunk ▶', onclick: () => step(1)}),
+        el('span', {id: ID('fofWin'), class: 'subtle'})),
+      el('canvas', {id: ID('fofCanvas'), class: 'canvas wave', style: 'height:140px;touch-action:none', 'aria-label': 'FOF map: grains of the source, click a chunk to inspect it'}),
+      el('h3', {text: 'Grain lens'}), el('canvas', {id: ID('fofLens'), class: 'canvas wave', style: 'height:110px', 'aria-label': 'The selected chunk, enlarged'}),
+      el('div', {id: ID('fofLensInfo'), class: 'subtle mono'}),
+      opts.predict ? el('h3', {text: 'Predicted output'}) : null,
+      opts.predict ? el('canvas', {id: ID('fofOut'), class: 'canvas', style: 'width:100%;height:56px;display:block', 'aria-label': 'Where the chunks go in the output'}) : null,
+      opts.predict ? el('div', {id: ID('fofOutInfo'), class: 'subtle'}) : null);
+    holder.append(panel); bind();
+    for (const id of [ID('fofCanvas'), ID('fofLens'), ID('fofOut')]) if ($(id)) new ResizeObserver(paintAll).observe($(id));
+  }
+  function step(k) { const n = chunks().length; if (!n) return; selChunk = clamp(selChunk + k, 0, n - 1); const ch = chunks()[selChunk], r = rate(), span = win[1] - win[0];
+    if (ch.a / r < win[0] || ch.b / r > win[1]) { const a = clamp(ch.a / r - span * .2, 0, SRC().d - span); win = [a, a + span]; ctx.redrawSource(); } paintAll(); }
+  function problem() {
+    const tr = trace(); if (!SRC() || !tr?.ready) return '';
+    if (worker || cutsFor !== tr.text()) return '';   // the render does not need the map: CDP finds the grains itself
+    if (cuts && opts.check) { const issue = opts.check(cuts, ctx); if (issue) return issue; }   // checks that need CDP's grains
+    if (cuts?.length && segcnt() >= cuts.length) return 'segcnt (' + segcnt() + ') must be smaller than the number of grains CDP finds with this pitch trace (' + cuts.length + '), or CDP stops with “Insufficient Grains in source”.';
+    return '';
+  }
+  function sourceLoaded() { cuts = null; cutsFor = null; other = null; win = null; selChunk = 0; lastKey = ''; autoSel = null; status = 'The grains appear once the pitch trace is ready.'; showStatus(); paintAll(); }
+  return {mountSource, drawSource, problem, sourceLoaded, render: () => { detect(); paintAll(); }, update: () => { detect(); paintAll(); },
+    get cuts() { return cuts; }, get chunks() { return chunks(); }, stretchChunks};
 };
 
 // ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
