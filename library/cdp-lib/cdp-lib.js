@@ -878,12 +878,6 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       $(id + 'dist').disabled = !!stepKind(p) || glissOn(p);
       $(id + 'mode').value = p.curve ? (rollOn(id) ? 'roll' : glissOn(p) ? 'glissando' : 'curve') : 'fixed';
       if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = !on; $(id).style.height = on && !p.def.glissando ? '320px' : ''; }
-      if (p.def.rollTransitions) {
-        const on = p.curve && rollOn(id), note = selected?.id === id && p.points.includes(selected.node) ? selected.node : null;
-        $(id + 'slideControls').hidden = !on;
-        if (note && document.activeElement !== $(id + 'slideLen')) { $(id + 'slideShape').value = slideShape(note); $(id + 'slideLen').value = fmt((note.slide ?? .02) * 1000, 4); }
-        $(id + 'slideTarget').textContent = note ? 'Selected note at ' + timeText(note.t) + '.' : 'New notes change by a Step. Drag the round handle at a change to make a slide.';
-      }
       if (p.def.glissando) {
         const segment = currentSegment(p);
         $(id + 'glissControls').hidden = !glissOn(p);
@@ -1162,17 +1156,29 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const p = params[PITCH], canvas = $(PITCH), {x, y} = position(e), t = snapTime(x * duration);
     if (start && p.def.rollTransitions) {
       const w = canvas.clientWidth, h = canvas.clientHeight, px = x * w, py = e.clientY - canvas.getBoundingClientRect().top;
+      // Option/Alt-click on a change of note: a step becomes a linear transition, a transition becomes a step again.
+      if (e.altKey) {
+        const k = changeAt(p, w, h, px, py);
+        if (k) {
+          const {a, b} = k, gap = rollGap();
+          if (slideShape(a) === 'step') Object.assign(a, {slideShape: 'linear', slide: clamp(Math.min(.05, (b.t - a.t) / 3), 4 * gap, Math.max(4 * gap, b.t - a.t - gap)), slideBend: 0});
+          else { a.slideShape = 'step'; delete a.slide; delete a.slideBend; }
+          selected = {id: PITCH, node: a}; cursor = b.t; changed();
+        }
+        return;
+      }
       const handle = nearest(transitionHandles(p, w, h), k => Math.hypot(k.x - px, k.y - py), 7);
-      if (handle) { selected = {id: PITCH, node: handle.a}; drag = {kind: 'slide', node: handle.a, next: handle.b}; cursor = handle.a.t; sync(); return; }
+      if (handle) { selected = {id: PITCH, node: handle.a}; drag = {kind: handle.kind, node: handle.a, next: handle.b}; sync(); return; }
     }
-    if (drag?.kind === 'slide') {
+    if (drag?.kind === 'slideEnd') {   // the square start of a transition: its length
       const {node, next} = drag, gap = rollGap();
-      // The handle marks the middle of the change: dragging it left by d makes a slide 2d long. Back near the
-      // boundary it returns to a Step.
-      const len = clamp(2 * (next.t - x * duration), gap, Math.max(gap, next.t - node.t - gap));
-      if (len <= 3 * gap) { node.slideShape = 'step'; delete node.slide; }
-      else { node.slide = len; if (slideShape(node) === 'step') node.slideShape = 'linear'; }
+      node.slide = clamp(next.t - x * duration, 4 * gap, Math.max(4 * gap, next.t - node.t - gap));
       cursor = next.t - slideLength(node, next); changed(); return;
+    }
+    if (drag?.kind === 'slideBend') {   // the round middle: its curvature (straight = linear)
+      const {node, next} = drag, s0 = pitchNumber(PITCH, node.v), s1 = pitchNumber(PITCH, next.v);
+      const bend = clamp(4 * (pitchNumber(PITCH, yValue(PITCH, y)) - s0) / (s1 - s0) - 2, -1, 1);
+      node.slideShape = 'linear'; node.slideBend = Math.abs(bend) < .06 ? 0 : bend; changed(); return;
     }
     if (start) {
       const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
@@ -1223,18 +1229,28 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       c.fillStyle = selected?.node === n ? '#a34728' : '#193d55'; c.fillRect(x, y - height / 2 - 2, 3, height + 4); c.fillStyle = p.color;
     }
   }
-  // Transition roll: a bar per note up to its transition, the transition as a line, and a round handle at the start
-  // of each transition (drag it to lengthen the slide).
+  // Transition roll: a bar per note up to its transition and the transition as a line. A step has no handle. A
+  // transition has a square handle at its start (its length) and a round one at its middle (its curvature).
   function transitionHandles(p, w, h) {
     const notes = transitionNotes(p), out = [];
     for (let i = 0; i + 1 < notes.length; i++) {
-      const a = notes[i], b = notes[i + 1]; if (b.v === a.v) continue;
-      // The handle sits halfway along the change, off both note lines, so a click on a note always draws.
-      const ya = laneY(p.id, a.v, h), yb = laneY(p.id, b.v, h), tm = b.t - slideLength(a, b) / 2;
-      const y = Math.abs(ya - yb) >= 22 ? (ya + yb) / 2 : Math.min(ya, yb) - 11;
-      out.push({a, b, x: tm / duration * w, y});
+      const a = notes[i], b = notes[i + 1]; if (b.v === a.v || slideShape(a) === 'step') continue;
+      const t0 = b.t - slideLength(a, b);
+      out.push({kind: 'slideEnd', a, b, x: t0 / duration * w, y: laneY(p.id, a.v, h)},
+        {kind: 'slideBend', a, b, x: (t0 + b.t) / 2 / duration * w, y: laneY(p.id, slideValue(p.id, a, b, t0, .5), h)});
     }
     return out;
+  }
+  // The change of note under an Option-click: within 8 px of its span in time and of its two pitches.
+  function changeAt(p, w, h, px, py) {
+    const notes = transitionNotes(p); let best = null, d = Infinity;
+    for (let i = 0; i + 1 < notes.length; i++) {
+      const a = notes[i], b = notes[i + 1]; if (b.v === a.v) continue;
+      const x0 = (b.t - slideLength(a, b)) / duration * w, x1 = b.t / duration * w, ya = laneY(p.id, a.v, h), yb = laneY(p.id, b.v, h);
+      if (px < x0 - 8 || px > x1 + 8 || py < Math.min(ya, yb) - 8 || py > Math.max(ya, yb) + 8) continue;
+      const dist = Math.abs(px - (x0 + x1) / 2); if (dist < d) { d = dist; best = {a, b}; }
+    }
+    return best;
   }
   function paintTransitionNotes(c, w, h, p, notes) {
     c.save();
@@ -1251,9 +1267,11 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         c.stroke();
       }
     }
+    c.fillStyle = '#fffef7'; c.strokeStyle = '#ad4b2e'; c.lineWidth = 2;
     for (const k of transitionHandles(p, w, h)) {
-      c.fillStyle = slideShape(k.a) === 'step' ? '#dfe6dd' : '#fffef7'; c.strokeStyle = slideShape(k.a) === 'step' ? '#55706a' : '#ad4b2e'; c.lineWidth = 2;
-      c.beginPath(); c.arc(k.x, k.y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath();
+      if (k.kind === 'slideEnd') c.rect(k.x - 4, k.y - 4, 8, 8); else c.arc(k.x, k.y, 5, 0, Math.PI * 2);
+      c.fill(); c.stroke();
     }
     c.restore();
   }
@@ -1303,20 +1321,21 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   const rollGap = () => 2 / (ctx.source?.rate ?? def.rollRate?.(ctx) ?? 48000);
   const SLIDE_SHAPES = ['step', 'linear', 'curved'];
   const slideShape = n => SLIDE_SHAPES.includes(n.slideShape) ? n.slideShape : 'step';
-  function slideDefaults(id) {
-    const shape = $(id + 'slideShape')?.value, ms = Number($(id + 'slideLen')?.value);
-    return {slideShape: SLIDE_SHAPES.includes(shape) ? shape : 'step', slide: Number.isFinite(ms) && ms > 0 ? ms / 1000 : .02};
-  }
   function slideLength(a, b) {
     const gap = rollGap(), room = b.t - a.t - gap;
     return slideShape(a) === 'step' ? gap : clamp(a.slide ?? .02, gap, Math.max(gap, room));
   }
   const sCurve = (id, a, b) => { const d = (pitchNumber(id, b.v) - pitchNumber(id, a.v)) / 2; return [[.5, -d], [.5, d]]; };
+  // A linear transition may be bent (slideBend −1 to 1, the quadratic bend of the Curved mode, in semitones).
+  const slideBent = a => slideShape(a) === 'curved' || (slideShape(a) === 'linear' && !!a.slideBend);
+  function slideValue(id, a, b, t0, w) {
+    const from = {t: t0, v: a.v, ...(slideShape(a) === 'curved' ? {handles: sCurve(id, a, b)} : {bend: a.slideBend ?? 0})};
+    return slideBent(a) ? glissValue(id, from, {t: b.t, v: b.v}, w) : a.v + (b.v - a.v) * w;
+  }
   function slideRows(id, a, b, t0) {   // the rows after (t0, a.v) up to (b.t, b.v)
-    if (slideShape(a) !== 'curved') return [{t: b.t, v: b.v}];
-    const from = {t: t0, v: a.v, handles: sCurve(id, a, b)}, to = {t: b.t, v: b.v}, spline = splineFor(id, from, to), span = b.t - t0;
-    const k = clamp(Math.ceil(span / .004), 4, 24), rows = [];
-    for (let i = 1; i < k; i++) { const w = i / k; rows.push({t: t0 + span * w, v: glissValue(id, from, to, w, spline)}); }
+    const to = {t: b.t, v: b.v}; if (!slideBent(a)) return [to];
+    const span = b.t - t0, k = clamp(Math.ceil(span / .004), 4, 24), rows = [];
+    for (let i = 1; i < k; i++) { const w = i / k; rows.push({t: t0 + span * w, v: slideValue(id, a, b, t0, w)}); }
     return [...rows, to];
   }
   function transitionNotes(p) {
@@ -1346,6 +1365,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const t0 = Math.max(b.t - slideLength(a, b), out.at(-1).t), last = out.at(-1);
       const start = t0 > last.t + 1e-9 ? (out.push({t: t0, v: a.v}), out.at(-1)) : last;
       if (curved && slideShape(a) === 'curved') { start.handles = sCurve(p.id, a, b); out.push({t: b.t, v: b.v}); }
+      else if (curved && slideBent(a)) { start.bend = a.slideBend; out.push({t: b.t, v: b.v}); }
       else out.push(...slideRows(p.id, a, b, t0).filter(n => n.t > out.at(-1).t + 1e-9));
     }
     return out;
@@ -1358,7 +1378,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       if (last && n.v === last.v) continue;
       if (last) {
         const len = n.t - prev.t;
-        if (prev.v === last.v && len > 1.5 * gap) { last.slideShape = prev.handles ? 'curved' : 'linear'; last.slide = len; }
+        if (prev.v === last.v && len > 1.5 * gap) { last.slideShape = prev.handles ? 'curved' : 'linear'; last.slide = len; if (prev.bend) last.slideBend = prev.bend; }
         else last.slideShape = 'step';
       }
       notes.push({t: n.t, v: n.v});
@@ -1631,7 +1651,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       menu.add(new Option('Monophonic roll', 'roll'));
       if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.' +
-        (p.def.rollTransitions ? ' A click or drag always makes a flat note. Each change of note has a round handle halfway along it: drag it left to turn the step into a slide, back right to make it a step again. The shape (Linear or Curved) of the selected note is set below.' : '')}), $(id));
+        (p.def.rollTransitions ? ' Option-click a change of note to make it a slide (again: back to a step). Drag the slide’s square end for its length, its round middle for its curve.' : '')}), $(id));
       if (p.def.glissando) {
         // Curve shapes are named Step (roll), Linear and Curved; the stored value stays 'glissando' for old presets.
         menu.querySelector('option[value="curve"]')?.replaceChildren('Linear');
@@ -1648,19 +1668,6 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         track.insertBefore(el('div', {id: id + 'glissControls', class: 'controls', hidden: true},
           straighten, el('output', {id: id + 'segmentRange'}),
           el('span', {class: 'subtle', text: 'Alt/Option-click a segment and drag either handle. Shift-drag gives a handle priority over an overlapping pitch point.'})), $(id));
-      }
-      if (p.def.rollTransitions) {
-        const shape = el('select', {id: id + 'slideShape', 'aria-label': p.title + ' transition shape'});
-        for (const [v, label] of [['step', 'Step'], ['linear', 'Linear'], ['curved', 'Curved']]) shape.add(new Option(label, v));
-        const len = el('input', {id: id + 'slideLen', type: 'number', min: 0, step: 'any', value: 20, size: 6, 'aria-label': p.title + ' transition length (ms)'});
-        const all = el('button', {id: id + 'slideAll', text: 'Apply to all notes'});
-        const target = () => selected?.id === id && p.points.includes(selected.node) ? [selected.node] : [];
-        const set = nodes => { const d = slideDefaults(id); for (const n of nodes) Object.assign(n, d); changed(); };
-        shape.onchange = len.onchange = () => set(target());
-        all.onclick = () => set(p.points);
-        track.insertBefore(el('div', {id: id + 'slideControls', class: 'controls', hidden: true},
-          el('label', {}, 'Transition into the next note ', shape), el('label', {}, ' length ', len, ' ms'), all,
-          el('span', {class: 'subtle', id: id + 'slideTarget'})), $(id));
       }
     }
     $(id + 'mode').onchange = e => {
@@ -1814,7 +1821,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
           Object.assign(data, handlesOf(p.points));
           if (pitchStep(id) === .5) data.pitchStep = .5;
         }
-        if (p.def.rollTransitions && p.points.some(n => slideShape(n) !== 'step')) data.slides = p.points.map(n => slideShape(n) === 'step' ? null : [slideShape(n), n.slide ?? .02]);
+        if (p.def.rollTransitions && p.points.some(n => slideShape(n) !== 'step')) data.slides = p.points.map(n => slideShape(n) === 'step' ? null : [slideShape(n), n.slide ?? .02, ...(n.slideBend ? [n.slideBend] : [])]);
         return [id, data];
       }))};
   }
@@ -1829,7 +1836,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         Array.isArray(p.points) && p.points.every((pt, i) => Array.isArray(pt) && pt.length === 2 && pt.every(Number.isFinite) && (i === 0 ? pt[0] === 0 : pt[0] > p.points[i - 1][0])) &&
         (!params[id].def.glissando || (validBends(p.bends, p.points) && validHandles(p.handles, p.points))) &&
         (p.slides === undefined || (params[id].def.rollTransitions && Array.isArray(p.slides) && p.slides.length === p.points.length &&
-          p.slides.every(x => x === null || (Array.isArray(x) && SLIDE_SHAPES.includes(x[0]) && Number.isFinite(x[1]) && x[1] >= 0))));
+          p.slides.every(x => x === null || (Array.isArray(x) && SLIDE_SHAPES.includes(x[0]) && Number.isFinite(x[1]) && x[1] >= 0 && (x[2] === undefined || (Number.isFinite(x[2]) && Math.abs(x[2]) <= 1))))));
     });
   }
   function restore(doc) {
@@ -1844,7 +1851,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       Object.assign(target, p, {glissando: !!(glide && p.glissando && !rollOn(id)),
         points: p.points.map(([t, v], i) => ({t, v, ...(glide && p.bends ? {bend: p.bends[i]} : {}),
           ...(glide && p.handles?.[i] ? {handles: p.handles[i].map(pair => pair.slice())} : {}),
-          ...(target.def.rollTransitions && p.slides?.[i] ? {slideShape: p.slides[i][0], slide: p.slides[i][1]} : {})}))});
+          ...(target.def.rollTransitions && p.slides?.[i] ? {slideShape: p.slides[i][0], slide: p.slides[i][1], ...(p.slides[i][2] ? {slideBend: p.slides[i][2]} : {})} : {})}))});
       delete target.slides;
     }
     duration = doc.duration; bpm = doc.bpm; unit = doc.unit; cursor = 0; selected = null; selectedSegment = null; drag = null;
