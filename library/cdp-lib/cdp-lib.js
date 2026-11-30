@@ -93,6 +93,25 @@ function download(name, content, type) {
   const link = document.createElement('a'); link.href = blobURL([content], type); link.download = name; link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+// An uncompressed ZIP of {name: bytes} (stored entries, CRC-32), for "Download all" of a set of outputs.
+function zipFiles(files) {
+  const parts = [], directory = []; let offset = 0;
+  const header = n => { const b = new Uint8Array(n), v = new DataView(b.buffer); return {b, u16: (i, x) => v.setUint16(i, x, true), u32: (i, x) => v.setUint32(i, x, true)}; };
+  for (const [name, data] of Object.entries(files)) {
+    const filename = new TextEncoder().encode(name); let crc = -1;
+    for (const byte of data) { crc ^= byte; for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+    crc = (~crc) >>> 0;
+    const h = header(30); h.u32(0, 0x04034b50); h.u16(4, 20); h.u32(14, crc); h.u32(18, data.length); h.u32(22, data.length); h.u16(26, filename.length); parts.push(h.b, filename, data);
+    const d = header(46); d.u32(0, 0x02014b50); d.u16(4, 20); d.u16(6, 20); d.u32(16, crc); d.u32(20, data.length); d.u32(24, data.length); d.u16(28, filename.length); d.u32(42, offset); directory.push(d.b, filename);
+    offset += 30 + filename.length + data.length;
+  }
+  const end = header(22), count = Object.keys(files).length;
+  end.u32(0, 0x06054b50); end.u16(8, count); end.u16(10, count); end.u32(12, directory.reduce((n, b) => n + b.length, 0)); end.u32(16, offset);
+  return new Blob([...parts, ...directory, end.b], {type: 'application/zip'});
+}
+// The ZIP name for a set of outputs: <source name>-<process key>.zip.
+function zipName(ctx, key) { return ((ctx.source?.name || 'cdp').replace(/\.wav$/i, '')) + '-' + key + '.zip'; }
+function downloadAll(name, list) { download(name, zipFiles(Object.fromEntries(list.map(f => [f.name, f.bytes]))), 'application/zip'); }
 
 // ---------------------------------------------------------------- MODULE: canvas drawing
 function surface(id) {
@@ -338,7 +357,7 @@ function labelFor(p, mode = 1) {
 }
 
 // ---------------------------------------------------------------- the editor
-const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText, download}, timelineSection, timelineDialogs};
+const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText, download, zipFiles}, timelineSection, timelineDialogs};
 // A page that fails while it starts shows the error in place of a blank page.
 window.addEventListener('error', e => {
   if (document.querySelector('main') || document.getElementById('startError')) return;
@@ -374,7 +393,7 @@ CDP.process = function (def) {
     get source() { return source; }, get mode() { return mode; }, get bank() { return bank; }, state,
     get duration() { return curves?.duration; }, get d() { return source?.d ?? reference?.seconds ?? 1; },
     get rate() { return source?.rate ?? reference?.rate ?? 48000; },
-    get curves() { return curves; }, get slot() { return slot; }, generator: needs.generator,
+    get curves() { return curves; }, get slot() { return slot; }, generator: needs.generator, key: def.key,
     command: () => command(), inputFiles: () => inputFiles(), program: () => (typeof program === 'function' ? program(state, mode) : program),
     setMode: m => { mode = m; curves?.regroup(); markChanged(); syncFields(); },
     setSource: (bytes, name) => setSource(bytes, name), clearSource: text => clearSource(text),
@@ -2706,7 +2725,10 @@ CDP.modules.textResult = function (ctx, opts) {
     save = el('button', {id: 'textSave', text: 'Save text file', disabled: true,
       onclick: () => download(opts.set ? files[Number(menu.value) || 0].name : opts.name || 'cdp-output.txt', text, 'text/plain')});
     const buttons = el('div', {class: 'controls'}, save);
-    if (opts.set) { menu = el('select', {id: 'textFile', onchange: () => show(Number(menu.value))}); buttons.prepend(el('label', {hidden: true}, 'File ', menu)); }
+    if (opts.set) {
+      menu = el('select', {id: 'textFile', onchange: () => show(Number(menu.value))}); buttons.prepend(el('label', {hidden: true}, 'File ', menu));
+      buttons.append(el('button', {id: 'textZip', hidden: true, text: 'Download all as ZIP', onclick: () => downloadAll(zipName(ctx, ctx.key || 'files'), files)}));
+    }
     if (opts.userbank) {
       buttons.append(el('button', {id: 'textUserbank', disabled: true, text: 'Save as USERBANK datafile (level 1 per band)',
         onclick: () => download((opts.name || 'bank').replace(/\.txt$/, '') + '-userbank.txt',
@@ -2728,7 +2750,7 @@ CDP.modules.textResult = function (ctx, opts) {
   function rendered(data) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) return;   // a sound mode: the Result player shows the render
     files = (opts.set ? data.outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})) : [{name: opts.name || 'out.txt', bytes: data.out}]);
-    if (menu) { menu.replaceChildren(...files.map((f, i) => new Option(f.name, i))); menu.parentElement.hidden = files.length < 2; }
+    if (menu) { menu.replaceChildren(...files.map((f, i) => new Option(f.name, i))); menu.parentElement.hidden = files.length < 2; $('textZip').hidden = files.length < 2; $('textZip').textContent = 'Download all ' + files.length + ' files as ZIP'; }
     show(0);
     save.disabled = false;
     if ($('textUserbank')) $('textUserbank').disabled = false;
@@ -2744,7 +2766,8 @@ CDP.modules.numberedWavs = function (ctx, opts) {
   let results = [], menu, panel;
   function mountResult(holder) {
     menu = el('select', {id: 'resultFile', onchange: choose});
-    panel = el('div', {class: 'controls', hidden: true}, el('label', {}, (opts.label || 'Result file') + ' ', menu));
+    panel = el('div', {class: 'controls', hidden: true}, el('label', {}, (opts.label || 'Result file') + ' ', menu),
+      el('button', {id: 'resultZip', text: 'Download all as ZIP', onclick: () => downloadAll(zipName(ctx, ctx.key || 'files'), results)}));
     holder.append(panel);
   }
   function choose() {
@@ -2755,7 +2778,7 @@ CDP.modules.numberedWavs = function (ctx, opts) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) { panel.hidden = true; return; }   // opts.modes: the modes that write a numbered set (MODIFY LOUDNESS 8)
     results = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
     menu.replaceChildren(...results.map((file, index) => new Option(file.name, index)));
-    panel.hidden = results.length < 2; choose();
+    panel.hidden = results.length < 2; $('resultZip').textContent = 'Download all ' + results.length + ' files as ZIP'; choose();
     return 'Rendered · ' + results.length + ' WAV ' + (results.length === 1 ? 'file' : 'files');
   }
   return {mountResult, rendered, files: () => results};
