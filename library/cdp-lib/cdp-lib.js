@@ -882,7 +882,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         const on = p.curve && rollOn(id), note = selected?.id === id && p.points.includes(selected.node) ? selected.node : null;
         $(id + 'slideControls').hidden = !on;
         if (note && document.activeElement !== $(id + 'slideLen')) { $(id + 'slideShape').value = slideShape(note); $(id + 'slideLen').value = fmt((note.slide ?? .02) * 1000, 4); }
-        $(id + 'slideTarget').textContent = note ? 'Selected note at ' + timeText(note.t) + '.' : 'No note selected: settings for new notes.';
+        $(id + 'slideTarget').textContent = note ? 'Selected note at ' + timeText(note.t) + '.' : 'Select a note to set its transition. New notes start with a Step.';
       }
       if (p.def.glissando) {
         const segment = currentSegment(p);
@@ -1188,7 +1188,12 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       p.points = base.filter(n => n.t < a || n.t > b);
       const node = setPoint(PITCH, a, drag.v);
       if (b > a && b < duration && prior !== drag.v) { p.points.push({t: b, v: prior}); p.points.sort((l, r) => l.t - r.t); }
-      if (p.def.rollTransitions) for (const n of p.points) if (n === node || !n.slideShape) Object.assign(n, slideDefaults(PITCH));
+      // A drawn note is always a flat note: it and the note restored after it change by a Step, and the note before it
+      // (which now leads into a different note) goes back to a Step. Transitions are edited only with their own controls.
+      if (p.def.rollTransitions) {
+        const i = p.points.indexOf(node);
+        for (const n of [p.points[i - 1], node, p.points.find(n => n.t === b)]) if (n) { n.slideShape = 'step'; delete n.slide; }
+      }
       selected = {id: PITCH, node}; cursor = a;
     }
     changed();
@@ -1220,7 +1225,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function transitionHandles(p, w, h) {
     const notes = transitionNotes(p), out = [];
     for (let i = 0; i + 1 < notes.length; i++) {
-      const a = notes[i], b = notes[i + 1]; if (b.v === a.v) continue;
+      const a = notes[i], b = notes[i + 1]; if (b.v === a.v || slideShape(a) === 'step') continue;   // a Step has no handle
       out.push({a, b, x: (b.t - slideLength(a, b)) / duration * w, y: laneY(p.id, a.v, h)});
     }
     return out;
@@ -1238,8 +1243,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         c.strokeStyle = p.color; c.lineWidth = 2.4; c.beginPath();
         path.forEach((r, k) => { const px = r.t / duration * w, py = laneY(p.id, r.v, h); if (k) c.lineTo(px, py); else c.moveTo(px, py); });
         c.stroke();
-        c.fillStyle = '#fffef7'; c.strokeStyle = slideShape(n) === 'step' ? '#6f8f8a' : '#ad4b2e'; c.lineWidth = 2;
-        c.beginPath(); c.arc(t0 / duration * w, y, 4.5, 0, Math.PI * 2); c.fill(); c.stroke();
+        if (slideShape(n) !== 'step') { c.fillStyle = '#fffef7'; c.strokeStyle = '#ad4b2e'; c.lineWidth = 2; c.beginPath(); c.arc(t0 / duration * w, y, 4.5, 0, Math.PI * 2); c.fill(); c.stroke(); }
       }
     }
     c.restore();
@@ -1618,7 +1622,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       menu.add(new Option('Monophonic roll', 'roll'));
       if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.' +
-        (p.def.rollTransitions ? ' The round handle before each change starts the transition into the next note: drag it left to lengthen the slide.' : '')}), $(id));
+        (p.def.rollTransitions ? ' A click or drag always makes a flat note, joined by a Step. To slide into the next note, select a note and choose Linear or Curved below; then drag the round handle to change the length.' : '')}), $(id));
       if (p.def.glissando) {
         // Curve shapes are named Step (roll), Linear and Curved; the stored value stays 'glissando' for old presets.
         menu.querySelector('option[value="curve"]')?.replaceChildren('Linear');
