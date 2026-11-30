@@ -14,7 +14,7 @@
     intro: 'Convolves the first sound with the second: every sample of the first sound starts a copy of the second sound, scaled by that sample. The second sound must not be longer than the first. Convolution in the time domain is slow; FASTCONV does the same job faster.',
     modes: [{label: 'Convolve'}, {label: 'Convolve with time-varying transposition of the second sound'}],
     params: [
-      {id: 'trans', native: 'transposfile', type: 'curve', desc: 'Transposition of the second sound', unit: 'semitones', range: [-48, 48], rangeText: '−48 to 48 semitones', init: 1, view: [-12, 12], modes: [2]}
+      {id: 'trans', native: 'transposfile', type: 'curve', desc: 'Transposition of the second sound', unit: 'semitones', range: [-48, 48], rangeText: '−48 to 48 semitones', init: 1, view: [-12, 12], pitch: 'st', glissando: true, rollTransitions: true, modes: [2]}
     ],
     modules: [
       {use: 'labelledSources', roles: ['Sound to convolve (insndfile1)', 'Convolving sound (insndfile2, not longer than insndfile1)'], swap: true, title: 'Input sounds',

@@ -18,8 +18,8 @@
     modes: [{label: 'Speed ratio'}, {label: 'Transposition in semitones'}, {label: 'Times in the output, from a speed ratio (information)'},
       {label: 'Times in the output, from semitones (information)'}, {label: 'Accelerate or decelerate'}, {label: 'Vibrato'}],
     params: [
-      {id: 'speed', native: 'speed', type: 'curve', desc: 'Speed ratio', range: [.00383, 256], rangeText: '0.00383–256 (eight octaves down to eight up), 1 = unchanged', init: 1, view: [0, 4], modes: [1, 3]},
-      {id: 'semit', native: 'semitone-transpos', type: 'curve', desc: 'Transposition', unit: 'semitones', range: [-96, 96], rangeText: '−96 to 96 semitones', init: 0, view: [-24, 24], pitch: 'st', modes: [2, 4]},
+      {id: 'speed', native: 'speed', type: 'curve', desc: 'Speed ratio', range: [.00383, 256], rangeText: '0.00383–256 (eight octaves down to eight up), 1 = unchanged', init: 1, view: [.25, 4], pitch: 'ratio', snapInit: 0, glissando: true, rollTransitions: true, modes: [1, 3]},
+      {id: 'semit', native: 'semitone-transpos', type: 'curve', desc: 'Transposition', unit: 'semitones', range: [-96, 96], rangeText: '−96 to 96 semitones', init: 0, view: [-24, 24], pitch: 'st', glissando: true, rollTransitions: true, modes: [2, 4]},
       {id: 'outtimes', flag: '-o', type: 'switch', desc: 'Read the breakpoint times as output times (-o; default: input times)', modes: [1, 2, 3, 4]},
       {id: 'accel', native: 'accel', type: 'number', desc: 'Speed reached at goaltime', range: [.0001, 1000], rangeText: '0.0001–1000, above 1 = faster', init: 1, modes: [5]},
       {id: 'goaltime', native: 'goaltime', type: 'number', desc: 'Time in the output at which accel is reached', unit: 's', range: [.01, d => d], rangeText: '0.01 s–source duration', init: d => Math.min(1, d), modes: [5]},
@@ -40,7 +40,8 @@
       return '';
     },
     notes: [
-      D.note('SPEED-001', 'Modes 3 and 4 need an output file name on the command line, but CDP writes nothing there: it prints the table of times. The page shows the printed text and offers it as a text file.')
+      D.note('SPEED-001', 'Modes 3 and 4 need an output file name on the command line, but CDP writes nothing there: it prints the table of times. The page shows the printed text and offers it as a text file.'),
+      D.note('SPEED-002', 'CDP rounds breakpoint times to sample frames and stops with “Inconsistent input times” when two timepoints fall on the same frame (timevents() in modify/strans.c). The Monophonic roll therefore writes each note as a held start and end and keeps all timepoints at least two frames apart.')
     ]
   });
 })();
