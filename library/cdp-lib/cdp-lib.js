@@ -882,7 +882,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         const on = p.curve && rollOn(id), note = selected?.id === id && p.points.includes(selected.node) ? selected.node : null;
         $(id + 'slideControls').hidden = !on;
         if (note && document.activeElement !== $(id + 'slideLen')) { $(id + 'slideShape').value = slideShape(note); $(id + 'slideLen').value = fmt((note.slide ?? .02) * 1000, 4); }
-        $(id + 'slideTarget').textContent = note ? 'Selected note at ' + timeText(note.t) + '.' : 'Select a note to set its transition. New notes start with a Step.';
+        $(id + 'slideTarget').textContent = note ? 'Selected note at ' + timeText(note.t) + '.' : 'New notes change by a Step. Drag the round handle at a change to make a slide.';
       }
       if (p.def.glissando) {
         const segment = currentSegment(p);
@@ -1167,9 +1167,12 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     if (drag?.kind === 'slide') {
       const {node, next} = drag, gap = rollGap();
-      node.slide = clamp(next.t - x * duration, gap, Math.max(gap, next.t - node.t - gap));
-      if (slideShape(node) === 'step') node.slideShape = 'linear';
-      cursor = next.t - node.slide; changed(); return;
+      // The handle marks the middle of the change: dragging it left by d makes a slide 2d long. Back near the
+      // boundary it returns to a Step.
+      const len = clamp(2 * (next.t - x * duration), gap, Math.max(gap, next.t - node.t - gap));
+      if (len <= 3 * gap) { node.slideShape = 'step'; delete node.slide; }
+      else { node.slide = len; if (slideShape(node) === 'step') node.slideShape = 'linear'; }
+      cursor = next.t - slideLength(node, next); changed(); return;
     }
     if (start) {
       const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
@@ -1225,8 +1228,11 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function transitionHandles(p, w, h) {
     const notes = transitionNotes(p), out = [];
     for (let i = 0; i + 1 < notes.length; i++) {
-      const a = notes[i], b = notes[i + 1]; if (b.v === a.v || slideShape(a) === 'step') continue;   // a Step has no handle
-      out.push({a, b, x: (b.t - slideLength(a, b)) / duration * w, y: laneY(p.id, a.v, h)});
+      const a = notes[i], b = notes[i + 1]; if (b.v === a.v) continue;
+      // The handle sits halfway along the change, off both note lines, so a click on a note always draws.
+      const ya = laneY(p.id, a.v, h), yb = laneY(p.id, b.v, h), tm = b.t - slideLength(a, b) / 2;
+      const y = Math.abs(ya - yb) >= 22 ? (ya + yb) / 2 : Math.min(ya, yb) - 11;
+      out.push({a, b, x: tm / duration * w, y});
     }
     return out;
   }
@@ -1243,8 +1249,11 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         c.strokeStyle = p.color; c.lineWidth = 2.4; c.beginPath();
         path.forEach((r, k) => { const px = r.t / duration * w, py = laneY(p.id, r.v, h); if (k) c.lineTo(px, py); else c.moveTo(px, py); });
         c.stroke();
-        if (slideShape(n) !== 'step') { c.fillStyle = '#fffef7'; c.strokeStyle = '#ad4b2e'; c.lineWidth = 2; c.beginPath(); c.arc(t0 / duration * w, y, 4.5, 0, Math.PI * 2); c.fill(); c.stroke(); }
       }
+    }
+    for (const k of transitionHandles(p, w, h)) {
+      c.fillStyle = slideShape(k.a) === 'step' ? '#dfe6dd' : '#fffef7'; c.strokeStyle = slideShape(k.a) === 'step' ? '#55706a' : '#ad4b2e'; c.lineWidth = 2;
+      c.beginPath(); c.arc(k.x, k.y, 5, 0, Math.PI * 2); c.fill(); c.stroke();
     }
     c.restore();
   }
@@ -1622,7 +1631,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       menu.add(new Option('Monophonic roll', 'roll'));
       if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.' +
-        (p.def.rollTransitions ? ' A click or drag always makes a flat note, joined by a Step. To slide into the next note, select a note and choose Linear or Curved below; then drag the round handle to change the length.' : '')}), $(id));
+        (p.def.rollTransitions ? ' A click or drag always makes a flat note. Each change of note has a round handle halfway along it: drag it left to turn the step into a slide, back right to make it a step again. The shape (Linear or Curved) of the selected note is set below.' : '')}), $(id));
       if (p.def.glissando) {
         // Curve shapes are named Step (roll), Linear and Curved; the stored value stays 'glissando' for old presets.
         menu.querySelector('option[value="curve"]')?.replaceChildren('Linear');
