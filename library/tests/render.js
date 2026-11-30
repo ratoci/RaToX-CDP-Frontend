@@ -173,6 +173,11 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       try { CDP.page.restore(p); } catch (e) { return {error: e.message}; }
       return {problem: CDP.page.problem(), command: CDP.page.problem() ? null : CDP.page.command()};
     }, sc);
+    // `waitProblem: true`: a check that needs a result the page computes in the background (PSOW: the grains CDP finds).
+    if (!applied.error && sc.waitProblem && sc.problem instanceof RegExp) {
+      await pg.waitForFunction(re => new RegExp(re).test(CDP.page.problem()), sc.problem.source, {timeout: 30000}).catch(() => {});
+      applied.problem = await pg.evaluate(() => CDP.page.problem());
+    }
     if (!applied.error && sc.paste) {
       const {path, text, edit} = sc.paste;
       await pg.locator('#dataBox > summary').click();

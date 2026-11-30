@@ -20,6 +20,12 @@ window.PSOW_COMMON = (() => {
   // cut j−1, 2j−1 … (j = segcnt). Anything after the last whole chunk is dropped.
   function chunks(cuts, j) { const out = []; let here = 0; for (let n = j - 1; n < cuts.length; n += j) { out.push({a: here, b: cuts[n]}); here = cuts[n]; } return out; }
   const at = (c, id, samples) => c.curves.valueAt(id, samples / c.source.rate);
+  // A source time edited on the waveform (GRAB, SUSTAIN, LOCATE, CUTATGRAIN, SUSTAIN2).
+  const marker = (id, label) => ({id, label, get: s => s[id], set: (s, t, c) => { s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * 1e6) / 1e6; }, scale: (s, k) => { s[id] *= k; }});
+  // The grain that contains sample s, as GRAB and CHOP find it: the last cut at or before s (−1 before the first cut).
+  function grainAt(cuts, s) { let n = 0; while (n < cuts.length && cuts[n] < s) n++; if (n < cuts.length && cuts[n] === s) n++; return n - 1; }
+  // The grain LOCATE and CUTATGRAIN report: the first cut at or after s (PSOW-003); −1 when there is none.
+  const nextGrain = (cuts, s) => cuts.findIndex(v => v >= s);
   const secs = (c, n) => Number((n / c.source.rate).toFixed(3)) + ' s';
   const NOTES = [
     note('PSOW-001', 'Documentation. The usage text says the pitch data “may contain zeros (no signal) but NOT pitch-zeros (no pitch)”. CDP writes both as negative values: −2 for no signal (NOT_SOUND, as ptobrk withzeros writes it) and −1 for no pitch (NOT_PITCH, only with repitch getpitch -z). When PSOW finds the grains it treats any negative value as unpitched and uses the nearest pitched timepoint; only GRAB and SUSTAIN tell −2 and −1 apart.'),
@@ -27,5 +33,5 @@ window.PSOW_COMMON = (() => {
     note('PSOW-003', 'Engine. PSOW LOCATE reports the first grain start at or after the given time, not the nearest one: psow.c compares the distance to the next grain with a negative difference, so the test never chooses the earlier grain. The FOF map’s “psow locate” finder relies on this to step from grain to grain.'),
     note('FOF map', 'The grain positions come from CDP. The fast finder runs psowcuts.wasm, which is psow.c from CDP8 28bc42c with one added loop that prints the cut list PSOW computes (library/tools/psowcuts.patch, build in library/tools/build-engines.md). The check finder runs the unchanged psow.wasm (psow locate) once per grain; when both have run on the same trace the map says whether they agree. Renders always use the unchanged psow.wasm.')
   ];
-  return {note, paths, timeline, segcnt, modules, chunks, at, secs, NOTES};
+  return {note, paths, timeline, segcnt, modules, chunks, at, marker, grainAt, nextGrain, secs, NOTES};
 })();

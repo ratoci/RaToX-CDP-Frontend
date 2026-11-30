@@ -2969,7 +2969,8 @@ CDP.modules.numberedWavs = function (ctx, opts) {
   }
   function rendered({outs}) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) { panel.hidden = true; return; }   // opts.modes: the modes that write a numbered set (MODIFY LOUDNESS 8)
-    results = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+    const stem = name => name.replace(/\.wav$/i, '');   // out.wav before out_001.wav (PSOW CHOP)
+    results = outs.slice().sort((a, b) => stem(a.name).localeCompare(stem(b.name), undefined, {numeric: true}));
     menu.replaceChildren(...results.map((file, index) => new Option(file.name, index)));
     panel.hidden = results.length < 2; $('resultZip').textContent = 'Download all ' + results.length + ' files as ZIP'; choose();
     return 'Rendered · ' + results.length + ' WAV ' + (results.length === 1 ? 'file' : 'files');
@@ -5945,7 +5946,17 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     for (const s of p.segments) { c.fillStyle = s.chunk === selChunk ? '#ffb178' : s.chunk % 2 ? '#6f9c86' : '#8fbca6'; c.fillRect(X(s.t0), 8, Math.max(1, X(s.t1) - X(s.t0)), h - 16); }
     $('fofOutInfo').textContent = p.caption || '';
   }
-  function paintAll() { paintMap(); paintLens(); paintOut(); }
+  // opts.select(list, ctx) → index of the chunk the process acts on (GRAB, SUSTAIN, LOCATE …): selected and scrolled into view
+  // whenever it changes.
+  let autoSel = null;
+  function follow() {
+    if (!opts.select || !cuts?.length || !ctx.source) return;
+    const list = chunks(), i = opts.select(list, ctx); if (i == null || i < 0 || i >= list.length) return;
+    const key = i + ':' + list[i].a + ':' + list[i].b; if (key === autoSel) return; autoSel = key; selChunk = i;
+    const r = rate(), ch = list[i], d = ctx.source.d, span = Math.min(d, Math.max(win ? win[1] - win[0] : .12, (ch.b - ch.a) / r * 1.6));
+    if (!win || ch.a / r < win[0] || ch.b / r > win[1] || win[1] - win[0] < span) { const a = clamp((ch.a + ch.b) / 2 / r - span / 2, 0, d - span); win = [a, a + span]; ctx.redrawSource(); }
+  }
+  function paintAll() { follow(); if (selChunk >= chunks().length) selChunk = 0; paintMap(); paintLens(); paintOut(); }
   // ---- interaction on the map
   function bind() {
     const canvas = $('fofCanvas');
@@ -5988,10 +5999,11 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
   function problem() {
     const tr = trace(); if (!ctx.source || !tr?.ready) return '';
     if (worker || cutsFor !== tr.text()) return '';   // the render does not need the map: CDP finds the grains itself
+    if (cuts && opts.check) { const issue = opts.check(cuts, ctx); if (issue) return issue; }   // checks that need CDP's grains
     if (cuts?.length && segcnt() >= cuts.length) return 'segcnt (' + segcnt() + ') must be smaller than the number of grains CDP finds with this pitch trace (' + cuts.length + '), or CDP stops with “Insufficient Grains in source”.';
     return '';
   }
-  function sourceLoaded() { cuts = null; cutsFor = null; other = null; win = null; selChunk = 0; lastKey = ''; status = 'The grains appear once the pitch trace is ready.'; showStatus(); paintAll(); }
+  function sourceLoaded() { cuts = null; cutsFor = null; other = null; win = null; selChunk = 0; lastKey = ''; autoSel = null; status = 'The grains appear once the pitch trace is ready.'; showStatus(); paintAll(); }
   return {mountSource, drawSource, problem, sourceLoaded, render: () => { detect(); paintAll(); }, update: () => { detect(); paintAll(); },
     get cuts() { return cuts; }, get chunks() { return chunks(); }, stretchChunks};
 };
