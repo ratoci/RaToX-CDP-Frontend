@@ -190,7 +190,7 @@ Library additions: module `sourceRegions` (drag regions on the source; pairs, gr
 
 20 pages: seventeen for the `sndinfo` program (SndinfoChandiff, SndinfoDiff, SndinfoFindhole, SndinfoLen, SndinfoLens, SndinfoLoudchan, SndinfoMaxi, SndinfoMaxsamp, SndinfoMaxsamp2, SndinfoPrntsnd, SndinfoProps, SndinfoSmptime, SndinfoSumlen, SndinfoTimediff, SndinfoTimesmp, SndinfoUnits, SndinfoZcross) and Onset, Peakfind and SearchSigstart. Each program is chosen in `defs/sndinfo-common.js` (`SNDINFO_CMD`); the side modules (sndinfo, onset, peakfind, search) come from cdp-wasm 0.7.0. Pages that only print use the Printed result module; several input files use Labelled sources. SndinfoUnits has no input sound and takes note names and intervals as words.
 
-The render tests compare the printed text, or the written text file (MAXI, ONSET, PEAKFIND, PRNTSND), with a direct cdp-wasm run, and cover the options, the extra input sounds and the validation messages. Library additions: none.
+The render tests compare the printed text, or the written text file (MAXI, ONSET, PEAKFIND, PRNTSND), with a direct cdp-wasm run, and cover the options, the extra input sounds and the validation messages. Library additions: “Download all N files as ZIP” on every page with a set of outputs (`numberedWavs` and `textResult` with `set`; shared `zipFiles`, also used by SHRINK), asked for after the SFEDIT review.
 
 ## HOUSEKEEP browser render tests
 
