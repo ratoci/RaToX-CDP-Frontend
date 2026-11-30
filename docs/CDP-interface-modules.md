@@ -501,6 +501,21 @@ The 19 GRAIN processes: the `grain` program (COUNT, OMIT, DUPLICATE, REORDER, RE
 - **WRAPPAGE-002.** Documentation. The manual says depth may not exceed twice the spread; CDP limits depth to half the spread, as the usage text says, and limits the spread to the number of output channels.
 - **WRAPPAGE-003.** CDP: the name of the output file must not end in “1”, and every source must be mono. The page always writes out.wav.
 
+### SYSUTILS · findings of 30 November 2026
+
+The five text programs of the SYSUTILS chapter: COLUMNS, GETCOL, PUTCOL, VECTORS and ASCIIGET. Sources: `tabedit/columns*.c`, `tabedit/getcol.c`, `tabedit/putcol.c`, `tabedit/vectors.c`, `standnew/asciiget.c`, checked with cdp-wasm 0.7.0. The engine is chosen in `defs/sysutils-common.js` (`SYSUTILS_CMD`). These pages take no sound: the inputs are text fields (textFile, with the Data files panel), the result is a text file. Their job (`flushedText` in `defs/sysutils-common.js`) closes the engine's files before reading the result (SYSUTILS-001); the render tests use `flushed: true` for the same reason. Not built: ALIAS, RECSF, LISTAUDEVS, PVPLAY, PAPLAY, DIRSF, COPYSFX (devices, playback or the file system).
+
+- **SYSUTILS-001.** Engine. The program leaves its output file open when it ends. Natively the system closes it; in cdp-wasm 0.7.0 the file stays empty (a direct cdp-wasm run writes 0 bytes). The page closes the engine’s files before reading the result, so it shows what CDP wrote.
+- **COLUMNS-001.** Documentation. The page leaves out the operations that read or write several files (-C, -J, -S, -N, -Nr). Not every operation accepts multicolumn data (--c).
+- **COLUMNS-002.** Single results (greatest, total, count …) are written to the output file as one line; without an output file CDP prints them.
+- **GETCOL-001.** Documentation. The manual leaves out -e. Skipped lines count blank lines too; with -e the ignored lines still count.
+- **PUTCOL-001.** CDP writes a blank line after every line of the result; the page shows the file as CDP writes it.
+- **VECTORS-001.** Documentation. The manual describes -s as column1 subtracted from column2 and gives power as -p; CDP subtracts column2 from column1 and reads power as -P (-p is refused). The manual gives -q a value N and -o none; CDP reads -q without a value and -o with one. The manual leaves out -C and -IP.
+- **VECTORS-002.** When column1 is longer than column2, CDP shortens column1 to the length of column2 for the operations that pair the values (it prints “truncating column1”). -C writes nothing to the file and prints its finding; the page shows the printed line.
+- **VECTORS-003.** CDP reads the patterned interleave -IP x1 x2 x3 x4 only when no output file is given; the page always writes a file and leaves -IP out.
+- **ASCIIGET-001.** The usage text calls the program getascii. CDP prints the list on the error stream and ends with exit code 1 when it succeeds; the page expects 1.
+- **ASCIIGET-002.** Engine. The list ends with an unprintable character: the program prints the end-of-file value as a character before it tests for the end of the file. A line end shows as a line break followed by 10.
+
 ### Data files panel and page handoff
 
 - **Data files panel** (`def.dataPanel: true`; FILTER pages with data panels, Chirikov, Extspeak, Fractal, Newsynth, all REVERB and ENVNU pages and all HOUSEKEEP and ENVEL pages): a collapsible section before Render that shows every file the command writes (datafiles, breakpoint files) exactly as CDP reads it. A pasted file can be loaded into the editor when a module reads that file (`loadText(name, text)`: `filterBank`, `timedBank`, `spectrum`, or `textFile` with `loadFromPanel: true`), or used for the render unchanged (`Use for the render`; the editors keep their values until `Discard pasted text`). Checked with the VARIBANK2 example from the CDP manual (MIDI pitches with dB levels and a `#` partials section): both paths render, and the pasted path is sample-identical to a direct CDP run.
@@ -547,7 +562,6 @@ The family contains the 22 commands of the `envel` executable and five companion
 | REPLOT-001 | Mode 16 prints the count and then reports an error writing breakpoint data. The page displays the native count and retains the native error in the render record. |
 
 The three mode 16 pages display the count only when the native run prints a valid count. Other engine failures remain ordinary render errors. No alternate signal processing is used.
-
 
 ### FILTER engine selection
 
