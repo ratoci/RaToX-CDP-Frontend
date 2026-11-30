@@ -1180,6 +1180,22 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const bend = clamp(4 * (pitchNumber(PITCH, yValue(PITCH, y)) - s0) / (s1 - s0) - 2, -1, 1);
       node.slideShape = 'linear'; node.slideBend = Math.abs(bend) < .06 ? 0 : bend; changed(); return;
     }
+    if (start && p.def.rollTransitions) {
+      // Roll v5: the head of a note (its start marker) drags the note in time and pitch; the end of a note that
+      // changes by a step drags the boundary with the next note (the next note keeps its pitch).
+      const w = canvas.clientWidth, h = canvas.clientHeight, px = x * w, py = e.clientY - canvas.getBoundingClientRect().top;
+      const notes = transitionNotes(p), near = (n, tx) => Math.abs(tx / duration * w - px) <= 6 && Math.abs(laneY(PITCH, n.v, h) - py) <= 8;
+      const head = notes.find(n => p.points.includes(n) && near(n, n.t));
+      if (head) { selected = {id: PITCH, node: head}; drag = {kind: 'head', node: head}; cursor = head.t; sync(); return; }
+      const i = notes.findIndex((n, k) => notes[k + 1] && notes[k + 1].v !== n.v && slideShape(n) === 'step' && near(n, notes[k + 1].t));
+      if (i >= 0) { selected = {id: PITCH, node: notes[i]}; drag = {kind: 'end', node: notes[i + 1]}; cursor = notes[i + 1].t; sync(); return; }
+    }
+    if (drag?.kind === 'head' || drag?.kind === 'end') {
+      const node = drag.node, i = p.points.indexOf(node), gap = 2 * rollGap();
+      if (i > 0) { const left = p.points[i - 1].t + gap, right = (p.points[i + 1]?.t ?? duration) - gap; if (t >= left && t <= right) node.t = t; }
+      if (drag.kind === 'head') node.v = clamp(snapPitch(PITCH, yValue(PITCH, y)), ...bounds(PITCH));
+      cursor = node.t; changed(); return;
+    }
     if (start) {
       const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
       if (hit) { selected = {id: PITCH, node: hit}; drag = {kind: 'edge', node: hit}; cursor = hit.t; sync(); return; }
@@ -1260,6 +1276,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const height = clamp(Math.abs(laneY(p.id, pitchValue(p.id, pitchNumber(p.id, n.v) + .8), h) - y), 3, 16);
       c.fillStyle = p.color; c.fillRect(x, y - height / 2, Math.max(1, (end - n.t) / duration * w - 1), height);
       c.fillStyle = selected?.node === n ? '#a34728' : '#193d55'; c.fillRect(x, y - height / 2 - 2, 3, height + 4);
+      if (next && next.v !== n.v && slideShape(n) === 'step') { c.fillStyle = '#193d55'; c.fillRect(end / duration * w - 4, y - height / 2 - 2, 3, height + 4); }   // end marker (v5)
       if (next && next.v !== n.v) {
         const t0 = next.t - slideLength(n, next), path = [{t: t0, v: n.v}, ...slideRows(p.id, n, next, t0)];
         c.strokeStyle = p.color; c.lineWidth = 2.4; c.beginPath();
@@ -1651,7 +1668,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       menu.add(new Option('Monophonic roll', 'roll'));
       if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.' +
-        (p.def.rollTransitions ? ' Option-click a change of note to make it a slide (again: back to a step). Drag the slide’s square end for its length, its round middle for its curve.' : '')}), $(id));
+        (p.def.rollTransitions ? ' Drag a note’s head (left marker) to move it in time and pitch, its end marker to move where it ends. Option-click a change of note to make it a slide (again: back to a step). Drag the slide’s square end for its length, its round middle for its curve.' : '')}), $(id));
       if (p.def.glissando) {
         // Curve shapes are named Step (roll), Linear and Curved; the stored value stays 'glissando' for old presets.
         menu.querySelector('option[value="curve"]')?.replaceChildren('Linear');
