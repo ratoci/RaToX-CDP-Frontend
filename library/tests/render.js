@@ -257,12 +257,13 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
             }
           } else {
             const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
-            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [{prefix: sc.collectPrefix || scenarios.collectPrefix || scenarios.numberedWavPrefix || '/note', ext: 'wav'}]});
-            if (files.length !== Object.keys(r.outputs).length || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
+            const r = await cdp.run(scenarios.program, argv, {inputs, collect: [].concat(sc.collectPrefix || scenarios.collectPrefix || scenarios.numberedWavPrefix || '/note').map(prefix => ({prefix, ext: 'wav'}))});   // a list of prefixes: SFEDIT TWIXT 4 (out.wav, ou1.wav …)
+            if ((!sc.random && files.length !== Object.keys(r.outputs).length) || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
             for (const [name, bytes] of files) {
               const direct = r.outputs['/' + name];
-              if (!direct) { fail('missing direct output ' + name); continue; }
+              if (!direct) { if (!sc.random) fail('missing direct output ' + name); continue; }
               const a = chunks(bytes), b = chunks(direct);
+              if (sc.random) { row.identical = 'random'; if (!a.fmt.equals(b.fmt)) fail(name + ' format differs from the direct engine'); continue; }   // random cuts (SFEDIT RANDCHUNKS, RANDCUTS): format only
               if (!a.fmt.equals(b.fmt) || !a.data.equals(b.data)) fail(name + ' differs from the direct engine');
             }
             row.files = files.map(([name]) => name);

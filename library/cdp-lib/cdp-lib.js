@@ -1809,11 +1809,13 @@ CDP.modules.speakerSets = function (ctx, opts) {
 // opts: {modes, file ('/data.txt'), gap (seconds kept between boundaries), label}. From Motor.html.
 // opts.inclusive: cuts may lie exactly gap apart (STUTTER: "at least 16 ms"); otherwise they must be more than gap apart (MOTOR).
 // opts.message: the validation text; opts.early: check the cuts before the fields.
+// opts.ends: cuts may also lie at 0 and at the end of the source; opts.min: cuts needed (default 1); opts.init: the starting list;
+// opts.unit(mode): the unit of the written file (see value() below) (SFEDIT TWIXT, SYLLABLES, ISOLATE, PACKET, RETIME).
 CDP.modules.sourceCuts = function (ctx, opts) {
   const gap = opts.gap ?? .006, file = opts.file || '/data.txt', inc = !!opts.inclusive;
   const tooClose = (a, b) => inc ? b - a < gap - 1e-9 : b <= a + gap;   // MOTOR's form: t <= previous + gap, t >= d - gap
   const spacing = (inc ? 'at least ' : 'more than ') + fmt(gap * 1000, 3) + ' ms';
-  const on = () => opts.modes.includes(ctx.mode);
+  const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   let panel = null;
   const numbers = () => ($('list')?.value || '').trim().split(/\s+/).filter(Boolean).map(Number);
   const cutPlayer = document.createElement('audio');
@@ -1929,7 +1931,7 @@ CDP.modules.sourceCuts = function (ctx, opts) {
       '<button id="cutDelete" disabled>Delete selected cut</button><button id="cutStop">Stop audition</button></div>' +
       '<canvas id="cutDetail" class="wave canvas" aria-label="Magnified source cuts" hidden></canvas><output id="cutInfo" aria-live="polite"></output>'});
     holder.append(panel);
-    $('list').oninput = changed; $('clearList').onclick = () => { $('list').value = ''; changed(); };
+    $('list').value = opts.init || ''; $('list').oninput = changed; $('clearList').onclick = () => { $('list').value = ''; changed(); };
     $('sourceAudio').addEventListener('play', stopSlice); $('outAudio').addEventListener('play', stopSlice);
     bindCutView('source'); bindCutView('cutDetail');
     $('cutZoom').onchange = () => { if (ctx.source) ctx.redrawSource(); };
@@ -1940,9 +1942,17 @@ CDP.modules.sourceCuts = function (ctx, opts) {
   function problem() {
     if (!on() || !ctx.source) return '';
     const d = ctx.source.d, cuts = numbers();
-    return !cuts.length || cuts.some((t, i, a) => !Number.isFinite(t) || tooClose(a[i - 1] ?? 0, t) || (inc ? tooClose(t, d) : t >= d - gap)) ? opts.message || 'Place at least one cut. Leave ' + spacing + ' between boundaries.' : '';
+    // opts.ends: a cut may lie at 0 and at the end of the source (SFEDIT TWIXT switch times).
+    const bad = (t, i, a) => !Number.isFinite(t) || (opts.ends && !i ? t < 0 : tooClose(a[i - 1] ?? 0, t)) || (opts.ends ? t > d + 1e-9 : inc ? tooClose(t, d) : t >= d - gap);
+    return cuts.length < (opts.min ?? 1) || cuts.some(bad) ? opts.message || 'Place at least ' + (opts.min > 1 ? opts.min + ' cuts' : 'one cut') + '. Leave ' + spacing + ' between boundaries.' : '';
   }
-  function argument(tables) { tables[file] = numbers().join('\n') + '\n'; return file; }
+  // opts.unit(mode): 's' (default), 'samples' (whole frames × channels) or 'frames': the unit CDP reads (SFEDIT SYLLABLES).
+  function value(t) {
+    const u = opts.unit ? opts.unit(ctx.mode) : 's', src = ctx.source;
+    if (u === 's' || !src) return t;
+    return Math.round(t * src.rate) * (u === 'samples' ? src.channels : 1);
+  }
+  function argument(tables) { tables[file] = numbers().map(value).join('\n') + '\n'; return file; }
   // Each bank slot keeps its own cuts.
   function slotChange(bank, slot, source) {
     const former = bank.find(f => f.bytes === source?.bytes); if (former) former.cuts = $('list').value;
@@ -1956,8 +1966,144 @@ CDP.modules.sourceCuts = function (ctx, opts) {
   return {mountSource, render, drawSource, ...(opts.early ? {earlyProblem: problem} : {problem}), argument, slotChange, sourceReplaced, sourceLoaded, save, restore, numbers};
 };
 
+// ---------------------------------------------------------------- MODULE: Source regions (start–end pairs on the waveform)
+// opts: {modes, file ('/regions.txt'), label, min (regions needed, default 1), format (or format(mode)), unit(mode), overlap, title, hint, init}.
+// format: 'pairs' (one "start end" per line, SFEDIT CUTMANY, EXCISES, MASKS, ZCUTS, ISOLATE 1), 'groups' (several pairs on a
+// line; each line is one group, ISOLATE 2), 'timedur' (one "time duration" per line, MANYSIL).
+// unit(mode): how CDP reads the times: 's' (seconds, default), 'samples' (sample count, rounded to whole frames × channels)
+// or 'frames' (grouped-sample count, e.g. stereo pairs). The editor keeps seconds; the file is written in CDP's unit, and
+// the Data files panel shows it. Drag across the waveform to add a region, drag an edge of the selected region to trim
+// it, click a region to select it. Unless opts.overlap, regions must be in time order and must not overlap.
+CDP.modules.sourceRegions = function (ctx, opts = {}) {
+  const file = opts.file || '/regions.txt', min = opts.min ?? 1;
+  const fmtOf = () => typeof opts.format === 'function' ? opts.format(ctx.mode) : opts.format || 'pairs';
+  const on = () => !opts.modes || opts.modes.includes(ctx.mode);
+  const unit = () => opts.unit ? opts.unit(ctx.mode) : 's';
+  let panel = null, text = opts.init || '', selected = -1, gesture = null;
+  const lines = () => text.split(/\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/[\s,]+/).map(Number));
+  function regions() {
+    const out = [];
+    lines().forEach((v, line) => {
+      if (fmtOf() === 'timedur') out.push({line, a: v[0], b: v[0] + v[1], dur: v[1], bad: v.length !== 2});
+      else for (let i = 0; i < v.length; i += 2) out.push({line, a: v[i], b: v[i + 1], bad: v.length % 2 !== 0 || (fmtOf() === 'pairs' && v.length !== 2)});
+    });
+    return out;
+  }
+  function writeText(list) {
+    const byLine = [];
+    for (const r of list) (byLine[r.line] ||= []).push(fmtOf() === 'timedur' ? fmt(r.a, 6) + ' ' + fmt(r.b - r.a, 6) : fmt(r.a, 6) + ' ' + fmt(r.b, 6));
+    text = byLine.filter(Boolean).map(l => l.join('  ')).join('\n'); if ($('regionText')) $('regionText').value = text;
+    ctx.markChanged(); ctx.update(); ctx.redrawSource(); show();
+  }
+  function problem() {
+    if (!on()) return '';
+    const list = regions(), d = ctx.source?.d;
+    if (list.length < min) return opts.message || 'Drag on the waveform to add ' + (min > 1 ? 'at least ' + min + ' regions' : 'a region') + ' (' + opts.label + ').';
+    for (const [i, r] of list.entries()) {
+      if (r.bad || !Number.isFinite(r.a) || !Number.isFinite(r.b)) return 'Region ' + (i + 1) + ': enter ' + (fmtOf() === 'timedur' ? 'a time and a duration' : 'a start and an end time') + (fmtOf() === 'groups' ? ' for each region; a line may hold several pairs' : ' on each line') + '.';
+      if (r.a < 0 || r.b <= r.a) return 'Region ' + (i + 1) + ': ' + (fmtOf() === 'timedur' ? 'the duration must be above 0' : 'the end must be after the start') + '.';
+      if (d !== undefined && fmtOf() !== 'timedur' && r.b > d + 1e-9) return 'Region ' + (i + 1) + ' ends after the end of the source (' + seconds(d) + ').';
+      if (d !== undefined && fmtOf() === 'timedur' && r.a > d + 1e-9) return 'Silence ' + (i + 1) + ' starts after the end of the source (' + seconds(d) + ').';
+      if (fmtOf() === 'groups') { const prev = list[i - 1]; if (prev && prev.line === r.line && r.a < prev.b) return 'Line ' + (r.line + 1) + ': the pairs on a line must be in time order.'; continue; }
+      if (!opts.overlap && i && (fmtOf() === 'timedur' ? r.a <= list[i - 1].a : r.a < list[i - 1].b - 1e-9)) return fmtOf() === 'timedur' ? 'The insertion times must increase (silence ' + (i + 1) + ').' : 'Region ' + (i + 1) + ' must start after region ' + i + ' ends (times in increasing order, no overlaps).';
+    }
+    if (fmtOf() === 'groups') { const sorted = list.slice().sort((x, y) => x.a - y.a); if (sorted.some((r, i) => i && r.a < sorted[i - 1].b)) return 'Regions must not overlap, also across lines.'; }
+    return '';
+  }
+  // CDP's unit: seconds, samples (whole frames × channels) or grouped samples (frames).
+  function value(t) {
+    const s = ctx.source, u = unit();
+    if (u === 's' || !s) return fmt(t, 6);
+    const frames = Math.round(t * s.rate);
+    return String(u === 'samples' ? frames * s.channels : frames);
+  }
+  function argument(tables) {
+    const byLine = [];
+    for (const r of regions()) (byLine[r.line] ||= []).push(fmtOf() === 'timedur' ? value(r.a) + ' ' + value(r.dur) : value(r.a) + ' ' + value(r.b));
+    tables[file] = byLine.filter(Boolean).map(l => l.join(' ')).join('\n') + '\n';
+    return file;
+  }
+  // A file pasted in the Data files panel: CDP's unit back to seconds.
+  function loadText(name, pasted) {
+    if (name !== file || !on()) return undefined;
+    const s = ctx.source, u = unit(), k = u === 's' || !s ? 1 : u === 'samples' ? 1 / (s.rate * s.channels) : 1 / s.rate;
+    const rows = pasted.split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/[\s,]+/).map(Number));
+    if (!rows.length || rows.some(r => r.some(v => !Number.isFinite(v)))) throw Error('Each line needs numbers only.');
+    text = rows.map(r => r.map(v => fmt(v * k, 6)).join(' ')).join('\n'); $('regionText').value = text; selected = -1;
+    ctx.redrawSource(); show();
+    return rows.length + ' lines';
+  }
+  function show() {
+    if (!panel) return;
+    panel.hidden = !on();
+    const list = regions(), r = list[selected];
+    $('regionInfo').textContent = list.length + (list.length === 1 ? ' region' : ' regions') + (r && Number.isFinite(r.b) ? ' · selected ' + (selected + 1) + ': ' + seconds(r.a) + ' to ' + seconds(r.b) + ' (' + seconds(r.b - r.a) + ')' : '') +
+      (unit() !== 's' ? ' · the file gives the times as ' + (unit() === 'samples' ? 'sample counts' : 'grouped-sample counts') : '');
+    for (const id of ['regionHear', 'regionDelete']) $(id).disabled = !r;
+    $('regionLabel').textContent = opts.label + ' (seconds' + (fmtOf() === 'timedur' ? ': time and duration' : ': start and end') + (fmtOf() === 'groups' ? ' pairs; one line per output file)' : ', one per line)');
+    $('regionJoin').hidden = fmtOf() !== 'groups'; $('regionJoin').disabled = !r || !selected || list[selected - 1]?.line === r.line;
+  }
+  function mountSource(holder) {
+    panel = el('div', {id: 'regionPanel', class: 'data-text', hidden: true});
+    panel.append(el('p', {html: '<b>' + (opts.title || 'Source regions') + '</b> <span class="subtle">· ' + (opts.hint || 'drag across the waveform to add a region; drag an edge of the selected region to trim it; click a region to select it') + '</span>'}),
+      el('label', {}, el('span', {id: 'regionLabel'}), ' ',
+        el('textarea', {id: 'regionText', rows: 4, cols: 40, oninput: e => { text = e.target.value; ctx.markChanged(); ctx.update(); ctx.redrawSource(); show(); }})),
+      el('div', {class: 'controls'},
+        el('button', {id: 'regionHear', onclick: () => { const r = regions()[selected], a = $('sourceAudio'); if (!r) return; a.currentTime = r.a; a.play(); const stop = () => { if (a.currentTime >= r.b) a.pause(); else if (!a.paused) requestAnimationFrame(stop); }; stop(); }}, 'Audition selected'),
+        el('button', {id: 'regionJoin', title: 'Put the selected region on the line of the region before it (same output file)', onclick: () => { const list = regions(); list[selected].line = list[selected - 1].line; writeText(list); }}, 'Join to previous line'),
+        el('button', {id: 'regionDelete', onclick: () => { const list = regions(); list.splice(selected, 1); selected = -1; writeText(list); }}, 'Delete selected'),
+        el('button', {onclick: () => { selected = -1; writeText([]); }}, 'Clear all')),
+      el('div', {class: 'subtle', id: 'regionInfo', role: 'status'}));
+    holder.append(panel); $('regionText').value = text;
+    $('source').addEventListener('pointerup', e => {
+      if (!gesture || gesture.id !== e.pointerId) return;
+      const g = gesture, t = time(e); gesture = null;
+      const list = regions();
+      if (Math.abs(t - g.t) < 2 * g.radius && !g.edge) { selected = list.findIndex(r => t >= r.a && t <= r.b); ctx.redrawSource(); show(); return; }
+      const [a, b] = bounds(g, t);
+      if (g.edge) { list[selected].a = a; list[selected].b = b; }
+      else {
+        const line = fmtOf() === 'groups' ? lines().length : list.length;
+        list.push({line: fmtOf() === 'groups' ? line : 0, a, b}); if (fmtOf() !== 'groups') list.forEach((r, i) => { r.line = i; });
+      }
+      list.sort((x, y) => x.a - y.a); if (fmtOf() !== 'groups') list.forEach((r, i) => { r.line = i; });
+      selected = list.findIndex(r => r.a === a && r.b === b); writeText(list);
+    });
+  }
+  const time = e => { const rect = $('source').getBoundingClientRect(); return clamp((e.clientX - rect.left) / rect.width, 0, 1) * ctx.source.d; };
+  const snap = t => Math.round(t * ctx.source.rate) / ctx.source.rate;
+  function bounds(g, t) {
+    t = snap(t);
+    if (g.edge === 'a') return [Math.min(t, g.b), g.b];
+    if (g.edge === 'b') return [g.a, Math.max(t, g.a)];
+    return [Math.min(t, snap(g.t)), Math.max(t, snap(g.t))];
+  }
+  function pointerDown(e) {
+    if (!on() || !ctx.source || e.button !== 0) return false;
+    const t = time(e), radius = 6 * ctx.source.d / $('source').getBoundingClientRect().width, r = regions()[selected];
+    let edge = null;
+    if (r) { if (Math.abs(t - r.a) <= radius) edge = 'a'; else if (Math.abs(t - r.b) <= radius) edge = 'b'; }
+    gesture = {id: e.pointerId, t, radius, edge, a: r?.a, b: r?.b}; $('source').setPointerCapture(e.pointerId); return true;
+  }
+  function pointerMove(e) { if (!gesture || gesture.id !== e.pointerId) return false; gesture.preview = bounds(gesture, time(e)); ctx.redrawSource(); return true; }
+  function pointerLost(e) { if (!gesture || gesture.id !== e.pointerId) return false; return true; }
+  function drawSource(box) {
+    if (!on()) return;
+    const d = ctx.source.d, c = box.ctx, x = t => clamp(t / d, 0, 1) * box.w;
+    const band = (a, b, active, label) => {
+      c.fillStyle = active ? 'rgba(255,177,120,.30)' : 'rgba(154,193,184,.20)'; c.fillRect(x(a), 0, x(b) - x(a), box.h);
+      c.fillStyle = active ? '#ffb178' : '#9ac1b8'; for (const p of [x(a), x(b)]) c.fillRect(p - 1, 0, 2, box.h);
+      if (label) { c.font = '11px system-ui'; c.fillText(label, x(a) + 3, 12); }
+    };
+    regions().forEach((r, i) => { if (Number.isFinite(r.a) && Number.isFinite(r.b) && !(gesture?.edge && i === selected)) band(r.a, r.b, i === selected, fmtOf() === 'groups' ? String(r.line + 1) : String(i + 1)); });
+    if (gesture?.preview) band(...gesture.preview, true, '');
+  }
+  return {mountSource, render: show, update: show, drawSource, pointerDown, pointerMove, pointerLost, earlyProblem: problem, argument, loadText,
+    regions, save: () => ({regionText: text}), restore(p) { if (typeof p.regionText === 'string') { text = p.regionText; if ($('regionText')) $('regionText').value = text; selected = -1; } }};
+};
+
 // ---------------------------------------------------------------- MODULE: File or auxiliary table (plain text)
-// opts: {file, label, init, rows, key, modes, activeWhen, flag, inline(text)}.
+// opts: {file, label, init, rows, key, modes, activeWhen, flag, inline(text), check(text, ctx)}.
 // The optional key names both the module argument and the preset value.
 function textFileControls(loadId, saveId) {
   return '<label class="button">Load TXT<input id="' + loadId + '" type="file" accept=".txt,text/plain"></label>' +
@@ -2015,7 +2161,9 @@ CDP.modules.textFile = function (ctx, opts) {
     return flag + file;
   }
   function setText(value) { invalidateLoad(); input.value = value; changed(); }
-  return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, save: () => ({[stateKey]: text()}),
+  // opts.check(text, ctx) → message: validation of the text before rendering (SFEDIT JOINSEQ pattern …).
+  const problem = () => active() && opts.check ? opts.check(text(), ctx) || '' : '';
+  return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, problem, save: () => ({[stateKey]: text()}),
     ...(loadFromPanel ? {loadText(name, value) {
       if (name !== file || !active()) return undefined;
       setText(value);
