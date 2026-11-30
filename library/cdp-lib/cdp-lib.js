@@ -417,10 +417,13 @@ CDP.process = function (def) {
   $('outAudio').onplay = () => audio.pause();
 
   // ------------------------------------------------------------ MODULE: Source interval (marker handles)
-  // def.markers: [{id, label, get(state, ctx), set(state, t, ctx)}]; two markers shade the enclosed region.
+  // def.markers: [{id, label, get(state, ctx), set(state, t, ctx), modes}]; two markers shade the enclosed region.
+  // A marker with `modes` shows and moves only in those modes (GRAIN R_EXTEND: stt and end in modes 1 and 3).
   const markers = def.markers || [];
+  const shownMarkers = () => markers.filter(m => !m.modes || m.modes.includes(mode));
   function markerTime(m) { return m.get(state, ctx); }
   function drawMarkers(c, w, h) {
+    const markers = shownMarkers();
     if (!markers.length) return;
     const x = m => clamp(markerTime(m) / source.d, 0, 1) * w;
     if (markers.length === 2) { c.fillStyle = '#aacbbe42'; c.fillRect(x(markers[0]), 0, x(markers[1]) - x(markers[0]), h); }
@@ -502,7 +505,11 @@ CDP.process = function (def) {
     holder.append(label); state[f.id] = f.boolean ? !!evalLimit(f.initial) : evalLimit(f.initial);
     if (f.common) $('commonBlock').hidden = false;
   }
-  function changedField(f) { markChanged(); if (f.regroup) curves?.regroup(); curves?.sync(); update(); drawSource(); }
+  function changedField(f) {
+    markChanged(); if (f.regroup) curves?.regroup();
+    for (const x of fieldDefs) if (x.activeWhen) $('f-' + x.id).parentNode.hidden = !active(x);   // a field shown only for some settings (WRAPPAGE centre)
+    curves?.sync(); update(); drawSource();
+  }
   function syncFields() {
     for (const f of fieldDefs) {
       const e = $('f-' + f.id);
@@ -629,6 +636,7 @@ CDP.process = function (def) {
     for (const m of modules) if (m.pointerDown?.(e)) return;
     if (SOURCE_LOCATION && e.button === 0 && source && !fitPending() && curves) { clockHandle = e.pointerId; $('source').setPointerCapture(e.pointerId); curves.setAtCursor(SOURCE_LOCATION, pointerTime(e)); return; }
     if (SOURCE_CLOCK && e.button === 0 && source && !fitPending() && curves) { clockHandle = e.pointerId; $('source').setPointerCapture(e.pointerId); curves.fromSource(pointerTime(e)); return; }
+    const markers = shownMarkers();
     if (e.button !== 0 || !source || fitPending() || !markers.length) return;
     const t = pointerTime(e); handle = markers.reduce((a, b) => Math.abs(t - markerTime(a)) <= Math.abs(t - markerTime(b)) ? a : b);
     if (markers.length === 2 && markerTime(markers[0]) === markerTime(markers[1])) handle = markers[t > markerTime(markers[0]) ? 1 : 0];
@@ -5036,6 +5044,287 @@ CDP.modules.grainRanges = function (ctx, opts) {
       el('table', {id: 'grTable', class: 'grain-table'}));
     holder.append(panel);
   }, render, update: render, laneOverlay: (...a) => { laneOverlay(...a); render(); }, crossing};
+};
+
+// ---------------------------------------------------------------- MODULE: Grain map (the grains CDP finds, shown on the source)
+// opts: {modes, detect: 'find' (default) | 'grev' | null, gate: id of the gate lane ('gate'), engine ('grain'),
+//        grev: [wsiz id, trof id] (detect 'grev'), edit: null | 'values' | 'pairs' | 'times' | 'code', file, label, init,
+//        fields: [{name, unit, range: [lo, hi], view: [lo, hi], log, snaps: [[label, step], …], init}] (one for 'values',
+//        two for 'pairs'), editModes (modes in which the editor applies), timeUnit ('samples': the times file holds sample
+//        counts), allModes (modes in which every entry applies to every grain; otherwise entry i mod n goes to
+//        grain i), mark(i, count, ctx) → string (a label under grain i), help}.
+// Detection runs CDP itself on the current source, never a JS copy of its rules: GRAIN FIND with the page's -b -l -h -t -x
+// flags (the same breakpoint file for a gate curve), or GRAIN GREV mode 6 with the page's window and trough settings
+// (one grain per unit). It reruns shortly after any of these settings change. The map draws the gate (the fixed value
+// as two lines, a curve as its trace) and each grain from its onset to the next, numbered. A fixed gate can be dragged
+// on the waveform. Editors bound to the grains:
+//   values: one number per entry (GRAIN REPITCH semitones, RERHYTHM multipliers). The grain lane under the source shows
+//           the entry each grain receives; drag a bar up or down to change that entry (optional snap).
+//   pairs:  two numbers per entry (GRAIN REMOTIF transposition and multiplier); the lane edits the field chosen above it.
+//   times:  new onset times (GRAIN REPOSITION timefile). The lane shows detected onsets above and new times below,
+//           joined by lines; drag a new time, double-click to add one, “Take detected onsets” copies the onsets.
+//   code:   a reorder code (GRAIN REORDER); the map labels each grain with its place in the output.
+CDP.modules.grainMap = function (ctx, opts = {}) {
+  const on = () => !opts.modes || opts.modes.includes(ctx.mode);
+  const EDIT = opts.edit || null, file = opts.file || '/grains.txt', fields = opts.fields || [];
+  const gateId = opts.gate === undefined ? 'gate' : opts.gate;
+  let panel, onsets = null, status = 'Load a source to find its grains.', worker = null, lastKey = '', timer = 0, selected = -1, dragging = null, fieldIx = 0;
+  // opts.editModes: the modes in which the editor applies (GRAIN GREV: the timefile in mode 7 only).
+  const editing = () => !!EDIT && (!opts.editModes || opts.editModes.includes(ctx.mode)), ed = () => editing() ? EDIT : null;
+  const allMode = () => (opts.allModes || []).includes(ctx.mode);
+  const text = () => $('grainList')?.value ?? opts.init ?? '';
+  const numbers = () => text().trim().split(/\s+/).filter(Boolean).map(Number);
+  const entries = () => EDIT === 'pairs' ? text().split(/\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number)) : numbers().map(v => [v]);
+  function writeEntries(list) {
+    $('grainList').value = EDIT === 'pairs' ? list.map(e => e.map(v => fmt(v, 6)).join(' ')).join('\n') : list.map(e => fmt(e[0], 6)).join(EDIT === 'times' ? '\n' : ' ');
+    changed();
+  }
+  function changed() { ctx.markChanged(); ctx.update(); ctx.redrawSource(); paintLane(); }
+  // ---- detection
+  function detection() {
+    if (!ctx.source || !on() || !opts.detect && opts.detect !== undefined) return null;
+    if (opts.detect === 'grev') {
+      const [w, t] = opts.grev || ['wsiz', 'trof'];
+      return {argv: ['grev', '6', '/in.wav', '/grains.txt', String(ctx.state[w]), String(ctx.state[t]), '1'], tables: {}, samples: true};
+    }
+    let cmd; try { cmd = ctx.command(); } catch (e) { return null; }
+    const flags = cmd.argv.filter(a => /^-[blhtx]/.test(String(a)));
+    const tables = Object.fromEntries(Object.entries(cmd.tables).filter(([k]) => flags.some(f => f.slice(2) === k)));
+    return {argv: ['find', '/in.wav', '/grains.txt', ...flags], tables};
+  }
+  function detect() {
+    const job = detection(); if (!job) return;
+    const key = JSON.stringify([job.argv, job.tables, ctx.source.name, ctx.source.d]);
+    if (key === lastKey) return; lastKey = key;
+    clearTimeout(timer); timer = setTimeout(() => run(job), 250);
+  }
+  function run(job) {
+    worker?.terminate(); status = 'Finding grains…'; showStatus();
+    const engine = opts.engine || 'grain', w = worker = new Worker(blobURL([workerSource()], 'text/javascript'), {type: 'module'});
+    w.onmessage = ({data}) => {
+      if (worker !== w) return; w.terminate(); worker = null;
+      if (data.error) { onsets = []; status = 'CDP found no grains with these settings · ' + data.error.split('\n').filter(Boolean).pop(); }
+      else {
+        const vals = new TextDecoder().decode(data.out).trim().split(/\s+/).filter(Boolean).map(Number);
+        const src = ctx.source;
+        onsets = job.samples ? vals.map(v => v / src.rate) : vals;   // GREV mode 6 writes sample counts (GREV-001)
+        status = onsets.length + (onsets.length === 1 ? ' grain' : ' grains') + ' found by CDP (' + (job.samples ? 'grain grev 6 · ' + job.argv.slice(4, 6).join(' ') : 'grain find ' + job.argv.slice(3).join(' ')) + ')';
+      }
+      showStatus(); ctx.redrawSource(); paintLane(); ctx.update();
+    };
+    w.onerror = e => { if (worker === w) { w.terminate(); worker = null; status = 'Grain search failed · ' + e.message; showStatus(); } };
+    w.postMessage({argv: job.argv, tables: job.tables, inputs: {'/in.wav': ctx.source.bytes}, outPattern: '^grains\\.txt$',
+      core: CDP_ENGINE['cdp-core.wasm'], side: {[engine + '.wasm']: CDP_ENGINE[engine + '.wasm']}});
+  }
+  function showStatus() { if ($('grainStatus')) $('grainStatus').textContent = status; }
+  // ---- what each grain receives
+  function entryFor(i) { const n = entries().length; return n && !allMode() ? i % n : -1; }
+  // GRAIN REORDER: the output order the code gives (ap_grain.c get_reorder_sequence, grain1.c do_the_reordered_grains).
+  function reorderPlan(count) {
+    const code = ($('grainCode')?.value ?? opts.init ?? '').trim();
+    const m = /^([A-Za-z]+)[:-]([A-Za-z])$/.exec(code); if (!m) return null;
+    const num = c => c.toLowerCase().charCodeAt(0) - 97, set = [...m[1]].map(num), min = Math.min(...set), step = num(m[2]) - set[0];
+    if (step <= 0) return null;
+    const out = [];
+    for (let base = 0; base < count; base += step) for (const k of set) { if (base + k - min >= count) return out; out.push(base + k - min); }
+    return out;
+  }
+  function label(i, count) {
+    if (opts.mark) return opts.mark(i, count, ctx) || '';
+    if (ed() === 'code') { const plan = reorderPlan(count); if (!plan) return ''; const at = plan.reduce((a, g, k) => g === i ? [...a, k + 1] : a, []); return at.length ? '→' + at.join(',') : '–'; }
+    if (ed() === 'values' || ed() === 'pairs') {
+      const e = entryFor(i); if (e < 0) return allMode() ? '×' + entries().length : '';
+      const v = entries()[e]; return v ? v.map((x, k) => fmt(x, 2) + (fields[k]?.short || '')).join(' ') : '';
+    }
+    return '';
+  }
+  // ---- drawing on the source
+  const gateLane = () => gateId && ctx.curves?.lane(gateId);
+  function drawSource(box) {
+    if (!on() || !ctx.source) return;
+    const {ctx: c, w, h} = box, d = ctx.source.d, x = t => t / d * w, y = v => h * (.5 - .46 * clamp(v, -1, 1));
+    if (onsets) {
+      c.font = '11px system-ui';
+      onsets.forEach((t, i) => {
+        const x0 = x(t), x1 = x(onsets[i + 1] ?? d);
+        c.fillStyle = i % 2 ? '#7fd0ff14' : '#7fd0ff26'; c.fillRect(x0, 0, x1 - x0, h);
+        line(c, x0, 0, x0, h, i === selected ? '#ffdf77' : '#7fd0ff', i === selected ? 2 : 1);
+        if (x1 - x0 > 16 || onsets.length < 40) { c.fillStyle = '#d8f0ff'; c.fillText(String(i + 1), x0 + 2, 11); const l = label(i, onsets.length); if (l) { c.fillStyle = '#ffd59a'; c.fillText(l, x0 + 2, h - 4); } }
+      });
+    }
+    const lane = gateLane();
+    if (lane) {
+      c.save(); c.setLineDash([5, 4]); c.strokeStyle = '#ff8f6b'; c.lineWidth = 1.5;
+      for (const sign of [1, -1]) {
+        c.beginPath();
+        for (let px = 0; px <= w; px += 2) { const v = sign * ctx.curves.valueAt(gateId, px / w * d); px ? c.lineTo(px, y(v)) : c.moveTo(px, y(v)); }
+        c.stroke();
+      }
+      c.restore();
+      if (!lane.curve) { c.fillStyle = '#ff8f6b'; c.font = '11px system-ui'; c.fillText('gate ' + fmt(lane.value, 4) + (dragging === 'gate' ? '' : ' · drag to change'), w - 150, y(lane.value) - 3); }
+    }
+  }
+  function nearGate(e) {
+    const lane = gateLane(); if (!lane || lane.curve || !ctx.source) return false;
+    const r = $('source').getBoundingClientRect(), py = e.clientY - r.top, h = r.height;
+    return [1, -1].some(s => Math.abs(py - h * (.5 - .46 * s * lane.value)) < 6);
+  }
+  function setGate(e) {
+    const r = $('source').getBoundingClientRect(), v = Math.abs((.5 - (e.clientY - r.top) / r.height) / .46);
+    ctx.curves.lane(gateId).value = Number(clamp(v, 0, 1).toFixed(4)); ctx.curves.sync(); ctx.markChanged(); ctx.update(); detect();
+  }
+  function pointerDown(e) {
+    if (!on() || e.button !== 0 || !nearGate(e)) return false;
+    dragging = 'gate'; $('source').setPointerCapture(e.pointerId); return true;
+  }
+  function pointerMove(e) { if (dragging !== 'gate') return false; setGate(e); return true; }
+  function pointerLost() { if (dragging !== 'gate') return false; dragging = null; ctx.redrawSource(); return true; }
+  // ---- grain lane (values, pairs, times)
+  const field = () => fields[fieldIx] || fields[0] || {};
+  function laneSpan() { const d = ctx.source?.d || 1; if (ed() !== 'times') return d; const t = numbers(); return Math.max(d, (t[t.length - 1] || 0) + .25); }
+  function yOf(v, f, h) {
+    const [lo, hi] = f.view || f.range;
+    const k = f.log ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (v - lo) / (hi - lo);
+    return h - 6 - clamp(k, 0, 1) * (h - 12);
+  }
+  function vOf(py, f, h) {
+    const [lo, hi] = f.view || f.range, k = clamp((h - 6 - py) / (h - 12), 0, 1);
+    let v = f.log ? Math.exp(Math.log(lo) + k * (Math.log(hi) - Math.log(lo))) : lo + k * (hi - lo);
+    const step = Number($('grainSnap')?.value || 0); if (step) v = Math.round(v / step) * step;
+    return Number(clamp(v, f.range[0], f.range[1]).toFixed(6));
+  }
+  // The bars of the lane: [{x0, x1, entry}] in canvas pixels.
+  function bars(w) {
+    const list = entries(); if (!list.length) return [];
+    if (allMode() || !onsets?.length) return list.map((_, k) => ({x0: k / list.length * w, x1: (k + 1) / list.length * w, entry: k}));
+    const d = ctx.source.d;
+    return onsets.map((t, i) => ({x0: t / d * w, x1: (onsets[i + 1] ?? d) / d * w, entry: i % list.length, grain: i}));
+  }
+  function paintLane() {
+    const canvas = $('grainLane'); if (!canvas || canvas.hidden) return;
+    const b = surface(canvas); if (!b) return;
+    const {ctx: c, w, h} = b; c.fillStyle = '#16292b'; c.fillRect(0, 0, w, h); c.font = '11px system-ui';
+    if (ed() === 'times') {
+      const span = laneSpan(), x = t => t / span * w, times = numbers();
+      if (ctx.source) { c.fillStyle = '#203436'; c.fillRect(0, 0, x(ctx.source.d), h / 2 - 8); }
+      (onsets || []).forEach((t, i) => { line(c, x(t), 4, x(t), h / 2 - 12, '#7fd0ff'); if (i < times.length) line(c, x(t), h / 2 - 12, x(times[i]), h / 2 + 12, '#7fd0ff55'); });
+      times.forEach((t, i) => { line(c, x(t), h / 2 + 12, x(t), h - 4, i === selected ? '#ffdf77' : '#ffb178', i === selected ? 3 : 2); c.fillStyle = '#ffd59a'; c.fillText(String(i + 1), x(t) + 3, h - 6); });
+      c.fillStyle = '#9fb7b4'; c.fillText('detected onsets', 4, 12); c.fillText('new times (timefile)', 4, h / 2 + 24);
+      return;
+    }
+    const f = field(), list = entries(), zero = yOf(f.log ? 1 : clamp(0, (f.view || f.range)[0], (f.view || f.range)[1]), f, h);
+    line(c, 0, zero, w, zero, '#3f5555');
+    for (const bar of bars(w)) {
+      const v = list[bar.entry]?.[fieldIx]; if (!Number.isFinite(v)) continue;
+      const yy = yOf(v, f, h);
+      c.fillStyle = bar.entry === selected ? '#ffdf77' : bar.grain !== undefined && bar.grain >= list.length ? '#ffb17888' : '#ffb178';
+      c.fillRect(bar.x0 + 1, Math.min(yy, zero), Math.max(1, bar.x1 - bar.x0 - 2), Math.max(1, Math.abs(zero - yy)));
+      if (bar.x1 - bar.x0 > 26) { c.fillStyle = '#e8f2ef'; c.fillText(fmt(v, 2), bar.x0 + 3, yy < zero ? yy + 11 : yy - 3); }
+    }
+    c.fillStyle = '#9fb7b4'; c.fillText(f.name + (allMode() ? ' · every grain plays all entries' : onsets?.length ? ' · bar = entry each grain receives' : ''), 4, 12);
+  }
+  function laneTime(e) { const r = $('grainLane').getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * laneSpan(); }
+  function bindLane() {
+    const canvas = $('grainLane');
+    canvas.addEventListener('pointerdown', e => {
+      if (!on() || e.button !== 0) return;
+      const r = canvas.getBoundingClientRect(), px = e.clientX - r.left;
+      if (ed() === 'times') {
+        const times = numbers(), tol = 7 / r.width * laneSpan(), t = laneTime(e);
+        let best = -1; times.forEach((v, i) => { if (Math.abs(v - t) <= tol && (best < 0 || Math.abs(v - t) < Math.abs(times[best] - t))) best = i; });
+        selected = best; paintLane(); if (best < 0) return;
+      } else {
+        const bar = bars(r.width).find(b => px >= b.x0 && px < b.x1); if (!bar) return;
+        selected = bar.entry; setBar(e);
+      }
+      dragging = 'lane'; canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', e => { if (dragging !== 'lane') return; if (ed() === 'times') moveTime(e); else setBar(e); });
+    canvas.addEventListener('lostpointercapture', () => { if (dragging === 'lane') dragging = null; });
+    canvas.addEventListener('dblclick', e => {
+      if (ed() !== 'times') return;
+      const times = numbers(), t = Number(laneTime(e).toFixed(4));
+      if (times.some(v => Math.abs(v - t) < .001)) return;
+      times.push(t); times.sort((a, b) => a - b); selected = times.indexOf(t); writeEntries(times.map(v => [v]));
+    });
+  }
+  function setBar(e) {
+    const r = $('grainLane').getBoundingClientRect(), list = entries(), f = field();
+    if (!list[selected]) return;
+    list[selected][fieldIx] = vOf(e.clientY - r.top, f, r.height); writeEntries(list);
+  }
+  function moveTime(e) {
+    const times = numbers(), i = selected; if (i < 0) return;
+    const lo = (times[i - 1] ?? -.001) + .001, hi = (times[i + 1] ?? Infinity) - .001;
+    times[i] = Number(clamp(laneTime(e), Math.max(0, lo), hi).toFixed(4)); writeEntries(times.map(v => [v]));
+  }
+  // ---- panel
+  function mountSource(holder) {
+    const kids = [el('h3', {text: 'Grain map'}), el('output', {id: 'grainStatus', class: 'subtle', 'aria-live': 'polite', text: status})];
+    if (opts.help) kids.push(el('p', {class: 'subtle', text: opts.help}));
+    if (EDIT === 'code') kids.push(el('label', {}, opts.label + ' ', el('input', {id: 'grainCode', value: opts.init || '', spellcheck: 'false', oninput: changed})));
+    if (EDIT && EDIT !== 'code') {
+      const controls = el('div', {class: 'controls'});
+      if (fields.length > 1) controls.append(el('label', {}, 'Lane shows ', el('select', {id: 'grainField', onchange: e => { fieldIx = Number(e.target.value); setSnaps(); paintLane(); }}, ...fields.map((f, i) => new Option(f.name, i)))));
+      if (fields.some(f => f.snaps)) controls.append(el('label', {}, 'Snap ', el('select', {id: 'grainSnap'})));
+      controls.append(el('button', {type: 'button', id: 'grainFill', text: EDIT === 'times' ? 'Take detected onsets' : 'One entry per grain', onclick: fill}),
+        el('button', {type: 'button', text: 'Clear', onclick: () => { selected = -1; $('grainList').value = ''; changed(); }}));
+      if (EDIT === 'times') controls.append(el('button', {type: 'button', text: 'Delete selected time', onclick: () => { const t = numbers(); if (selected < 0) return; t.splice(selected, 1); selected = -1; writeEntries(t.map(v => [v])); }}));
+      kids.push(el('div', {id: 'grainEditor'}, controls, el('canvas', {id: 'grainLane', class: 'canvas', style: 'width:100%;height:110px;display:block;touch-action:none', 'aria-label': 'Grain lane'}),
+        el('label', {class: 'grain-list'}, opts.label + ' ', el('textarea', {id: 'grainList', rows: EDIT === 'values' ? 2 : 4, spellcheck: 'false', oninput: changed}))));
+    }
+    panel = el('div', {id: 'grainMap', class: 'grain-ranges'}, ...kids); holder.append(panel);
+    if ($('grainList')) { $('grainList').value = opts.init || ''; bindLane(); setSnaps(); new ResizeObserver(paintLane).observe($('grainLane')); }
+  }
+  function setSnaps() {
+    const s = $('grainSnap'); if (!s) return;
+    const list = field().snaps || [['Off', 0]]; s.replaceChildren(...list.map(([name, step]) => new Option(name, step)));
+    s.parentElement.hidden = !field().snaps;
+  }
+  function fill() {
+    if (!onsets?.length) { status = 'No grains found yet: adjust the gate first.'; showStatus(); return; }
+    if (ed() === 'times') { writeEntries(onsets.map(t => [t])); return; }
+    const list = entries(), dflt = fields.map(f => f.init ?? (f.log ? 1 : 0));
+    writeEntries(onsets.map((_, i) => list.length ? list[i % list.length].slice() : dflt.slice()));
+  }
+  function render() { if (panel) panel.hidden = !on(); if ($('grainEditor')) $('grainEditor').hidden = !editing(); paintLane(); detect(); }
+  function problem() {
+    if (!on() || !ed()) return '';
+    if (ed() === 'code') {
+      const code = $('grainCode').value.trim(), m = /^([A-Za-z]+)([:-])([A-Za-z])$/.exec(code);
+      if (!m) return 'Reorder code: letters, then “:” (or “-”) and one final letter, for example adb:c.';
+      if (/[A-Z]$/.test(code)) return 'Reorder code: write the final letter in lower case (REORDER-001).';
+      if (m[3].toLowerCase().charCodeAt(0) - m[1][0].toLowerCase().charCodeAt(0) <= 0) return 'Reorder code: the final letter must come after the first letter of the pattern (the pattern must advance).';
+      return '';
+    }
+    const list = entries();
+    if (!list.length) return 'Enter at least one entry in ' + opts.label.replace(/ \(.*/, '') + '.';
+    if (ed() === 'times') {
+      const t = list.map(e => e[0]);
+      return t.some((v, i) => !Number.isFinite(v) || v < 0 || (i && v <= t[i - 1])) ? 'Timefile: times from 0 upwards, each later than the one before.' : '';
+    }
+    for (const [i, e] of list.entries()) {
+      if (e.length !== fields.length) return 'Entry ' + (i + 1) + ' needs ' + fields.length + ' numbers.';
+      for (const [k, f] of fields.entries()) if (!Number.isFinite(e[k]) || e[k] < f.range[0] || e[k] > f.range[1]) return 'Entry ' + (i + 1) + ': ' + f.name + ' must lie between ' + fmt(f.range[0], 6) + ' and ' + fmt(f.range[1], 6) + '.';
+    }
+    return '';
+  }
+  function argument(tables) {
+    if (ed() === 'code') return $('grainCode').value.trim();
+    // opts.timeUnit 'samples': CDP reads the times as sample counts (GRAIN GREV mode 7, mono only: GREV-001).
+    const value = v => ed() === 'times' && opts.timeUnit === 'samples' ? String(Math.round(v * ctx.source.rate)) : cdpNumber(v);
+    tables[file] = ed() === 'pairs' ? entries().map(e => e.map(v => cdpNumber(v)).join(' ')).join('\n') + '\n' : entries().map(e => value(e[0])).join('\n') + '\n';
+    return file;
+  }
+  function loadText(name, t) {
+    if (!EDIT || EDIT === 'code' || name !== file) return undefined;
+    $('grainList').value = t.trim(); changed(); return entries().length + ' entries';
+  }
+  function sourceLoaded() { onsets = null; selected = -1; lastKey = ''; status = 'Finding grains…'; showStatus(); detect(); }
+  function save() { return EDIT === 'code' ? {grainCode: $('grainCode').value} : EDIT ? {grainList: $('grainList').value} : {}; }
+  function restore(p) { if (EDIT === 'code' && typeof p.grainCode === 'string') $('grainCode').value = p.grainCode; else if (EDIT && EDIT !== 'code' && typeof p.grainList === 'string') $('grainList').value = p.grainList; }
+  return {mountSource, render, update: () => { detect(); }, drawSource, pointerDown, pointerMove, pointerLost, problem, argument, loadText, sourceLoaded, save, restore,
+    get onsets() { return onsets; }, get status() { return status; }};
 };
 
 // ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
