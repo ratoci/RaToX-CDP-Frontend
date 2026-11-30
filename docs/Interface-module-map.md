@@ -50,6 +50,8 @@ The page shell supplies these to all 164 transformations.
 | **Marker sequence** | ZigZag (mode 2) |
 | **Segment boundaries**<br>sorted source times on the waveform | Doublets (segment starts), EnvSpeak (detected or cut list), Motor (source cuts, modes 2, 5, 8), RTX EnvSpeak (detected or cut list), Shrink (peak positions, mode 6), Sorter (predicted cuts, display only), Stutter (source cuts), Extspeak (detected or cut list, infile0), Distmark (marklist), DistmoreBright (marklist), DistmoreSegsbkwd (marklist), DistmoreSegszig (marklist, mode 1), WavesetScramble (cuts, modes 5–8, 11–14) |
 | **Wave-table cycle** *(new)* | Rotor (infile) |
+| **Pitch trace** *(new)*<br>pitch-brkpnt-data made by pvoc, repitch and ptobrk | PsowStretch, PsowDupl, PsowDelete, PsowStrtrans |
+| **FOF map** *(new)*<br>grains found by PSOW, chunks, grain lens, predicted output | PsowStretch (stretch per chunk), PsowDupl (repeats per chunk), PsowDelete (kept and deleted), PsowStrtrans (copies per chunk) |
 
 ### Events, banks and streams
 
@@ -79,7 +81,7 @@ The page shell supplies these to all 164 transformations.
 | **CREATE envelope graph** | Create (synchronised time/level graph and native text) |
 | **Binary envelope result** | Brktoenv, Create, Cyclic, Dbtoenv, Extract, Reshape |
 | **Peak-count result** | Replot, Reshape, Warp |
-| **Data files panel** | Bank, Chirikov, Expdecay, Extspeak, Fastconv, Fixed, Fractal, Lohi, Newsynth, Peakchop, Phasing, Reverb, Roomresp, Roomverb, Sweeping, Tapdelay, Userbank, Variable, Varibank, Varibank2, Vfilters, Bakup, Batchexpand, Bundle, Chanphase, Chans, Copy, Deglitch, Disk, Endclicks, Gate, HousekeepExtract, HousekeepGate, Pairex, Remove, Repair, Respec, Sort, Tostereo, RTX Tapdelay, Attack, Brktoenv, Create, Curtail, Cyclic, Dbtoenv, Dbtogain, Dovetail, Envtobrk, Envtodb, Extract, Flatten, Gaintodb, Impose, Pluck, Replace, Replot, Reshape, Scaled, Spike, Swell, Timegrid, Topantail2, Tremenv, Tremolo, Warp, SqueezedTremolo |
+| **Data files panel** | PsowStretch, PsowDupl, PsowDelete, PsowStrtrans, Bank, Chirikov, Expdecay, Extspeak, Fastconv, Fixed, Fractal, Lohi, Newsynth, Peakchop, Phasing, Reverb, Roomresp, Roomverb, Sweeping, Tapdelay, Userbank, Variable, Varibank, Varibank2, Vfilters, Bakup, Batchexpand, Bundle, Chanphase, Chans, Copy, Deglitch, Disk, Endclicks, Gate, HousekeepExtract, HousekeepGate, Pairex, Remove, Repair, Respec, Sort, Tostereo, RTX Tapdelay, Attack, Brktoenv, Create, Curtail, Cyclic, Dbtoenv, Dbtogain, Dovetail, Envtobrk, Envtodb, Extract, Flatten, Gaintodb, Impose, Pluck, Replace, Replot, Reshape, Scaled, Spike, Swell, Timegrid, Topantail2, Tremenv, Tremolo, Warp, SqueezedTremolo |
 | **Event prediction** *(new)* | Rotor (predicted events), Shifter (beat map, placement) |
 | **Derived readout** | Baktobak, Bounce, Ceracu, DVDWind (clip count), Freeze, Hover (splice limit), Iterate, Loop, Motor (pulse diagram), Rotor (table length), Scrub, ZigZag (travel time), Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Iterated (repeats, buffer setting), Phasor, Chirikov (pitch range written), Logistic (R per file), Fractal (elements, pattern length), Expdecay, Roomresp, Tapdelay (output scale, heard levels), RTX Tapdelay (computed tapgain and mix) |
 | **Result file set** *(new)*<br>several output files | EnvSpeak (modes 10, 22), RTX EnvSpeak (modes 10, 22), Shrink (modes 5–6, full mix, ZIP), Newscales, Distcut (out0.wav …), Chans, Copy, HousekeepExtract (mode 1), HousekeepGate, Repair, Sort, Timegrid |
@@ -246,6 +248,10 @@ Shell modules are left out.
 | **Warp** | Fixed number · Integer · Choice · Type 1 curve · numeric · Output timeline · File or auxiliary table · Engine-fault layer · Peak-count result · Data files panel |
 | **Wave** | Fixed number (duration) · Integer · Choice (waveform, sample rate) · Boolean (output format) · Type 1 curve · Monophonic roll · Glissando curve · Output timeline · Engine-fault layer (WAVE-001) |
 | **ZigZag** | Fixed number · Integer · Choice (modes) · Ordered list (route, mode 2) · Output timeline (mode 2) · Source interval (start, end, mode 1) · Marker sequence (mode 2) · File or auxiliary table (timefile) · Derived readout (travel time) |
+| **PsowDelete** | Integer curve (propkeep) · Pitch trace · FOF map (kept and deleted) · Data files panel |
+| **PsowDupl** | Integer curve (repeat-cnt) · Integer (segcnt) · Pitch trace · FOF map · Data files panel |
+| **PsowStretch** | Type 1 curve · numeric (timestretch, source clock) · Integer (segcnt) · Pitch trace · FOF map · Data files panel |
+| **PsowStrtrans** | Type 1 curve · numeric (timestretch, trans) · Integer (segcnt) · Pitch trace · FOF map · Data files panel |
 
 ### HOUSEKEEP
 

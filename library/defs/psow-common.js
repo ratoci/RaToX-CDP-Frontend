@@ -1,0 +1,31 @@
+// PSOW pages · which engine runs each program of the PSOW chapter, and the settings, notes and chunk rules they share.
+// Every PSOW page takes its program, argv0 and engine from PSOW_CMD, so a corrected kernel can replace CDP's in this one
+// place (as defs/grain-common.js does for GRAIN). A replacement must accept the same command lines.
+// The Pitch trace module makes the pitch-brkpnt-data with pvoc, repitch and ptobrk; the FOF map finds the grains with
+// psowcuts (a measurement build of psow.c, library/tools/psowcuts.patch) or with psow locate. Renders use psow.wasm unchanged.
+window.PSOW_KERNEL = {
+  name: 'CDP8 PSOW chapter programs (cdp-wasm 0.7.0)',
+  engines: {psow: ['psow']}
+};
+window.PSOW_CMD = (program, argv0) => ({program, argv0, engine: window.PSOW_KERNEL.engines[program] || [program]});
+
+window.PSOW_COMMON = (() => {
+  const note = (id, text) => ({id, text});
+  const paths = (name, command) => ({cdp: 'Time domain › PSOW › ' + name, soundshaper: 'not yet verified', command});
+  const timeline = {sourceClock: true};
+  // segcnt: grains per chunk (psow.c setup_psow_param_ranges_and_defaults; "i", not time-varying).
+  const segcnt = (hi = 256) => ({id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Grains in each chunk', range: [1, hi], rangeText: '1–' + hi + ', below the number of grains found', init: 1});
+  const modules = extra => [{use: 'pitchTrace'}, {use: 'fofMap', ...extra}];
+  // Chunks as psow.c reads them for STRETCH, DUPL and STRTRANS: from the end of the previous chunk (0 for the first) to
+  // cut j−1, 2j−1 … (j = segcnt). Anything after the last whole chunk is dropped.
+  function chunks(cuts, j) { const out = []; let here = 0; for (let n = j - 1; n < cuts.length; n += j) { out.push({a: here, b: cuts[n]}); here = cuts[n]; } return out; }
+  const at = (c, id, samples) => c.curves.valueAt(id, samples / c.source.rate);
+  const secs = (c, n) => Number((n / c.source.rate).toFixed(3)) + ' s';
+  const NOTES = [
+    note('PSOW-001', 'Documentation. The usage text says the pitch data “may contain zeros (no signal) but NOT pitch-zeros (no pitch)”. CDP writes both as negative values: −2 for no signal (NOT_SOUND, as ptobrk withzeros writes it) and −1 for no pitch (NOT_PITCH, only with repitch getpitch -z). When PSOW finds the grains it treats any negative value as unpitched and uses the nearest pitched timepoint; only GRAB and SUSTAIN tell −2 and −1 apart.'),
+    note('PSOW-002', 'Engine. PSOW reads the pitch trace in two ways. The length of each grain window comes from the nearest timepoint, without interpolation (psow.c read_validpitch_wsize_in_samps_from_brktable); the envelope in which it looks for grain boundaries reads the trace with linear interpolation, also between a −2 marker and a pitch. The Pitch trace shows the nearest-timepoint reading as a dashed line.'),
+    note('PSOW-003', 'Engine. PSOW LOCATE reports the first grain start at or after the given time, not the nearest one: psow.c compares the distance to the next grain with a negative difference, so the test never chooses the earlier grain. The FOF map’s “psow locate” finder relies on this to step from grain to grain.'),
+    note('FOF map', 'The grain positions come from CDP. The fast finder runs psowcuts.wasm, which is psow.c from CDP8 28bc42c with one added loop that prints the cut list PSOW computes (library/tools/psowcuts.patch, build in library/tools/build-engines.md). The check finder runs the unchanged psow.wasm (psow locate) once per grain; when both have run on the same trace the map says whether they agree. Renders always use the unchanged psow.wasm.')
+  ];
+  return {note, paths, timeline, segcnt, modules, chunks, at, secs, NOTES};
+})();

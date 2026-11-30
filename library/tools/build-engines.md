@@ -41,6 +41,25 @@ for p in logistic extspeak distwarp; do
 done
 ```
 
+## PSOW measurement build (psowcuts)
+
+`psowcuts.js` holds `psowcuts.wasm`, a build of `dev/standalone/psow.c` (CDP8 `28bc42c`) with `library/tools/psowcuts.patch`
+applied. The patch adds one loop, compiled only with `-DPSOW_PRINT_CUTS`, that prints the cut list PSOW computes
+(`INFO: CUT n`) after `chop_zero_signal_areas_into_compatible_units`, in the PSOW LOCATE path. The FOF map uses it as
+the fast grain finder; renders use the unchanged npm `psow.wasm`. sha256 `28f7f1f78d5e2d0624dbedd3071695a7025d31caeefb52dd0de057b7c262079c`.
+
+```
+cd $R && patch -p1 < /path/to/library/tools/psowcuts.patch      # keeps the CRLF line endings of psow.c
+emcc $CF -DPSOW_PRINT_CUTS -c $R/dev/standalone/psow.c -o psowcuts.o
+emcc psowcuts.o stubs.o -Oz -fPIC -s SIDE_MODULE=1 -Wl,--allow-multiple-definition -o psowcuts.wasm
+```
+
+The PSOW pages also load `psow.js`, `pvoc.js`, `repitch.js` and `ptobrk.js`, the npm cdp-wasm 0.7.0 side modules unchanged.
+Checks: `node library/tests/render.js PsowStretch` (and PsowDupl, PsowDelete, PsowStrtrans) renders in the page and runs
+the same command directly. On `vox01.wav` the cut list of psowcuts was identical to the grain starts found by stepping
+`psow locate`, and the predicted output lengths matched CDP's renders; the FOF map repeats the first comparison when
+both finders have run.
+
 ## Checks
 
 - `node library/tests/render.js Logistic`, `… Extspeak` and `… Distwarp` render in the page and run the same

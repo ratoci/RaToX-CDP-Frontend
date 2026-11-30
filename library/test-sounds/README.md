@@ -5,6 +5,7 @@ Sounds for testing pages by hand. Open them from a page's file picker.
 | File | Format | Length | Notes |
 |---|---|---|---|
 | bellae48.wav | mono, 48 kHz, 16-bit | 4.9 s | Bell. Added by RaToX, 2026-11-29. |
+| vox01.wav | mono, 44.1 kHz, 24-bit | 1.3 s | Spoken Estonian, short. Voice for the PSOW pages. Added by RaToX, 2026-11-30. |
 
 The automated tests do not read this folder. Their own sounds are in `library/tests/wav/`.
 

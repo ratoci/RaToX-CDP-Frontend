@@ -1,0 +1,16 @@
+--- a/dev/standalone/psow.c
++++ b/dev/standalone/psow.c
+@@ -2500,6 +2500,13 @@
+ #endif
+         if((exit_status = chop_zero_signal_areas_into_compatible_units(&cutcnt,cuttime,cutstart,0,dz)) < 0)
+             return(exit_status);
++#ifdef PSOW_PRINT_CUTS
++        if(dz->process == PSOW_LOCATE) {    /* CDP Frontend measurement build: print every cut point (samples), for the FOF map */
++            for(n = 0;n < cutcnt;n++)
++                fprintf(stdout,"INFO: CUT %d\n",cuttime[n]);
++            fflush(stdout);
++        }
++#endif
+ 
+         if(dz->process == PSOW_INTERLEAVE || dz->process == PSOW_REPLACE) {
+             free(dz->env);
