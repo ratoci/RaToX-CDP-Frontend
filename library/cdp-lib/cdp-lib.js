@@ -2349,14 +2349,20 @@ CDP.modules.textFile = function (ctx, opts) {
   const stateKey = key || 'dataText';
   const suffix = key ? '-' + key : '';
   const active = () => (!modes || modes.includes(ctx.mode)) && (!activeWhen || activeWhen(ctx.state, ctx));
-  let panel, input, message, invalidateLoad;
+  let panel, input, message, invalidateLoad, shownMode = ctx.mode;
   const fileName = file.split('/').at(-1);
+  // opts.initFor(mode): a starting text per mode; an unedited text follows the mode (PSOW SYNTH Hz / MIDI / varibank).
+  function followMode() {
+    if (!opts.initFor || ctx.mode === shownMode) return;
+    if (input.value === opts.initFor(shownMode) && active()) input.value = opts.initFor(ctx.mode);
+    if (active()) shownMode = ctx.mode;
+  }
   const text = () => input.value;
   function changed() { message.textContent = ''; ctx.markChanged(); ctx.update(); }
   function mount(holder) {
     const loadId = 'loadDataText' + suffix, saveId = 'saveDataText' + suffix;
     input = el('textarea', {id: 'dataText' + suffix, rows, spellcheck: 'false'});
-    input.value = init;
+    input.value = opts.initFor ? opts.initFor(ctx.mode) : init;
     input.oninput = () => { invalidateLoad(); changed(); };
     message = el('div', {class: 'msg', role: 'status'});
     panel = el('div', {class: 'data-text'},
@@ -2377,7 +2383,7 @@ CDP.modules.textFile = function (ctx, opts) {
   function setText(value) { invalidateLoad(); input.value = value; changed(); }
   // opts.check(text, ctx) → message: validation of the text before rendering (SFEDIT JOINSEQ pattern …).
   const problem = () => active() && opts.check ? opts.check(text(), ctx) || '' : '';
-  return {mount, update: () => { panel.hidden = !active(); }, text, setText, argument, problem, save: () => ({[stateKey]: text()}),
+  return {mount, update: () => { followMode(); panel.hidden = !active(); }, text, setText, argument, problem, save: () => ({[stateKey]: text()}),
     ...(loadFromPanel ? {loadText(name, value) {
       if (name !== file || !active()) return undefined;
       setText(value);

@@ -30,6 +30,13 @@ window.PSOW_COMMON = (() => {
   function grainAt(cuts, s) { let n = 0; while (n < cuts.length && cuts[n] < s) n++; if (n < cuts.length && cuts[n] === s) n++; return n - 1; }
   // The grain LOCATE and CUTATGRAIN report: the first cut at or after s (PSOW-003); −1 when there is none.
   const nextGrain = (cuts, s) => cuts.findIndex(v => v >= s);
+  // psow.c vibrato(): the shift added to the write position after a grain or chunk of len samples (static state per render).
+  function vibrato(rate) {
+    let val = 0, pos = 0;
+    return (len, frq, dep) => { const L = Math.round(rate / frq), adv = val === 0 ? 0 : len / L; pos = (pos + adv * 2 * Math.PI) % (2 * Math.PI); val += len; return Math.round(Math.sin(pos) * (2 ** (dep / 12) - 1) * len); };
+  }
+  // Single grains from the start of the sound: 0–cut 0, cut 0–cut 1 … (REINFORCE, SPACE, SYNTH).
+  const grains = cuts => cuts.map((b, i) => ({a: i ? cuts[i - 1] : 0, b}));
   const secs = (c, n) => Number((n / c.source.rate).toFixed(3)) + ' s';
   const NOTES = [
     note('PSOW-001', 'Documentation. The usage text says the pitch data “may contain zeros (no signal) but NOT pitch-zeros (no pitch)”. CDP writes both as negative values: −2 for no signal (NOT_SOUND, as ptobrk withzeros writes it) and −1 for no pitch (NOT_PITCH, only with repitch getpitch -z). When PSOW finds the grains it treats any negative value as unpitched and uses the nearest pitched timepoint; only GRAB and SUSTAIN tell −2 and −1 apart.'),
@@ -37,5 +44,5 @@ window.PSOW_COMMON = (() => {
     note('PSOW-003', 'Engine. PSOW LOCATE reports the first grain start at or after the given time, not the nearest one: psow.c compares the distance to the next grain with a negative difference, so the test never chooses the earlier grain. The FOF map’s “psow locate” finder relies on this to step from grain to grain.'),
     note('FOF map', 'The grain positions come from CDP. The fast finder runs psowcuts.wasm, which is psow.c from CDP8 28bc42c with one added loop that prints the cut list PSOW computes (library/tools/psowcuts.patch, build in library/tools/build-engines.md). The check finder runs the unchanged psow.wasm (psow locate) once per grain; when both have run on the same trace the map says whether they agree. Renders always use the unchanged psow.wasm.')
   ];
-  return {note, paths, timeline, holdTimeline, durProblem, segcnt, modules, chunks, at, marker, grainAt, nextGrain, secs, NOTES};
+  return {note, paths, timeline, holdTimeline, durProblem, segcnt, modules, chunks, at, marker, grainAt, nextGrain, vibrato, grains, secs, NOTES};
 })();
