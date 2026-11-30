@@ -15,6 +15,10 @@ window.PSOW_COMMON = (() => {
   const timeline = {sourceClock: true};
   // segcnt: grains per chunk (psow.c setup_psow_param_ranges_and_defaults; "i", not time-varying).
   const segcnt = (hi = 256) => ({id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Grains in each chunk', range: [1, hi], rangeText: '1–' + hi + ', below the number of grains found', init: 1});
+  // dur of SUSTAIN and SUSTAIN2 is the whole output, source included. It starts at source + 2 s and follows a longer source.
+  const holdDur = d => Math.round((d + 2) * 1000) / 1000;
+  const holdTimeline = {native: 'dur', desc: 'Output duration (the whole result: source + hold time)', unit: 's', range: [.01, 32767], rangeText: 'longer than the source; set to source + 2 s when a sound is loaded', init: holdDur, extend: holdDur};
+  const durProblem = c => c.source && c.curves.duration <= c.source.d ? 'dur is the length of the whole output, source included, so it must be longer than the source (' + Number(c.source.d.toFixed(4)) + ' s). For example ' + holdDur(c.source.d) + ' s holds the grain for about 2 s.' : '';
   const modules = extra => [{use: 'pitchTrace'}, {use: 'fofMap', ...extra}];
   // Chunks as psow.c reads them for STRETCH, DUPL and STRTRANS: from the end of the previous chunk (0 for the first) to
   // cut j−1, 2j−1 … (j = segcnt). Anything after the last whole chunk is dropped.
@@ -33,5 +37,5 @@ window.PSOW_COMMON = (() => {
     note('PSOW-003', 'Engine. PSOW LOCATE reports the first grain start at or after the given time, not the nearest one: psow.c compares the distance to the next grain with a negative difference, so the test never chooses the earlier grain. The FOF map’s “psow locate” finder relies on this to step from grain to grain.'),
     note('FOF map', 'The grain positions come from CDP. The fast finder runs psowcuts.wasm, which is psow.c from CDP8 28bc42c with one added loop that prints the cut list PSOW computes (library/tools/psowcuts.patch, build in library/tools/build-engines.md). The check finder runs the unchanged psow.wasm (psow locate) once per grain; when both have run on the same trace the map says whether they agree. Renders always use the unchanged psow.wasm.')
   ];
-  return {note, paths, timeline, segcnt, modules, chunks, at, marker, grainAt, nextGrain, secs, NOTES};
+  return {note, paths, timeline, holdTimeline, durProblem, segcnt, modules, chunks, at, marker, grainAt, nextGrain, secs, NOTES};
 })();

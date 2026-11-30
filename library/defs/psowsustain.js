@@ -26,7 +26,7 @@
     n -= j;
     if (n + j >= g.length) return {error: 'The chunk at time is too close to the end to hold ' + j + (j > 1 ? ' grains' : ' grain') + ' (CDP: “Segment cut too close to end”).'};
     const repets = Math.round((dur - srcd) * r / (g[n + j] - g[n]));
-    if (repets <= 1) return {error: 'dur is too close to the source duration: CDP would hold the chunk ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (“File will not be extended”). Make dur at least two chunk lengths longer than the source.'};
+    if (repets <= 1) return {error: 'dur adds ' + Number((dur - srcd).toFixed(4)) + ' s to the source, but the held chunk is ' + Number(((g[n + j] - g[n]) / r).toFixed(4)) + ' s long, so CDP would write it only ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (“File will not be extended”). Make dur at least two chunk lengths longer than the source.'};
     const startz = n, limit = Math.round((c.state.time + dur - srcd) * r), list = chunkList(cuts, c), segments = [];
     let opos = 0, end = 0, done = false, copies = 0, held = -1, vval = 0, vpos = 0;
     const vib = (len, t) => {
@@ -52,8 +52,8 @@
   CDP.process({
     key: 'psowsustain', ...PSOW_CMD('psow', 'sustain'), title: 'PSOW SUSTAIN', processId: 'cdp.psow.sustain',
     paths: P.paths('SUSTAIN', 'psow sustain'), manual: 'psowsustain', dataPanel: true, mono: true,
-    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: [.01, 32767], rangeText: 'longer than the source, up to 32767 s', init: 3},
-    intro: 'Plays the sound up to a chunk of segcnt grains, holds that chunk by writing it again and again until the output is dur long, then plays the rest. Vibrato, transposition and a gain contour can be added; -s smooths the held chunk with a sine window.',
+    timeline: P.holdTimeline,
+    intro: 'Plays the sound up to a chunk of segcnt grains, holds that chunk by writing it again and again until the output is dur long, then plays the rest. dur is the length of the whole result, so it must be longer than the source; it is set to source + 2 s when you load a sound. Vibrato, transposition and a gain contour can be added; -s smooths the held chunk with a sine window.',
     groups: {musical: {'Vibrato': ['vibfrq', 'vibdepth'], 'Pitch': ['transpos'], 'Level': ['gain']}},
     params: [
       {id: 'time', native: 'time', type: 'number', desc: 'Time of the chunk to hold', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2},
@@ -75,7 +75,7 @@
           (held.b <= Math.round(tz * r) ? ' CDP holds the chunk before the one that contains time ' + Number(tz.toFixed(4)) + ' s (PSOW-009).' : '') + ' Computed with psow.c’s rule, vibrato included; CDP then smooths bad grain edges, which this view does not show.'};
       }}),
     argv: ['@module:pitchTrace', 'time', '@duration', 'segcnt', 'vibfrq', 'vibdepth', 'transpos', 'gain', 'smooth'],
-    check: (s, c) => c.source && c.curves.duration <= c.source.d ? 'dur must be longer than the source (' + Number(c.source.d.toFixed(4)) + ' s).' : '',
+    check: (s, c) => P.durProblem(c),
     notes: [...P.NOTES,
       P.note('PSOW-009', 'Engine. CDP holds the chunk before the one that contains time: the loop that writes the chunks compares the end of each chunk with the start of the chunk it found. With time inside the first chunk it holds the first chunk. The FOF map marks the chunk CDP holds.'),
       P.note('PSOW-010', 'Engine. The usage text says the vibrato is “added only to expanded grain”; psow.c shifts every chunk of the sound by the vibrato, before and after the held chunk too. The Predicted output includes it.'),

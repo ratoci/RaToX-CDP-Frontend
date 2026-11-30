@@ -7,7 +7,7 @@
 // round((dur − source duration) ÷ grain length) times after the sound up to start; then the sound from end follows.
 // vibrato() shifts the position after each copy; vibfrq and vibdepth are read at the output time.
 (function () {
-  const P = window.PSOW_COMMON, {$, el, fmt, surface, line} = CDP.util;
+  const P = window.PSOW_COMMON, {$, el, fmt, surface, line, clamp} = CDP.util;
   // ---- port of psow.c's zero-crossing search (on the whole file; CDP searches a buffer around start)
   function next(b, h) { const N = b.length; let v = b[h]; while (v <= 0) { if (++h >= N) return -1; v = b[h]; } while (v > 0) { if (++h >= N) return -1; v = b[h]; } return h; }
   function last(b, h) { let v = b[h]; while (v <= 0) { if (--h < 0) return -1; v = b[h]; } while (v >= 0) { if (--h < 0) return -1; v = b[h]; } while (v < 0) { if (--h < 0) return -1; v = b[h]; } return h + 1; }
@@ -39,8 +39,9 @@
       z = nudge(b, here, s.nudge);
     }
     if (z - a <= 0) throw Error('start and end fall on the same zero crossing (CDP: “Times too close to find a grain”); move them further apart.');
-    const repets = Math.round((c.curves.duration - N / r) * r / (z - a));
-    if (repets <= 1) throw Error('dur is too close to the source duration: the grain would be written ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (CDP: “File will not be extended”).');
+    const dp = P.durProblem(c); if (dp) throw Error(dp);
+    const extra = c.curves.duration - N / r, repets = Math.round(extra * r / (z - a));
+    if (repets <= 1) throw Error('dur adds ' + fmt(extra, 4) + ' s to the source, but the grain is ' + fmt((z - a) / r, 4) + ' s long, so CDP would write it only ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (CDP: “File will not be extended”). Make dur at least ' + fmt(N / r + 1.5 * (z - a) / r, 4) + ' s, or select a shorter grain.');
     let opos = a, end = a, vval = 0, vpos = 0;
     for (let k = 0; k < repets; k++) {
       const t = opos / r; opos += z - a; end = Math.max(end, opos);
@@ -50,7 +51,25 @@
     return {a, z, repets, out: Math.max(end, opos + N - z)};
   }
   CDP.modules.sustain2Grain = function (ctx) {
-    let info = null, error = '';
+    let info = null, error = '', sel = null;
+    // Drag across the waveform to select start–end in one move; a press within 6 px of an orange line moves only that line.
+    const box = () => $('source').getBoundingClientRect(), tAt = e => { const b = box(); return clamp((e.clientX - b.left) / b.width, 0, 1) * ctx.source.d; };
+    const r6 = t => Math.round(t * 1e6) / 1e6;
+    function pointerDown(e) {
+      if (e.button !== 0 || !ctx.source || ctx.fitPending()) return false;
+      const b = box(), px = t => b.left + t / ctx.source.d * b.width;
+      if (Math.abs(e.clientX - px(ctx.state.start)) < 6 || Math.abs(e.clientX - px(ctx.state.end)) < 6) return false;
+      const len = Math.max(0, ctx.state.end - ctx.state.start), t = tAt(e);
+      sel = {id: e.pointerId, t0: t, moved: false}; $('source').setPointerCapture(e.pointerId);
+      ctx.state.start = r6(t); ctx.state.end = r6(Math.min(ctx.source.d, t + (len || .005)));   // a click keeps the grain length
+      ctx.markChanged(); ctx.sync(); return true;
+    }
+    function pointerMove(e) {
+      if (!sel || e.pointerId !== sel.id) return false;
+      const t = tAt(e), b = box(); if (!sel.moved && Math.abs(t - sel.t0) / ctx.source.d * b.width < 3) return true;
+      sel.moved = true; ctx.state.start = r6(Math.min(sel.t0, t)); ctx.state.end = r6(Math.max(sel.t0, t)); ctx.markChanged(); ctx.sync(); return true;
+    }
+    function pointerLost(e) { if (!sel || e.pointerId !== sel.id) return false; sel = null; return true; }
     function compute() { info = null; error = ''; if (!ctx.source) return; try { info = grain(ctx); } catch (e) { error = e.message; } }
     function drawSource(box) {
       if (!info || !ctx.source) return; const {ctx: c, w, h} = box, N = ctx.source.samples.length;
@@ -68,24 +87,24 @@
       c.stroke();
       for (const [i, t] of [[Math.round(ctx.state.start * r), 'start'], [Math.round(ctx.state.end * r), 'end']]) if (i >= x0 && i <= x1) { line(c, X(i), 0, X(i), h, '#7fd0ff88', 1); c.fillStyle = '#7fd0ff'; c.font = '11px system-ui'; c.fillText(t, X(i) + 3, 12); }
       line(c, X(info.a), 0, X(info.a), h, '#ffb178', 2); line(c, X(info.z), 0, X(info.z), h, '#ffb178', 2);
-      $('s2Info').textContent = 'Grain ' + fmt(info.a / r, 6) + '–' + fmt(info.z / r, 6) + ' s · ' + len + ' samples (' + fmt(r / len, 1) + ' Hz if it is one period) · written ' + info.repets + ' times · output about ' + fmt(info.out / r, 4) + ' s';
+      $('s2Info').textContent = 'Grain ' + fmt(info.a / r, 6) + '–' + fmt(info.z / r, 6) + ' s · ' + len + ' samples (' + fmt(r / len, 1) + ' Hz if it is one period) · written ' + info.repets + ' times (held about ' + fmt(info.repets * len / r, 3) + ' s) · output about ' + fmt(info.out / r, 4) + ' s';
     }
     function mountSource(holder) {
       holder.append(el('div', {class: 'grain-ranges'}, el('h3', {text: 'Held grain'}),
-        el('p', {class: 'subtle', text: 'CDP moves start and end to the nearer downward zero crossing, then moves both by nudge crossings. The orange lines are the grain CDP will hold; the blue lines are start and end as set. The output length includes the vibrato shifts, computed with psow.c’s rule.'}),
+        el('p', {class: 'subtle', text: 'Drag across the waveform to select the grain (start to end); drag near an orange line on the waveform to move only that end. Below, enlarged: CDP moves start and end to the nearer downward zero crossing, then moves both by nudge crossings. The orange lines are the grain CDP will hold; the blue lines are start and end as set. A short grain (one or a few periods) gives a steady tone; a long one gives a loop. dur is the whole output: the source plus the hold time.'}),
         el('canvas', {id: 's2Lens', class: 'canvas wave', style: 'height:120px', 'aria-label': 'The held grain, enlarged'}),
         el('div', {id: 's2Info', class: 'subtle mono'})));
       new ResizeObserver(paint).observe($('s2Lens'));
     }
     const refresh = () => { compute(); paint(); };
-    return {mountSource, drawSource, render: refresh, update: refresh, sourceLoaded: refresh, problem: () => { compute(); return error; }};
+    return {mountSource, drawSource, pointerDown, pointerMove, pointerLost, render: refresh, update: refresh, sourceLoaded: refresh, problem: () => { compute(); return error; }};
   };
   const mk = (id, label) => ({...P.marker(id, label)});
   CDP.process({
     key: 'psowsustain2', ...PSOW_CMD('psow', 'sustain2'), title: 'PSOW SUSTAIN2', processId: 'cdp.psow.sustain2',
     paths: P.paths('SUSTAIN2', 'psow sustain2'), manual: 'psowsustain2', dataPanel: true, mono: true,
-    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: [.01, 32767], rangeText: 'longer than the source, up to 32767 s', init: 3},
-    intro: 'Holds one grain that you mark by hand: the sound plays up to start, the grain between start and end is repeated until the output is dur long, then the sound continues from end. No pitch trace is needed. nudge shifts the grain by whole zero crossings; mixing renders with different nudges gives phasing.',
+    timeline: P.holdTimeline,
+    intro: 'Holds one grain that you mark by hand (drag across the waveform): the sound plays up to start, the grain between start and end is repeated until the output is dur long, then the sound continues from end. dur is the length of the whole result, so it must be longer than the source; it is set to source + 2 s when you load a sound. No pitch trace is needed. nudge shifts the grain by whole zero crossings; mixing renders with different nudges gives phasing.',
     params: [
       {id: 'start', native: 'start', type: 'number', desc: 'Start of the grain', unit: 's', range: [0, d => d], rangeText: '0 to source duration; drag on the waveform', init: d => d / 2},
       {id: 'end', native: 'end', type: 'number', desc: 'End of the grain', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d / 2 + .005},
@@ -95,7 +114,7 @@
     markers: [mk('start', 'start'), mk('end', 'end')],
     modules: [{use: 'sustain2Grain'}],
     argv: ['start', 'end', '@duration', 'vibfrq', 'vibdepth', 'nudge'],
-    check: (s, c) => c.source && c.curves.duration <= c.source.d ? 'dur must be longer than the source (' + Number(c.source.d.toFixed(4)) + ' s).' : '',
+    check: (s, c) => P.durProblem(c),
     notes: [P.note('SUSTAIN2', 'No pitch data: you choose the grain. CDP searches for the zero crossings in a buffer around start; the page searches the whole file, which gives the same crossings unless start and end are far apart. Larger grains give a coarser result.')]
   });
 })();

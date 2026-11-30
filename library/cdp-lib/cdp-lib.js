@@ -574,6 +574,8 @@ CDP.process = function (def) {
     if (sourceURL) URL.revokeObjectURL(sourceURL); sourceURL = blobURL([bytes], 'audio/wav'); audio.src = sourceURL; audio.hidden = false;
     if (!reference) { reference = {seconds: source.d, rate: source.rate, name}; for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = evalLimit(f.initial); curves?.fresh(source.d); }
     if (!fitPending()) reference = {seconds: source.d, rate: source.rate, name};
+    // timeline.extend(d): an output duration that must exceed the source (PSOW SUSTAIN dur) follows a longer source.
+    if (curves && def.timeline?.extend && curves.duration <= next.d) curves.transfer(false, def.timeline.extend(next.d));
     $('filename').textContent = name; $('srcinfo').textContent = source.channels + ' ch · ' + source.rate + ' Hz'; $('sourceend').textContent = seconds(source.d);
     $('sourceSeek').max = source.d; $('sourceSeek').value = 0; $('sourceSeek').disabled = false; $('playread').textContent = seconds(0); $('playline').hidden = false; $('playline').style.left = '0%';
     $('filemsg').textContent = ''; markChanged(); syncFields();
