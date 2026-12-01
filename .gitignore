@@ -1,5 +1,6 @@
 # Generated: rebuild with `python3 library/tools/build-single.py`
 library/single/
+library/folder-edition/
 
 # Distribution archives (build output, not source)
 *.zip
