@@ -7,6 +7,7 @@ module.exports = {
     {name: 'defaults', auxWav: second, argv},
     {name: 'all five options', auxWav: second, parameters: {stagger: .2, skip: .1, skew: 2, start: .1, end: 1.2},
       argv: [...argv, '-s0.2', '-j0.1', '-k2', '-b0.1', '-e1.2']},
+    {name: 'small times are sent in CDP decimal notation', auxWav: second, parameters: {start: 1e-8}, argv: [...argv, '-b0.00000001']},
     {name: 'skip without stagger (SUBMIX-002)', auxWav: second, parameters: {skip: .25}, argv: [...argv, '-j0.25']},
     {name: 'maximum stagger and minimum skew', auxWav: second, parameters: {stagger: 2, skew: 1 / 32767},
       argv: [...argv, '-s2', '-k0.00003051850947599719']},

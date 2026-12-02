@@ -12,6 +12,7 @@ window.SUBMIX_COMMON = {
     roles: ['First sound (sndfile1)', 'Second sound (sndfile2)'], swap: true, check, ...options}),
   time: (id, flag, desc, hi, rangeText, init = 0) => ({
     id, flag, native: id, desc, type: 'number', unit: 's', range: [0, hi], rangeText, init,
-    omitWhen: state => typeof init === 'number' && state[id] === init
+    omitWhen: state => typeof init === 'number' && state[id] === init,
+    value: state => CDP.util.cdpNumber(state[id])
   })
 };
