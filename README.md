@@ -29,6 +29,7 @@ library/                 the application
   tests/wav/             test sounds
   tests/report-*.json    last test report per page
   tools/build-single.py  builds library/single/ (self-contained copies; not committed)
+  tools/build-folder-edition.py  builds a file:// folder edition of chosen families (not committed)
   tools/doc-lint.js      checks labels and notes on every page, writes DOC-LINT.md
   tools/extract.py       one-off: extracted the shared assets from the original pages
   tools/manual-filter.py writes cdp-lib/manual/<key>.js for FILTER pages from the CDP manual (cgrofilt.htm)
@@ -85,7 +86,7 @@ python3 library/tools/serve.py
 
 `serve.py` turns browser caching off. With `python3 -m http.server`, Safari can keep an old `cdp-lib.js` after you pull or switch branches, and a page that needs the newer library stays blank (empty the cache with Develop › Empty Caches, or Option-Command-E, then reload). If a page cannot start, it now shows the error in place of the editor.
 
-Opening a thin page directly from disk (`file://`) can fail, because the render Worker is blocked there. The self-contained copies in `library/single/` open from disk. Build them with:
+Opening a thin page directly from disk (`file://`) fails, because the browser blocks the render Worker there. The self-contained copies in `library/single/` still start the engine as a module Worker, so they also need a server; tested in Chromium, they fail to render from `file://`. Build them with:
 
 ```
 python3 library/tools/build-single.py            # all pages
@@ -93,6 +94,16 @@ python3 library/tools/build-single.py Loop Sorter  # selected pages
 ```
 
 The build only moves the stylesheet and scripts inline; it does not change them. A rebuild of the current sources reproduces the previous `single/` files byte for byte.
+
+### Folder edition (open from disk, no server)
+
+To hand pages to someone without a server (for example a student), build a folder edition of one or more CDP families:
+
+```
+python3 library/tools/build-folder-edition.py --families EXTEND,FILTER --zip ~/Desktop/CDP-EXTEND-FILTER.zip
+```
+
+It writes self-contained copies of every page in those families (grouped as `library/index.html` groups them, RTX pages included), a static `index.html`, and a `README.txt` for the recipient, into `library/folder-edition/<name>/` (not committed), and optionally a ZIP. Only the copies change, in two places: the engine runs as a classic Worker instead of a module Worker, and the engine glue's `import.meta.url` becomes `self.location.href`. The WASM stays embedded as base64, and the definitions and kernels (`defs/filter-kernel.js` …) are copied unchanged. The script checks each copy for anything left that would load from the network. Tested in Chromium from `file://`: every page loads with no network request and renders.
 
 Pages do not work inside sandboxed file previews that block Workers (for example the Claude app's file preview).
 
