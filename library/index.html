@@ -111,6 +111,12 @@ function render(pages) {
     if (parent && parent !== p) parent.rtx.push(p); else top.push(p);
   }
   for (const p of top) p.family = p.family || (p.rtx.find((r) => r.family) || {}).family || NOT_GROUPED;
+  // The index lists the process name only: "SfeditCut" and "HOUSEKEEP EXTRACT" show as "Cut" and "EXTRACT" under their family.
+  for (const p of top) {
+    const f = p.family.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+    const rest = p.title.slice(f.length).replace(/^ /, '');
+    if (f && p.title.toLowerCase().startsWith(f) && /^[A-Z0-9]/.test(rest)) p.title = rest;
+  }
   const groups = new Map();
   for (const p of top) { if (!groups.has(p.family)) groups.set(p.family, []); groups.get(p.family).push(p); }
   const rank = (f) => f === NOT_GROUPED ? 1e4 : (FAMILY_ORDER.includes(f) ? FAMILY_ORDER.indexOf(f) : 100);
