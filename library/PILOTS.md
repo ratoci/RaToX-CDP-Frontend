@@ -186,6 +186,12 @@ The render tests cover every mode, the options, the extra input sounds and the v
 
 Library additions: module `sourceRegions` (drag regions on the source; pairs, groups or time–duration lines; seconds, samples or frames) in `cdp-lib.js`. `sourceCuts` gains `ends`, `min`, `init` and `unit`, and works without `modes`; `textFile` gains `check`. `tests/render.js` accepts a list for `collectPrefix` and compares random numbered sets by format only.
 
+## SUBMIX (MERGE, CROSSFADE, BALANCE, INTERLEAVE)
+
+Four pages use `defs/submix-common.js` to select the unchanged `submix.wasm` from cdp-wasm 0.7.0. MERGE, CROSSFADE and BALANCE use two labelled sounds. INTERLEAVE uses an ordered mono list. BALANCE uses the Type 1 numeric curve and the Data files panel for its native `-k` breakpoint file.
+
+The render scenarios check both CROSSFADE modes, fixed and breakpoint BALANCE, pasted breakpoint text, each numeric flag, source constraints and multichannel output. Successful runs compare WAV format and samples against a direct cdp-wasm run. INTERLEAVE also checks that every input reaches its own channel and that shorter inputs are padded with silence. See the [SUBMIX engine observations](../docs/CDP-interface-modules.md#submix--engine-observations).
+
 ## SNDINFO (CHANDIFF … ZCROSS, ONSET, PEAKFIND, SEARCH SIGSTART)
 
 20 pages: seventeen for the `sndinfo` program (SndinfoChandiff, SndinfoDiff, SndinfoFindhole, SndinfoLen, SndinfoLens, SndinfoLoudchan, SndinfoMaxi, SndinfoMaxsamp, SndinfoMaxsamp2, SndinfoPrntsnd, SndinfoProps, SndinfoSmptime, SndinfoSumlen, SndinfoTimediff, SndinfoTimesmp, SndinfoUnits, SndinfoZcross) and Onset, Peakfind and SearchSigstart. Each program is chosen in `defs/sndinfo-common.js` (`SNDINFO_CMD`); the side modules (sndinfo, onset, peakfind, search) come from cdp-wasm 0.7.0. Pages that only print use the Printed result module; several input files use Labelled sources. SndinfoUnits has no input sound and takes note names and intervals as words.
