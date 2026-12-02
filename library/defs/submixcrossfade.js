@@ -20,6 +20,7 @@
     key: 'submixcrossfade', ...SUBMIX_CMD('submix', 'crossfade'), title: 'SUBMIX CROSSFADE', processId: 'cdp.submix.crossfade',
     paths: S.paths('CROSSFADE', 'submix crossfade'), manual: 'submixcrossfade', output: '-f',
     intro: 'Crossfades from the first sound into the second. The second sound continues after the crossfade.',
+    modeLabel: 'Fade shape (mode, 1 = linear, 2 = cosine)',
     modes: [{label: 'Linear crossfade'}, {label: 'Cosine crossfade'}],
     modules: [S.sources(([a, b]) => a.channels !== b.channels ? 'Both sounds must have the same channel count.' : '')],
     params: [
