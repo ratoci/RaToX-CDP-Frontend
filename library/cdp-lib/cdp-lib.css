@@ -29,17 +29,17 @@ main:has(.pitch-workspace){max-width:1440px}
 
 /* Spatial timepoints, speaker layout and listening monitor. */
 .spatial-layout, .spatial-timepoints, .spatial-monitor { margin-block: 0.9rem; }
-.spatial-ring, .spatial-timeline { display: block; width: 100%; touch-action: none; }
+.spatial-ring, .spatial-timeline { background: #172e31; cursor: crosshair; }
 .spatial-ring { height: clamp(240px, 44vw, 360px); }
 .spatial-timeline { height: 66px; margin-block-end: 0.6rem; }
 .spatial-table { overflow-x: auto; margin-block: 0.6rem; }
 .spatial-table table { width: 100%; text-align: left; border-collapse: collapse; }
-.spatial-table th, .spatial-table td { padding: .3rem .5rem; border-bottom: 1px solid #354c4b; }
+.spatial-table th, .spatial-table td { padding: .3rem .5rem; border-bottom: 1px solid var(--line); }
 .spatial-table td input { width: 8em; }
-.spatial-selected { background: #203b39; }
-.spatial-selected button { color: #ffb178; }
+.spatial-selected { background: #dbe2d5; }
+.spatial-selected button { background: var(--blue); border-color: var(--blue); color: white; }
 .spatial-row-message { font-size: .9em; }
-.spatial-invalid .spatial-row-message { color: #ff8b87; }
+.spatial-invalid .spatial-row-message { color: var(--orange); }
 .spatial-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .3rem 1rem; padding: 0; }
 .spatial-meters li { display: grid; grid-template-columns: 5.5rem minmax(4rem, 1fr) 6.5rem; gap: .5rem; align-items: center; }
 .spatial-meters meter { width: 100%; }

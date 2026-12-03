@@ -4551,6 +4551,7 @@ CDP.modules.multichannelMonitor = () => {
   return {
     mountResult(holder) {
       audio = $('outAudio');
+      audio.setAttribute('controlslist', 'nodownload');
       level = el('input', {type: 'range', min: '0', max: '1', step: '0.01', value: volume,
         oninput: () => { audio.volume = Number(level.value); }});
       audio.volume = volume;

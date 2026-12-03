@@ -67,6 +67,7 @@ async function checkEditors(page) {
 
 async function checkMonitor(page) {
   assert.equal(await page.locator('.spatial-monitor meter').count(), 8);
+  assert.equal(await page.locator('#outAudio').getAttribute('controlslist'), 'nodownload');
   const download = page.getByRole('button', {name: 'Download WAV'}), native = await readDownload(page, download);
   const checksum = await page.evaluate(async () => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', CDP.page.result.bytes))));
   assert.equal(createHash('sha256').update(native).digest('hex'), Buffer.from(checksum).toString('hex'));
