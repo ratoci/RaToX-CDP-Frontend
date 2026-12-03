@@ -1,10 +1,10 @@
 # Interface module map
 
-Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see "Using a module in a definition" in `CDP-interface-modules.md`. Built from `library/defs/*.js` and `library/cdp-lib/cdp-lib.js` on 29 November 2026. *(new)* marks modules named in this revision. RTX pages are modified pages.
+Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see "Using a module in a definition" in `CDP-interface-modules.md`. Updated for MCHANPAN mode 1. *(new)* marks modules named in this revision. RTX pages are modified pages.
 
 ## On every page
 
-The page shell supplies these to all 285 transformations.
+The page shell supplies these to all 286 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -67,6 +67,9 @@ The page shell supplies these to all 285 transformations.
 | **Seeded event lanes** | RTX Ceracu, RTX Ceracu 2 |
 | **Focus stream table** *(new)*<br>with beat map and placement view | Shifter (cycles) |
 | **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
+| **Speaker layout view** *(new)*<br>numbered ring, selected position and path | Mchanpan (mode 1) |
+| **Spatial timepoint editor** *(new)*<br>output timeline, exact table and native file | Mchanpan (mode 1, panfile) |
+| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1) |
 | **Cycle phase editor** | Tesselate |
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
@@ -282,6 +285,12 @@ Shell modules are left out.
 | **SubmixCrossfade** | Labelled sources (sndfile1, sndfile2, Swap) · Choice (two modes) · Fixed number (-s stagger, -b begin, -e end, -p powfac in mode 2) · Engine notes (SUBMIX-003) |
 | **SubmixBalance** | Labelled sources (sndfile1, sndfile2, Swap) · Fixed number (-b start, -e end) · Type 1 curve · numeric (-k balance, source clock) · Data files panel · Engine notes (SUBMIX-004, -005) |
 | **SubmixInterleave** | Labelled sources (ordered mono list) · Derived readout (output channel count) · Engine notes (SUBMIX-006, -007) |
+
+### MULTICHANNEL
+
+| Transformation | Modules |
+|---|---|
+| **Mchanpan** | Choice (mode 1) · Integer (outchans) · Fixed number (-f focus) · Speaker layout view · Spatial timepoint editor (panfile) · Data files panel · Multichannel monitor · Engine notes (MCHANPAN-001 to -005) |
 
 ### HOUSEKEEP
 

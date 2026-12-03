@@ -211,3 +211,20 @@ The 27 pages cover all 22 commands in `envel`, FLATTEN, SPIKE, TOPANTAIL2, TREME
 Run `node library/tests/render.js <Page>` for each editor. The tests exercise every mode and compare WAV data, breakpoint text, binary envelope samples and window metadata, and TIMEGRID’s numbered WAVs with direct CDP runs. The peak-count cases compare the displayed count with the native log. CREATE tests graph gestures and synchronisation with typed and pasted text. RESHAPE tests the loaded contour and the Envelope authoring span from the file. PLUCK uses unseeded noise and is checked by format, length and signal presence.
 
 The binary envelope input and result modules are in `defs/envel-files.js`. The mode 16 worker hook is in `defs/envel-peak-faults.js`.
+
+## MULTICHANNEL · MCHANPAN mode 1
+
+The Timed path page uses the stock `mchanpan.wasm` from cdp-wasm 0.7.0. It accepts a mono WAV, stages `/panfile.txt`, and passes `outchans` (3–16, default 8) and optional `-f focus` (0–1, default 1 when omitted). The default command is `mchanpan mchanpan 1 /in.wav /out.wav /panfile.txt 8`. The browser still downloads the native WAV while the monitor plays its separate stereo preview.
+
+| Check | Result |
+|---|---|
+| Time and ordering | `read_mchanpan_data` reads non-negative seconds. `newposition` rounds the next time to a source sample and updates the gains in 128-sample steps. The row's `pantype` governs the segment leaving it. The editor requires strictly increasing times. The source checks against its initial `lasttime` without updating it. The WASM accepted duplicate and decreasing times, which can suppress segments or return silence (MCHANPAN-005). |
+| First and last timepoints | CDP accepts a positive first time and starts from its position at sample zero. On the mono fixture, `0.5 1 1 / 1 4 1` produced the same WAV bytes as `0 1 1 / 1 4 1` (MCHANPAN-003). A path can extend past the source, in which case the output ends with the source. A single fractional timepoint rounds to a speaker and can return silence below 0.5 (MCHANPAN-004). |
+| Same endpoints, three path types | At focus 1 over 0–1 s, Direct crossfaded between 1 and 4. The dominant speakers were 1 → 2 → 3 → 4 clockwise, and 1 → 8 → 7 → 6 → 5 → 4 anticlockwise. With a start at 0.5, 8 and 1 began at equal level before continuing to 2. A final rotation can leave a quiet neighbouring speaker after the last timepoint (MCHANPAN-002). |
+| Focus at speaker 2 | Measured source-relative amplitude for speakers 1, 2 and 3: omitted `[0, 1, 0]`, explicit 1 `[0, 1, 0]`, and 0.9 `[0.05, 0.95, 0.05]`. The 0.9 law in the executable adds half of the spread amount to each active side of the pan, so the centre gain is 0.95. |
+| File and gestures | Chromium imported a file with a comment and padded decimals, then dragged one point through several pointer moves. Only its position changed. The export matched every value in the table. One Undo restored the imported file byte for byte. Reducing the output count left the over-range timepoint visible and flagged. Pasting through Data files staged the exact text. |
+| Monitoring and file archive | Chromium showed eight native meters. Switching from stereo fold-down to solo, changing monitor level, and switching back kept the WAV download byte-identical to the original result. The preview stayed at the same playhead time. The monitor level persisted after reloading the page. |
+
+A rotation followed by Direct can leave the next segment starting on the wrong speaker. With `0 1 1 / 0.7 4 0 / 1.4 6 0` it fades from 1 to 6 after rotating toward 4 (MCHANPAN-001). The ring shows the authored path and the page flags the difference.
+
+Source: [CDP8 MCHANPAN](https://github.com/ratoci/CDP8/blob/main/dev/standalone/mchanpan.c). Browser scenarios: `node library/tests/render.js Mchanpan`.
