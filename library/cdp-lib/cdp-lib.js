@@ -284,11 +284,13 @@ function buildShell(def, needs) {
   // and Common settings get their own section after the timeline, just before Render & audition.
   const besideTimeline = !!def.plotsBesideTimeline;
   const commonHTML = '<h3>Common settings</h3><div class="controls" id="commonFields"></div>';
+  const commonBlock = '<div id="commonBlock" hidden>' + commonHTML + '</div>';
   const params = el('section', {class: 'section', html:
     '<div class="head"><h2>' + def.title + ' parameters</h2>' + (def.modes ? '<label>' + (def.modeLabel || 'Mode') + ' <select id="mode"></select></label>' : '') + '</div>' +
-    (besideTimeline ? '<p id="intro" class="process-intro"></p><div class="controls" id="fields"></div><div class="subtle" id="readout"></div><div id="processModules"></div>'
+    (besideTimeline ? '<p id="intro" class="process-intro"></p><div class="controls" id="fields"></div><div class="subtle" id="readout"></div>' +
+      (def.commonBeforeModules ? commonBlock : '') + '<div id="processModules"></div>'
       : '<p id="intro" class="process-intro"></p><div id="processModules"></div><div class="controls" id="fields"></div>' +
-    '<div id="commonBlock" hidden>' + commonHTML + '</div><div class="subtle" id="readout"></div>')});
+    commonBlock + '<div class="subtle" id="readout"></div>')});
   // A definition with its own layout (score editors) replaces the Source and parameter sections.
   const layout = needs.layout;
   if (layout) main.append(el('section', {class: 'section', html: layout.source}), ...layout.sections.map(html => el('section', {class: 'section', html})));
@@ -297,13 +299,15 @@ function buildShell(def, needs) {
     main.append(source, params);
   }
   if (needs.curves) main.append(timelineSection(def, '', {title: def.timeline?.sectionTitle, oneLane: def.timeline?.oneLane}));
-  if (besideTimeline && !layout) main.append(el('section', {class: 'section', id: 'commonBlock', hidden: true, html: commonHTML}));
+  if (besideTimeline && !def.commonBeforeModules && !layout) main.append(el('section', {class: 'section', id: 'commonBlock', hidden: true, html: commonHTML}));
   // def.dataPanel: the data files of the command (datafiles, breakpoint files) as text, before Render. The text can be
   // replaced by a pasted file: “Load into the editor” when a module reads that file (loadText), or “Use for the render”,
   // which sends the pasted text to CDP unchanged until it is discarded (the editors keep their own values).
   if (def.dataPanel && !layout) main.append(el('section', {class: 'section', id: 'dataPanel', html:
     '<details id="dataBox"><summary><b>Data files sent to CDP</b> <span class="subtle">· show the exact text, or paste a whole file</span></summary>' +
-    '<p class="subtle">Each file the command writes, as CDP will read it. Paste a file (for example an example from the CDP manual), then choose “Load into the editor” to edit it here, or “Use for the render” to send it to CDP exactly as pasted.</p><div id="dataFiles"></div></details>'}));
+    (def.dataPanel === 'editor' ? '<p class="subtle">Paste a native file and choose “Load into the editor” to apply it.</p>'
+      : '<p class="subtle">Each file the command writes, as CDP will read it. Paste a file (for example an example from the CDP manual), then choose “Load into the editor” to edit it here, or “Use for the render” to send it to CDP exactly as pasted.</p>') +
+    '<div id="dataFiles"></div></details>'}));
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
       '<div class="head"><h2 id="resultTitle">' + (def.textResult === true ? 'Text result' : 'Render &amp; audition') + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
@@ -404,6 +408,8 @@ CDP.process = function (def) {
   function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1) : value; }
   function active(p) { return (!p.modes || p.modes.includes(mode)) && (!p.activeWhen || p.activeWhen(state, ctx)); }
   const modules = (def.modules || []).map(m => Object.assign(CDP.modules[m.use](ctx, m), {id: m.key || m.use}));   // keeps a module's getters live (rows, text, hz)
+  const monitor = modules.find(m => m.monitorAudio);
+  const modeAvailable = m => Number.isInteger(m) && m > 0 && m <= modeCount && (!def.onlyModes || def.onlyModes.includes(m));
 
   // ------------------------------------------------------------ MODULE: source player
   function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
@@ -452,7 +458,7 @@ CDP.process = function (def) {
     for (const m of modules) { const issue = m.earlyProblem?.(); if (issue) return issue; }   // checks CDP's source list before the fields
     if (fitPending() && !def.fitExempt?.(mode)) return def.fitMessage || (SOURCE_CLOCK || SOURCE_LOCATION ? 'Choose how to transfer the source-bound curve.' : 'Choose how to transfer the source positions.');
     for (const f of fieldDefs.filter(active)) {
-      if (f.boolean || f.options) continue;
+      if (f.boolean || f.options || (f.optional && state[f.id] === null)) continue;
       const v = state[f.id] ?? f.blank, lo = evalLimit(f.lo), hi = evalLimit(f.hi);
       if (hi < lo) return 'The source is too short or outside the CDP limits for ' + f.label + '.';
       if (!Number.isFinite(v) || v < lo || v > hi || (f.integer && !Number.isInteger(v))) return f.label + ' requires ' + (f.integer ? 'a whole number' : 'a value') + ' between ' + fmt(lo, 7) + ' and ' + fmt(hi, 7) + '.';
@@ -500,7 +506,12 @@ CDP.process = function (def) {
       input = el('input', {id: 'f-' + f.id});
       if (f.boolean) { input.type = 'checkbox'; label.append(input, ' ' + f.label); }
       else { input.type = 'number'; input.step = f.integer ? '1' : 'any'; label.append(f.label + ' ', input); }
-      input.oninput = () => { state[f.id] = f.boolean ? input.checked : (Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : f.blank !== undefined ? NaN : null); touched.add(f.id); changedField(f); };
+      input.oninput = () => {
+        if (f.boolean) state[f.id] = input.checked;
+        else if (Number.isFinite(input.valueAsNumber)) state[f.id] = input.valueAsNumber;
+        else state[f.id] = f.blank !== undefined || (f.optional && input.validity.badInput) ? NaN : null;
+        touched.add(f.id); changedField(f);
+      };
     }
     holder.append(label); state[f.id] = f.boolean ? !!evalLimit(f.initial) : evalLimit(f.initial);
     if (f.common) $('commonBlock').hidden = false;
@@ -559,8 +570,9 @@ CDP.process = function (def) {
 
   // Show one file of a multi-file result (a module chooses it): a WAV in the player, or a text file for download.
   function showResult(bytes, o = {}) {
-    const wav = o.wav !== false, next = wav ? parseWave(bytes, true) : null, url = blobURL([bytes], wav ? 'audio/wav' : 'text/plain');
-    $('outAudio').pause(); if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').hidden = !wav; if (wav) $('outAudio').src = url;
+    const wav = o.wav !== false, next = wav ? parseWave(bytes, true, !!monitor) : null, url = blobURL([bytes], wav ? 'audio/wav' : 'text/plain');
+    $('outAudio').pause(); if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').hidden = !wav;
+    if (wav) { if (monitor) monitor.monitorAudio(next); else $('outAudio').src = url; }
     $('resultend').textContent = wav ? seconds(next.d) : '';
     $('download').textContent = o.downloadText || 'Download WAV'; $('download').dataset.filename = o.filename; $('download').disabled = false; draw();
   }
@@ -693,7 +705,7 @@ CDP.process = function (def) {
       if (f.boolean) return state[f.id] ? flagOf(f) : null;
       if (f.args) return f.args[state[f.id]] || null;   // a choice that prints one of several flags, or nothing
       if (f.omitWhen?.(state, ctx)) return null;   // a flag CDP receives only when it changes something (ROTOR -d above 0)
-      if (f.blank !== undefined && state[f.id] === null) return null;   // blank: CDP's own default, flag left out (ZIGZAG splice)
+      if ((f.optional || f.blank !== undefined) && state[f.id] === null) return null;   // blank: CDP's own default, flag left out (ZIGZAG splice)
       return (flagOf(f) || '') + String(f.value ? f.value(state, ctx) : state[f.id]);   // value(state): what CDP receives, if not the field itself
     }
     const c = curveDefs.find(x => x.id === token && active(x));
@@ -708,7 +720,7 @@ CDP.process = function (def) {
   const pasted = {}, dataUI = {};
   function refreshDataPanel() {
     const box = $('dataFiles'); if (!box) return;
-    let tables = {}; try { const own = modules.find(m => m.command); if (!own) tables = command().tables; } catch (e) { return; }
+    let tables = {}; try { const own = modules.find(m => m.command); if (!own) tables = command(def.dataPanel === 'editor').tables; } catch (e) { return; }
     const names = Object.keys(tables);
     for (const n of Object.keys(dataUI)) if (!names.includes(n)) { dataUI[n].wrap.remove(); delete dataUI[n]; delete pasted[n]; }
     for (const n of names) {
@@ -719,7 +731,7 @@ CDP.process = function (def) {
         const head = el('div', {class: 'controls'}), name = el('b', {class: 'mono', text: n}), msg = el('span', {class: 'subtle', role: 'status'});
         const load = el('button', {text: 'Load into the editor'}), use = el('button', {text: 'Use for the render'}), drop = el('button', {text: 'Discard pasted text'}), copy = el('button', {text: 'Copy'});
         u.msg = msg; u.drop = drop;
-        u.area.oninput = () => { u.dirty = true; msg.textContent = 'Edited: choose “Load into the editor” or “Use for the render”.'; };
+        u.area.oninput = () => { u.dirty = true; msg.textContent = def.dataPanel === 'editor' ? 'Edited: choose “Load into the editor”.' : 'Edited: choose “Load into the editor” or “Use for the render”.'; };
         load.onclick = () => {
           try { const r = modules.map(m => m.loadText?.(n, u.area.value)).find(x => typeof x === 'string'); if (r === undefined) throw Error('No editor on this page reads ' + n + '; use “Use for the render”.');
             delete pasted[n]; u.dirty = false; msg.textContent = 'Loaded into the editor · ' + r + '.'; markChanged(); update(); }
@@ -729,7 +741,7 @@ CDP.process = function (def) {
         drop.onclick = () => { delete pasted[n]; u.dirty = false; markChanged(); update(); };
         copy.onclick = () => { navigator.clipboard?.writeText(u.area.value).then(() => { msg.textContent = 'Copied.'; }, () => { u.area.select(); }); };
         if (!loader) load.hidden = true;
-        head.append(name, copy, load, use, drop, msg); u.wrap.append(head, u.area); box.append(u.wrap);
+        head.append(name, copy, load, ...(def.dataPanel === 'editor' ? [] : [use, drop]), msg); u.wrap.append(head, u.area); box.append(u.wrap);
       }
       u.drop.hidden = !(n in pasted);
       if (n in pasted) u.msg.textContent = 'The render uses the pasted text, not the editor’s.';
@@ -739,7 +751,7 @@ CDP.process = function (def) {
     if (!names.length) box.textContent = 'This command writes no data files.';
     else if (box.firstChild?.nodeType === 3) box.firstChild.remove();
   }
-  function command() {
+  function command(preview = false) {
     const own = modules.find(m => m.command); if (own) return own.command();   // an RTX page with no CDP command (RTX Ceracu)
     const tables = {};
     const order = argvOrder(mode);
@@ -749,7 +761,8 @@ CDP.process = function (def) {
     const argv0 = typeof def.argv0 === 'function' ? def.argv0(state, mode) : def.argv0;
     const engineMode = def.engineMode ? def.engineMode(mode, state) : mode;
     for (const [k, v] of Object.entries(pasted)) if (k in tables) tables[k] = v;   // Data files panel: text pasted for the render
-    const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(engineMode)] : def.fixedMode ? [def.fixedMode] : []), ...Object.keys(inputFiles()), ...out, ...args.map(String)], tables};
+    const inputs = preview && !haveSource() ? [] : Object.keys(inputFiles());
+    const cmd = {argv: [...(argv0 ? [argv0] : []), ...(def.modes ? [String(engineMode)] : def.fixedMode ? [def.fixedMode] : []), ...inputs, ...out, ...args.map(String)], tables};
     return def.transformCommand?.(cmd, ctx) || cmd;
   }
   const workerURL = blobURL([workerSource(def.workerCode, !!def.noCDP, def.standaloneEngine)], 'text/javascript');
@@ -777,8 +790,10 @@ CDP.process = function (def) {
             let status = 'Rendered'; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }
             $('status').textContent = status; return;
           }
-          const next = parseWave(data.out, true), url = blobURL([data.out], 'audio/wav');
-          if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url; $('outAudio').src = url; $('outAudio').hidden = false;
+          const next = parseWave(data.out, true, !!monitor), url = blobURL([data.out], 'audio/wav');
+          if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url;
+          if (monitor) monitor.monitorAudio(next); else $('outAudio').src = url;
+          $('outAudio').hidden = false;
           const base = modules.find(m => m.downloadBase)?.downloadBase() ?? (needs.generator ? null : source.name.replace(/\.wav$/i, ''));
           $('download').disabled = false; $('download').dataset.filename = (base == null ? '' : base + '-') + (def.downloadSuffix || key) + '.wav';
           let status = null; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }   // a module may replace the status line
@@ -805,8 +820,19 @@ CDP.process = function (def) {
   for (const m of modules) m.mountSource?.($('sourceModules'));
   for (const m of modules) m.mountResult?.($('resultModules'));
   if (def.modes) {
-    def.modes.forEach((m, i) => { if (!def.onlyModes || def.onlyModes.includes(i + 1)) $('mode').add(new Option((i + 1) + ' · ' + m.label, i + 1)); });
-    $('mode').onchange = () => { mode = Number($('mode').value); curves?.regroup(); markChanged(); syncFields(); };
+    def.modes.forEach((m, i) => {
+      const available = modeAvailable(i + 1);
+      if (available || def.showUnavailableModes) {
+        const option = new Option((i + 1) + ' · ' + m.label, i + 1);
+        option.disabled = !available;
+        $('mode').add(option);
+      }
+    });
+    $('mode').onchange = () => {
+      const next = Number($('mode').value);
+      if (!modeAvailable(next)) { $('mode').value = String(mode); return; }
+      mode = next; curves?.regroup(); markChanged(); syncFields();
+    };
   }
   if (needs.curves) curves = CDP.curveEditor(def, curveDefs, ctx, {evalLimit, active, markChanged, update, drawSource, fitPending: () => fitPending(), title,
     timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); },
@@ -4163,6 +4189,409 @@ CDP.modules.filterBank = function (ctx, opts) {
   return {mount, render, problem, argument, save, restore, loadText, update: draw, laneOverlay: () => draw(), sourceLoaded: () => draw(),
     get text() { return text(); }, response, view, chord, responseAt: f => { const s = settings(); return response(f, s.q, s.gain, s.dbl); }, get rows() { return rows; }};
 };
+// ---------------------------------------------------------------- MODULE: Spatial timepoint editor
+// Options: file, label, timeLabel, positionLabel(state), typeLabel, types [value, label], initial file text,
+// newPoint defaults, decode(text), encode(points), validate(points, ctx) (one message per point), warning(points, ctx).
+// A speaker view can use points, select(index), active, beginDrag(), dragValue(field, value), endDrag().
+CDP.modules.spatialTimepointEditor = (ctx, opts) => {
+  const key = opts.key || 'spatialTimepointEditor';
+  let points = opts.decode(opts.initial), nativeText = opts.initial, active = 0, cursor = points[0]?.time || 0;
+  let snap = false, history = [], drag = null, controls = [];
+  let canvas, body, positionTitle, cursorInput, insert, remove, undo, exportButton, notice, fileMessage, snapInput;
+  const text = () => nativeText ?? opts.encode(points);
+  const span = () => points.reduce((end, p) => Number.isFinite(p.time) ? Math.max(end, p.time) : end, Math.max(ctx.source?.d ?? 0, 0.001));
+  const snapshot = () => ({points: points.map(p => ({...p})), nativeText, active, cursor});
+  const remember = state => { history.push(state); if (history.length > 50) history.shift(); };
+  function changed() { ctx.markChanged(); ctx.update(); }
+  function select(index) {
+    active = index;
+    if (Number.isFinite(points[index]?.time)) cursor = points[index].time;
+    ctx.update();
+  }
+  function apply(field, value, index = active) {
+    if (!points[index] || Object.is(points[index][field], value)) return;
+    if (drag && !drag.saved) { remember(drag.state); drag.saved = true; }
+    else if (!drag) remember(snapshot());
+    points[index][field] = value;
+    if (index === active && field === 'time' && Number.isFinite(value)) cursor = value;
+    nativeText = null;
+    changed();
+  }
+  function importText(value) {
+    const next = opts.decode(value);
+    if (!next.length) throw Error('Enter at least one timepoint.');
+    remember(snapshot());
+    points = next; nativeText = value; active = 0; cursor = next[0].time;
+    changed();
+    return next.length + (next.length === 1 ? ' timepoint' : ' timepoints');
+  }
+  function insertPoint() {
+    if (points.some(p => p.time === cursor)) return;
+    const point = {...opts.newPoint, ...points[active], time: cursor};
+    remember(snapshot());
+    const i = points.findIndex(p => p.time > cursor);
+    active = i < 0 ? points.length : i;
+    points = [...points.slice(0, active), point, ...points.slice(active)];
+    nativeText = null;
+    changed();
+  }
+  function deletePoint() {
+    remember(snapshot());
+    points = points.filter((_, i) => i !== active); active = Math.min(active, points.length - 1);
+    if (Number.isFinite(points[active]?.time)) cursor = points[active].time;
+    nativeText = null;
+    changed();
+  }
+  function undoEdit() {
+    if (!history.length) return;
+    ({points, nativeText, active, cursor} = history.pop());
+    changed();
+  }
+  function setCursor(t) { cursor = t; ctx.update(); }
+  function issueList() { return opts.validate(points, ctx); }
+  function draw() {
+    const chart = surface(canvas); if (!chart) return;
+    const {ctx: g, w, h} = chart, duration = span(), x = t => 14 + (w - 28) * t / duration, y = h / 2;
+    line(g, x(0), y, x(duration), y, '#647a77');
+    if (cursor >= 0 && cursor <= duration) line(g, x(cursor), 5, x(cursor), h - 5, '#a4d2d1');
+    const issues = issueList();
+    points.forEach((p, i) => {
+      if (!Number.isFinite(p.time) || p.time < 0) return;
+      g.beginPath(); g.arc(x(p.time), y, i === active ? 7 : 5, 0, 2 * Math.PI);
+      g.fillStyle = issues[i] ? '#ff8b87' : i === active ? '#ffb178' : '#a4d2d1';
+      g.fill();
+    });
+    g.font = '12px system-ui'; g.fillStyle = '#b7c8c4'; g.textAlign = 'left'; g.fillText('0 s', 14, h - 4);
+    g.textAlign = 'right'; g.fillText(seconds(duration), w - 14, h - 4);
+  }
+  function startDrag() { drag = {state: snapshot(), saved: false}; }
+  function endDrag() { drag = null; }
+  function tableRow(p, i) {
+    const pick = el('button', {text: String(i + 1), 'aria-label': 'Select timepoint ' + (i + 1), onclick: () => select(i)});
+    const edit = (field, label, attrs) => {
+      const input = el('input', {type: 'number', step: 'any', 'aria-label': label + ', timepoint ' + (i + 1), ...attrs});
+      input.onfocus = () => { if (active !== i) select(i); };
+      input.onchange = () => apply(field, input.valueAsNumber, i);
+      return input;
+    };
+    const time = edit('time', 'Time', {min: '0'}), position = edit('position', 'Position');
+    const type = el('select', {'aria-label': 'Path type, timepoint ' + (i + 1)});
+    for (const [value, label] of opts.types) type.add(new Option(label, value));
+    if (!opts.types.some(([value]) => value === p.type)) type.add(new Option(p.type + ' · invalid', p.type));
+    type.onfocus = () => { if (active !== i) select(i); };
+    type.onchange = () => apply('type', Number(type.value), i);
+    const message = el('td', {class: 'spatial-row-message'});
+    const row = el('tr', {}, el('td', {}, pick), el('td', {}, time), el('td', {}, position), el('td', {}, type), message);
+    return {p, row, pick, time, position, type, message};
+  }
+  function update() {
+    const issues = issueList();
+    if (controls.length !== points.length || controls.some((u, i) => u.p !== points[i])) {
+      controls = points.map(tableRow); body.replaceChildren(...controls.map(u => u.row));
+    }
+    controls.forEach(({p, row, pick, time, position, type, message}, i) => {
+      pick.setAttribute('aria-pressed', String(i === active));
+      row.classList.toggle('spatial-selected', i === active); row.classList.toggle('spatial-invalid', !!issues[i]);
+      for (const [input, value] of [[time, p.time], [position, p.position], [type, p.type]]) {
+        if (input !== document.activeElement) input.value = Number.isFinite(value) ? String(value) : '';
+      }
+      message.textContent = issues[i];
+    });
+    positionTitle.textContent = opts.positionLabel(ctx.state);
+    if (document.activeElement !== cursorInput) cursorInput.value = Number.isFinite(cursor) ? String(cursor) : '';
+    insert.disabled = !Number.isFinite(cursor) || cursor < 0 || points.some(p => p.time === cursor);
+    remove.disabled = active < 0; undo.disabled = !history.length; exportButton.disabled = !points.length || issues.some(Boolean);
+    snapInput.checked = snap;
+    notice.textContent = opts.warning?.(points, ctx) || ''; notice.hidden = !notice.textContent;
+    draw();
+  }
+  return {
+    mount(holder) {
+      canvas = el('canvas', {class: 'spatial-timeline canvas', id: key + '-timeline', 'aria-label': 'Output timepoint timeline in seconds'});
+      let pointer = null, dragSpan = 0, origin = 0;
+      const eventTime = (event, duration) => {
+        const rect = canvas.getBoundingClientRect();
+        return +(clamp((event.clientX - rect.left - 14) / Math.max(1, rect.width - 28), 0, 1) * duration).toFixed(6);
+      };
+      canvas.onpointerdown = event => {
+        if (event.button !== 0 || pointer !== null) return;
+        const rect = canvas.getBoundingClientRect(), duration = span(), t = eventTime(event, duration);
+        const threshold = 10 * duration / Math.max(1, rect.width - 28);
+        const i = points.reduce((best, p, k) => Math.abs(p.time - t) <= threshold &&
+          (best < 0 || Math.abs(p.time - t) < Math.abs(points[best].time - t)) ? k : best, -1);
+        if (i < 0 || Math.abs(event.clientY - rect.top - rect.height / 2) > 14) { setCursor(t); return; }
+        select(i); startDrag(); dragSpan = duration; origin = event.clientX; pointer = event.pointerId;
+        canvas.setPointerCapture(pointer);
+      };
+      canvas.onpointermove = event => {
+        if (event.pointerId !== pointer || event.clientX === origin) return;
+        origin = null;
+        apply('time', eventTime(event, dragSpan));
+      };
+      canvas.onlostpointercapture = event => {
+        if (event.pointerId === pointer) { pointer = null; endDrag(); }
+      };
+      new ResizeObserver(draw).observe(canvas);
+      cursorInput = el('input', {id: key + '-cursor', type: 'number', min: '0', step: 'any', onchange: () => setCursor(cursorInput.valueAsNumber)});
+      insert = el('button', {text: 'Insert at cursor', onclick: insertPoint});
+      remove = el('button', {text: 'Delete timepoint', onclick: deletePoint});
+      undo = el('button', {text: 'Undo', onclick: undoEdit});
+      snapInput = el('input', {type: 'checkbox', id: key + '-snap', onchange: () => { snap = snapInput.checked; }});
+      const picker = el('input', {type: 'file', accept: '.txt,text/plain', 'aria-label': 'Import ' + opts.file.slice(1)});
+      fileMessage = el('span', {class: 'subtle', role: 'status'});
+      picker.onchange = async () => {
+        const file = picker.files[0]; picker.value = ''; if (!file) return;
+        try { fileMessage.textContent = 'Imported ' + importText(await file.text()) + '.'; }
+        catch (error) { fileMessage.textContent = error.message; }
+      };
+      exportButton = el('button', {text: 'Export ' + opts.file.slice(1), onclick: () => download(opts.file.slice(1), text(), 'text/plain')});
+      notice = el('p', {class: 'msg', role: 'status', hidden: true});
+      positionTitle = el('th', {scope: 'col'});
+      body = el('tbody');
+      const table = el('table', {}, el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: 'Timepoint'}),
+        el('th', {scope: 'col', text: opts.timeLabel}), positionTitle,
+        el('th', {scope: 'col', text: opts.typeLabel}), el('th', {scope: 'col', text: 'Validation'}))), body);
+      holder.append(el('section', {class: 'spatial-timepoints'},
+        el('h3', {text: opts.label}), canvas,
+        el('div', {class: 'controls'}, el('label', {}, 'Output cursor (s) ', cursorInput), insert, remove, undo,
+          el('label', {}, snapInput, ' Speaker snap')),
+        el('details', {open: true}, el('summary', {text: 'Exact timepoint values'}), el('div', {class: 'spatial-table'}, table)),
+        el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Import ' + opts.file.slice(1), picker), exportButton, fileMessage), notice));
+    },
+    update,
+    problem() {
+      if (!points.length) return 'Enter at least one timepoint.';
+      const issues = issueList(), first = issues.findIndex(Boolean);
+      return first < 0 ? '' : 'Timepoint ' + (first + 1) + ' · ' + issues[first];
+    },
+    argument(tables) { tables[opts.file] = text(); return opts.file; },
+    loadText(name, value) { if (name === opts.file) return importText(value); },
+    save() { return {[key]: text(), [key + 'Snap']: snap}; },
+    restore(p) {
+      if (typeof p[key] !== 'string') throw Error('Missing ' + opts.file.slice(1) + ' in the preset.');
+      points = opts.decode(p[key]); nativeText = p[key]; active = points.length ? 0 : -1;
+      cursor = points[0]?.time ?? 0; snap = !!p[key + 'Snap']; history = [];
+    },
+    get points() { return points; }, get active() { return active; }, get snap() { return snap; },
+    select, beginDrag: startDrag, dragValue: apply, endDrag
+  };
+};
+
+// ---------------------------------------------------------------- MODULE: Speaker layout view
+// Options: count state field, editor module key, turns mapping path types to −1, 0 or 1,
+// whole(point, previous) for paths restricted to numbered speakers. Position 0 shares the last speaker.
+CDP.modules.speakerLayoutView = (ctx, opts) => {
+  const turn = 2 * Math.PI;
+  const editor = () => ctx.module(opts.editor);
+  let canvas, pointer = null, origin = null;
+  function geometry(w, h) {
+    const count = ctx.state[opts.count];
+    const radius = Math.max(0, Math.min(w, h) / 2 - 39);
+    if (!Number.isInteger(count) || count < 2 || count > 64 || !radius) return null;
+    return {count, radius, cx: w / 2, cy: h / 2};
+  }
+  const normalized = (n, count) => ((n % count) + count) % count;
+  function draw() {
+    const chart = surface(canvas); if (!chart) return;
+    const {ctx: g, w, h} = chart, layout = geometry(w, h); if (!layout) return;
+    const {count, radius, cx, cy} = layout;
+    const a = position => normalized(position - 1, count) * turn / count - Math.PI / 2;
+    const xy = (angle, distance = radius) => [cx + distance * Math.cos(angle), cy + distance * Math.sin(angle)];
+    const {points, active} = editor();
+    const validPosition = p => Number.isFinite(p) && p >= 0 && p <= count;
+    g.beginPath(); g.arc(cx, cy, radius, 0, turn); g.strokeStyle = '#476564'; g.lineWidth = 1; g.stroke();
+    g.font = '13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#b7c8c4'; g.fillText('Front', cx, cy - radius - 30);
+    for (let i = 1; i <= count; i++) {
+      g.beginPath(); g.arc(...xy(a(i)), 3, 0, turn); g.fill();
+      g.fillText(String(i), ...xy(a(i), radius + 16));
+    }
+    const arrow = (x, y, angle, color) => {
+      const side = Math.PI / 5;
+      line(g, x, y, x - 8 * Math.cos(angle - side), y - 8 * Math.sin(angle - side), color, 2);
+      line(g, x, y, x - 8 * Math.cos(angle + side), y - 8 * Math.sin(angle + side), color, 2);
+    };
+    points.forEach((p, i) => {
+      const next = points[i + 1]; if (!next || !validPosition(p.position) || !validPosition(next.position)) return;
+      const start = a(p.position), end = a(next.position), direction = opts.turns[p.type];
+      const color = i === active ? '#ffb178' : direction < 0 ? '#bcb1e2' : '#87c7c3';
+      if (direction === 0) {
+        const [x, y] = xy(start), [xx, yy] = xy(end);
+        line(g, x, y, xx, yy, color, 2);
+        if (Math.hypot(xx - x, yy - y) > 12) arrow((x + xx) / 2, (y + yy) / 2, Math.atan2(yy - y, xx - x), color);
+      } else if (direction) {
+        const distance = direction * (next.position - p.position);
+        const delta = (distance < 0 ? distance + count : distance) * direction * turn / count;
+        const middle = start + delta / 2;
+        if (Math.abs(delta) < 1e-10) return;
+        g.beginPath(); g.arc(cx, cy, radius, start, start + delta, direction < 0);
+        g.strokeStyle = color; g.lineWidth = 2; g.stroke();
+        arrow(...xy(middle), middle + direction * Math.PI / 2, color);
+      }
+    });
+    const dot = (p, i) => {
+      if (!p || !validPosition(p.position)) return;
+      g.beginPath(); g.arc(...xy(a(p.position)), i === active ? 7 : 4, 0, turn);
+      g.fillStyle = i === active ? '#ffb178' : '#cce0d4'; g.fill();
+    };
+    points.forEach((p, i) => { if (i !== active) dot(p, i); });
+    dot(points[active], active);
+    if (points[active] && !validPosition(points[active].position)) {
+      g.fillStyle = '#ff8b87'; g.fillText('Selected position outside this ring', cx, cy);
+    }
+  }
+  return {
+    mount(holder) {
+      canvas = el('canvas', {class: 'spatial-ring canvas', id: (opts.key || 'speakerLayoutView') + '-ring', 'aria-label': 'Speaker ring. Select a timepoint and drag to change its position.'});
+      holder.append(el('section', {class: 'spatial-layout'}, el('h3', {text: 'Speaker layout'}), canvas));
+      canvas.onpointerdown = event => {
+        if (event.button !== 0 || pointer !== null) return;
+        const rect = canvas.getBoundingClientRect(), layout = geometry(rect.width, rect.height); if (!layout) return;
+        const {count, radius, cx, cy} = layout, x = event.clientX - rect.left - cx, y = event.clientY - rect.top - cy;
+        const ed = editor(), selected = ed.points[ed.active];
+        if (!selected || Math.abs(Math.hypot(x, y) - radius) > 18) return;
+        const arc = p => normalized(p - 1, count) * turn / count;
+        const at = p => Math.hypot(x - radius * Math.sin(arc(p.position)), y + radius * Math.cos(arc(p.position)));
+        const hit = at(selected) <= 14 ? ed.active : ed.points.findIndex(p => p.position >= 0 && p.position <= count && at(p) <= 12);
+        if (hit >= 0 && hit !== ed.active) ed.select(hit);
+        ed.beginDrag(); pointer = event.pointerId; origin = [event.clientX, event.clientY];
+        canvas.setPointerCapture(pointer);
+      };
+      canvas.onpointermove = event => {
+        if (event.pointerId !== pointer || (origin && event.clientX === origin[0] && event.clientY === origin[1])) return;
+        origin = null;
+        const rect = canvas.getBoundingClientRect(), layout = geometry(rect.width, rect.height); if (!layout) return;
+        const {count, cx, cy} = layout, ed = editor();
+        let position = 1 + normalized(Math.atan2(event.clientX - rect.left - cx, cy - event.clientY + rect.top), turn) * count / turn;
+        position = ed.snap || opts.whole?.(ed.points[ed.active], ed.points[ed.active - 1]) ? Math.round(position) : +position.toFixed(5);
+        ed.dragValue('position', position > count ? position - count : position);
+      };
+      canvas.onlostpointercapture = event => {
+        if (event.pointerId === pointer) { pointer = null; editor().endDrag(); }
+      };
+      new ResizeObserver(draw).observe(canvas);
+    },
+    update: draw
+  };
+};
+// ---------------------------------------------------------------- MODULE: Multichannel monitor
+// Options: none for a clockwise ring with speaker 1 at front. The shell supplies the decoded render.
+// Build a separate stereo audition source. The shell keeps the original WAV for download.
+CDP.modules.multichannelMonitor = () => {
+  const storageKey = 'cdp-multichannel-monitor-level';
+  let audio, panel, solo, level, meterList, meters = [];
+  let wave, auditionURL = '', metadata = null, animation = 0, lastWindow = -1;
+  let volume = 0.8;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved !== null && Number.isFinite(Number(saved))) volume = clamp(Number(saved), 0, 1);
+  } catch (_) {}
+
+  function stereoPreview(w, channel) {
+    const frames = w.pcm[0].length, data = new ArrayBuffer(44 + frames * 4), header = new DataView(data);
+    const bytes = new Uint8Array(data);
+    for (const [at, text] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
+      for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i);
+    }
+    header.setUint32(4, bytes.length - 8, true); header.setUint32(16, 16, true);
+    header.setUint16(20, 1, true); header.setUint16(22, 2, true);
+    header.setUint32(24, w.rate, true); header.setUint32(28, w.rate * 4, true);
+    header.setUint16(32, 4, true); header.setUint16(34, 16, true); header.setUint32(40, frames * 4, true);
+    const gains = w.pcm.map((_, i) => {
+      if (channel >= 0) return i === channel ? [Math.SQRT1_2, Math.SQRT1_2] : [0, 0];
+      const pan = Math.sin(i * 2 * Math.PI / w.channels), angle = (pan + 1) * Math.PI / 4;
+      return [Math.cos(angle), Math.sin(angle)];
+    });
+    if (channel < 0) {
+      // The row-sum bound remains fixed throughout playback, even for fully correlated channels.
+      const sums = gains.reduce(([left, right], [l, r]) => [left + l, right + r], [0, 0]);
+      const gain = 0.9 / Math.max(1, ...sums);
+      for (const pair of gains) { pair[0] *= gain; pair[1] *= gain; }
+    }
+    const contributors = w.pcm.map((samples, i) => ({samples, gains: gains[i]})).filter((_, i) => channel < 0 || channel === i);
+    for (let frame = 0; frame < frames; frame++) {
+      let left = 0, right = 0;
+      for (const {samples, gains: [l, r]} of contributors) {
+        const sample = clamp(samples[frame], -1, 1); left += sample * l; right += sample * r;
+      }
+      header.setInt16(44 + frame * 4, Math.round(left * 32767), true);
+      header.setInt16(46 + frame * 4, Math.round(right * 32767), true);
+    }
+    return bytes;
+  }
+  function audition(time, playing) {
+    if (!wave) return;
+    const url = blobURL([stereoPreview(wave, Number(solo.value))], 'audio/wav');
+    audio.pause();
+    audio.src = url;
+    if (auditionURL) URL.revokeObjectURL(auditionURL);
+    auditionURL = url;
+    metadata = {time, playing};
+    lastWindow = -1;
+    updateMeters();
+  }
+  function updateMeters() {
+    if (!wave) return;
+    const width = Math.max(1, Math.round(wave.rate * 0.05)), frames = wave.pcm[0].length;
+    const start = Math.min(Math.floor((metadata?.time ?? audio.currentTime) * wave.rate / width) * width, Math.max(0, frames - width));
+    if (start === lastWindow) return;
+    lastWindow = start;
+    meters.forEach(({meter, value}, channel) => {
+      const samples = wave.pcm[channel];
+      let peak = 0;
+      for (let i = start, end = Math.min(start + width, frames); i < end; i++) peak = Math.max(peak, Math.abs(samples[i]));
+      meter.value = Math.min(1, peak);
+      value.textContent = peak > 0 ? fmt(20 * Math.log10(peak), 1) + ' dBFS' : '−∞ dBFS';
+    });
+  }
+  function tick() {
+    updateMeters();
+    if (!audio.paused) animation = requestAnimationFrame(tick);
+  }
+  return {
+    mountResult(holder) {
+      audio = $('outAudio');
+      level = el('input', {type: 'range', min: '0', max: '1', step: '0.01', value: volume,
+        oninput: () => { audio.volume = Number(level.value); }});
+      audio.volume = volume;
+      audio.addEventListener('volumechange', () => {
+        level.value = String(audio.volume);
+        try { localStorage.setItem(storageKey, String(audio.volume)); } catch (_) {}
+      });
+      solo = el('select', {'aria-label': 'Listen', onchange: () => audition(metadata?.time ?? audio.currentTime, metadata?.playing ?? !audio.paused)});
+      meterList = el('ul', {class: 'spatial-meters', 'aria-label': 'Rendered channel peak levels'});
+      panel = el('section', {class: 'spatial-monitor', hidden: true}, el('h3', {text: 'Multichannel monitor'}),
+        el('div', {class: 'controls'}, el('label', {}, 'Listen ', solo), el('label', {}, 'Monitor level ', level)),
+        el('p', {class: 'subtle', text: 'Listening only. Meters show native channels. The WAV download retains the native render.'}), meterList);
+      holder.append(panel);
+      audio.addEventListener('loadedmetadata', () => {
+        if (!metadata) return;
+        const {time, playing} = metadata; metadata = null;
+        audio.currentTime = Math.min(time, audio.duration);
+        updateMeters();
+        if (playing) audio.play().catch(() => {});
+      });
+      audio.addEventListener('play', () => { cancelAnimationFrame(animation); tick(); });
+      audio.addEventListener('pause', () => { cancelAnimationFrame(animation); updateMeters(); });
+      audio.addEventListener('seeked', updateMeters);
+    },
+    monitorAudio(render) {
+      wave = render;
+      const previous = Number(solo.value);
+      solo.replaceChildren(new Option('Stereo fold-down', -1), ...wave.pcm.map((_, i) => new Option('Solo speaker ' + (i + 1), i)));
+      solo.value = previous >= 0 && previous < wave.channels && meters.length ? previous : -1;
+      meters = wave.pcm.map((_, i) => {
+        const name = 'Speaker ' + (i + 1), meter = el('meter', {min: '0', max: '1', value: '0', 'aria-label': name + ' peak'});
+        const value = el('span', {class: 'mono subtle'});
+        return {meter, value, item: el('li', {}, el('span', {text: name}), meter, value)};
+      });
+      meterList.replaceChildren(...meters.map(m => m.item));
+      panel.hidden = false;
+      audition(0, false);
+    }
+  };
+};
+
 // ---------------------------------------------------------------- MODULE: Delay tap editor (REVERB TAPDELAY)
 // Delay taps written as the CDP tap file: one "time amp [pan]" line per tap (tdelaymain.cpp, dev/externals/reverb).
 // CDP's rules, mirrored here: times in seconds and rising (a repeated non-zero time is ignored with a warning, an
