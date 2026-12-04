@@ -65,6 +65,130 @@ async function checkEditors(page) {
   assert.equal(await page.locator('#validation').textContent(), '');
 }
 
+async function traceRing(page, positions, drawSeconds) {
+  const ring = page.locator('#speakerLayoutView-ring');
+  await page.getByLabel('Speaker snap').check();
+  await page.getByLabel('Draw duration (s)').fill(String(drawSeconds));
+  const draw = page.getByRole('button', {name: 'Draw path', exact: true});
+  await draw.click();
+  await ring.scrollIntoViewIfNeeded();
+  const {x, y, width, height} = await ring.boundingBox();
+  const cx = x + width / 2, cy = y + height / 2, radius = Math.min(width, height) / 2 - 39;
+  const xy = position => {
+    const rad = (position - 1) * Math.PI / 4;
+    return [cx + radius * Math.sin(rad), cy - radius * Math.cos(rad)];
+  };
+  await page.mouse.move(...xy(positions[0]));
+  await page.mouse.down();
+  for (const position of positions.slice(1)) await page.mouse.move(...xy(position));
+  await page.mouse.up();
+  await draw.click();
+}
+
+const loadPath = (page, text) => page.evaluate(file => {
+  const preset = CDP.page.preset();
+  CDP.page.restore({...preset, spatialTimepointEditor: file});
+}, text);
+const commandText = page => page.evaluate(() => CDP.page.command().tables['/panfile.txt']);
+
+async function checkDraw(page, {steps, sign, duration}) {
+  await loadPath(page, '0 1 1\n');
+  const positions = Array.from({length: steps * 4 + 1}, (_, i) => 1 + sign * i / 4);
+  await traceRing(page, positions, duration);
+  const text = await commandText(page);
+  const rows = text.trim().split('\n').map(s => s.split(' ').map(Number));
+  const speakers = Array.from({length: steps + 1}, (_, i) => ((sign * i % 8) + 8) % 8 + 1);
+  assert.deepEqual(rows.map(row => row[1]), speakers);
+  assert.ok(rows.every((row, i) => row[2] === sign && (i === 0 || row[0] > rows[i - 1][0])));
+  assert.equal(rows[0][0], 0);
+  assert.equal(rows.at(-1)[0], duration);
+  await page.locator('#render').click();
+  await page.waitForFunction(() => document.getElementById('status').textContent.startsWith('Rendered'));
+  const dominant = await page.evaluate(times => {
+    const wave = CDP.util.parseWave(CDP.page.result.bytes, true, true);
+    if (wave.channels !== 8) throw Error('Expected eight channels after drawing');
+    return times.map(t => {
+      const first = Math.round(t * wave.rate);
+      const power = wave.pcm.map(samples => samples.subarray(first, first + 128).reduce((sum, sample) => sum + sample ** 2, 0));
+      return power.indexOf(Math.max(...power)) + 1;
+    });
+  }, rows.map(([time]) => time + 0.008));
+  assert.deepEqual(dominant, speakers);
+  await page.getByRole('button', {name: 'Undo', exact: true}).click();
+  assert.equal(await commandText(page), '0 1 1\n');
+}
+
+async function checkViews(page) {
+  const file = '; preserve formatting\n0.000 1 1\n1.000 4 1\n';
+  await loadPath(page, file);
+  const undo = page.getByRole('button', {name: 'Undo', exact: true});
+  const display = page.getByLabel('Speaker layout display');
+  const exportButton = page.getByRole('button', {name: 'Export panfile.txt'});
+  for (const mode of ['Spiral', 'Rings']) {
+    await display.selectOption(mode);
+    assert.deepEqual(await readDownload(page, exportButton), Buffer.from(file));
+    await page.evaluate(() => CDP.page.restore(CDP.page.preset()));
+    assert.equal(await display.inputValue(), mode);
+  }
+  await display.selectOption('Flat');
+  const ring = page.locator('#speakerLayoutView-ring');
+  await ring.scrollIntoViewIfNeeded();
+  const box = await ring.boundingBox(), radius = Math.min(box.width, box.height) / 2 - 39;
+  await page.getByRole('button', {name: 'Select timepoint 2'}).click();
+  await ring.scrollIntoViewIfNeeded();
+  const current = await ring.boundingBox();
+  await page.mouse.click(current.x + current.width / 2 + radius * Math.sin(Math.PI * 3 / 8),
+    current.y + current.height / 2 - radius * Math.cos(Math.PI * 3 / 8));
+  assert.equal(await page.getByRole('button', {name: 'Select timepoint 1'}).getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', {name: 'Reverse direction'}).click();
+  assert.equal(await page.getByLabel('Path type, timepoint 1').inputValue(), '-1');
+  assert.equal(await page.getByLabel('Position, timepoint 2').inputValue(), '4');
+  await undo.click();
+
+  const curve = page.locator('#speakerLayoutView-curve');
+  const moveCurve = async dy => {
+    await curve.scrollIntoViewIfNeeded();
+    const {x, y, width, height} = await curve.boundingBox();
+    // With endpoints 1 and 4, the shared curve range is −7 to 12, and the 2 s source sets its x range.
+    const px = x + 42 + (width - 57) / 2, py = y + 12 + (height - 37) * 8 / 19;
+    await page.mouse.move(px, py);
+    await page.mouse.down();
+    await page.mouse.move(px, py + dy * (height - 37) / 19, {steps: 8});
+    await page.mouse.up();
+  };
+  await moveCurve(4);
+  assert.equal(await page.getByLabel('Path type, timepoint 1').inputValue(), '-1');
+  assert.equal(Number(await page.getByLabel('Time, timepoint 2').inputValue()), 1);
+  assert.notEqual(await commandText(page), file);
+  await undo.click();
+  assert.deepEqual(await readDownload(page, exportButton), Buffer.from(file));
+  await moveCurve(-6);
+  assert.match(await page.locator('#validation').textContent(), /Add a timepoint: one segment covers less than one turn/);
+  assert.ok(await exportButton.isDisabled());
+  assert.ok(await page.locator('#render').isDisabled());
+  assert.equal(await commandText(page), file);
+  await undo.click();
+  assert.deepEqual(await readDownload(page, exportButton), Buffer.from(file));
+
+  await loadPath(page, '0 1 1\n0.5 2 1\n1.5 5 1\n');
+  await page.getByRole('button', {name: 'Select timepoint 2'}).click();
+  await traceRing(page, [2, 2.5, 3, 3.5, 4, 3.5, 3, 2.5, 2], 1);
+  const drawn = (await commandText(page)).trim().split('\n').map(row => row.split(' ').map(Number));
+  assert.deepEqual(drawn.map(row => row[1]), [1, 2, 3, 4, 3, 2, 5]);
+  assert.deepEqual(drawn.map(row => row[2]), [1, 1, 1, -1, -1, -1, 1]);
+  assert.equal(drawn[1][0], 0.5);
+  assert.equal(drawn.at(-2)[0], 1.5);
+  assert.equal(drawn.at(-1)[0], 2.5);
+  await undo.click();
+  assert.equal(await commandText(page), '0 1 1\n0.5 2 1\n1.5 5 1\n');
+  const cursor = page.getByLabel('Output cursor (s)');
+  await cursor.fill('1');
+  await cursor.press('Tab');
+  await page.getByLabel('Path type for new timepoints').selectOption('-1');
+  await page.getByRole('button', {name: 'Insert at cursor'}).click();
+  assert.equal(await page.getByLabel('Path type, timepoint 3').inputValue(), '-1');
+}
+
 async function checkMonitor(page) {
   assert.equal(await page.locator('.spatial-monitor meter').count(), 8);
   assert.equal(await page.locator('#outAudio').getAttribute('controlslist'), 'nodownload');
@@ -108,6 +232,8 @@ module.exports = {
     {name: 'explicit focus 1 equals the default', preset: panfile(stationary), parameters: {focus: 1}, argv: argv('-f1'), gains: [0, 1, 0]},
     {name: 'focus 0.9 sends 0.95 to speaker 2 and 0.05 to each neighbor', preset: panfile(stationary),
       parameters: {focus: .9}, argv: argv('-f0.9'), gains: [.05, .95, .05]},
+    {name: 'drawing anticlockwise crosses speaker 1 toward 8, 7 and 6', draw: {steps: 3, sign: -1, duration: 1.2}},
+    {name: 'drawing two clockwise turns passes speaker 1 three times', draw: {steps: 16, sign: 1, duration: 1.8}, views: true},
     {name: 'a decreasing time is flagged', preset: panfile('0.5 1 1\n0.2 4 1\n'), problem: /greater than the preceding time/},
     {name: 'a duplicate time is flagged', preset: panfile('0 1 1\n0 4 1\n'), problem: /greater than the preceding time/},
     {name: 'negative time is rejected', preset: panfile('-0.5 1 1\n1 4 1\n'), problem: /non-negative/},
@@ -143,6 +269,8 @@ module.exports = {
     if (scenario.active) assert.deepEqual(result.active, [...scenario.active].sort((a, b) => a - b));
     if (scenario.wrap) assert.ok(Math.abs(result.wrapRatio - 1) < 0.01);
     if (scenario.gains) assert.ok(result.gains.every((v, i) => Math.abs(v - scenario.gains[i]) < 0.001), result.gains.join(', '));
+    if (scenario.draw) await checkDraw(page, scenario.draw);
+    if (scenario.views) await checkViews(page);
     if (scenario.editors) await checkEditors(page);
     if (scenario.monitor) await checkMonitor(page);
   }

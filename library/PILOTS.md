@@ -228,3 +228,13 @@ The Timed path page uses the stock `mchanpan.wasm` from cdp-wasm 0.7.0. It accep
 A rotation followed by Direct can leave the next segment starting on the wrong speaker. With `0 1 1 / 0.7 4 0 / 1.4 6 0` it fades from 1 to 6 after rotating toward 4 (MCHANPAN-001). The ring shows the authored path and the page flags the difference.
 
 Source: [CDP8 MCHANPAN](https://github.com/ratoci/CDP8/blob/main/dev/standalone/mchanpan.c). Browser scenarios: `node library/tests/render.js Mchanpan`.
+
+### MCHANPAN mode 1 · Drawing and views
+
+| Check | Result |
+|---|---|
+| Anticlockwise wrap | Drew 1 → 6 on the eight-speaker ring. The four timepoints carried native positions 1, 8, 7 and 6 with `pantype -1`. The native render reached those speakers in that order. |
+| Two clockwise turns | Drew two complete turns in 1.8 s. The file contained 17 timepoints with `pantype 1`. The render reached all eight speakers in sequence on each turn and passed speaker 1 at the start, between turns and at the end. |
+| Display and presets | Spiral and Rings exported the same bytes as Flat, including comments and decimal padding. Both layouts returned after loading a preset. |
+| Curve editing and Undo | A vertical drag changed the incoming rotation direction and kept the time. One Undo restored the previous file byte for byte. A drag beyond a full turn flagged the timepoint, blocked Render and Export, and left the staged file intact. |
+| Drawing across existing timepoints | A stroke that reversed direction kept its turning point. Drawing from an existing timepoint reused that time, shifted a later timepoint by the draw duration, and was undone in one step. |

@@ -4191,16 +4191,16 @@ CDP.modules.filterBank = function (ctx, opts) {
 };
 // ---------------------------------------------------------------- MODULE: Spatial timepoint editor
 // Options: file, label, timeLabel, positionLabel(state), typeLabel, types [value, label], initial file text,
-// newPoint defaults, decode(text), encode(points), validate(points, ctx) (one message per point), warning(points, ctx).
+// newPoint defaults, chooseInsertType (uses types), decode(text), encode(points), validate(points, ctx) (one message per point), warning(points, ctx).
 // A speaker view can use points, select(index), active, beginDrag(), dragValue(field, value), endDrag().
 CDP.modules.spatialTimepointEditor = (ctx, opts) => {
   const key = opts.key || 'spatialTimepointEditor';
   let points = opts.decode(opts.initial), nativeText = opts.initial, active = 0, cursor = points[0]?.time || 0;
-  let snap = false, history = [], drag = null, controls = [];
-  let canvas, body, positionTitle, cursorInput, insert, remove, undo, exportButton, notice, fileMessage, snapInput;
+  let snap = false, history = [], drag = null, controls = [], curveDraft = null;
+  let canvas, body, positionTitle, cursorInput, insert, insertType, remove, undo, exportButton, notice, fileMessage, snapInput;
   const text = () => nativeText ?? opts.encode(points);
   const span = () => points.reduce((end, p) => Number.isFinite(p.time) ? Math.max(end, p.time) : end, Math.max(ctx.source?.d ?? 0, 0.001));
-  const snapshot = () => ({points: points.map(p => ({...p})), nativeText, active, cursor});
+  const snapshot = () => ({points: points.map(p => ({...p})), nativeText, active, cursor, curveDraft});
   const remember = state => { history.push(state); if (history.length > 50) history.shift(); };
   function changed() { ctx.markChanged(); ctx.update(); }
   function select(index) {
@@ -4209,26 +4209,60 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     ctx.update();
   }
   function apply(field, value, index = active) {
-    if (!points[index] || Object.is(points[index][field], value)) return;
-    if (drag && !drag.saved) { remember(drag.state); drag.saved = true; }
-    else if (!drag) remember(snapshot());
+    const clearsDraft = curveDraft?.index === index || (field === 'type' && curveDraft?.index === index + 1);
+    if (!points[index] || (Object.is(points[index][field], value) && !clearsDraft)) return;
+    rememberEdit();
+    if (clearsDraft) curveDraft = null;
     points[index][field] = value;
     if (index === active && field === 'time' && Number.isFinite(value)) cursor = value;
     nativeText = null;
     changed();
   }
+  function rememberEdit() {
+    if (!drag) remember(snapshot());
+    else if (!drag.saved) { remember(drag.state); drag.saved = true; }
+  }
+  function applyCurve(point, previousType, draft) {
+    const current = points[active], previous = points[active - 1];
+    if (!current) return;
+    const nativeChanged = !draft && (current.time !== point.time || current.position !== point.position ||
+      (previous && previous.type !== previousType));
+    if (!nativeChanged && !draft && !curveDraft) return;
+    rememberEdit();
+    if (nativeChanged) {
+      Object.assign(current, point);
+      if (previous) previous.type = previousType;
+      cursor = current.time;
+      nativeText = null;
+    }
+    curveDraft = draft;
+    changed();
+  }
+  function insertDrawnPath(drawn, duration) {
+    if (points.some((p, i) => !Number.isFinite(p.time) || p.time < 0 || (i > 0 && p.time <= points[i - 1].time))) return false;
+    rememberEdit();
+    const before = points.filter(p => p.time < cursor);
+    const after = points.filter(p => p.time > cursor).map(p => ({...p, time: p.time + duration}));
+    points = [...before, ...drawn, ...after];
+    active = before.length;
+    nativeText = null; curveDraft = null;
+    changed();
+    return true;
+  }
   function importText(value) {
     const next = opts.decode(value);
     if (!next.length) throw Error('Enter at least one timepoint.');
     remember(snapshot());
-    points = next; nativeText = value; active = 0; cursor = next[0].time;
+    points = next; nativeText = value; active = 0; cursor = next[0].time; curveDraft = null;
     changed();
     return next.length + (next.length === 1 ? ' timepoint' : ' timepoints');
   }
   function insertPoint() {
     if (points.some(p => p.time === cursor)) return;
     const point = {...opts.newPoint, ...points[active], time: cursor};
+    if (insertType) point.type = Number(insertType.value);
     remember(snapshot());
+    curveDraft = null;
     const i = points.findIndex(p => p.time > cursor);
     active = i < 0 ? points.length : i;
     points = [...points.slice(0, active), point, ...points.slice(active)];
@@ -4238,17 +4272,22 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
   function deletePoint() {
     remember(snapshot());
     points = points.filter((_, i) => i !== active); active = Math.min(active, points.length - 1);
+    curveDraft = null;
     if (Number.isFinite(points[active]?.time)) cursor = points[active].time;
     nativeText = null;
     changed();
   }
   function undoEdit() {
     if (!history.length) return;
-    ({points, nativeText, active, cursor} = history.pop());
+    ({points, nativeText, active, cursor, curveDraft} = history.pop());
     changed();
   }
   function setCursor(t) { cursor = t; ctx.update(); }
-  function issueList() { return opts.validate(points, ctx); }
+  function issueList() {
+    const issues = opts.validate(points, ctx);
+    if (curveDraft) issues[curveDraft.index] = 'Add a timepoint: one segment covers less than one turn';
+    return issues;
+  }
   function draw() {
     const chart = surface(canvas); if (!chart) return;
     const {ctx: g, w, h} = chart, duration = span(), x = t => 14 + (w - 28) * t / duration, y = h / 2;
@@ -4265,7 +4304,16 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     g.textAlign = 'right'; g.fillText(seconds(duration), w - 14, h - 4);
   }
   function startDrag() { drag = {state: snapshot(), saved: false}; }
-  function endDrag() { drag = null; }
+  function endDrag(keepDraft = false) {
+    if (keepDraft && curveDraft && drag?.saved) {
+      // Keep the unrepresentable target visible while the staged file returns to its pre-drag bytes.
+      points = drag.state.points.map(p => ({...p}));
+      nativeText = drag.state.nativeText;
+      cursor = drag.state.cursor;
+      changed();
+    }
+    drag = null;
+  }
   function tableRow(p, i) {
     const pick = el('button', {text: String(i + 1), 'aria-label': 'Select timepoint ' + (i + 1), onclick: () => select(i)});
     const edit = (field, label, attrs) => {
@@ -4334,6 +4382,11 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
       new ResizeObserver(draw).observe(canvas);
       cursorInput = el('input', {id: key + '-cursor', type: 'number', min: '0', step: 'any', onchange: () => setCursor(cursorInput.valueAsNumber)});
       insert = el('button', {text: 'Insert at cursor', onclick: insertPoint});
+      if (opts.chooseInsertType) {
+        insertType = el('select', {'aria-label': 'Path type for new timepoints'});
+        for (const [value, label] of opts.types) insertType.add(new Option(label, value));
+        insertType.value = String(opts.newPoint.type);
+      }
       remove = el('button', {text: 'Delete timepoint', onclick: deletePoint});
       undo = el('button', {text: 'Undo', onclick: undoEdit});
       snapInput = el('input', {type: 'checkbox', id: key + '-snap', onchange: () => { snap = snapInput.checked; }});
@@ -4354,6 +4407,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
       holder.append(el('section', {class: 'spatial-timepoints'},
         el('h3', {text: opts.label}), canvas,
         el('div', {class: 'controls'}, el('label', {}, 'Output cursor (s) ', cursorInput), insert, remove, undo,
+          insertType && el('label', {}, 'Path type for new timepoints (pantype) ', insertType),
           el('label', {}, snapInput, ' Speaker snap')),
         el('details', {open: true}, el('summary', {text: 'Exact timepoint values'}), el('div', {class: 'spatial-table'}, table)),
         el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Import ' + opts.file.slice(1), picker), exportButton, fileMessage), notice));
@@ -4366,112 +4420,384 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     },
     argument(tables) { tables[opts.file] = text(); return opts.file; },
     loadText(name, value) { if (name === opts.file) return importText(value); },
-    save() { return {[key]: text(), [key + 'Snap']: snap}; },
+    save() {
+      const preset = {[key]: text(), [key + 'Snap']: snap};
+      if (insertType) preset[key + 'InsertType'] = Number(insertType.value);
+      return preset;
+    },
     restore(p) {
       if (typeof p[key] !== 'string') throw Error('Missing ' + opts.file.slice(1) + ' in the preset.');
       points = opts.decode(p[key]); nativeText = p[key]; active = points.length ? 0 : -1;
-      cursor = points[0]?.time ?? 0; snap = !!p[key + 'Snap']; history = [];
+      cursor = points[0]?.time ?? 0; snap = !!p[key + 'Snap']; history = []; curveDraft = null;
+      if (insertType) {
+        const saved = p[key + 'InsertType'];
+        insertType.value = String(opts.types.some(([value]) => value === saved) ? saved : opts.newPoint.type);
+      }
     },
     get points() { return points; }, get active() { return active; }, get snap() { return snap; },
-    select, beginDrag: startDrag, dragValue: apply, endDrag
+    get cursor() { return cursor; }, get curveDraft() { return curveDraft; }, span,
+    select, beginDrag: startDrag, dragValue: apply, endDrag, applyCurve, insertDrawnPath
   };
 };
 
 // ---------------------------------------------------------------- MODULE: Speaker layout view
 // Options: count state field, editor module key, turns mapping path types to −1, 0 or 1,
-// whole(point, previous) for paths restricted to numbered speakers. Position 0 shares the last speaker.
+// whole(point, previous) for paths restricted to numbered speakers, drawPath, displayModes, positionCurve.
 CDP.modules.speakerLayoutView = (ctx, opts) => {
-  const turn = 2 * Math.PI;
+  const turn = 2 * Math.PI, key = opts.key || 'speakerLayoutView';
   const editor = () => ctx.module(opts.editor);
-  let canvas, pointer = null, origin = null;
-  function geometry(w, h) {
-    const count = ctx.state[opts.count];
-    const radius = Math.max(0, Math.min(w, h) / 2 - 39);
-    if (!Number.isInteger(count) || count < 2 || count > 64 || !radius) return null;
-    return {count, radius, cx: w / 2, cy: h / 2};
+  const wrap = (n, count) => ((n % count) + count) % count;
+  const direction = p => opts.turns[p?.type];
+  const typeFor = sign => Number(Object.keys(opts.turns).find(key => opts.turns[key] === sign));
+  const color = (dir, selected) => selected ? '#ffb178' : dir === 0 ? '#b7c8c4' : dir < 0 ? '#bcb1e2' : '#87c7c3';
+  const legalPosition = (p, count) => Number.isFinite(p?.position) && p.position >= 0 && p.position <= count;
+  // A native value below 1 is on the last-speaker-to-1 interval. Canonicalize exact 0 to the last speaker.
+  const nativePosition = (value, count, snap) => {
+    const rounded = snap ? Math.round(value) : +value.toFixed(5);
+    return +wrap(rounded, count).toFixed(5) || count;
+  };
+  function motion(from, to, count) {
+    const d = to.position - from.position, dir = direction(from);
+    if (!dir) return d;   // Direct is a dashed connector in the curve and a chord on the ring.
+    return dir * d < 0 ? d + dir * count : d;
   }
-  const normalized = (n, count) => ((n % count) + count) % count;
-  function draw() {
-    const chart = surface(canvas); if (!chart) return;
-    const {ctx: g, w, h} = chart, layout = geometry(w, h); if (!layout) return;
-    const {count, radius, cx, cy} = layout;
-    const a = position => normalized(position - 1, count) * turn / count - Math.PI / 2;
-    const xy = (angle, distance = radius) => [cx + distance * Math.cos(angle), cy + distance * Math.sin(angle)];
-    const {points, active} = editor();
-    const validPosition = p => Number.isFinite(p) && p >= 0 && p <= count;
-    g.beginPath(); g.arc(cx, cy, radius, 0, turn); g.strokeStyle = '#476564'; g.lineWidth = 1; g.stroke();
+  let ring, curve, mode, drawButton, reverse, duration, message;
+  let display = 'Flat', drawing = false, pointer = null, curveDrag = null, ringHits = null;
+  const count = () => ctx.state[opts.count];
+  const usableCount = n => Number.isInteger(n) && n >= 2 && n <= 64;
+  const coords = (event, canvas) => {
+    const rect = canvas.getBoundingClientRect();
+    return {x: event.clientX - rect.left, y: event.clientY - rect.top};
+  };
+  function ringGeometry() {
+    const n = count(), w = ring.clientWidth, h = ring.clientHeight, radius = Math.max(0, Math.min(w, h) / 2 - 39);
+    if (!usableCount(n) || !radius) return null;
+    const angle = p => (p - 1) * turn / n - Math.PI / 2;
+    const xy = (p, r = radius) => ({x: w / 2 + r * Math.cos(angle(p)), y: h / 2 + r * Math.sin(angle(p))});
+    const position = p => 1 + wrap(Math.atan2(p.x - w / 2, h / 2 - p.y), turn) * n / turn;
+    return {n, w, h, radius, xy, position};
+  }
+  const interpolate = (from, to, f) => from + (to - from) * f;
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function stroke(g, path, ink, width = 2) {
+    g.beginPath(); g.moveTo(path[0].x, path[0].y);
+    for (const p of path.slice(1)) g.lineTo(p.x, p.y);
+    g.strokeStyle = ink; g.lineWidth = width; g.stroke();
+  }
+  function dot(g, p, radius, ink) {
+    g.beginPath(); g.arc(p.x, p.y, radius, 0, turn); g.fillStyle = ink; g.fill();
+  }
+  function arrow(g, path, ink) {
+    const i = Math.floor(path.length / 2), to = path[i], from = path[i - 1];
+    if (path.length <= 2 && distance(from, to) < 14) return;
+    const a = Math.atan2(to.y - from.y, to.x - from.x);
+    const tip = path.length === 2 ? {x: (from.x + to.x) / 2, y: (from.y + to.y) / 2} : to;
+    const wing = offset => ({x: tip.x - 8 * Math.cos(a + offset), y: tip.y - 8 * Math.sin(a + offset)});
+    stroke(g, [wing(-Math.PI / 5), tip, wing(Math.PI / 5)], ink);
+  }
+  function drawRing() {
+    const chart = surface(ring), geo = ringGeometry();
+    ringHits = null;
+    if (!chart || !geo) return;
+    const g = chart.ctx, {n, w, h, radius, xy} = geo, ed = editor(), {points, active} = ed;
+    const start = points[0]?.time || 0, end = points.at(-1)?.time || 0;
+    const spaced = (index, time) => {
+      if (display === 'Spiral') return radius * interpolate(.24, 1, end > start ? clamp((time - start) / (end - start), 0, 1) : 1);
+      if (display === 'Rings') return radius * interpolate(.24, 1, points.length > 2 ? Math.min(index, points.length - 2) / (points.length - 2) : 1);
+      return radius;
+    };
+    g.beginPath(); g.arc(w / 2, h / 2, radius, 0, turn); g.strokeStyle = '#476564'; g.lineWidth = 1; g.stroke();
     g.font = '13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#b7c8c4'; g.fillText('Front', cx, cy - radius - 30);
-    for (let i = 1; i <= count; i++) {
-      g.beginPath(); g.arc(...xy(a(i)), 3, 0, turn); g.fill();
-      g.fillText(String(i), ...xy(a(i), radius + 16));
+    g.fillStyle = '#b7c8c4'; g.fillText('Front', w / 2, h / 2 - radius - 30);
+    for (let i = 1; i <= n; i++) {
+      dot(g, xy(i), 3, '#b7c8c4');
+      const p = xy(i, radius + 16); g.fillText(String(i), p.x, p.y);
     }
-    const arrow = (x, y, angle, color) => {
-      const side = Math.PI / 5;
-      line(g, x, y, x - 8 * Math.cos(angle - side), y - 8 * Math.sin(angle - side), color, 2);
-      line(g, x, y, x - 8 * Math.cos(angle + side), y - 8 * Math.sin(angle + side), color, 2);
-    };
-    points.forEach((p, i) => {
-      const next = points[i + 1]; if (!next || !validPosition(p.position) || !validPosition(next.position)) return;
-      const start = a(p.position), end = a(next.position), direction = opts.turns[p.type];
-      const color = i === active ? '#ffb178' : direction < 0 ? '#bcb1e2' : '#87c7c3';
-      if (direction === 0) {
-        const [x, y] = xy(start), [xx, yy] = xy(end);
-        line(g, x, y, xx, yy, color, 2);
-        if (Math.hypot(xx - x, yy - y) > 12) arrow((x + xx) / 2, (y + yy) / 2, Math.atan2(yy - y, xx - x), color);
-      } else if (direction) {
-        const distance = direction * (next.position - p.position);
-        const delta = (distance < 0 ? distance + count : distance) * direction * turn / count;
-        const middle = start + delta / 2;
-        if (Math.abs(delta) < 1e-10) return;
-        g.beginPath(); g.arc(cx, cy, radius, start, start + delta, direction < 0);
-        g.strokeStyle = color; g.lineWidth = 2; g.stroke();
-        arrow(...xy(middle), middle + direction * Math.PI / 2, color);
-      }
+    const segments = [];
+    for (let i = 0; i + 1 < points.length; i++) {
+      const p = points[i], q = points[i + 1], dir = direction(p);
+      if (!legalPosition(p, n) || !legalPosition(q, n) || dir === undefined) continue;
+      const r = spaced(i, p.time), rr = spaced(i, q.time), delta = motion(p, q, n);
+      if (!Number.isFinite(r + rr) || (p.position === q.position && r === rr)) continue;
+      const count = dir === 0 ? 1 : Math.max(2, Math.ceil(Math.abs(delta) * 12));
+      const path = Array.from({length: count + 1}, (_, j) => {
+        const f = j / count;
+        return xy(interpolate(p.position, p.position + delta, f), interpolate(r, rr, f));
+      });
+      const ink = color(dir, i === active);
+      stroke(g, path, ink); arrow(g, path, ink);
+      segments.push({i, path});
+    }
+    const anchors = points.map(p => legalPosition(p, n) && Number.isFinite(p.time) ? p : null).map((p, i) => p && xy(p.position, spaced(i, p.time)));
+    anchors.forEach((p, i) => { if (p && i !== active) dot(g, p, 4, '#cce0d4'); });
+    if (anchors[active]) dot(g, anchors[active], 7, '#ffb178');
+    else if (points[active]) {
+      g.fillStyle = '#ff8b87'; g.fillText('Selected position outside this ring', w / 2, h / 2);
+    }
+    if (pointer?.trail?.length > 1) stroke(g, pointer.trail.map(p => xy(p)), '#f2d89a', 3);
+    ringHits = {anchors, segments};
+  }
+  function chooseAnchor(anchors, where, active) {
+    let pick = -1, best = 12;
+    anchors.forEach((p, i) => {
+      if (!p) return;
+      const d = distance(p, where);
+      if (d < best || (d === best && i === active)) { pick = i; best = d; }
     });
-    const dot = (p, i) => {
-      if (!p || !validPosition(p.position)) return;
-      g.beginPath(); g.arc(...xy(a(p.position)), i === active ? 7 : 4, 0, turn);
-      g.fillStyle = i === active ? '#ffb178' : '#cce0d4'; g.fill();
-    };
-    points.forEach((p, i) => { if (i !== active) dot(p, i); });
-    dot(points[active], active);
-    if (points[active] && !validPosition(points[active].position)) {
-      g.fillStyle = '#ff8b87'; g.fillText('Selected position outside this ring', cx, cy);
+    return pick;
+  }
+  function segmentAt(segments, where) {
+    let pick = -1, best = 9;
+    for (const {i, path} of segments) for (let j = 1; j < path.length; j++) {
+      const a = path[j - 1], b = path[j], dx = b.x - a.x, dy = b.y - a.y;
+      const f = clamp(((where.x - a.x) * dx + (where.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const d = distance(where, {x: a.x + f * dx, y: a.y + f * dy});
+      if (d < best) { pick = i; best = d; }
     }
+    return pick;
+  }
+  function finishDrawing(trail, n, requested) {
+    const ed = editor(), marks = [{position: trail[0], travel: 0}];
+    let last = trail[0], sign = 0, travel = 0;
+    const mark = (position, t) => {
+      if (t > marks.at(-1).travel) marks.push({position, travel: t});
+    };
+    for (const position of trail.slice(1)) {
+      const nextSign = Math.sign(position - last);
+      if (!nextSign) continue;
+      if (sign && nextSign !== sign) mark(last, travel);
+      sign = nextSign;
+      const first = sign > 0 ? Math.floor(last) + 1 : Math.ceil(last) - 1;
+      for (let speaker = first; sign * (speaker - position) <= 0; speaker += sign) {
+        mark(speaker, travel + Math.abs(speaker - last));
+      }
+      travel += Math.abs(position - last);
+      last = position;
+    }
+    mark(last, travel);
+    const snapped = [];
+    for (const p of marks) {
+      const position = ed.snap ? Math.round(p.position) : +p.position.toFixed(5);
+      if (snapped.at(-1)?.position !== position) snapped.push({...p, position});
+    }
+    if (snapped.length < 2) return;
+    // Keep distinct CDP sample times if parts of a gesture are very short.
+    const spacing = 1 / ctx.rate, total = Math.max(requested, (snapped.length - 1) * spacing);
+    const start = ed.cursor, end = start + total;
+    let previous = start - spacing;
+    const points = snapped.map((p, i) => {
+      const next = snapped[i + 1], prior = snapped[i - 1];
+      const delta = next ? next.position - p.position : p.position - prior.position;
+      const time = i === 0 ? start : next ? clamp(start + total * p.travel / travel, previous + spacing, end - (snapped.length - 1 - i) * spacing) : end;
+      previous = time;
+      return {time, position: nativePosition(p.position, n, false), type: typeFor(Math.sign(delta))};
+    });
+    if (!ed.insertDrawnPath(points, total)) message.textContent = 'Put existing timepoints in time order before drawing.';
+    else message.textContent = total > requested ? 'Drawn path extended to ' + seconds(total) + ' to keep timepoints distinct.' : '';
+  }
+  function recordAngle(p, geo) {
+    if (distance(p, {x: geo.w / 2, y: geo.h / 2}) < geo.radius * .35) return;
+    const last = pointer.trail.at(-1), value = geo.position(p);
+    const step = wrap(value - last + geo.n / 2, geo.n) - geo.n / 2;
+    if (Math.abs(step) > .005) pointer.trail.push(last + step);
+  }
+  function wireRing() {
+    ring.onpointerdown = event => {
+      if (event.button !== 0 || pointer) return;
+      const geo = ringGeometry(), ed = editor();
+      if (!geo || !ringHits) return;
+      const p = coords(event, ring), nearRim = Math.abs(distance(p, {x: geo.w / 2, y: geo.h / 2}) - geo.radius) <= 18;
+      if (drawing) {
+        if (!nearRim) return;
+        const seconds = duration.valueAsNumber;
+        if (!(seconds > 0) || !(ed.cursor >= 0) || !Number.isFinite(ed.cursor + seconds)) {
+          message.textContent = 'Enter a draw duration above 0 s and a valid output cursor.'; return;
+        }
+        pointer = {id: event.pointerId, trail: [geo.position(p)], seconds};
+      } else {
+        const anchor = chooseAnchor(ringHits.anchors, p, ed.active);
+        if (anchor < 0) {
+          const index = segmentAt(ringHits.segments, p);
+          if (index >= 0) ed.select(index);
+          return;
+        }
+        ed.select(anchor); ed.beginDrag();
+        pointer = {id: event.pointerId, origin: p};
+      }
+      ring.setPointerCapture(event.pointerId);
+    };
+    ring.onpointermove = event => {
+      if (event.pointerId !== pointer?.id) return;
+      const geo = ringGeometry(); if (!geo) return;
+      const p = coords(event, ring), ed = editor();
+      if (pointer.trail) { recordAngle(p, geo); drawRing(); return; }
+      if (pointer.origin && !distance(pointer.origin, p)) return;
+      pointer.origin = null;
+      const snap = ed.snap || opts.whole?.(ed.points[ed.active], ed.points[ed.active - 1]);
+      ed.dragValue('position', nativePosition(geo.position(p), geo.n, snap));
+    };
+    ring.onpointerup = event => {
+      if (event.pointerId !== pointer?.id || !pointer.trail) return;
+      const geo = ringGeometry(); if (!geo) return;
+      recordAngle(coords(event, ring), geo);
+      const {trail, seconds} = pointer; pointer = null;
+      finishDrawing(trail, geo.n, seconds);
+      drawRing();
+    };
+    ring.onlostpointercapture = event => {
+      if (event.pointerId !== pointer?.id) return;
+      if (!pointer.trail) editor().endDrag();
+      pointer = null;
+      drawRing();
+    };
+  }
+  function curveModel(points, n, draft) {
+    const positions = [];
+    points.forEach((p, i) => {
+      if (!legalPosition(p, n)) positions.push(NaN);
+      else if (Number.isFinite(positions[i - 1])) positions.push(positions[i - 1] + motion(points[i - 1], p, n));
+      else positions.push(p.position);
+    });
+    if (draft) positions[draft.index] = draft.position;
+    return positions;
+  }
+  function axes(positions) {
+    const ed = editor(), n = count(), width = Math.max(1, curve.clientWidth - 57), height = Math.max(1, curve.clientHeight - 37);
+    let lo = Infinity, hi = -Infinity;
+    for (const p of positions) if (Number.isFinite(p)) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
+    if (lo === Infinity) { lo = 1; hi = n; }
+    lo = Math.floor(lo - n); hi = Math.ceil(hi + n);
+    const scale = height / (hi - lo), duration = ed.span();
+    const x = t => 42 + width * t / duration, y = p => 12 + (hi - p) * scale;
+    return {lo, hi, x, y, duration, unitsPerPixel: 1 / scale, secsPerPixel: duration / width};
+  }
+  function drawCurve() {
+    const chart = surface(curve), n = count();
+    if (!chart || !usableCount(n)) return;
+    const ed = editor(), {points, active, cursor, curveDraft} = ed;
+    const {ctx: g, w, h} = chart, values = curveModel(points, n, curveDraft);
+    const {lo, hi, x, y, duration, unitsPerPixel} = curveDrag?.axes || axes(values);
+    const stride = Math.max(1, Math.ceil(9 * unitsPerPixel));
+    g.font = (unitsPerPixel > .075 ? '10px' : '12px') + ' system-ui';
+    g.fillStyle = '#b7c8c4'; g.textBaseline = 'middle'; g.textAlign = 'right';
+    for (let p = lo; p <= hi; p += stride) {
+      const yy = y(p);
+      line(g, x(0), yy, x(duration), yy, '#355052');
+      g.fillText(String(wrap(p - 1, n) + 1), 34, yy);
+    }
+    if (cursor >= 0 && cursor <= duration) line(g, x(cursor), y(hi), x(cursor), y(lo), '#698987');
+    g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillText('0 s', x(0), h - 5);
+    g.textAlign = 'right'; g.fillText(seconds(duration), w - 15, h - 5);
+    const dots = points.map((p, i) => {
+      const time = curveDraft?.index === i ? curveDraft.time : p.time;
+      return Number.isFinite(time) && time >= 0 && Number.isFinite(values[i]) ? {x: x(time), y: y(values[i])} : null;
+    });
+    g.save();
+    g.beginPath(); g.rect(x(0) - 8, 3, x(duration) - x(0) + 16, h - 24); g.clip();
+    for (let i = 0; i + 1 < points.length; i++) {
+      if (!dots[i] || !dots[i + 1]) continue;
+      const dir = direction(points[i]), invalid = curveDraft && (curveDraft.index === i || curveDraft.index === i + 1);
+      g.setLineDash(dir === 0 ? [5, 4] : []);
+      stroke(g, [dots[i], dots[i + 1]], invalid ? '#ff8b87' : color(dir, i === active));
+    }
+    g.setLineDash([]);
+    dots.forEach((p, i) => { if (p) dot(g, p, i === active ? 7 : 4, curveDraft?.index === i ? '#ff8b87' : i === active ? '#ffb178' : '#cce0d4'); });
+    g.restore();
+  }
+  function curveTime(point, before, after, offset, duration) {
+    if (!offset) return point.time;
+    const earlier = before?.time ?? 0, later = after?.time ?? duration;
+    if (!Number.isFinite(earlier + later) || later < earlier) return point.time;
+    const gap = Math.min(1e-6, (later - earlier) / 4);
+    return clamp(+(point.time + offset).toFixed(6), before ? earlier + gap : 0, after ? later - gap : duration);
+  }
+  function wireCurve() {
+    curve.onpointerdown = event => {
+      if (event.button !== 0 || curveDrag || !usableCount(count())) return;
+      const n = count(), ed = editor(), points = ed.points.map(p => ({...p})), draft = ed.curveDraft;
+      const values = curveModel(points, n, draft), a = axes(values), origin = coords(event, curve);
+      const dots = points.map((p, i) => Number.isFinite(values[i]) ? {x: a.x(draft?.index === i ? draft.time : p.time), y: a.y(values[i])} : null);
+      const index = chooseAnchor(dots, origin, ed.active);
+      if (index < 0) return;
+      ed.select(index); ed.beginDrag();
+      curveDrag = {id: event.pointerId, index, values, n, axes: a, origin, points};
+      curve.setPointerCapture(event.pointerId);
+    };
+    curve.onpointermove = event => {
+      if (event.pointerId !== curveDrag?.id) return;
+      const {index, values, n, axes, origin, points} = curveDrag, ed = editor(), p = coords(event, curve);
+      const point = {...points[index]}, before = points[index - 1], after = points[index + 1];
+      const dx = p.x - origin.x, dy = origin.y - p.y;
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && !curveDrag.moved) return;
+      curveDrag.moved = true;
+      point.time = curveTime(point, before, after, Math.abs(dx) < 2 ? 0 : dx * axes.secsPerPixel, axes.duration);
+      const movingPosition = Math.abs(dy) >= 2 || ed.curveDraft?.index === index;
+      let kind = before?.type, draft = null;
+      if (movingPosition) {
+        let value = values[index] + dy * axes.unitsPerPixel;
+        if (ed.snap || opts.whole?.(point, before)) value = Math.round(value);
+        else value = +value.toFixed(5);
+        const incoming = value - values[index - 1], outgoing = values[index + 1] - value;
+        if ((direction(before) && Math.abs(incoming) >= n) || (after && direction(point) && Math.abs(outgoing) >= n)) {
+          draft = {index, time: point.time, position: value};
+        } else {
+          point.position = nativePosition(value, n, false);
+          if (direction(before) && incoming) kind = typeFor(Math.sign(incoming));
+        }
+      }
+      ed.applyCurve(point, kind, draft);
+    };
+    curve.onlostpointercapture = event => {
+      if (event.pointerId !== curveDrag?.id) return;
+      curveDrag = null;
+      editor().endDrag(true); drawCurve();
+    };
+  }
+  function update() {
+    const {points, active} = editor();
+    if (reverse) reverse.disabled = active < 0 || active >= points.length - 1 || !direction(points[active]);
+    drawRing(); if (curve) drawCurve();
   }
   return {
     mount(holder) {
-      canvas = el('canvas', {class: 'spatial-ring canvas', id: (opts.key || 'speakerLayoutView') + '-ring', 'aria-label': 'Speaker ring. Select a timepoint and drag to change its position.'});
-      holder.append(el('section', {class: 'spatial-layout'}, el('h3', {text: 'Speaker layout'}), canvas));
-      canvas.onpointerdown = event => {
-        if (event.button !== 0 || pointer !== null) return;
-        const rect = canvas.getBoundingClientRect(), layout = geometry(rect.width, rect.height); if (!layout) return;
-        const {count, radius, cx, cy} = layout, x = event.clientX - rect.left - cx, y = event.clientY - rect.top - cy;
-        const ed = editor(), selected = ed.points[ed.active];
-        if (!selected || Math.abs(Math.hypot(x, y) - radius) > 18) return;
-        const arc = p => normalized(p - 1, count) * turn / count;
-        const at = p => Math.hypot(x - radius * Math.sin(arc(p.position)), y + radius * Math.cos(arc(p.position)));
-        const hit = at(selected) <= 14 ? ed.active : ed.points.findIndex(p => p.position >= 0 && p.position <= count && at(p) <= 12);
-        if (hit >= 0 && hit !== ed.active) ed.select(hit);
-        ed.beginDrag(); pointer = event.pointerId; origin = [event.clientX, event.clientY];
-        canvas.setPointerCapture(pointer);
-      };
-      canvas.onpointermove = event => {
-        if (event.pointerId !== pointer || (origin && event.clientX === origin[0] && event.clientY === origin[1])) return;
-        origin = null;
-        const rect = canvas.getBoundingClientRect(), layout = geometry(rect.width, rect.height); if (!layout) return;
-        const {count, cx, cy} = layout, ed = editor();
-        let position = 1 + normalized(Math.atan2(event.clientX - rect.left - cx, cy - event.clientY + rect.top), turn) * count / turn;
-        position = ed.snap || opts.whole?.(ed.points[ed.active], ed.points[ed.active - 1]) ? Math.round(position) : +position.toFixed(5);
-        ed.dragValue('position', position > count ? position - count : position);
-      };
-      canvas.onlostpointercapture = event => {
-        if (event.pointerId === pointer) { pointer = null; editor().endDrag(); }
-      };
-      new ResizeObserver(draw).observe(canvas);
+      ring = el('canvas', {class: 'spatial-ring canvas', id: key + '-ring', 'aria-label': 'Speaker ring. Select a timepoint and drag to change its position.'});
+      const controls = el('div', {class: 'controls'});
+      if (opts.displayModes) {
+        mode = el('select', {'aria-label': 'Speaker layout display', onchange: () => { display = mode.value; drawRing(); }});
+        for (const name of ['Flat', 'Spiral', 'Rings']) mode.add(new Option(name));
+        controls.append(el('label', {}, 'Display ', mode));
+      }
+      if (opts.drawPath) {
+        drawButton = el('button', {text: 'Draw path', 'aria-pressed': 'false', onclick: () => {
+          drawing = !drawing; drawButton.setAttribute('aria-pressed', String(drawing));
+          if (drawing) drawButton.classList.add('primary'); else drawButton.classList.remove('primary');
+        }});
+        duration = el('input', {type: 'number', min: '0', step: 'any', value: '2'});
+        reverse = el('button', {text: 'Reverse direction', onclick: () => {
+          const ed = editor(), p = ed.points[ed.active];
+          ed.dragValue('type', typeFor(-direction(p)));
+        }});
+        message = el('span', {class: 'msg', role: 'status'});
+        controls.append(drawButton, el('label', {}, 'Draw duration (s) ', duration), reverse, message);
+      }
+      const section = el('section', {class: 'spatial-layout'}, el('h3', {text: 'Speaker layout'}),
+        controls.childNodes.length ? controls : null, ring);
+      if (opts.positionCurve) {
+        curve = el('canvas', {class: 'spatial-ring canvas', id: key + '-curve', 'aria-label': 'Position curve in output seconds. Drag a timepoint to change its time or position.'});
+        const graph = el('section', {class: 'spatial-layout'}, el('h3', {text: 'Position curve'}),
+          el('p', {class: 'subtle', text: 'Position (pan-position) over output time (s). Direct paths are dashed.'}), curve);
+        holder.append(el('div', {style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem;align-items:end'}, section, graph));
+        wireCurve(); new ResizeObserver(drawCurve).observe(curve);
+      } else holder.append(section);
+      wireRing(); new ResizeObserver(drawRing).observe(ring);
     },
-    update: draw
+    update,
+    save() { return mode ? {[key + 'Display']: display} : {}; },
+    restore(p) {
+      if (!mode) return;
+      const saved = p[key + 'Display'];
+      mode.value = display = ['Flat', 'Spiral', 'Rings'].includes(saved) ? saved : 'Flat';
+    }
   };
 };
 // ---------------------------------------------------------------- MODULE: Multichannel monitor

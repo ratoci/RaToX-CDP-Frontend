@@ -59,7 +59,7 @@
       {id: 'focus', native: 'focus', flag: '-f', type: 'number', desc: 'Focus', range: [0, 1], note: 'blank uses CDP default 1', optional: true, init: null, value: s => cdpNumber(s.focus)}
     ],
     modules: [
-      {use: 'speakerLayoutView', editor: 'spatialTimepointEditor', count: 'outchans',
+      {use: 'speakerLayoutView', editor: 'spatialTimepointEditor', count: 'outchans', drawPath: true, displayModes: true, positionCurve: true,
         turns: {'-1': -1, 0: 0, 1: 1}, whole: (p, previous) => p?.type === 0 || previous?.type === 0},
       {use: 'spatialTimepointEditor', file: '/panfile.txt', label: 'Path timepoints (panfile)',
         timeLabel: 'Time (time, 0 s or later, strictly increasing)',
@@ -67,7 +67,7 @@
           ' for Direct, 0–' + (s.outchans || 8) + ' for rotations)',
         typeLabel: 'Path (pantype, to next timepoint)',
         types: [[0, '0 · Direct'], [1, '1 · Clockwise'], [-1, '−1 · Anticlockwise']],
-        initial: '0 1 1\n1 2.5 1\n2 5 1\n', newPoint: {position: 1, type: 1}, decode, encode, validate, warning},
+        initial: '0 1 1\n1 2.5 1\n2 5 1\n', chooseInsertType: true, newPoint: {position: 1, type: 1}, decode, encode, validate, warning},
       {use: 'multichannelMonitor'}
     ],
     argv: ['@module:spatialTimepointEditor', 'outchans', 'focus'],
