@@ -50,11 +50,22 @@
         return {segments, caption: files.length + ' files, shown one after the other: ' + files.map(f => f.label + ' ' + P.secs(c, f.b - f.a)).join(', ') + '.'};
       }}),
       {use: 'textFile', key: 'pairs', file: '/pairs.txt', loadFromPanel: true, rows: 5, init: '0.3 2\n0.8 1\n',
-        label: 'Time-grain pairs (time-grain-pairs: one “time graincount” line per cut, times in order)',
-        check: text => { try { const rows = pairs(text); if (!rows.length) return 'Give at least one time-grain pair.'; if (rows.length > 998) return 'CDP takes at most 998 lines.';
-          for (let i = 0; i < rows.length; i++) { if (rows[i].t < 0) return 'Times must be 0 or more.'; if (i && rows[i].t <= rows[i - 1].t) return 'Times must increase (line ' + (i + 1) + ').'; if (!Number.isInteger(rows[i].n) || rows[i].n < 1) return 'graincount must be a whole number, 1 or more (line ' + (i + 1) + ').'; }
-          return ''; } catch (e) { return e.message; } }},
+        label: 'Time-grain pairs (time-grain-pairs: one “time graincount” line per cut, times in order)'},
       {use: 'numberedWavs', label: 'Output file'}],
+    // Validate the table before the FOF map tries to schedule its cuts.
+    check(_state, ctx) {
+      try {
+        const rows = pairs(ctx.module('pairs').text());
+        if (!rows.length) return 'Give at least one time-grain pair.';
+        if (rows.length > 998) return 'CDP takes at most 998 lines.';
+        for (const [i, {t, n}] of rows.entries()) {
+          if (t < 0) return 'Times must be 0 or more.';
+          if (i && t <= rows[i - 1].t) return 'Times must increase (line ' + (i + 1) + ').';
+          if (!Number.isInteger(n) || n < 1) return 'graincount must be a whole number, 1 or more (line ' + (i + 1) + ').';
+        }
+        return '';
+      } catch (error) { return error.message; }
+    },
     argv: ['@module:pitchTrace', '@module:pairs'],
     notes: [...P.NOTES,
       P.note('PSOW-011', 'Engine. A time in the first grain, or before it, makes psow.c read a grain start from before the start of its list. The page asks for a later time.'),

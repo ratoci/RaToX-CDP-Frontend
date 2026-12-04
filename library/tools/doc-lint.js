@@ -31,7 +31,7 @@ const PROMO = /\b(seamless(ly)?|powerful|stunning|amazing|effortless(ly)?|simply
       const t = id => document.getElementById(id)?.textContent.trim() || '';
       return {title: document.title, h1: document.querySelector('h1')?.textContent.trim() || '', paths: document.querySelector('.process-paths')?.innerText || '', command: document.querySelector('.process-paths code')?.textContent || '',
         manual: t('manual'), intro: t('intro'), notes: document.getElementById('engineNotes') && !document.getElementById('engineNotes').hidden ? t('engineNotes') : '',
-        modes: document.getElementById('mode') ? [...document.getElementById('mode').options].map(o => o.value) : [null]};
+        modes: document.getElementById('mode') ? [...document.getElementById('mode').options].filter(o => !o.disabled).map(o => o.value) : [null]};
     });
     if (!/ · CDP Toolbox$/.test(info.title)) add('title', 'Tab title "' + info.title + '" does not end in "· CDP Toolbox".');
     if (info.h1 !== info.h1.toUpperCase()) add('title', 'Heading "' + info.h1 + '" is not upper case.');
