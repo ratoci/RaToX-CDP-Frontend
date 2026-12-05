@@ -1,16 +1,20 @@
 const assert = require('node:assert/strict');
+const checkDownload = require('./spectral-roundtrip');
 
 module.exports = {
   program: 'hilite', wav: 'mono-b.wav', analysisSource: {flags: ['-c128']}, analysisResult: true,
   list: [
-    {name: 'Place a band over the spectrum', argv: ['band', '/in.ana', '/out.ana', '/datafile.txt'], graph: true},
+    {name: 'Place a band over the spectrum', argv: ['band', '/in.ana', '/out.ana', '/datafile.txt'], graph: true, download: 'render-src-hilite-band.ana'},
     {name: 'Shelf and additive transposition', preset: {datafile: '100 900 1111 0.5 2 +200\n1000 3000 1000 0.3\n'}},
     {name: 'Place a band over PVOC-EX', analysisSource: {format: 'pvx', flags: ['-c128']},
-      argv: ['band', '/in.pvx', '/out.ana', '/datafile.txt'], graph: true},
+      argv: ['band', '/in.pvx', '/out.pvx', '/datafile.txt'], graph: true},
+    {name: 'Preserve 16384-point PVOC-EX and resynthesize', analysisSource: {format: 'pvx', flags: ['-c16384']},
+      argv: ['band', '/in.pvx', '/out.pvx', '/datafile.txt'], download: 'render-src-hilite-band.pvx'},
     {name: 'Reject an amplitude slope without amp1', preset: {datafile: '100 800 0100 2\n'}, problem: /amp1/},
     {name: 'Reject overlapping bands', preset: {datafile: '100 800 1000 2\n400 500 1000 0.5\n'}, problem: /overlap/}
   ],
   async afterRender(page, scenario) {
+    if (scenario.download) await checkDownload(page, scenario.download);
     if (!scenario.graph) return;
     const plot = page.locator('#bandSpectrum');
     await plot.scrollIntoViewIfNeeded();
