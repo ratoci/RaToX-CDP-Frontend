@@ -271,13 +271,15 @@ function buildShell(def, needs) {
       '<label class="button">Load preset<input type="file" id="loadPreset" accept=".json" aria-label="Load preset"></label>' +
       '<button id="openManual">' + (def.manualLabel || 'CDP manual') + '</button> <span id="presetmsg" role="status" class="subtle"></span>'}),
     el('dialog', {id: 'manual', class: 'help', html: '<button id="closeManual">Close' + (def.manualHTML ? '' : ' manual') + '</button>' + (def.manualHTML || window.CDP_MANUAL?.[def.manual] || '<p>Manual entry missing.</p>')}));   // manualHTML: an RTX page's own process notes
+  const sourceFile = def.sourceFile;
   const source = el('section', {class: 'section', hidden: needs.generator, html:
-    '<div class="head"><h2>Source</h2><select id="sourceView" aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select>' +
-    '<label class="button">Load WAV<input type="file"' + (needs.bank ? ' multiple' : '') + ' id="file" accept=".wav,.wave,audio/wav" aria-label="Load source WAV"></label></div>' +
-    '<div class="axis"><span id="filename">Load a WAV to begin</span><span id="srcinfo"></span></div>' +
+    '<div class="head"><h2>Source</h2><select id="sourceView"' + (sourceFile ? ' hidden' : '') + ' aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select>' +
+    '<label class="button">' + (sourceFile?.label || 'Load WAV') + '<input type="file"' + (needs.bank ? ' multiple' : '') +
+    ' id="file" accept="' + (sourceFile?.accept || '.wav,.wave,audio/wav') + '" aria-label="' + (sourceFile?.label || 'Load source WAV') + '"></label></div>' +
+    '<div class="axis"><span id="filename">' + (sourceFile?.prompt || 'Load a WAV to begin') + '</span><span id="srcinfo"></span></div>' +
     (needs.bank ? '<div class="controls" id="bankControls"><label>Source slot <select id="bank"></select></label><button id="up">Earlier</button><button id="down">Later</button><button id="drop">Remove source</button></div>' : '') +
-    '<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
-    '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div>' +
+    '<div class="sourceplot"' + (sourceFile ? ' hidden' : '') + '><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
+    '<div class="axis"' + (sourceFile ? ' hidden' : '') + '><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div>' +
     '<audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
     '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>'});
   // def.plotsBesideTimeline (FILTER pages): the module plots come after the fields, directly above the curve editor,
@@ -310,7 +312,7 @@ function buildShell(def, needs) {
     '<div id="dataFiles"></div></details>'}));
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
-      '<div class="head"><h2 id="resultTitle">' + (def.textResult === true ? 'Text result' : 'Render &amp; audition') + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
+      '<div class="head"><h2 id="resultTitle">' + (def.resultTitle || (def.textResult === true ? 'Text result' : 'Render &amp; audition')) + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
       '<div id="status" class="subtle" role="status">' + (needs.generator ? 'Ready to render.' : 'Load a source to render.') + '</div><canvas id="result" class="canvas wave" aria-label="Rendered waveform, click to seek"></canvas><div class="axis"><span>0 s</span><span id="resultend"></span></div><audio controls hidden id="outAudio"></audio><div id="resultModules"></div>'}),
     el('details', {class: 'help', id: 'renderLog', html:
       '<summary>Render log · command &amp; output</summary><p>' + (def.logNote || 'Virtual filenames used by the browser engine. The command uses native CDP syntax.') + '</p><pre id="command">Render to see the command.</pre>' + (layout?.inputMap ? '<pre id="inputMap" aria-label="Source filenames at render"></pre>' : '') + '<div id="tableFiles"></div><b>stdout</b><pre id="stdout"></pre><b>stderr</b><pre id="stderr"></pre>'}),
@@ -412,7 +414,7 @@ CDP.process = function (def) {
   const modeAvailable = m => Number.isInteger(m) && m > 0 && m <= modeCount && (!def.onlyModes || def.onlyModes.includes(m));
 
   // ------------------------------------------------------------ MODULE: source player
-  function play() { if (!source || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
+  function play() { if (!source || def.sourceFile || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
   if (!needs.generator) document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && (e.target === $('sourceSeek') || !e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))) { e.preventDefault(); play(); } });
   let anim = 0;
   function cursor() { if (!source) return; const t = audio.currentTime || 0; $('playline').style.left = clamp(t / source.d * 100, 0, 100) + '%'; $('sourceSeek').value = t; $('playread').textContent = seconds(t); }
@@ -471,6 +473,7 @@ CDP.process = function (def) {
 
   // ------------------------------------------------------------ drawing
   function drawSource() {
+    if (def.sourceFile) return;
     const box = surface('source'); if (!box || !source) return;
     const {ctx: c, w, h} = box;
     if (!background || background.width !== c.canvas.width || background.height !== c.canvas.height) {
@@ -580,15 +583,21 @@ CDP.process = function (def) {
   // ------------------------------------------------------------ MODULE: Source player / Ordered source bank
   // def.refreshInitials: a new source resets the source-dependent defaults the user has not changed (SHRINK).
   function setSource(bytes, name) {
-    const next = parseWave(bytes); if (def.mono && next.channels !== 1) throw Error(title + ' requires a mono source.');
+    const next = def.sourceFile ? def.sourceFile.parse(bytes) : parseWave(bytes);
+    if (def.mono && next.channels !== 1) throw Error(title + ' requires a mono source.');
     if (source && def.refreshInitials) for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = f.initial(next.d, next.rate);
     audio.pause(); source = next; source.name = name; background = null;
-    if (sourceURL) URL.revokeObjectURL(sourceURL); sourceURL = blobURL([bytes], 'audio/wav'); audio.src = sourceURL; audio.hidden = false;
+    if (!def.sourceFile) {
+      if (sourceURL) URL.revokeObjectURL(sourceURL);
+      sourceURL = blobURL([bytes], 'audio/wav'); audio.src = sourceURL; audio.hidden = false;
+    }
     if (!reference) { reference = {seconds: source.d, rate: source.rate, name}; for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = evalLimit(f.initial); curves?.fresh(source.d); }
     if (!fitPending()) reference = {seconds: source.d, rate: source.rate, name};
     // timeline.extend(d): an output duration that must exceed the source (PSOW SUSTAIN dur) follows a longer source.
     if (curves && def.timeline?.extend && curves.duration <= next.d) curves.transfer(false, def.timeline.extend(next.d));
-    $('filename').textContent = name; $('srcinfo').textContent = source.channels + ' ch · ' + source.rate + ' Hz'; $('sourceend').textContent = seconds(source.d);
+    $('filename').textContent = name;
+    $('srcinfo').textContent = def.sourceFile ? def.sourceFile.summary(source) : source.channels + ' ch · ' + source.rate + ' Hz';
+    $('sourceend').textContent = seconds(source.d);
     $('sourceSeek').max = source.d; $('sourceSeek').value = 0; $('sourceSeek').disabled = false; $('playread').textContent = seconds(0); $('playline').hidden = false; $('playline').style.left = '0%';
     $('filemsg').textContent = ''; markChanged(); syncFields();
   }
@@ -630,7 +639,7 @@ CDP.process = function (def) {
   function inputFiles() {
     const own = modules.find(m => m.inputFiles); if (own) return own.inputFiles();
     if (needs.generator) return {};
-    if (modeInput(mode) !== 'bank') return {'/in.wav': source.bytes};
+    if (modeInput(mode) !== 'bank') return {[def.sourceFile?.path(source) || '/in.wav']: source.bytes};
     return bank.length ? Object.fromEntries(bank.map((f, i) => ['/in' + i + '.wav', f.bytes])) : {'/in.wav': source.bytes};
   }
   function bindSource(fit) {
@@ -2928,6 +2937,108 @@ CDP.modules.spectrum = function (ctx, opts) {
       invalidateLoad(); input.value = preset[key]; say(''); readText(input.value); schedule();
     },
     get timepoints() { return tps; }, pairsAt};
+};
+
+// ---------------------------------------------------------------- MODULE: Analysis files
+// CDP .ana uses float32 WAVE with sfif properties. PVOC-EX uses the PVOC GUID and an 80-byte fmt chunk.
+// sourceFile: CDP.analysisSource adds a single analysis-file input through the ordinary source shell.
+function parseAnalysis(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = at => view.getUint16(at, true), u32 = at => view.getUint32(at, true);
+  const tag = at => String.fromCharCode(...bytes.subarray(at, at + 4));
+  const incompatible = () => Error('Choose a CDP analysis file (.ana or .pvx).');
+  if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw incompatible();
+  let fmtAt, fmtSize, dataBytes;
+  const properties = new Map(), decode = new TextDecoder();
+  for (let at = 12; at + 8 <= bytes.length;) {
+    const size = u32(at + 4), start = at + 8, end = start + size;
+    if (end > bytes.length) throw Error('The analysis file ends inside a RIFF chunk.');
+    if (tag(at) === 'fmt ') { fmtAt = start; fmtSize = size; }
+    if (tag(at) === 'data') dataBytes = size;
+    if (tag(at) === 'LIST' && size >= 4 && tag(start) === 'adtl') {
+      for (let p = start + 4; p + 8 <= end;) {
+        const length = u32(p + 4), limit = p + 8 + length;
+        if (limit > end) break;
+        if (tag(p) === 'note' && length >= 4 && tag(p + 8) === 'sfif') {
+          const lines = decode.decode(bytes.subarray(p + 12, limit)).split('\n');
+          for (let i = 0; i + 1 < lines.length; i += 2) {
+            const hex = lines[i + 1];
+            if (!/^[\da-f]{8}$/i.test(hex)) continue;
+            const value = new Uint8Array(hex.match(/../g).map(s => parseInt(s, 16)));
+            properties.set(lines[i], new DataView(value.buffer).getUint32(0, true));
+          }
+        }
+        p = limit + (length % 2);
+      }
+    }
+    at = end + (size % 2);
+  }
+  if (fmtAt === undefined || fmtSize < 16 || dataBytes === undefined) throw incompatible();
+  const pc = Array.from(bytes.subarray(fmtAt + 24, fmtAt + 40));
+  const pvx = fmtSize >= 80 && u16(fmtAt) === 65534 &&
+    pc.every((v, i) => v === [0xc2, 0xb9, 0x12, 0x83, 0x6e, 0x2e, 0xd4, 0x11, 0xa8, 0x24, 0xde, 0x5b, 0x96, 0xc3, 0xab, 0x21][i]);
+  let rate, channels, bins, width, hop, window, paired = true;
+  if (pvx) {
+    rate = u32(fmtAt + 4); channels = u16(fmtAt + 2);
+    bins = u32(fmtAt + 56); width = u32(fmtAt + 68) * channels;
+    hop = u32(fmtAt + 64); window = u32(fmtAt + 60);
+    if (u16(fmtAt + 48) !== 0 || u16(fmtAt + 50) !== 0 || width !== bins * 8 * channels) {
+      throw Error('Choose an amplitude/frequency float32 PVOC-EX file.');
+    }
+  } else {
+    const kind = u16(fmtAt) === 65534 && fmtSize >= 40 ? u16(fmtAt + 24) : u16(fmtAt);
+    if (kind !== 3 || u16(fmtAt + 14) !== 32) throw incompatible();
+    rate = properties.get('original sample rate'); channels = 1;
+    const blockSize = properties.get('blocksize');
+    paired = !blockSize;
+    bins = blockSize || u16(fmtAt + 2) / 2;
+    width = bins * (paired ? 8 : 4);
+    hop = properties.get('decfactor'); window = properties.get('analwinlen');
+  }
+  if (!rate || !hop || !window || !Number.isInteger(bins) || bins < 2 || !channels || !width) throw incompatible();
+  if (!dataBytes || dataBytes % width) throw Error('The analysis file contains no complete frames or has a truncated frame.');
+  const frames = dataBytes / width, frameRate = rate / hop;
+  return {bytes, ext: pvx ? 'pvx' : 'ana', paired, rate, channels, bins, points: 2 * (bins - 1), window, hop, frames, frameRate, d: frames / frameRate};
+}
+function analysisSummary(a) {
+  return (a.ext === 'pvx' ? 'PVOC-EX' : a.paired ? 'CDP analysis' : 'CDP value data') + ' · ' +
+    a.points + ' FFT points · ' + a.bins + ' analysis channels · ' + a.frames + ' frames · ' + seconds(a.d) + ' · ' +
+    a.window + ' sample window · ' + a.hop + ' sample hop · ' + a.rate + ' Hz source';
+}
+CDP.analysisSource = {
+  label: 'Load analysis file', prompt: 'Load a .ana or .pvx file', accept: '.ana,.pvx',
+  parse(bytes) {
+    const analysis = parseAnalysis(bytes);
+    if (!analysis.paired) throw Error('Load amplitude/frequency analysis from PVOC ANAL mode 1.');
+    if (analysis.channels !== 1) throw Error('Load mono analysis. Use one analysis file per source channel.');
+    return analysis;
+  },
+  summary: analysisSummary, path: file => '/in.' + file.ext
+};
+
+// ---------------------------------------------------------------- MODULE: Analysis file result
+// Register as key: 'textResult' with textResult: true to use the file result slot. label(mode) names its data.
+CDP.modules.analysisResult = (ctx, opts) => {
+  let asset = null, label, info, save;
+  return {
+    mountResult(holder) {
+      label = el('h3', {text: opts.label(ctx.mode)});
+      info = el('p', {class: 'subtle', text: 'Analyse a source to see its frame information.'});
+      save = el('button', {id: 'analysisSave', text: 'Download analysis file', disabled: true, onclick: () =>
+        download(asset.name, asset.analysis.bytes, 'application/octet-stream')});
+      holder.append(el('div', {}, label, info, save));
+    },
+    rendered(data) {
+      const analysis = parseAnalysis(data.out), stem = ctx.source.name.replace(/\.[^.]+$/, '');
+      asset = {analysis, name: stem + '-' + (opts.suffix?.(ctx.mode) || 'analysis') + '.' + analysis.ext};
+      label.textContent = opts.label(ctx.mode); info.textContent = analysisSummary(analysis);
+      save.disabled = false; save.textContent = 'Download ' + asset.name;
+      return 'Rendered · ' + analysis.frames + ' frames';
+    },
+    hasData: () => asset !== null,
+    get bytes() { return asset?.analysis.bytes; },
+    get analysis() { return asset?.analysis; }
+  };
 };
 
 // ---------------------------------------------------------------- Handoff between pages

@@ -1,10 +1,10 @@
 # Interface module map
 
-Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see "Using a module in a definition" in `CDP-interface-modules.md`. Updated for MCHANPAN mode 1. *(new)* marks modules named in this revision. RTX pages are modified pages.
+Each interface module (parameter editor) from the Named modules table in `CDP-interface-modules.md`, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see "Using a module in a definition" in `CDP-interface-modules.md`. Updated through the PVOC pages. *(new)* marks modules named in this revision. RTX pages are modified pages.
 
 ## On every page
 
-The page shell supplies these to all 286 transformations.
+The page shell supplies these to all 291 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -81,6 +81,8 @@ The page shell supplies these to all 286 transformations.
 
 | Module | Used by |
 |---|---|
+| **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal |
+| **Analysis file result** *(new)*<br>analysis or value file metadata and native download | PvocAnal |
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), Fastconv (FIR coefficients), Peakchop (breakpoints), Reverb (reflections and delays), Roomverb (reflections), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line), Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list), Brktoenv, Create, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, PsowChop (time-grain pairs), PsowReinforce (harmonic-level pairs), PsowSynth (oscillator data, per mode), FofexConstruct (fofinf; opened from FOFEX EXTRACT with the fofbank) |
 | **Envelope asset input** | Envtobrk, Envtodb, Impose, Replace, Reshape (read-only contour and loaded duration) |
 | **CREATE envelope graph** | Create (synchronised time/level graph and native text) |
@@ -285,6 +287,16 @@ Shell modules are left out.
 | **SubmixCrossfade** | Labelled sources (sndfile1, sndfile2, Swap) · Choice (two modes) · Fixed number (-s stagger, -b begin, -e end, -p powfac in mode 2) · Engine notes (SUBMIX-003) |
 | **SubmixBalance** | Labelled sources (sndfile1, sndfile2, Swap) · Fixed number (-b start, -e end) · Type 1 curve · numeric (-k balance, source clock) · Data files panel · Engine notes (SUBMIX-004, -005) |
 | **SubmixInterleave** | Labelled sources (ordered mono list) · Derived readout (output channel count) · Engine notes (SUBMIX-006, -007) |
+
+### PVOC
+
+| Transformation | Modules |
+|---|---|
+| **PvocAnal** | Choice (mode and output format) · Integer (points and overlap) · Analysis file result · Engine notes (PVOC-001, -003) |
+| **PvocExtract** | Integer (points, overlap and channel bounds) · Choice (dochans) · Boolean (float WAV) · Engine notes (PVOC-001, -002) |
+| **PvocSynth** | Analysis file source · Result player · Engine notes (PVOC-003, -004) |
+| **FturanalAnal** | Analysis file source · Choice (mode) · Fixed number (rand) · File or auxiliary table (marklist) · Text result · Data files panel · Engine notes (FTURANAL-001) |
+| **FturanalSynth** | Choice (mode) · Fixed number (splicelen) · File or auxiliary table (feature file) · Data files panel · Engine notes (FTURANAL-002, -003) |
 
 ### MULTICHANNEL
 
