@@ -16,10 +16,16 @@
   const textFile = (key, label, init, check) => ({
     use: 'textFile', key, file: '/' + key + '.txt', label, init, check, loadFromPanel: true
   });
+  // BLUR-002: a wide PVOC-EX frame can overflow the legacy .ana header's block alignment.
+  // Choose the native output format by keeping the loaded analysis container.
   const result = title => ({
-    textResult: true, resultTitle: 'Analysis result', outputPath: () => '/out.ana', outPattern: '^out\\.ana$',
-    modules: [{use: 'analysisResult', key: 'textResult', label: () => title}]
+    textResult: true, resultTitle: 'Analysis result', outputPath: () => '/out.ana', outPattern: '^out\\.(ana|pvx)$',
+    modules: [{use: 'analysisResult', key: 'textResult', label: () => title}],
+    transformCommand: (cmd, ctx) => ctx.source?.ext === 'pvx'
+      ? {...cmd, argv: cmd.argv.map(arg => arg === '/out.ana' ? '/out.pvx' : arg)} : cmd
   });
+  const preserveFormatNote = {id: 'BLUR-002', text:
+    'A wide PVOC-EX frame can overflow the block alignment in a legacy .ana header. The page asks CDP for .pvx output with .pvx input and .ana output with .ana input.'};
   const formants = [
     {id: 'spacing', type: 'choice', desc: 'Envelope spacing', label: 'Envelope spacing (-f frequency or -p pitch)',
       options: ['Frequency channels', 'Bands per octave'], init: 0},
@@ -45,11 +51,16 @@
       const group = p.group || (p.unit === 'Hz' ? 'Frequencies' : 'Other parameters');
       (groups[group] ??= []).push(p.id);
     }
+    const suffix = argv0 && argv0 !== program ? program + '-' + argv0 : program;
+    const analysisResult = def.modules?.some(m => m.use === 'analysisResult');
+    const modules = !analysisResult ? def.modules : def.modules.map(m =>
+      m.use === 'analysisResult' && !m.suffix ? {...m, suffix: () => suffix} : m);
+    const notes = analysisResult ? [...(def.notes ?? []), preserveFormatNote] : def.notes;
     CDP.process({key, title, processId: 'cdp.' + program + (argv0 ? '.' + argv0 : ''), program, argv0, engine: [program],
       paths: {cdp: 'Spectral domain › ' + family + ' › ' + title, command: [program, argv0].filter(Boolean).join(' ')},
       manual: key, sourceFile: CDP.analysisSource, refreshInitials: true, timeline,
       ...(curveParams.length > 1 ? {groups: {musical: groups}} : {}),
-      dataPanel: curveParams.length > 0, ...def, params: parts});
+      dataPanel: curveParams.length > 0, ...def, params: parts, modules, notes});
   };
   window.SPECTRAL = {nyq, bins, frames, hop, width, modes, number, integer, curve, toggle, textFile, result,
     formants, formantArgs, report, reportArgs, bound, process};
