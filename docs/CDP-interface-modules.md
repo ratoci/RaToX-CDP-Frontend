@@ -119,8 +119,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Source player** | `cdp-lib.js` shell | Present by default. `input: 'bank'` for several sources, `input: 'none'` for an audio generator, `sourceless(mode)` when only selected modes provide their own sources (Shifter mode 2), `mono: true` to require mono | every page (page shell) |
 | **Source kept regions** | `defs/dvdwind.js` (`keptClips`, process-specific) | `modules: [{use: 'keptClips'}]`; move it to `cdp-lib.js` before a second page needs it | DVDWind |
 | **Result player** | `cdp-lib.js` shell | Present on pages that render audio; `output: '-f'` names the output flag where CDP needs one | every page (page shell) |
-| **Analysis file source** | `cdp-lib.js` (`CDP.analysisSource`) | `sourceFile: CDP.analysisSource` replaces the WAV picker with an analysis picker and stages `/in.ana` or `/in.pvx`. | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave |
-| **Analysis file result** | `cdp-lib.js` (`analysisResult`) | `textResult: true, resultTitle: 'Analysis result', modules: [{use: 'analysisResult', key: 'textResult', label: mode => …}]`. Set the native `outputPath` and `outPattern`. BLUR picks the output extension from the input format and sets `suffix` from the process name in `defs/spectral-common.js`. | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave |
+| **Analysis file source** | `cdp-lib.js` (`CDP.analysisSource`) | `sourceFile: CDP.analysisSource` replaces the WAV picker with an analysis picker and stages `/in.ana` or `/in.pvx`. | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu |
+| **Analysis file result** | `cdp-lib.js` (`analysisResult`) | `textResult: true, resultTitle: 'Analysis result', modules: [{use: 'analysisResult', key: 'textResult', label: mode => …}]`. Set the native `outputPath` and `outPattern`. BLUR picks the output extension from the input format and sets `suffix` from the process name in `defs/spectral-common.js`. | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu |
 | **Spectral level display** | `defs/specinfolevel.js` (process-specific) | `{use: 'spectralLevel', key: 'textResult'}` displays native LEVEL data alongside its download. | SpecinfoLevel |
 | **Type 1 curve · numeric** | `cdp-lib.js` (`CDP.curveEditor`) | `{id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], init: 20, view: [1, 200]}`; add `timeline: {sourceClock: true}` for source time | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Sweeping (acuity, lofrq, hifrq, sweepfrq, source clock), Phasing (delay in ms, source clock), Varibank (Q, source clock), Varibank2 (Q, source clock), Phasor (phasfrq, shift, source clock), Peakchop (output seconds in mode 1, source seconds in mode 2), Brktoenv, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, SfeditJoinseq (pattern), Retime (resyncdata, retempodata, maskdata), SubmixBalance (-k balance, source clock) |
 | **Repetition stream table** | `defs/rtxceracu.js` (`ceracu`, process-specific) | `modules: [{use: 'ceracu'}]` | RTX Ceracu, RTX Ceracu 2 |
@@ -834,6 +834,23 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 | BLUR-003 | DRUNK can fail when seeking in PVOC-EX, depending on the random walk. With a 1.5 s, 1024-point analysis, a 32-frame step and 2 s output intermittently reported `sndseekEx() failed`. A smaller step or shorter walk can avoid the failure. |
 
 [Native BLUR source](https://github.com/ratoci/CDP8/tree/main/dev/blur).
+
+### Spectral analysis output
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| BLUR-002 | A wide PVOC-EX frame can overflow the block alignment in legacy .ana. A 16,384-point PVOC-EX input forced to .ana reproduced the unreadable header in PVOC SYNTH. The spectral transformations keep the input analysis format when requesting the output from CDP. |
+
+### FOCUS engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| FOCUS-001 | EXAG uses 0.001–1000 and takes the reciprocal. The usage describes values above and below zero. |
+| FOCUS-002 | SPECFOLD mode 3 randomises. The native usage repeats mode number 2. The page uses channel 1 because the source default 0 is outside the accepted range. |
+| FOCUS-003 | SUPERACCU accepts decay 0.00001–0.9 and defaults to 0.01. Its tuning parser reads one MIDI pitch per line and converts it to Hz. |
+| FOCUS-004 | FREEZE requires the `a` or `b` marker directly attached to its time. |
+
+[Native FOCUS source](https://github.com/ratoci/CDP8/tree/main/dev/focus).
 
 ### MULTICHANNEL · MCHANPAN mode 1 engine observations
 
