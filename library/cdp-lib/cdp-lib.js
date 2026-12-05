@@ -407,7 +407,7 @@ CDP.process = function (def) {
     markChanged: () => markChanged(), update: () => update(), redrawSource: () => drawSource(), sync: () => syncFields(),
     showResult: (bytes, o) => showResult(bytes, o), rebase: () => { if (source && !fitPending()) reference = {seconds: source.d, rate: source.rate, name: source.name}; }, fitPending: () => fitPending(), touch: id => touched.add(id), module: id => modules.find(m => m.id === id)
   };
-  function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1) : value; }
+  function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1, source) : value; }
   function active(p) { return (!p.modes || p.modes.includes(mode)) && (!p.activeWhen || p.activeWhen(state, ctx)); }
   const modules = (def.modules || []).map(m => Object.assign(CDP.modules[m.use](ctx, m), {id: m.key || m.use}));   // keeps a module's getters live (rows, text, hz)
   const monitor = modules.find(m => m.monitorAudio);
@@ -585,7 +585,7 @@ CDP.process = function (def) {
   function setSource(bytes, name) {
     const next = def.sourceFile ? def.sourceFile.parse(bytes) : parseWave(bytes);
     if (def.mono && next.channels !== 1) throw Error(title + ' requires a mono source.');
-    if (source && def.refreshInitials) for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = f.initial(next.d, next.rate);
+    if (source && def.refreshInitials) for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = f.initial(next.d, next.rate, next.channels, next);
     audio.pause(); source = next; source.name = name; background = null;
     if (!def.sourceFile) {
       if (sourceURL) URL.revokeObjectURL(sourceURL);
@@ -1163,7 +1163,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     for (const [id, p] of Object.entries(params)) {
       const box = surface(id); if (!box) continue; const {ctx: c, w, h} = box;
       c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h);
-      if (timeline.sourceClock && ctx.source) { c.save(); c.globalAlpha = .55; waveform({ctx: c, w, h}, ctx.source); c.restore(); }
+      if (timeline.sourceClock && ctx.source?.low) { c.save(); c.globalAlpha = .55; waveform({ctx: c, w, h}, ctx.source); c.restore(); }
       grid(c, w, h, false);
       for (const q of [0, .5, 1]) line(c, 0, pad + q * (h - 2 * pad), w, pad + q * (h - 2 * pad), '#d6dbcf');
       const group = layouts[$(P + 'layout').value].find(g => g.includes(id));
