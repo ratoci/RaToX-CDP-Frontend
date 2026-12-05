@@ -322,7 +322,7 @@ Shell modules are left out.
 | **BlurBlur** | Analysis file source · Analysis file result · Type 1 integer curve · Data files panel |
 | **Caltrain** | Analysis file source · Analysis file result · Fixed numbers |
 | **BlurChorus** | Analysis file source · Analysis file result · Choice · Type 1 curves · Data files panel |
-| **BlurDrunk** | Analysis file source · Analysis file result · Integer · Fixed numbers · Boolean |
+| **BlurDrunk** | Analysis file source · Analysis file result · Integer · Fixed numbers · Boolean · Engine notes (BLUR-002, -003) |
 | **BlurNoise** | Analysis file source · Analysis file result · Type 1 curve · Data files panel |
 | **BlurScatter** | Analysis file source · Analysis file result · Type 1 curves · Booleans · Data files panel |
 | **Selfsim** | Analysis file source · Analysis file result · Integer |

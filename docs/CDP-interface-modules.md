@@ -831,6 +831,7 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 |---|---|
 | BLUR-001 | AVRG accepts even values within the source bounds and computes the odd width `2 × floor(N / 2) + 1`. The control sends the entered value. |
 | BLUR-002 | A wide PVOC-EX frame can overflow the block alignment in legacy .ana. A 16,384-point PVOC-EX input forced to .ana reproduced the unreadable header in PVOC SYNTH. BLUR keeps the input analysis format when requesting the output from CDP. |
+| BLUR-003 | DRUNK can fail when seeking in PVOC-EX, depending on the random walk. With a 1.5 s, 1024-point analysis, a 32-frame step and 2 s output intermittently reported `sndseekEx() failed`. A smaller step or shorter walk can avoid the failure. |
 
 [Native BLUR source](https://github.com/ratoci/CDP8/tree/main/dev/blur).
 
