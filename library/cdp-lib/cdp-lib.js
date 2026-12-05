@@ -4443,6 +4443,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
 // ---------------------------------------------------------------- MODULE: Speaker layout view
 // Options: count state field, editor module key, turns mapping path types to −1, 0 or 1,
 // whole(point, previous) for paths restricted to numbered speakers, drawPath, displayModes, positionCurve.
+// displayModes may name the starting display ('Flat', 'Spiral' or 'Rings'); true starts with Flat.
 CDP.modules.speakerLayoutView = (ctx, opts) => {
   const turn = 2 * Math.PI, key = opts.key || 'speakerLayoutView';
   const editor = () => ctx.module(opts.editor);
@@ -4462,7 +4463,8 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     return dir * d < 0 ? d + dir * count : d;
   }
   let ring, curve, mode, drawButton, reverse, duration, message;
-  let display = 'Flat', drawing = false, pointer = null, curveDrag = null, ringHits = null;
+  const defaultDisplay = ['Flat', 'Spiral', 'Rings'].includes(opts.displayModes) ? opts.displayModes : 'Flat';
+  let display = defaultDisplay, drawing = false, pointer = null, curveDrag = null, ringHits = null;
   const count = () => ctx.state[opts.count];
   const usableCount = n => Number.isInteger(n) && n >= 2 && n <= 64;
   const coords = (event, canvas) => {
@@ -4534,7 +4536,13 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     else if (points[active]) {
       g.fillStyle = '#ff8b87'; g.fillText('Selected position outside this ring', w / 2, h / 2);
     }
-    if (pointer?.trail?.length > 1) stroke(g, pointer.trail.map(p => xy(p)), '#f2d89a', 3);
+    if (pointer?.trail?.length > 1) {
+      // In Spiral, the gesture moves outward as it travels, so turns and reversals do not overlap while drawing.
+      const travel = [0];
+      for (let i = 1; i < pointer.trail.length; i++) travel.push(travel[i - 1] + Math.abs(pointer.trail[i] - pointer.trail[i - 1]));
+      const total = travel.at(-1) || 1;
+      stroke(g, pointer.trail.map((p, i) => xy(p, display === 'Spiral' ? radius * interpolate(.24, 1, travel[i] / total) : radius)), '#f2d89a', 3);
+    }
     ringHits = {anchors, segments};
   }
   function chooseAnchor(anchors, where, active) {
@@ -4781,6 +4789,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
       if (opts.displayModes) {
         mode = el('select', {'aria-label': 'Speaker layout display', onchange: () => { display = mode.value; drawRing(); }});
         for (const name of ['Flat', 'Spiral', 'Rings']) mode.add(new Option(name));
+        mode.value = display;
         controls.append(el('label', {}, 'Display ', mode));
       }
       if (opts.drawPath) {
@@ -4812,7 +4821,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     restore(p) {
       if (!mode) return;
       const saved = p[key + 'Display'];
-      mode.value = display = ['Flat', 'Spiral', 'Rings'].includes(saved) ? saved : 'Flat';
+      mode.value = display = ['Flat', 'Spiral', 'Rings'].includes(saved) ? saved : defaultDisplay;
     }
   };
 };

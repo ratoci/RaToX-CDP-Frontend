@@ -25,6 +25,8 @@ async function checkEditors(page) {
   const undo = page.getByRole('button', {name: 'Undo', exact: true});
   await page.waitForFunction(t => CDP.page.command().tables['/panfile.txt'] === t, wrap);
 
+  assert.equal(await page.getByLabel('Speaker layout display').inputValue(), 'Spiral');
+  await page.getByLabel('Speaker layout display').selectOption('Flat');
   const ring = page.locator('#speakerLayoutView-ring');
   await ring.scrollIntoViewIfNeeded();
   const {x, y, width, height} = await ring.boundingBox();
