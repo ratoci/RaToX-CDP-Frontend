@@ -4,7 +4,7 @@ Each interface module (parameter editor) from the Named modules table in `CDP-in
 
 ## On every page
 
-The page shell supplies these to all 291 transformations.
+The page shell supplies these to all 301 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -81,7 +81,8 @@ The page shell supplies these to all 291 transformations.
 
 | Module | Used by |
 |---|---|
-| **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal |
+| **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract |
+| **Spectral level display**<br>pseudo-WAV data on the analysis clock | SpecinfoLevel |
 | **Analysis file result** *(new)*<br>analysis or value file metadata and native download | PvocAnal |
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), Fastconv (FIR coefficients), Peakchop (breakpoints), Reverb (reflections and delays), Roomverb (reflections), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line), Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list), Brktoenv, Create, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, PsowChop (time-grain pairs), PsowReinforce (harmonic-level pairs), PsowSynth (oscillator data, per mode), FofexConstruct (fofinf; opened from FOFEX EXTRACT with the fofbank) |
 | **Envelope asset input** | Envtobrk, Envtodb, Impose, Replace, Reshape (read-only contour and loaded duration) |
@@ -297,6 +298,21 @@ Shell modules are left out.
 | **PvocSynth** | Analysis file source · Result player · Engine notes (PVOC-003) |
 | **FturanalAnal** | Analysis file source · Choice (mode) · Fixed number (rand) · File or auxiliary table (marklist) · Text result · Data files panel · Engine notes (FTURANAL-001) |
 | **FturanalSynth** | Choice (mode) · Fixed number (splicelen) · File or auxiliary table (feature file) · Data files panel · Engine notes (FTURANAL-002, -003) |
+
+### SPECINFO
+
+| Transformation | Modules |
+|---|---|
+| **SpecinfoChannel** | Analysis file source · Fixed number · Printed result · Text result |
+| **SpecinfoFrequency** | Analysis file source · Integer · Printed result · Text result |
+| **SpecinfoWindowcnt** | Analysis file source · Printed result · Text result |
+| **SpecinfoLevel** | Analysis file source · Spectral level display |
+| **SpecinfoOctvu** | Analysis file source · Fixed numbers · Text result |
+| **SpecinfoPeak** | Analysis file source · Fixed numbers · Boolean · Text result |
+| **SpecinfoPrint** | Analysis file source · Fixed number · Integer · Text result |
+| **SpecinfoReport** | Analysis file source · Choice · Integer · Boolean · Type 1 curves · Data files panel · Text result |
+| **GetPartials** | Analysis file source · Choice · Fixed numbers · Boolean · Text result |
+| **PeakExtract** | Analysis file source · Choice · Fixed numbers · Boolean · Text result |
 
 ### MULTICHANNEL
 
