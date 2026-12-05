@@ -34,6 +34,8 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Source player** | Audio asset with sample rate, channels and duration. Waveform and spectrogram share source seconds. A playback cursor and scrub strip audition the file. Source gestures can bind to the active parameter. |
 | **Source kept regions** | Shade retained intervals on the source waveform and show the clip count. The process supplies start and end frames from its actual read schedule. Recompute when the source or controls change. The visibility toggle is a display preference. DVDWIND samples both controls at each read start, rounds clip length and advance to frames, and trims the final interval at EOF. |
 | **Result player** | Rendered audio, actual duration, waveform, transport and WAV download. Keep an earlier take identifiable when a parameter changes. |
+| **Analysis file source** | Loads a standard mono CDP .ana or PVOC-EX .pvx and displays the actual FFT size, analysis channels, frame count, duration, window and hop. Stages the native bytes under the matching suffix. |
+| **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. |
 | **Type 1 curve · numeric** | Fixed value or ordered time/value pairs. Declare the time reference per parameter. A source-time envelope binds to the Source player and follows its own duration. The Y coordinate has the parameter’s units. |
 | **Repetition stream table** | Edit count, pitch range, filter type and cutoff range per stream. Remove individual rows or clear the entire table. Rendering requires at least two distinct counts. Equal bounds give fixed values. |
 | **Seeded event lanes** | Show one line of attacks per count. Select an attack to inspect pitch, cutoff and speakers. The optional duration bar shows the selected voice through its end. The renderer uses the same scheduler. |
@@ -116,6 +118,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Source player** | `cdp-lib.js` shell | Present by default. `input: 'bank'` for several sources, `input: 'none'` for an audio generator, `sourceless(mode)` when only selected modes provide their own sources (Shifter mode 2), `mono: true` to require mono | every page (page shell) |
 | **Source kept regions** | `defs/dvdwind.js` (`keptClips`, process-specific) | `modules: [{use: 'keptClips'}]`; move it to `cdp-lib.js` before a second page needs it | DVDWind |
 | **Result player** | `cdp-lib.js` shell | Present on pages that render audio; `output: '-f'` names the output flag where CDP needs one | every page (page shell) |
+| **Analysis file source** | `cdp-lib.js` (`CDP.analysisSource`) | `sourceFile: CDP.analysisSource` replaces the WAV picker with an analysis picker and stages `/in.ana` or `/in.pvx`. | PvocSynth, FturanalAnal |
+| **Analysis file result** | `cdp-lib.js` (`analysisResult`) | `textResult: true, resultTitle: 'Analysis result', modules: [{use: 'analysisResult', key: 'textResult', label: mode => …}]`. Set the native `outputPath` and `outPattern`. | PvocAnal |
 | **Type 1 curve · numeric** | `cdp-lib.js` (`CDP.curveEditor`) | `{id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], init: 20, view: [1, 200]}`; add `timeline: {sourceClock: true}` for source time | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Sweeping (acuity, lofrq, hifrq, sweepfrq, source clock), Phasing (delay in ms, source clock), Varibank (Q, source clock), Varibank2 (Q, source clock), Phasor (phasfrq, shift, source clock), Peakchop (output seconds in mode 1, source seconds in mode 2), Brktoenv, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, SfeditJoinseq (pattern), Retime (resyncdata, retempodata, maskdata), SubmixBalance (-k balance, source clock) |
 | **Repetition stream table** | `defs/rtxceracu.js` (`ceracu`, process-specific) | `modules: [{use: 'ceracu'}]` | RTX Ceracu, RTX Ceracu 2 |
 | **Seeded event lanes** | `defs/rtxceracu.js` (`ceracu`, process-specific) | Part of the `ceracu` module | RTX Ceracu, RTX Ceracu 2 |
@@ -796,6 +800,19 @@ The four pilot pages use the stock `submix.wasm` from cdp-wasm 0.7.0. All reuse 
 | SUBMIX-007 | The INTERLEAVE input-list parser fails when the output name carries `-f`. The page sends a plain output name to use CDP’s default sample format. |
 
 References: [SUBMIX chapter](https://www.composersdesktop.com/docs/html/cgromixr.htm), [SUBMIX source](https://github.com/ratoci/CDP8/tree/main/dev/submix), [argument types](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/parstruct.c), [defaults and bounds](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/tklib1.c).
+
+### PVOC · Engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| PVOC-001 | The ANAL usage gives 2–32768 points and specifies powers of two. The engine rounds odd requests up and accepts other even FFT sizes. The bundled engine caps .ana at 8192, while .pvx in standard analysis reaches 32768. EXTRACT clamps channel bounds before rounding the FFT size to even. |
+| PVOC-002 | The bundled EXTRACT fails to write its default output from a PCM source. The visible float output option sends the supported `-f` flag and defaults on. The engine rejects an invocation with all three channel-selection controls at zero. |
+| PVOC-003 | ANAL modes 2 and 3 write one float per bin, marked with a blocksize property. Requests for .pvx in these modes produced a header without frames. The page uses .ana for those modes and the shared source loader requires paired data. |
+| FTURANAL-001 | ANAL modes 2 and 3 can trap in the bundled engine on valid marks. The alternate-mode reader sizes arrays from itemcnt before assigning the mark count. The page shows the warning and keeps the native invocation available. |
+| FTURANAL-002 | The SYNTH reader advances the first-formant pointer when reading the third-formant list. Permuting third-formant entries while keeping its final value produced identical sample data in modes 5, 6, 9 and 10. |
+| FTURANAL-003 | The usage omits SYNTH mode 8. The implementation uses it to order regions by descending brightness. |
+
+Range and file references: [PVOC source](https://github.com/ratoci/CDP8/tree/main/dev/pv), [shared ranges and defaults](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/tklib1.c), [FTURANAL source](https://github.com/ratoci/CDP8/blob/main/dev/standnew/fturanal.c).
 
 ### MULTICHANNEL · MCHANPAN mode 1 engine observations
 

@@ -228,3 +228,18 @@ The Timed path page uses the stock `mchanpan.wasm` from cdp-wasm 0.7.0. It accep
 A rotation followed by Direct can leave the next segment starting on the wrong speaker. With `0 1 1 / 0.7 4 0 / 1.4 6 0` it fades from 1 to 6 after rotating toward 4 (MCHANPAN-001). The ring shows the authored path and the page flags the difference.
 
 Source: [CDP8 MCHANPAN](https://github.com/ratoci/CDP8/blob/main/dev/standalone/mchanpan.c). Browser scenarios: `node library/tests/render.js Mchanpan`.
+
+## PVOC
+
+PVOC ANAL, EXTRACT and SYNTH use the pinned cdp-wasm 0.7.0 PVOC side module. FTURANAL ANAL and SYNTH use the stock FTURANAL side module from the same package. The browser reuses the native .ana or .pvx from PVOC ANAL as the source for resynthesis or feature extraction. It displays the format, FFT size, channel count, frame count, analysis window and hop from the file header.
+
+| Check | Result |
+|---|---|
+| PVOC ANAL | Standard .ana and .pvx produced paired amplitude/frequency frames. Legacy envelope and magnitude modes produced a single float per bin. A request for 61 points produced 62. The native .ana limit was 8192 and .pvx reached 32768. Tests compared output chunks with a direct run and verified that downloads matched the browser engine's bytes. |
+| PVOC EXTRACT | Odd, even, and bounded resynthesis matched direct WAV renders. Default output from PCM reproduced PVOC-002, and the marked `-f` option rendered float32. An all-zero channel selection was rejected. |
+| PVOC SYNTH | Native .ana and .pvx fixtures generated with PVOC ANAL resynthesized to mono. Browser and direct-engine WAV format and samples matched. |
+| FTURANAL | Mode 1 wrote five feature lists. Modes 2 and 3 reproduced the FTURANAL-001 trap. With the last third-formant entry fixed, permuting earlier third-formant entries gave identical samples in SYNTH modes 5, 6, 9 and 10 (FTURANAL-002). The page exposes mode 8, descending brightness, as implemented. |
+
+In Chromium, the file downloaded from PVOC ANAL was loaded by PVOC SYNTH and FTURANAL ANAL. The FTURANAL ANAL result was then handed to FTURANAL SYNTH and rendered against the original mono WAV.
+
+ANA2PVX and PVOCEX2 are listed in the CDP8 reference and have desktop executables. Neither is included in the repository's pinned browser engine package. PVOC ANAL supplies native mono .pvx output directly. PVPLAY is a separate playback utility. [CDP PVOC manual](https://www.composersdesktop.com/docs/html/cpvocman.htm)
