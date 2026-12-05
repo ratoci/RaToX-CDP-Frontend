@@ -4502,9 +4502,17 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     ringHits = null;
     if (!chart || !geo) return;
     const g = chart.ctx, {n, w, h, radius, xy} = geo, ed = editor(), {points, active} = ed;
-    const start = points[0]?.time || 0, end = points.at(-1)?.time || 0;
+    // Spiral: start on the speaker ring and step inward a little per turn travelled (both directions count),
+    // so distance from the centre shows turn order, not a value. Fixed step: drawn points never move when more are added.
+    const travelled = [0];
+    for (let i = 1; i < points.length; i++) {
+      const step = legalPosition(points[i - 1], n) && legalPosition(points[i], n) && direction(points[i - 1]) !== undefined
+        ? Math.abs(motion(points[i - 1], points[i], n)) : 0;
+      travelled.push(travelled[i - 1] + step);
+    }
+    const spiral = turns => radius * Math.max(.3, 1 - .08 * turns);
     const spaced = (index, time) => {
-      if (display === 'Spiral') return radius * interpolate(.24, 1, end > start ? clamp((time - start) / (end - start), 0, 1) : 1);
+      if (display === 'Spiral') return spiral(travelled[index] / n);
       if (display === 'Rings') return radius * interpolate(.24, 1, points.length > 2 ? Math.min(index, points.length - 2) / (points.length - 2) : 1);
       return radius;
     };
@@ -4519,7 +4527,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     for (let i = 0; i + 1 < points.length; i++) {
       const p = points[i], q = points[i + 1], dir = direction(p);
       if (!legalPosition(p, n) || !legalPosition(q, n) || dir === undefined) continue;
-      const r = spaced(i, p.time), rr = spaced(i, q.time), delta = motion(p, q, n);
+      const r = spaced(i, p.time), rr = display === 'Spiral' ? spaced(i + 1) : spaced(i, q.time), delta = motion(p, q, n);
       if (!Number.isFinite(r + rr) || (p.position === q.position && r === rr)) continue;
       const count = dir === 0 ? 1 : Math.max(2, Math.ceil(Math.abs(delta) * 12));
       const path = Array.from({length: count + 1}, (_, j) => {
@@ -4537,11 +4545,13 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
       g.fillStyle = '#ff8b87'; g.fillText('Selected position outside this ring', w / 2, h / 2);
     }
     if (pointer?.trail?.length > 1) {
-      // In Spiral, the gesture moves outward as it travels, so turns and reversals do not overlap while drawing.
+      // In Spiral, the gesture moves inward a little per turn, so turns and reversals do not overlap while drawing.
       const travel = [0];
       for (let i = 1; i < pointer.trail.length; i++) travel.push(travel[i - 1] + Math.abs(pointer.trail[i] - pointer.trail[i - 1]));
-      const total = travel.at(-1) || 1;
-      stroke(g, pointer.trail.map((p, i) => xy(p, display === 'Spiral' ? radius * interpolate(.24, 1, travel[i] / total) : radius)), '#f2d89a', 3);
+      // The gesture continues the spiral from the timepoint at or before the output cursor.
+      let from = 0;
+      points.forEach((p, i) => { if (p.time <= ed.cursor) from = travelled[i]; });
+      stroke(g, pointer.trail.map((p, i) => xy(p, display === 'Spiral' ? spiral((from + travel[i]) / n) : radius)), '#f2d89a', 3);
     }
     ringHits = {anchors, segments};
   }
