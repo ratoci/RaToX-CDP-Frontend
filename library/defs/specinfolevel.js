@@ -7,13 +7,13 @@ CDP.modules.spectralLevel = (ctx) => {
       plot = el('canvas', {id: 'levelFrames', class: 'canvas wave', 'aria-label': 'Level across analysis frames'});
       caption = el('p', {class: 'subtle', text: 'CDP writes a pseudo-WAV for inspection. Do not play the file.'});
       save = el('button', {text: 'Download level data WAV', disabled: true, onclick: () =>
-        download(ctx.source.name.replace(/\\.[^.]+$/, '') + '-level.wav', bytes, 'audio/wav')});
+        download(filename, bytes, 'audio/wav')});
       holder.append(plot, caption, save);
     },
     rendered(data) {
       const level = parseWave(data.out), box = surface(plot.id);
       if (box) { box.ctx.fillStyle = '#283334'; box.ctx.fillRect(0, 0, box.w, box.h); waveform(box, level); }
-      bytes = data.out; filename = ctx.source.name.replace(/\.[^.]+$/, '') + '-level.wav'; save.disabled = false;
+      bytes = data.out; filename = ctx.source.name.replace(/\.[^.]+$/, '') + '-specinfo-level.wav'; save.disabled = false;
       caption.textContent = '0 s to ' + seconds(ctx.source.d) + ' of analysis · one level sample per frame · inspection only.';
       return 'Rendered · ' + ctx.source.frames + ' analysis frames';
     },
