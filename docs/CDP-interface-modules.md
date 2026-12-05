@@ -35,7 +35,7 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Source kept regions** | Shade retained intervals on the source waveform and show the clip count. The process supplies start and end frames from its actual read schedule. Recompute when the source or controls change. The visibility toggle is a display preference. DVDWIND samples both controls at each read start, rounds clip length and advance to frames, and trims the final interval at EOF. |
 | **Result player** | Rendered audio, actual duration, waveform, transport and WAV download. Keep an earlier take identifiable when a parameter changes. |
 | **Analysis file source** | Loads a standard mono CDP .ana or PVOC-EX .pvx and displays the actual FFT size, analysis channels, frame count, duration, window and hop. Stages the native bytes under the matching suffix. |
-| **Spectral band placement** | Places HILITE BAND edges over the loaded analysis. The graph shows the peak amplitude of sampled frames at their measured frequencies. Drag the band edges or enter their exact Hz values. Both update the native data rows. |
+| **Spectral band placement** | Places HILITE BAND edges over the loaded analysis. The graph shows the peak amplitude of sampled frames at their measured frequencies. Drag the band edges or enter their exact Hz values. For the selected band, checkboxes set the four action bits (gain, gain slope, transpose, add to spectrum; dependent bits are set or cleared together) and sliders with number boxes set amp1, amp2 and the transposition (multiply, or add Hz with the native `+`). An overlay draws the band response (gain in dB per frequency, right scale), the destination of transposed bands and the source peaks as the manual describes the result. All controls and the typed native rows stay in sync both ways. |
 | **Spectral level display** | Displays the LEVEL pseudo-WAV on the analysis frame clock and downloads CDP’s data. |
 | **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. BLUR, FOCUS and HILITE keep the input analysis format and add the transformation name to the download. |
 | **Type 1 curve · numeric** | Fixed value or ordered time/value pairs. Declare the time reference per parameter. A source-time envelope follows the duration of the loaded WAV or analysis file. The Y coordinate has the parameter’s units. |
@@ -858,6 +858,8 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 | ID | Engine behaviour and page handling |
 |---|---|
 | HILITE-001 | BAND rejects overlapping frequency bands. The editor checks each row’s action bits, including the zero-bit row that the native parser can miss after an earlier valid row. |
+| HILITE-002 | BAND transposition (bit 3) does not give the documented result: hilite.c also writes the target frequency into the source channel, so on a 440 Hz sine ×2 gives neither 880 Hz nor 440 Hz (with or without bit 4) in cdp-wasm 0.7.0. The band editor's intended-result overlay follows the manual and says so. |
+| HILITE-003 | BAND stops with a program error when a transposition takes a partial below 0 Hz (negative multiplier or a large negative `+` shift). The treatment panel warns. |
 | HILITE-002 | GLISTEN converts the group division to a power of two. The usage describes it as an exact divisor of the analysis channel count. |
 
 [Native HILITE source](https://github.com/ratoci/CDP8/tree/main/dev/hilite).
