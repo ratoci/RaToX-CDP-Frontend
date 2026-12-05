@@ -83,7 +83,7 @@ The page shell supplies these to all 310 transformations.
 |---|---|
 | **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu |
 | **Spectral level display**<br>pseudo-WAV data on the analysis clock | SpecinfoLevel |
-| **Analysis file result** *(new)*<br>analysis or value file metadata and native download | PvocAnal, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu |
+| **Analysis file result** *(new)*<br>native download with analysis format and transformation suffix | PvocAnal, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu |
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), Fastconv (FIR coefficients), Peakchop (breakpoints), Reverb (reflections and delays), Roomverb (reflections), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line), Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list), Brktoenv, Create, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, PsowChop (time-grain pairs), PsowReinforce (harmonic-level pairs), PsowSynth (oscillator data, per mode), FofexConstruct (fofinf; opened from FOFEX EXTRACT with the fofbank) |
 | **Envelope asset input** | Envtobrk, Envtodb, Impose, Replace, Reshape (read-only contour and loaded duration) |
 | **CREATE envelope graph** | Create (synchronised time/level graph and native text) |
@@ -295,7 +295,7 @@ Shell modules are left out.
 |---|---|
 | **PvocAnal** | Choice (mode and output format) · Integer (points and overlap) · Analysis file result · Engine notes (PVOC-001, -003) |
 | **PvocExtract** | Integer (points, overlap and channel bounds) · Choice (dochans) · Boolean (float WAV) · Engine notes (PVOC-001, -002) |
-| **PvocSynth** | Analysis file source · Result player · Engine notes (PVOC-003) |
+| **PvocSynth** | Analysis file source · Result player · Engine notes (PVOC-003, -004) |
 | **FturanalAnal** | Analysis file source · Choice (mode) · Fixed number (rand) · File or auxiliary table (marklist) · Text result · Data files panel · Engine notes (FTURANAL-001) |
 | **FturanalSynth** | Choice (mode) · Fixed number (splicelen) · File or auxiliary table (feature file) · Data files panel · Engine notes (FTURANAL-002, -003) |
 
@@ -318,15 +318,15 @@ Shell modules are left out.
 
 | Transformation | Modules |
 |---|---|
-| **FocusAccu** | Analysis file source · Analysis file result · Type 1 curves · Data files panel |
-| **FocusExag** | Analysis file source · Analysis file result · Type 1 curve · Data files panel · Engine notes |
-| **FocusFocus** | Analysis file source · Analysis file result · Choice · Integer · Boolean · Type 1 curves · Data files panel |
-| **FocusFold** | Analysis file source · Analysis file result · Type 1 curves · Boolean · Data files panel |
-| **FocusFreeze** | Analysis file source · Analysis file result · Choice · File or auxiliary table · Data files panel |
-| **FocusHold** | Analysis file source · Analysis file result · File or auxiliary table · Data files panel |
-| **FocusStep** | Analysis file source · Analysis file result · Fixed number |
-| **Specfold** | Analysis file source · Analysis file result · Choice · Integers · Boolean · Engine notes |
-| **Superaccu** | Analysis file source · Analysis file result · Choice · Type 1 curves · Boolean · File or auxiliary table · Data files panel · Engine notes |
+| **FocusAccu** | Analysis file source · Analysis file result · Type 1 curves · Data files panel · Engine notes (BLUR-002) |
+| **FocusExag** | Analysis file source · Analysis file result · Type 1 curve · Data files panel · Engine notes (BLUR-002) |
+| **FocusFocus** | Analysis file source · Analysis file result · Choice · Integer · Boolean · Type 1 curves · Data files panel · Engine notes (BLUR-002) |
+| **FocusFold** | Analysis file source · Analysis file result · Type 1 curves · Boolean · Data files panel · Engine notes (BLUR-002) |
+| **FocusFreeze** | Analysis file source · Analysis file result · Choice · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
+| **FocusHold** | Analysis file source · Analysis file result · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
+| **FocusStep** | Analysis file source · Analysis file result · Fixed number · Engine notes (BLUR-002) |
+| **Specfold** | Analysis file source · Analysis file result · Choice · Integers · Boolean · Engine notes (BLUR-002) |
+| **Superaccu** | Analysis file source · Analysis file result · Choice · Type 1 curves · Boolean · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
 
 ### MULTICHANNEL
 
