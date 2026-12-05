@@ -4622,7 +4622,9 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
           return;
         }
         ed.select(anchor); ed.beginDrag();
-        pointer = {id: event.pointerId, origin: p};
+        // Follow the drag unwrapped, as the position curve does, so the direction of the drag sets the path type.
+        const points = ed.points.map(q => ({...q})), values = curveModel(points, geo.n, null);
+        pointer = {id: event.pointerId, origin: p, index: anchor, points, values, last: values[anchor]};
       }
       ring.setPointerCapture(event.pointerId);
     };
@@ -4633,8 +4635,22 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
       if (pointer.trail) { recordAngle(p, geo); drawRing(); return; }
       if (pointer.origin && !distance(pointer.origin, p)) return;
       pointer.origin = null;
-      const snap = ed.snap || opts.whole?.(ed.points[ed.active], ed.points[ed.active - 1]);
-      ed.dragValue('position', nativePosition(geo.position(p), geo.n, snap));
+      const {index, points, values} = pointer;
+      const point = {...points[index]}, before = points[index - 1], after = points[index + 1];
+      const snap = ed.snap || opts.whole?.(point, before);
+      if (!Number.isFinite(pointer.last)) { ed.dragValue('position', nativePosition(geo.position(p), geo.n, snap)); return; }
+      if (distance(p, {x: geo.w / 2, y: geo.h / 2}) < geo.radius * .35) return;
+      pointer.last += wrap(geo.position(p) - pointer.last + geo.n / 2, geo.n) - geo.n / 2;
+      const value = snap ? Math.round(pointer.last) : +pointer.last.toFixed(5);
+      const incoming = value - values[index - 1], outgoing = values[index + 1] - value;
+      let kind = before?.type, draft = null;
+      if ((direction(before) && Math.abs(incoming) >= geo.n) || (after && direction(point) && Math.abs(outgoing) >= geo.n)) {
+        draft = {index, time: point.time, position: value};
+      } else {
+        point.position = nativePosition(value, geo.n, false);
+        if (direction(before) && incoming) kind = typeFor(Math.sign(incoming));
+      }
+      ed.applyCurve(point, kind, draft);
     };
     ring.onpointerup = event => {
       if (event.pointerId !== pointer?.id || !pointer.trail) return;
@@ -4646,7 +4662,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     };
     ring.onlostpointercapture = event => {
       if (event.pointerId !== pointer?.id) return;
-      if (!pointer.trail) editor().endDrag();
+      if (!pointer.trail) editor().endDrag(true);
       pointer = null;
       drawRing();
     };

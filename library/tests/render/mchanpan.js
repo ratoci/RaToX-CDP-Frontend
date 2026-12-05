@@ -187,6 +187,28 @@ async function checkViews(page) {
   await page.getByLabel('Path type for new timepoints').selectOption('-1');
   await page.getByRole('button', {name: 'Insert at cursor'}).click();
   assert.equal(await page.getByLabel('Path type, timepoint 3').inputValue(), '-1');
+
+  // Dragging a timepoint anticlockwise on the ring sets the path type of the segment before it to anticlockwise.
+  await loadPath(page, '0 1 1\n1 3 1\n');
+  await page.getByLabel('Speaker snap').check();
+  await page.getByRole('button', {name: 'Select timepoint 2'}).click();
+  await ring.scrollIntoViewIfNeeded();
+  const r = await ring.boundingBox(), rr = Math.min(r.width, r.height) / 2 - 39;
+  const at = position => [r.x + r.width / 2 + rr * Math.sin((position - 1) * Math.PI / 4), r.y + r.height / 2 - rr * Math.cos((position - 1) * Math.PI / 4)];
+  const dragRing = async positions => {
+    await page.mouse.move(...at(positions[0]));
+    await page.mouse.down();
+    for (const position of positions.slice(1)) await page.mouse.move(...at(position), {steps: 4});
+    await page.mouse.up();
+  };
+  const rows = async () => (await commandText(page)).trim().split('\n').map(row => row.split(/\s+/).map(Number));
+  await dragRing([3, 2.5, 2, 1.5, 1, 0.5, 0]);
+  assert.deepEqual(await rows(), [[0, 1, -1], [1, 8, 1]]);
+  await undo.click();
+  assert.equal(await commandText(page), '0 1 1\n1 3 1\n');
+  await dragRing([3, 4, 5, 6]);
+  assert.deepEqual(await rows(), [[0, 1, 1], [1, 6, 1]]);
+  await undo.click();
 }
 
 async function checkMonitor(page) {
