@@ -1,0 +1,35 @@
+const assert = require('node:assert/strict');
+
+module.exports = {
+  program: 'hilite', wav: 'mono-b.wav', analysisSource: {flags: ['-c128']}, analysisResult: true,
+  list: [
+    {name: 'Place a band over the spectrum', argv: ['band', '/in.ana', '/out.ana', '/datafile.txt'], graph: true},
+    {name: 'Shelf and additive transposition', preset: {datafile: '100 900 1111 0.5 2 +200\n1000 3000 1000 0.3\n'}},
+    {name: 'Place a band over PVOC-EX', analysisSource: {format: 'pvx', flags: ['-c128']},
+      argv: ['band', '/in.pvx', '/out.ana', '/datafile.txt'], graph: true},
+    {name: 'Reject an amplitude slope without amp1', preset: {datafile: '100 800 0100 2\n'}, problem: /amp1/},
+    {name: 'Reject overlapping bands', preset: {datafile: '100 800 1000 2\n400 500 1000 0.5\n'}, problem: /overlap/}
+  ],
+  async afterRender(page, scenario) {
+    if (!scenario.graph) return;
+    const plot = page.locator('#bandSpectrum');
+    await plot.scrollIntoViewIfNeeded();
+    const box = await plot.boundingBox();
+    const {edge, target, visible} = await page.evaluate(() => {
+      const graph = CDP.page.module('datafile');
+      const canvas = document.getElementById('bandSpectrum');
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      return {edge: graph.edgeX(1000), target: graph.edgeX(1450),
+        visible: pixels.some((red, i) => i % 4 === 0 && red === 175 && pixels[i + 1] === 215 && pixels[i + 2] === 198)};
+    });
+    assert.ok(visible, 'The analysis amplitudes should be visible in the graph');
+    await page.mouse.move(box.x + edge, box.y + 42);
+    await page.mouse.down();
+    await page.mouse.move(box.x + target, box.y + 42, {steps: 4});
+    await page.mouse.up();
+    const high = Number(await page.locator('#bandHigh').inputValue());
+    assert.ok(Math.abs(high - 1450) < 15, 'The graph should move hifrq to the new value');
+    const data = await page.evaluate(() => CDP.page.command().tables['/datafile.txt']);
+    assert.equal(data, '100 ' + high + ' 1100 0.5 1.5\n');
+  }
+};
