@@ -67,8 +67,8 @@ The page shell supplies these to all 286 transformations.
 | **Seeded event lanes** | RTX Ceracu, RTX Ceracu 2 |
 | **Focus stream table** *(new)*<br>with beat map and placement view | Shifter (cycles) |
 | **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
-| **Speaker layout view** *(new)*<br>numbered ring, selected position and path | Mchanpan (mode 1) |
-| **Spatial timepoint editor** *(new)*<br>output timeline, exact table and native file | Mchanpan (mode 1, panfile) |
+| **Speaker layout view** *(new)*<br>Flat, Spiral or Rings, path drawing and linked Position curve | Mchanpan (mode 1) |
+| **Spatial timepoint editor** *(new)*<br>output timeline, exact table, insertion type and native file | Mchanpan (mode 1, panfile) |
 | **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1) |
 | **Cycle phase editor** | Tesselate |
 | **Click onset table** | Clicknew |
