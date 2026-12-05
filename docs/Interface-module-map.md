@@ -294,7 +294,7 @@ Shell modules are left out.
 |---|---|
 | **PvocAnal** | Choice (mode and output format) · Integer (points and overlap) · Analysis file result · Engine notes (PVOC-001, -003) |
 | **PvocExtract** | Integer (points, overlap and channel bounds) · Choice (dochans) · Boolean (float WAV) · Engine notes (PVOC-001, -002) |
-| **PvocSynth** | Analysis file source · Result player · Engine notes (PVOC-003) |
+| **PvocSynth** | Analysis file source · Result player · Engine notes (PVOC-003, -004) |
 | **FturanalAnal** | Analysis file source · Choice (mode) · Fixed number (rand) · File or auxiliary table (marklist) · Text result · Data files panel · Engine notes (FTURANAL-001) |
 | **FturanalSynth** | Choice (mode) · Fixed number (splicelen) · File or auxiliary table (feature file) · Data files panel · Engine notes (FTURANAL-002, -003) |
 
