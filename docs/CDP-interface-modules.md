@@ -36,7 +36,7 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Result player** | Rendered audio, actual duration, waveform, transport and WAV download. Keep an earlier take identifiable when a parameter changes. |
 | **Analysis file source** | Loads a standard mono CDP .ana or PVOC-EX .pvx and displays the actual FFT size, analysis channels, frame count, duration, window and hop. Stages the native bytes under the matching suffix. |
 | **Spectral level display** | Displays the LEVEL pseudo-WAV on the analysis frame clock and downloads CDP’s data. |
-| **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. |
+| **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. BLUR uses the input analysis format and adds the transformation name to the download. |
 | **Type 1 curve · numeric** | Fixed value or ordered time/value pairs. Declare the time reference per parameter. A source-time envelope follows the duration of the loaded WAV or analysis file. The Y coordinate has the parameter’s units. |
 | **Repetition stream table** | Edit count, pitch range, filter type and cutoff range per stream. Remove individual rows or clear the entire table. Rendering requires at least two distinct counts. Equal bounds give fixed values. |
 | **Seeded event lanes** | Show one line of attacks per count. Select an attack to inspect pitch, cutoff and speakers. The optional duration bar shows the selected voice through its end. The renderer uses the same scheduler. |
@@ -119,8 +119,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Source player** | `cdp-lib.js` shell | Present by default. `input: 'bank'` for several sources, `input: 'none'` for an audio generator, `sourceless(mode)` when only selected modes provide their own sources (Shifter mode 2), `mono: true` to require mono | every page (page shell) |
 | **Source kept regions** | `defs/dvdwind.js` (`keptClips`, process-specific) | `modules: [{use: 'keptClips'}]`; move it to `cdp-lib.js` before a second page needs it | DVDWind |
 | **Result player** | `cdp-lib.js` shell | Present on pages that render audio; `output: '-f'` names the output flag where CDP needs one | every page (page shell) |
-| **Analysis file source** | `cdp-lib.js` (`CDP.analysisSource`) | `sourceFile: CDP.analysisSource` replaces the WAV picker with an analysis picker and stages `/in.ana` or `/in.pvx`. | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract |
-| **Analysis file result** | `cdp-lib.js` (`analysisResult`) | `textResult: true, resultTitle: 'Analysis result', modules: [{use: 'analysisResult', key: 'textResult', label: mode => …}]`. Set the native `outputPath` and `outPattern`. | PvocAnal |
+| **Analysis file source** | `cdp-lib.js` (`CDP.analysisSource`) | `sourceFile: CDP.analysisSource` replaces the WAV picker with an analysis picker and stages `/in.ana` or `/in.pvx`. | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave |
+| **Analysis file result** | `cdp-lib.js` (`analysisResult`) | `textResult: true, resultTitle: 'Analysis result', modules: [{use: 'analysisResult', key: 'textResult', label: mode => …}]`. Set the native `outputPath` and `outPattern`. BLUR picks the output extension from the input format and sets `suffix` from the process name in `defs/spectral-common.js`. | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave |
 | **Spectral level display** | `defs/specinfolevel.js` (process-specific) | `{use: 'spectralLevel', key: 'textResult'}` displays native LEVEL data alongside its download. | SpecinfoLevel |
 | **Type 1 curve · numeric** | `cdp-lib.js` (`CDP.curveEditor`) | `{id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], init: 20, view: [1, 200]}`; add `timeline: {sourceClock: true}` for source time | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Sweeping (acuity, lofrq, hifrq, sweepfrq, source clock), Phasing (delay in ms, source clock), Varibank (Q, source clock), Varibank2 (Q, source clock), Phasor (phasfrq, shift, source clock), Peakchop (output seconds in mode 1, source seconds in mode 2), Brktoenv, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, SfeditJoinseq (pattern), Retime (resyncdata, retempodata, maskdata), SubmixBalance (-k balance, source clock) |
 | **Repetition stream table** | `defs/rtxceracu.js` (`ceracu`, process-specific) | `modules: [{use: 'ceracu'}]` | RTX Ceracu, RTX Ceracu 2 |
@@ -824,6 +824,16 @@ Range and file references: [PVOC source](https://github.com/ratoci/CDP8/tree/mai
 | SPECINFO-001 | LEVEL writes one sample per analysis frame in a pseudo-WAV with an audio sample rate in its header. The page labels the display in analysis seconds and keeps the original file available for inspection. |
 
 Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8/tree/main/dev/specinfo), [GET_PARTIALS source](https://github.com/ratoci/CDP8/blob/main/dev/standalone/get_partials.c), and [shared source ranges](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/tklib1.c).
+
+### BLUR engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| BLUR-001 | AVRG accepts even values within the source bounds and computes the odd width `2 × floor(N / 2) + 1`. The control sends the entered value. |
+| BLUR-002 | A wide PVOC-EX frame can overflow the block alignment in legacy .ana. A 16,384-point PVOC-EX input forced to .ana reproduced the unreadable header in PVOC SYNTH. BLUR keeps the input analysis format when requesting the output from CDP. |
+| BLUR-003 | DRUNK can fail when seeking in PVOC-EX, depending on the random walk. With a 1.5 s, 1024-point analysis, a 32-frame step and 2 s output intermittently reported `sndseekEx() failed`. A smaller step or shorter walk can avoid the failure. |
+
+[Native BLUR source](https://github.com/ratoci/CDP8/tree/main/dev/blur).
 
 ### MULTICHANNEL · MCHANPAN mode 1 engine observations
 
