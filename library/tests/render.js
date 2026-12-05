@@ -245,8 +245,11 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           const actual = chunks(bytes);
           const reference = r.outputs[outPath] ? chunks(r.outputs[outPath]) : {};
           const meta = chunk => chunk?.toString('ascii').replace(/DATE\n[a-f0-9]+/i, 'DATE');
-          row.identical = !!reference.data && actual.fmt.equals(reference.fmt) && actual.data.equals(reference.data)
-            && meta(actual.LIST) === meta(reference.LIST);
+          // random: true (BLUR DRUNK seeds its walk from the clock): same format, header and length, not the same bytes.
+          const random = sc.random ?? scenarios.random;
+          row.identical = !!reference.data && actual.fmt.equals(reference.fmt) && meta(actual.LIST) === meta(reference.LIST)
+            && (random ? actual.data.length === reference.data.length : actual.data.equals(reference.data));
+          if (row.identical && random) row.identical = 'random';
           if (!row.identical) fail('binary result differs from the direct engine');
           if (scenarios.afterRender) {
             try { await scenarios.afterRender(pg, sc); }

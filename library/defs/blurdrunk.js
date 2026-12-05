@@ -11,7 +11,7 @@
       S.toggle('norepeats', '-z', 'Disallow repeated frames')],
     argv: ['range', 'starttime', 'duration', 'norepeats'],
     errorHint: (_state, ctx, error) => ctx.source?.ext === 'pvx' && /sndseekEx\(\) failed|Seek problem/.test(error)
-      ? ' · CDP could not seek in the PVOC-EX file. Try a smaller maximum step or shorter output duration (BLUR-003).' : '',
-    notes: [{id: 'BLUR-003', text: 'Some random walks through a PVOC-EX file fail when CDP seeks to another part of the analysis. A smaller maximum step or shorter output duration can avoid the seek failure. Successful renders write PVOC-EX output.'}]
+      ? ' · CDP could not seek in the PVOC-EX file (BLUR-003). Render again, or use a .ana analysis of the same sound.' : '',
+    notes: [{id: 'BLUR-003', text: 'CDP engine fault. With PVOC-EX input, some random walks stop with "sndseekEx() failed". In CDP\'s PVOC-EX reader a backward seek that would pass the first frame returns an error; with .ana input the same seek stops at the first frame and DRUNK reflects the walk. CDP seeds the walk from the clock, so the failure comes and goes. Render again, or analyse the sound to .ana for DRUNK. Successful renders write PVOC-EX output.'}]
   });
 })();
