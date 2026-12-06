@@ -853,6 +853,16 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 
 [Native FOCUS source](https://github.com/ratoci/CDP8/tree/main/dev/focus).
 
+### STRETCH engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| STRETCH-001 | STRETCH TIME mode 2 writes no file; it prints the output length. The page shows the printed text in place of the analysis result (process-specific module `stretchTimeResult` in `defs/stretchtime.js`). STRETCH SPECTRUM refuses a ratio of 1 and ratios that do not fit the dividing frequency; the page repeats both checks from `ap_stretch.c`. |
+| SPECTSTR-001 | The usage text reads `spectstr stretch time infile …`; the program takes `spectstr stretch infile …`. The page sends the accepted form. |
+| STRETCHA-001 | `-fsndfile` only reads a sound's duration. The page has no sound input and offers `-d` instead. |
+
+[Native STRETCH source](https://github.com/ratoci/CDP8/tree/main/dev/stretch), [spectstr.c](https://github.com/ratoci/CDP8/blob/main/dev/science/spectstr.c), [stretcha.c](https://github.com/ratoci/CDP8/blob/main/dev/misc/stretcha.c).
+
 ### HILITE engine observations
 
 | ID | Engine behaviour and page handling |
