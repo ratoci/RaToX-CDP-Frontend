@@ -82,7 +82,7 @@ The page shell supplies these to all 332 transformations.
 | Module | Used by |
 |---|---|
 | **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels |
-| **Spectral band placement**<br>drag band edges over the measured analysis | HiliteBand |
+| **Spectral band placement**<br>drag band edges over the measured analysis; per-band action-bit checkboxes, gain and transposition sliders; band response overlay | HiliteBand |
 | **Spectral level display**<br>pseudo-WAV data on the analysis clock | SpecinfoLevel |
 | **Analysis file result** *(new)*<br>analysis or value file metadata and native download. BLUR, FOCUS and HILITE keep the input format and add the transformation name | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels |
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), Fastconv (FIR coefficients), Peakchop (breakpoints), Reverb (reflections and delays), Roomverb (reflections), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line), Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list), Brktoenv, Create, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, PsowChop (time-grain pairs), PsowReinforce (harmonic-level pairs), PsowSynth (oscillator data, per mode), FofexConstruct (fofinf; opened from FOFEX EXTRACT with the fofbank) |
@@ -337,29 +337,29 @@ Shell modules are left out.
 
 | Transformation | Modules |
 |---|---|
-| **FocusAccu** | Analysis file source · Analysis file result · Type 1 curves · Data files panel · Engine notes (BLUR-002) |
-| **FocusExag** | Analysis file source · Analysis file result · Type 1 curve · Data files panel · Engine notes (BLUR-002) |
-| **FocusFocus** | Analysis file source · Analysis file result · Choice · Integer · Boolean · Type 1 curves · Data files panel · Engine notes (BLUR-002) |
-| **FocusFold** | Analysis file source · Analysis file result · Type 1 curves · Boolean · Data files panel · Engine notes (BLUR-002) |
-| **FocusFreeze** | Analysis file source · Analysis file result · Choice · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
-| **FocusHold** | Analysis file source · Analysis file result · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
-| **FocusStep** | Analysis file source · Analysis file result · Fixed number · Engine notes (BLUR-002) |
-| **Specfold** | Analysis file source · Analysis file result · Choice · Integers · Boolean · Engine notes (BLUR-002) |
-| **Superaccu** | Analysis file source · Analysis file result · Choice · Type 1 curves · Boolean · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
+| **FocusAccu** | Analysis file source · Analysis file result · Type 1 curves · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **FocusExag** | Analysis file source · Analysis file result · Type 1 curve · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **FocusFocus** | Analysis file source · Analysis file result · Choice · Integer · Boolean · Type 1 curves · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **FocusFold** | Analysis file source · Analysis file result · Type 1 curves · Boolean · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **FocusFreeze** | Analysis file source · Analysis file result · Choice · File or auxiliary table · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **FocusHold** | Analysis file source · Analysis file result · File or auxiliary table · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **FocusStep** | Analysis file source · Analysis file result · Fixed number · Engine notes (BLUR-002, HILITE-001..003) |
+| **Specfold** | Analysis file source · Analysis file result · Choice · Integers · Boolean · Engine notes (BLUR-002, HILITE-001..003) |
+| **Superaccu** | Analysis file source · Analysis file result · Choice · Type 1 curves · Boolean · File or auxiliary table · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
 
 ### HILITE
 
 | Transformation | Modules |
 |---|---|
-| **HiliteArpeg** | Analysis file source · Analysis file result · Choice · Type 1 curves · Fixed numbers · Boolean · Data files panel · Engine notes (BLUR-002) |
-| **HiliteBand** | Analysis file source · Analysis file result · Spectral band placement · File or auxiliary table · Data files panel · Engine notes (BLUR-002) |
-| **HiliteBltr** | Analysis file source · Analysis file result · Type 1 integer curves · Data files panel · Engine notes (BLUR-002) |
-| **HiliteFilter** | Analysis file source · Analysis file result · Choice · Type 1 curves · Fixed number · Data files panel · Engine notes (BLUR-002) |
-| **Glisten** | Analysis file source · Analysis file result · Type 1 curves · Data files panel · Engine notes (BLUR-002) |
-| **HiliteGreq** | Analysis file source · Analysis file result · Choice · File or auxiliary table · Boolean · Data files panel · Engine notes (BLUR-002) |
-| **HilitePluck** | Analysis file source · Analysis file result · Type 1 curve · Data files panel · Engine notes (BLUR-002) |
-| **HiliteTrace** | Analysis file source · Analysis file result · Choice · Type 1 curves · Boolean · Data files panel · Engine notes (BLUR-002) |
-| **HiliteVowels** | Analysis file source · Analysis file result · File or auxiliary table · Fixed numbers · Data files panel · Engine notes (BLUR-002) |
+| **HiliteArpeg** | Analysis file source · Analysis file result · Choice · Type 1 curves · Fixed numbers · Boolean · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HiliteBand** | Analysis file source · Analysis file result · Spectral band placement · File or auxiliary table · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HiliteBltr** | Analysis file source · Analysis file result · Type 1 integer curves · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HiliteFilter** | Analysis file source · Analysis file result · Choice · Type 1 curves · Fixed number · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **Glisten** | Analysis file source · Analysis file result · Type 1 curves · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HiliteGreq** | Analysis file source · Analysis file result · Choice · File or auxiliary table · Boolean · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HilitePluck** | Analysis file source · Analysis file result · Type 1 curve · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HiliteTrace** | Analysis file source · Analysis file result · Choice · Type 1 curves · Boolean · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
+| **HiliteVowels** | Analysis file source · Analysis file result · File or auxiliary table · Fixed numbers · Data files panel · Engine notes (BLUR-002, HILITE-001..003) |
 
 ### MULTICHANNEL
 
