@@ -2,7 +2,7 @@
 
 REPITCH works on pitch data: a binary pitch file (`.frq`, one pitch per analysis window) made by `repitch getpitch`, and transposition files made from it. The proposal: every REPITCH page shows the pitch trace it works on, before and after, on one note-named pitch axis. Controls that are pitches are drawn on that trace. The monophonic roll v5 is used where the user draws a pitch line (GENERATE, transposition curves, mean-pitch lanes). An RTX page chains CDP processes into a "retune" editor.
 
-Status: proposal for the owner's approval. Nothing is built yet.
+Status: approved by the owner on 7 December 2026 ("will need actual user testing"). Pilot built: GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF.
 
 ## 1. What CDP offers (checked against CDP8 source)
 

@@ -19,7 +19,9 @@
 // `textStdout` (the result is what CDP prints, DISTORT CYCLECNT; also per scenario), `numberedWavs` and `collectPrefix` (also per scenario), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
 // of a text set: LOGISTIC writes out1.txt, out2.txt …), `collectPrefix` (prefix of a numbered wav set, default /note; DISTCUT writes /out0.wav …),
 // `flushed` (SYSUTILS: the direct run closes the engine's files before reading them), `directText` (PTOBRK: the reference text
-// comes from the scenario file's own chain of runs). `analysisSource` makes a .ana or .pvx from the fixture WAV
+// comes from the scenario file's own chain of runs). `pitchSource` (REPITCH) makes a binary pitch file (.frq) from the fixture
+// WAV with pvoc anal 1 and repitch getpitch 1; `outputFile` names the output to compare; `expectWindows` checks only the window
+// count of a binary pitch result (a fault-layer chain). `analysisSource` makes a .ana or .pvx from the fixture WAV
 // with PVOC ANAL mode 1. `analysisResult: true` compares the Analysis file result's native chunks.
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
@@ -134,7 +136,8 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     const wavList = sc.wavs || scenarios.wavs;
     const wavBytes = scenarios.generator || wavList ? null : sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
     const multi = wavList ? wavList.map(w => fs.readFileSync(path.join(__dirname, 'wav', w))) : null;
-    const analysis = sc.analysisSource || scenarios.analysisSource;
+    const pitch = sc.pitchSource || scenarios.pitchSource;
+    const analysis = sc.analysisSource || scenarios.analysisSource || (pitch && {});
     let inputPath = '/in.wav', inputBytes = wavBytes;
     if (analysis) {
       inputPath = '/in.' + (analysis.format || 'ana');
@@ -142,6 +145,12 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         {inputs: {'/fixture.wav': wavBytes}, outputs: [inputPath]});
       if (!made.outputs[inputPath]) throw Error('PVOC could not write the analysis test input: ' + made.stdout);
       inputBytes = Buffer.from(made.outputs[inputPath]);
+    }
+    if (pitch) {   // `pitchSource` (REPITCH): a binary pitch file made from the fixture WAV with repitch getpitch 1 (flags)
+      const made = await cdpPlain.run('repitch', ['getpitch', '1', inputPath, '/tone.ana', '/in.frq', ...(pitch.flags || [])],
+        {inputs: {[inputPath]: inputBytes}, outputs: ['/in.frq']});
+      if (!made.outputs['/in.frq']) throw Error('REPITCH could not write the pitch-file test input: ' + made.stdout);
+      inputPath = '/in.frq'; inputBytes = Buffer.from(made.outputs['/in.frq']);
     }
     if (inputBytes) {
       await pg.setInputFiles('#file', {name: 'render-src.' + inputPath.split('.').at(-1),
@@ -229,10 +238,15 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           } catch (e) { fail('native render: ' + e.message); }
         }
       } else if (!status.startsWith('Rendered')) fail(status);
+      else if (sc.expectWindows !== undefined) {   // a fault-layer chain of runs (REPITCH GENERATE + CUT): the window count of the file
+        const data = chunks(await pg.evaluate(() => Array.from(CDP.page.module('textResult').bytes))).data;
+        row.windows = data.length / 4;
+        if (row.windows !== sc.expectWindows) fail(row.windows + ' windows, expected ' + sc.expectWindows);
+      }
       else if (sc.peakCount !== undefined || scenarios.binaryResult || scenarios.binaryModes?.includes(sc.mode) || scenarios.analysisResult) {
         const inputs = sourceInputs();
         for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
-        const outPath = argv.find(arg => /out\.(evl|txt|wav|ana|pvx)$/.test(arg)).replace(/^-f/, '');
+        const outPath = sc.outputFile ?? scenarios.outputFile ?? argv.find(arg => /out\.(evl|txt|wav|ana|pvx|frq|trn)$/.test(arg)).replace(/^-f/, '');
         const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
         if (sc.peakCount !== undefined) {
           const direct = r.stdout.match(/Number of peaks = (\d+)/);
