@@ -19,7 +19,8 @@
 // `textStdout` (the result is what CDP prints, DISTORT CYCLECNT; also per scenario), `numberedWavs` and `collectPrefix` (also per scenario), `textOutput` (the file CDP actually writes, when it differs from the output argument) and `textSetFirst` (first number
 // of a text set: LOGISTIC writes out1.txt, out2.txt …), `collectPrefix` (prefix of a numbered wav set, default /note; DISTCUT writes /out0.wav …),
 // `flushed` (SYSUTILS: the direct run closes the engine's files before reading them), `directText` (PTOBRK: the reference text
-// comes from the scenario file's own chain of runs).
+// comes from the scenario file's own chain of runs). `analysisSource` makes a .ana or .pvx from the fixture WAV
+// with PVOC ANAL mode 1. `analysisResult: true` compares the Analysis file result's native chunks.
 const {chromium} = require('playwright');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
@@ -133,8 +134,18 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     const wavList = sc.wavs || scenarios.wavs;
     const wavBytes = scenarios.generator || wavList ? null : sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
     const multi = wavList ? wavList.map(w => fs.readFileSync(path.join(__dirname, 'wav', w))) : null;
-    if (wavBytes) {
-      await pg.setInputFiles('#file', {name: 'render-src.wav', mimeType: 'audio/wav', buffer: wavBytes});
+    const analysis = sc.analysisSource || scenarios.analysisSource;
+    let inputPath = '/in.wav', inputBytes = wavBytes;
+    if (analysis) {
+      inputPath = '/in.' + (analysis.format || 'ana');
+      const made = await cdpPlain.run('pvoc', ['anal', '1', '/fixture.wav', inputPath, ...(analysis.flags || [])],
+        {inputs: {'/fixture.wav': wavBytes}, outputs: [inputPath]});
+      if (!made.outputs[inputPath]) throw Error('PVOC could not write the analysis test input: ' + made.stdout);
+      inputBytes = Buffer.from(made.outputs[inputPath]);
+    }
+    if (inputBytes) {
+      await pg.setInputFiles('#file', {name: 'render-src.' + inputPath.split('.').at(-1),
+        mimeType: analysis ? 'application/octet-stream' : 'audio/wav', buffer: inputBytes});
       await pg.waitForTimeout(500);
     } else if (multi) {
       await pg.setInputFiles('#file', multi.map((buffer, i) => ({name: wavList[i], mimeType: 'audio/wav', buffer})));
@@ -161,7 +172,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       assets[target] = new Uint8Array(bytes);
     }
     const sourceInputs = () => {
-      const inputs = wavBytes ? {'/in.wav': new Uint8Array(wavBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
+      const inputs = inputBytes ? {[inputPath]: new Uint8Array(inputBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
       auxList.forEach((a, i) => { inputs[a.path] = new Uint8Array(auxiliary[i]); });
       return Object.assign(inputs, assets);
     };
@@ -218,10 +229,10 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           } catch (e) { fail('native render: ' + e.message); }
         }
       } else if (!status.startsWith('Rendered')) fail(status);
-      else if (sc.peakCount !== undefined || scenarios.binaryResult || scenarios.binaryModes?.includes(sc.mode)) {
+      else if (sc.peakCount !== undefined || scenarios.binaryResult || scenarios.binaryModes?.includes(sc.mode) || scenarios.analysisResult) {
         const inputs = sourceInputs();
         for (const [name, data] of Object.entries(tables)) inputs[name] = new TextEncoder().encode(data);
-        const outPath = argv.find(arg => /out\.(evl|txt|wav)$/.test(arg)).replace(/^-f/, '');
+        const outPath = argv.find(arg => /out\.(evl|txt|wav|ana|pvx)$/.test(arg)).replace(/^-f/, '');
         const r = await cdp.run(scenarios.program, argv, {inputs, outputs: [outPath]});
         if (sc.peakCount !== undefined) {
           const direct = r.stdout.match(/Number of peaks = (\d+)/);
@@ -234,9 +245,12 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           const actual = chunks(bytes);
           const reference = r.outputs[outPath] ? chunks(r.outputs[outPath]) : {};
           const meta = chunk => chunk?.toString('ascii').replace(/DATE\n[a-f0-9]+/i, 'DATE');
-          row.identical = !!reference.data && actual.fmt.equals(reference.fmt) && actual.data.equals(reference.data)
-            && meta(actual.LIST) === meta(reference.LIST);
-          if (!row.identical) fail('binary envelope differs from the direct engine');
+          // random: true (BLUR DRUNK seeds its walk from the clock): same format, header and length, not the same bytes.
+          const random = sc.random ?? scenarios.random;
+          row.identical = !!reference.data && actual.fmt.equals(reference.fmt) && meta(actual.LIST) === meta(reference.LIST)
+            && (random ? actual.data.length === reference.data.length : actual.data.equals(reference.data));
+          if (row.identical && random) row.identical = 'random';
+          if (!row.identical) fail('binary result differs from the direct engine');
           if (scenarios.afterRender) {
             try { await scenarios.afterRender(pg, sc); }
             catch (e) { fail('editor interaction: ' + e.message); }

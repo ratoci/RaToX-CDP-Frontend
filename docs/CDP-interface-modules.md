@@ -34,7 +34,11 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Source player** | Audio asset with sample rate, channels and duration. Waveform and spectrogram share source seconds. A playback cursor and scrub strip audition the file. Source gestures can bind to the active parameter. |
 | **Source kept regions** | Shade retained intervals on the source waveform and show the clip count. The process supplies start and end frames from its actual read schedule. Recompute when the source or controls change. The visibility toggle is a display preference. DVDWIND samples both controls at each read start, rounds clip length and advance to frames, and trims the final interval at EOF. |
 | **Result player** | Rendered audio, actual duration, waveform, transport and WAV download. Keep an earlier take identifiable when a parameter changes. |
-| **Type 1 curve · numeric** | Fixed value or ordered time/value pairs. Declare the time reference per parameter. A source-time envelope binds to the Source player and follows its own duration. The Y coordinate has the parameter’s units. |
+| **Analysis file source** | Loads a standard mono CDP .ana or PVOC-EX .pvx and displays the actual FFT size, analysis channels, frame count, duration, window and hop. Stages the native bytes under the matching suffix. |
+| **Spectral band placement** | Places HILITE BAND edges over the loaded analysis. The graph shows the peak amplitude of sampled frames at their measured frequencies. Drag the band edges or enter their exact Hz values. Both update the native data rows. |
+| **Spectral level display** | Displays the LEVEL pseudo-WAV on the analysis frame clock and downloads CDP’s data. |
+| **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. BLUR, FOCUS and HILITE keep the input analysis format and add the transformation name to the download. |
+| **Type 1 curve · numeric** | Fixed value or ordered time/value pairs. Declare the time reference per parameter. A source-time envelope follows the duration of the loaded WAV or analysis file. The Y coordinate has the parameter’s units. |
 | **Repetition stream table** | Edit count, pitch range, filter type and cutoff range per stream. Remove individual rows or clear the entire table. Rendering requires at least two distinct counts. Equal bounds give fixed values. |
 | **Seeded event lanes** | Show one line of attacks per count. Select an attack to inspect pitch, cutoff and speakers. The optional duration bar shows the selected voice through its end. The renderer uses the same scheduler. |
 | **Output events** | One onset launches one event. Store a stable ID and output seconds per onset. Provide placement, drag, numeric entry, TXT import/export and audition at the selected onset. A view-span change offers keep or rescale. Editing automation cannot create events. First implemented in REPETITIONS. SEQUENCE binds each event to pitch and gain, allows equal times, and shares one selection between the graph and an editable score table. |
@@ -116,6 +120,10 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Source player** | `cdp-lib.js` shell | Present by default. `input: 'bank'` for several sources, `input: 'none'` for an audio generator, `sourceless(mode)` when only selected modes provide their own sources (Shifter mode 2), `mono: true` to require mono | every page (page shell) |
 | **Source kept regions** | `defs/dvdwind.js` (`keptClips`, process-specific) | `modules: [{use: 'keptClips'}]`; move it to `cdp-lib.js` before a second page needs it | DVDWind |
 | **Result player** | `cdp-lib.js` shell | Present on pages that render audio; `output: '-f'` names the output flag where CDP needs one | every page (page shell) |
+| **Analysis file source** | `cdp-lib.js` (`CDP.analysisSource`) | `sourceFile: CDP.analysisSource` replaces the WAV picker with an analysis picker and stages `/in.ana` or `/in.pvx`. | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels |
+| **Analysis file result** | `cdp-lib.js` (`analysisResult`) | `textResult: true, resultTitle: 'Analysis result', modules: [{use: 'analysisResult', key: 'textResult', label: mode => …}]`. Set the native `outputPath` and `outPattern`. BLUR picks the output extension from the input format and sets `suffix` from the process name in `defs/spectral-common.js`. | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels |
+| **Spectral band placement** | `defs/hiliteband.js` (`hiliteBand`, process-specific) | Wrap `textFile` with `use: 'hiliteBand'`. Graph and exact edge inputs update the same native rows that `textFile` loads, saves and supplies to CDP. | HiliteBand |
+| **Spectral level display** | `defs/specinfolevel.js` (process-specific) | `{use: 'spectralLevel', key: 'textResult'}` displays native LEVEL data alongside its download. | SpecinfoLevel |
 | **Type 1 curve · numeric** | `cdp-lib.js` (`CDP.curveEditor`) | `{id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], init: 20, view: [1, 200]}`; add `timeline: {sourceClock: true}` for source time | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Sweeping (acuity, lofrq, hifrq, sweepfrq, source clock), Phasing (delay in ms, source clock), Varibank (Q, source clock), Varibank2 (Q, source clock), Phasor (phasfrq, shift, source clock), Peakchop (output seconds in mode 1, source seconds in mode 2), Brktoenv, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, SfeditJoinseq (pattern), Retime (resyncdata, retempodata, maskdata), SubmixBalance (-k balance, source clock) |
 | **Repetition stream table** | `defs/rtxceracu.js` (`ceracu`, process-specific) | `modules: [{use: 'ceracu'}]` | RTX Ceracu, RTX Ceracu 2 |
 | **Seeded event lanes** | `defs/rtxceracu.js` (`ceracu`, process-specific) | Part of the `ceracu` module | RTX Ceracu, RTX Ceracu 2 |
@@ -796,6 +804,63 @@ The four pilot pages use the stock `submix.wasm` from cdp-wasm 0.7.0. All reuse 
 | SUBMIX-007 | The INTERLEAVE input-list parser fails when the output name carries `-f`. The page sends a plain output name to use CDP’s default sample format. |
 
 References: [SUBMIX chapter](https://www.composersdesktop.com/docs/html/cgromixr.htm), [SUBMIX source](https://github.com/ratoci/CDP8/tree/main/dev/submix), [argument types](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/parstruct.c), [defaults and bounds](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/tklib1.c).
+
+### PVOC · Engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| PVOC-001 | The ANAL usage gives 2–32768 points and specifies powers of two. The engine rounds odd requests up and accepts other even FFT sizes. The bundled engine caps .ana at 8192, while .pvx in standard analysis reaches 32768. EXTRACT clamps channel bounds before rounding the FFT size to even. |
+| PVOC-002 | The bundled EXTRACT fails to write its default output from a PCM source. The visible float output option sends the supported `-f` flag and defaults on. The engine rejects an invocation with all three channel-selection controls at zero. |
+| PVOC-003 | ANAL modes 2 and 3 write one float per bin, marked with a blocksize property. Requests for .pvx in these modes produced a header without frames. The page uses .ana for those modes and the shared source loader requires paired data. |
+| PVOC-004 | SYNTH can fail to create the default WAV for PVOC-EX files with float source metadata. With .pvx input, the editor sends the native `-f` option for float WAV output. |
+| FTURANAL-001 | ANAL modes 2 and 3 can trap in the bundled engine on valid marks. The alternate-mode reader sizes arrays from itemcnt before assigning the mark count. The page shows the warning and keeps the native invocation available. |
+| FTURANAL-002 | The SYNTH reader advances the first-formant pointer when reading the third-formant list. Permuting third-formant entries while keeping its final value produced identical sample data in modes 5, 6, 9 and 10. |
+| FTURANAL-003 | The usage omits SYNTH mode 8. The implementation uses it to order regions by descending brightness. |
+
+Range and file references: [PVOC source](https://github.com/ratoci/CDP8/tree/main/dev/pv), [shared ranges and defaults](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/tklib1.c), [FTURANAL source](https://github.com/ratoci/CDP8/blob/main/dev/standnew/fturanal.c).
+
+### SPECINFO engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| SPECINFO-001 | LEVEL writes one sample per analysis frame in a pseudo-WAV with an audio sample rate in its header. The page labels the display in analysis seconds and keeps the original file available for inspection. |
+
+Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8/tree/main/dev/specinfo), [GET_PARTIALS source](https://github.com/ratoci/CDP8/blob/main/dev/standalone/get_partials.c), and [shared source ranges](https://github.com/ratoci/CDP8/blob/main/dev/cdp2k/tklib1.c).
+
+### BLUR engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| BLUR-001 | AVRG accepts even values within the source bounds and computes the odd width `2 × floor(N / 2) + 1`. The control sends the entered value. |
+| BLUR-003 | CDP engine fault. DRUNK can stop with `sndseekEx() failed` on PVOC-EX input, depending on the random walk (seeded from the clock). In `dev/newsfsys/snd.c`, `sndseekEx` on a PVOC-EX file calls `pvoc_seek_mcframe` (`dev/pvxio2/pvfileio.c`), which returns an error for a relative seek before the first frame. For .ana the same seek stops at frame 0 and returns 0, which `adjust_buffers` in `dev/blur/blur.c` uses to reflect the walk. Not reproduced in 100 direct runs (mono-b and vox01, 1024 points, step 32, 2 s), so the trigger is not pinned down. The page names the fault and suggests a new render or a .ana input. |
+
+[Native BLUR source](https://github.com/ratoci/CDP8/tree/main/dev/blur).
+
+### Spectral analysis output
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| BLUR-002 | A wide PVOC-EX frame can overflow the block alignment in legacy .ana. A 16,384-point PVOC-EX input forced to .ana reproduced the unreadable header in PVOC SYNTH. The spectral transformations keep the input analysis format when requesting the output from CDP. |
+
+### FOCUS engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| FOCUS-001 | EXAG uses 0.001–1000 and takes the reciprocal. The usage describes values above and below zero. |
+| FOCUS-002 | SPECFOLD mode 3 randomises. The native usage repeats mode number 2. The page uses channel 1 because the source default 0 is outside the accepted range. |
+| FOCUS-003 | SUPERACCU accepts decay 0.00001–0.9 and defaults to 0.01. Its tuning parser reads one MIDI pitch per line and converts it to Hz. |
+| FOCUS-004 | FREEZE requires the `a` or `b` marker directly attached to its time. |
+
+[Native FOCUS source](https://github.com/ratoci/CDP8/tree/main/dev/focus).
+
+### HILITE engine observations
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| HILITE-001 | BAND rejects overlapping frequency bands. The editor checks each row’s action bits, including the zero-bit row that the native parser can miss after an earlier valid row. |
+| HILITE-002 | GLISTEN converts the group division to a power of two. The usage describes it as an exact divisor of the analysis channel count. |
+
+[Native HILITE source](https://github.com/ratoci/CDP8/tree/main/dev/hilite).
 
 ### MULTICHANNEL · MCHANPAN mode 1 engine observations
 
