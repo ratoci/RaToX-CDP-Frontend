@@ -40,6 +40,8 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Pitch data result** | The binary pitch or transposition file CDP writes, unchanged: summary, download (`.frq` / `.trn`), drawn on the Pitch view. Text modes (GETPITCH mode 2) use the standard Text result. |
 | **Spectral shift placement** | Shows the sampled source analysis in time and Hz. Gold shading follows the selected SHIFT mode and its boundary curves. Drag a boundary to edit its existing fixed value or the breakpoint at the shared cursor. A violet mark shows the shifted range before the engine assigns partials to channels. |
 | **Spectral band placement** | Places HILITE BAND edges over the loaded analysis. The graph shows the peak amplitude of sampled frames at their measured frequencies. Drag the band edges or enter their exact Hz values. For the selected band, checkboxes set the four action bits (gain, gain slope, transpose, add to spectrum; dependent bits are set or cleared together) and sliders with number boxes set amp1, amp2 and the transposition (multiply, or add Hz with the native `+`). An overlay draws the band response (gain in dB per frequency, right scale), the destination of transposed bands and the source peaks as the manual describes the result. All controls and the typed native rows stay in sync both ways. |
+| **Binary pitch data source** | Loads native REPITCH pitch or transposition data, reads its analysis clock and stages the unchanged file for CDP. |
+| **Pitch data display** | Displays the pseudo-WAV from PITCHINFO SEE on the pitch frame clock and downloads the unchanged bytes. |
 | **Spectral level display** | Displays the LEVEL pseudo-WAV on the analysis frame clock and downloads CDP’s data. |
 | **Binary pitch file** | Loads native REPITCH GETPITCH mode 1 data as the pitch reference for SPEC BARE. |
 | **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. BLUR, FOCUS, HILITE, STRANGE and SPEC keep the input analysis format and add the transformation name to the download. |
@@ -133,6 +135,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Pitch data result** | `defs/repitch-common.js` (`pitchResult`, family) | `{use: 'pitchResult', key: 'textResult', name: mode => 'smooth', textModes: [2], argument: c => '/out.frq'}` with `textResult: true` (set by `REPITCH.process`). | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate |
 | **Spectral shift placement** | `defs/strange-shift-spectrum.js` (process-specific) | `modules: [{use: 'shiftSpectrum'}]` shares the SHIFT boundary curves and the analysis timeline cursor. | StrangeShift |
 | **Spectral band placement** | `defs/hiliteband.js` (`hiliteBand`, process-specific) | Wrap `textFile` with `use: 'hiliteBand'`. Graph and exact edge inputs update the same native rows that `textFile` loads, saves and supplies to CDP. | HiliteBand |
+| **Binary pitch data source** | `defs/pitchinfo-common.js` | `PITCHINFO.process(name, def)` installs a source picker for native binary pitch and transposition files. The source supplies frame count, frame rate and duration from the CDP header. | PitchinfoConvert, PitchinfoHear, PitchinfoInfo, PitchinfoSee, PitchinfoZeros |
+| **Pitch data display** | `defs/pitchinfosee.js` (process-specific) | `{use: 'pitchinfoSee', key: 'textResult'}` displays the native output values and supplies a data download. | PitchinfoSee |
 | **Spectral level display** | `defs/specinfolevel.js` (process-specific) | `{use: 'spectralLevel', key: 'textResult'}` displays native LEVEL data alongside its download. | SpecinfoLevel |
 | **Type 1 curve · numeric** | `cdp-lib.js` (`CDP.curveEditor`) | `{id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], init: 20, view: [1, 200]}`; add `timeline: {sourceClock: true}` for source time | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Sweeping (acuity, lofrq, hifrq, sweepfrq, source clock), Phasing (delay in ms, source clock), Varibank (Q, source clock), Varibank2 (Q, source clock), Phasor (phasfrq, shift, source clock), Peakchop (output seconds in mode 1, source seconds in mode 2), Brktoenv, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, SfeditJoinseq (pattern), Retime (resyncdata, retempodata, maskdata), SubmixBalance (-k balance, source clock) |
 | **Repetition stream table** | `defs/rtxceracu.js` (`ceracu`, process-specific) | `modules: [{use: 'ceracu'}]` | RTX Ceracu, RTX Ceracu 2 |
@@ -917,6 +921,19 @@ SPEC and ANALJOIN use the stock CDP WASM engines from cdp-wasm 0.7.0. All eight 
 | SPEC-001 | BARE's manual says `-x` gives more body. The usage and harmonic selection say it gives less body (`dev/spec/ap_simple.c`, `dev/spec/simple.c`). |
 | SPEC-002 | GAIN's manual describes gain as above zero. The CDP range includes zero, which silences the spectrum (`dev/cdp2k/tklib1.c`). |
 | SPEC-003 | CLEAN's manual recommends using SPEC CUT to extract its references. The 0.7.0 engine marks a PVOC-EX cut from PCM16 as float, and CDP rejects the mismatched original sample type (`dev/cdp2k/readfiles.c`). Both pages flag the difference. |
+
+### PITCHINFO engine observations
+
+All five pages accept native binary CDP data. HEAR writes a test-tone analysis for PVOC SYNTH. SEE writes a pseudo-WAV for inspection, with one value per pitch frame.
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| PITCHINFO-001 | CONVERT also reads binary transposition data and writes time/ratio pairs. The `-d` tolerance is 0.00002–12 semitones. A pitch file with negative frame values is rejected (`dev/pitchinfo/ap_pinfo.c`, `dev/pitchinfo/specpinfo.c`, `dev/cdp2k/tklib1.c`). |
+| PITCHINFO-002 | HEAR writes noise for negative pitch frames. The manual describes an error for unpitched windows. The gain range is 0.000002–40 (`dev/pitchinfo/specpinfo.c`, `dev/cdp2k/tklib1.c`). |
+| PITCHINFO-003 | INFO sums only valid pitches but divides by the full frame count. With many unpitched frames, its mean can fall below the lowest detected pitch (`dev/pitchinfo/specpinfo.c`). |
+| PITCHINFO-004 | SEE chooses interpretation by file type. Mode 2 can display a pitch file with the engine default of 1/Nyquist. Transposition files use automatic scaling in either mode. REPITCH COMBINE writes binary data, whereas COMBINEB writes text (`dev/pitchinfo/specpinfo.c`, `dev/cdp2k/tklib1.c`). |
+| PITCHINFO-005 | All-unity transposition ratios make SEE divide by zero during automatic scaling and write non-finite data. The page labels this result and preserves the native download (`dev/pitchinfo/specpinfo.c`). |
+| PITCHINFO-006 | ZEROS reports an error for a file with no valid pitched frames. The page repeats CDP's no-valid-pitches check (`dev/pitchinfo/specpinfo.c`). |
 
 ### MULTICHANNEL · MCHANPAN mode 1 engine observations
 

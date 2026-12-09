@@ -4,7 +4,7 @@ Each interface module (parameter editor) from the Named modules table in `CDP-in
 
 ## On every page
 
-The page shell supplies these to all 353 transformations.
+The page shell supplies these to all 358 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -87,6 +87,8 @@ The page shell supplies these to all 353 transformations.
 | **Pitch data result** *(new)*<br>binary pitch or transposition file, unchanged | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate |
 | **Spectral shift placement**<br>analysis spectrogram with editable SHIFT boundaries | StrangeShift |
 | **Spectral band placement**<br>drag band edges over the measured analysis; per-band action-bit checkboxes, gain and transposition sliders; band response overlay | HiliteBand |
+| **Binary pitch data source**<br>native REPITCH data on its analysis clock | PitchinfoConvert, PitchinfoHear, PitchinfoInfo, PitchinfoSee, PitchinfoZeros |
+| **Pitch data display**<br>pseudo-WAV data on the pitch frame clock | PitchinfoSee |
 | **Spectral level display**<br>pseudo-WAV data on the analysis clock | SpecinfoLevel |
 | **Binary pitch file**<br>REPITCH GETPITCH mode 1 data | SpecBare |
 | **Analysis file result** *(new)*<br>analysis or value file metadata and native download. BLUR, FOCUS, HILITE, STRANGE and SPEC keep the input format and add the transformation name | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels, RepitchTransposef, StrangeGlis, StrangeInvert, StrangeShift, StrangeWaver, Analjoin, SpecBare, SpecClean, SpecCut, SpecGain, SpecGate, SpecGrab, SpecMagnify |
@@ -387,6 +389,16 @@ Shell modules are left out.
 | **SpecGate** | Analysis file source · Type 1 curve · Data files panel · Analysis file result |
 | **SpecGrab** | Analysis file source · Fixed number · Analysis file result |
 | **SpecMagnify** | Analysis file source · Fixed numbers · Analysis file result |
+
+### PITCHINFO
+
+| Transformation | Modules |
+|---|---|
+| **PitchinfoConvert** | Binary pitch data source · Fixed number · Text result · Engine notes (PITCHINFO-001) |
+| **PitchinfoHear** | Binary pitch data source · Fixed number · Analysis file result · Engine notes (PITCHINFO-002) |
+| **PitchinfoInfo** | Binary pitch data source · Printed result · Text result · Engine notes (PITCHINFO-003) |
+| **PitchinfoSee** | Binary pitch data source · Choice · Fixed number · Pitch data display · Engine notes (PITCHINFO-004, PITCHINFO-005) |
+| **PitchinfoZeros** | Binary pitch data source · Printed result · Text result · Engine notes (PITCHINFO-006) |
 
 ### MULTICHANNEL
 
