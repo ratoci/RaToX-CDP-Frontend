@@ -254,3 +254,11 @@ PVOC ANAL, EXTRACT and SYNTH use the pinned cdp-wasm 0.7.0 PVOC side module. FTU
 In Chromium, the file downloaded from PVOC ANAL was loaded by PVOC SYNTH and FTURANAL ANAL. The FTURANAL ANAL result was then handed to FTURANAL SYNTH and rendered against the original mono WAV.
 
 ANA2PVX and PVOCEX2 are listed in the CDP8 reference and have desktop executables. Neither is included in the repository's pinned browser engine package. PVOC ANAL supplies native mono .pvx output directly. PVPLAY is a separate playback utility. [CDP PVOC manual](https://www.composersdesktop.com/docs/html/cpvocman.htm)
+
+## REPITCH pilot (5 pages)
+
+GETPITCH, SMOOTH, QUANTISE, GENERATE and TRANSPOSEF, built from the approved design note `docs/proposals/repitch-design.md`. Shared modules in `defs/repitch-common.js`: Pitch file source (`.frq`), Pitch view (input trace, result, pitch set, mean pitch, transposition on one note axis) and Pitch data result. Render tests compare the page's binary pitch file, transposition file, text file or analysis file with a direct cdp-wasm run; `pitchSource` in a scenario makes the input `.frq` from `vox01.wav` with pvoc anal 1 and repitch getpitch 1.
+
+- REPITCH-001 (GENERATE writes srate seconds of windows): the fault layer cuts the file with `repitch cut 2`; its scenario checks the window count (`expectWindows`).
+- REPITCH-002 (SMOOTH time-frame curve always fails): the scenario expects the render error.
+- Not covered by an automated test: TRANSPOSEF mode 4 (a transposition file loaded through the page's own file input). Hand test: SMOOTH or QUANTISE mode 2 → download `.trn` → TRANSPOSEF mode 4.
