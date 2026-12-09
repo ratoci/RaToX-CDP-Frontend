@@ -19,6 +19,11 @@
   .tools input{border:1px solid #9ea99d;border-radius:4px;background:#fffef7;padding:5px 8px;width:16em}
   .family{margin-top:22px}
   .family h2 small{font:12px ui-monospace,monospace;color:#53655d;margin-left:8px}
+  .domain{margin-top:30px;padding-bottom:3px;border-bottom:2px solid var(--line);font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#53655d}
+  #jump{display:block}
+  #jump div{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 8px}
+  #jump b{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#53655d;flex-basis:100%}
+  .totop{display:block;font-size:12px;margin-top:6px;text-align:right}
   .family nav{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:4px 0 0}
   ul.pages{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px}
   ul.pages>li{border-top:1px solid var(--line);padding:5px 0}
@@ -45,6 +50,20 @@
 // Display order of the families. Families not listed here follow in alphabetical order, then "Not grouped".
 const FAMILY_ORDER = ['EXTEND', 'FILTER', 'MODIFY', 'SYNTH', 'GENERATORS'];
 const NOT_GROUPED = 'Not grouped';
+
+// The two CDP manuals: GROUCHO (time domain, soundfiles) and SPECTRAL (analysis files), by their chapter
+// names. Source: groucho/CDP-complete-process-list.md, Parts 1 and 2. Families in neither manual (GENERATORS:
+// programs outside both manuals, Part 3) are listed after them, then "Not grouped".
+const GROUCHO = ['DISTORT', 'ENVEL', 'ENVNU', 'EXTEND', 'FILTER', 'GRAIN', 'HOUSEKEEP', 'MODIFY', 'MULTICHANNEL',
+  'M-C TOOLKIT', 'PSOW', 'REVERB', 'SFEDIT', 'SNDINFO', 'SUBMIX', 'SYNTH', 'SYSUTILS', 'TEXTURE'];
+const SPECTRAL = ['BLUR', 'COMBINE', 'FOCUS', 'FORMANTS', 'HILITE', 'MORPH', 'ONEFORM', 'PITCH', 'PITCHINFO', 'PVOC',
+  'REPITCH', 'SPEC', 'SPECFNU', 'SPECINFO', 'SPECNU', 'STRANGE', 'STRETCH'];
+const DOMAINS = [
+  {name: 'Time domain (GROUCHO)', id: 'domain-groucho', has: (f) => GROUCHO.includes(f)},
+  {name: 'Spectral', id: 'domain-spectral', has: (f) => SPECTRAL.includes(f)},
+  {name: 'Outside the CDP manuals', id: 'domain-other', has: (f) => f !== NOT_GROUPED && !GROUCHO.includes(f) && !SPECTRAL.includes(f)},
+  {name: NOT_GROUPED, id: 'domain-none', has: (f) => f === NOT_GROUPED},
+];
 
 // Standalone CDP programs whose manual heading starts with the program name instead of the family.
 // Keyed by the heading's first two words, then its first word. Source: the CDP manual chapters
@@ -122,14 +141,22 @@ function render(pages) {
   const rank = (f) => f === NOT_GROUPED ? 1e4 : (FAMILY_ORDER.includes(f) ? FAMILY_ORDER.indexOf(f) : 100);
   const families = [...groups.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   const box = $('groups'); box.textContent = ''; $('jump').textContent = '';
-  for (const f of families) {
-    const list = groups.get(f).sort((a, b) => a.title.localeCompare(b.title, 'en', {sensitivity: 'base'}));
-    const n = list.reduce((s, p) => s + 1 + p.rtx.length, 0);
-    const id = 'family-' + f.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    box.append(el('section', {className: 'family', id},
-      el('h2', {}, f, el('small', {}, `${n} page${n === 1 ? '' : 's'}`)),
-      el('ul', {className: 'pages'}, ...list.map(pageItem))));
-    $('jump').append(el('a', {href: '#' + id}, `${f} (${n})`));
+  for (const d of DOMAINS) {
+    const fams = families.filter(d.has);
+    if (!fams.length) continue;
+    const row = el('div', {}, el('b', {}, d.name));
+    $('jump').append(row);
+    box.append(el('h2', {className: 'domain', id: d.id}, d.name));
+    for (const f of fams) {
+      const list = groups.get(f).sort((a, b) => a.title.localeCompare(b.title, 'en', {sensitivity: 'base'}));
+      const n = list.reduce((s, p) => s + 1 + p.rtx.length, 0);
+      const id = 'family-' + f.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      box.append(el('section', {className: 'family', id},
+        el('h2', {}, f, el('small', {}, `${n} page${n === 1 ? '' : 's'}`)),
+        el('ul', {className: 'pages'}, ...list.map(pageItem)),
+        el('a', {className: 'totop', href: '#jump'}, '↑ Back to the family list')));
+      row.append(el('a', {href: '#' + id}, `${f} (${n})`));
+    }
   }
   $('count').textContent = `${pages.length} pages`;
 }
@@ -143,6 +170,12 @@ function applyFilter() {
       li.hidden = !hit; shown += hit;
     }
     sec.hidden = !shown;
+  }
+  // Hide a domain heading when the search leaves none of its families visible.
+  for (const h of document.querySelectorAll('h2.domain')) {
+    let n = h.nextElementSibling, any = false;
+    for (; n && !n.matches('h2.domain'); n = n.nextElementSibling) any = any || !n.hidden;
+    h.hidden = !any;
   }
 }
 $('find').addEventListener('input', applyFilter);
