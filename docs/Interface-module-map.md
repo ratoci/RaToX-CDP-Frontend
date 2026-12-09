@@ -4,7 +4,7 @@ Each interface module (parameter editor) from the Named modules table in `CDP-in
 
 ## On every page
 
-The page shell supplies these to all 345 transformations.
+The page shell supplies these to all 353 transformations.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -45,7 +45,7 @@ The page shell supplies these to all 345 transformations.
 |---|---|
 | **Source interval** | Baktobak (join, one handle), Freeze (start, end), Loop (start, span end), Scrub (early, late), Shrink (centre, mode 4, one handle), ZigZag (start, end, mode 1), Expdecay (decay start and end), Tostereo (start, end), Swell, PsowGrab (time, one handle), PsowSustain (time, one handle), PsowSustain2 (start, end), PsowLocate (time, one handle), PsowCutatgrain (time, one handle) |
 | **Impulse response WAV** | Fastconv |
-| **Labelled sources** | Convolve, Sausage, Loudness (modes 5, 7, 8), Radical (mode 6), SfeditInsert, SfeditJoin, SfeditJoindyn, SfeditJoinseq, SfeditReplace, SfeditSphinx, SfeditTwixt, Rejoin, Subtract, SndinfoDiff, SndinfoLens, SndinfoMaxi, SndinfoSumlen, SndinfoTimediff, SearchSigstart, GrainAlign, Newtex, Wrappage, PsowInterp, PsowImpose, PsowInterleave, PsowReplace, SubmixMerge, SubmixCrossfade, SubmixBalance, SubmixInterleave (ordered mono list) |
+| **Labelled sources** | Convolve, Sausage, Loudness (modes 5, 7, 8), Radical (mode 6), SfeditInsert, SfeditJoin, SfeditJoindyn, SfeditJoinseq, SfeditReplace, SfeditSphinx, SfeditTwixt, Rejoin, Subtract, SndinfoDiff, SndinfoLens, SndinfoMaxi, SndinfoSumlen, SndinfoTimediff, SearchSigstart, GrainAlign, Newtex, Wrappage, PsowInterp, PsowImpose, PsowInterleave, PsowReplace, SubmixMerge, SubmixCrossfade, SubmixBalance, SubmixInterleave (ordered mono list), Analjoin (ordered analysis list), SpecClean (two or three analysis roles) |
 | **Source regions** | Repeater, Tweet (exclude, seconds, 0 when empty), FofexExtract (excludefile, sample counts, modes 1 and 3) |
 | **Source kept regions** | DVDWind |
 | **Marker sequence** | ZigZag (mode 2) |
@@ -81,14 +81,15 @@ The page shell supplies these to all 345 transformations.
 
 | Module | Used by |
 |---|---|
-| **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels, RepitchGetpitch, RepitchTransposef, StrangeGlis, StrangeInvert, StrangeShift, StrangeWaver |
+| **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels, RepitchGetpitch, RepitchTransposef, StrangeGlis, StrangeInvert, StrangeShift, StrangeWaver, Analjoin, SpecBare, SpecClean, SpecCut, SpecGain, SpecGate, SpecGrab, SpecMagnify |
 | **Pitch file source** *(new)*<br>CDP binary pitch file (.frq) as the source | RepitchSmooth, RepitchQuantise |
 | **Pitch view** *(new)*<br>input trace, result, pitch set, mean pitch and transposition on one note axis | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate, RepitchTransposef |
 | **Pitch data result** *(new)*<br>binary pitch or transposition file, unchanged | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate |
 | **Spectral shift placement**<br>analysis spectrogram with editable SHIFT boundaries | StrangeShift |
 | **Spectral band placement**<br>drag band edges over the measured analysis; per-band action-bit checkboxes, gain and transposition sliders; band response overlay | HiliteBand |
 | **Spectral level display**<br>pseudo-WAV data on the analysis clock | SpecinfoLevel |
-| **Analysis file result** *(new)*<br>analysis or value file metadata and native download. BLUR, FOCUS, HILITE and STRANGE keep the input format and add the transformation name | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels, RepitchTransposef, StrangeGlis, StrangeInvert, StrangeShift, StrangeWaver |
+| **Binary pitch file**<br>REPITCH GETPITCH mode 1 data | SpecBare |
+| **Analysis file result** *(new)*<br>analysis or value file metadata and native download. BLUR, FOCUS, HILITE, STRANGE and SPEC keep the input format and add the transformation name | PvocAnal, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels, RepitchTransposef, StrangeGlis, StrangeInvert, StrangeShift, StrangeWaver, Analjoin, SpecBare, SpecClean, SpecCut, SpecGain, SpecGate, SpecGrab, SpecMagnify |
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), Fastconv (FIR coefficients), Peakchop (breakpoints), Reverb (reflections and delays), Roomverb (reflections), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line), Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list), Brktoenv, Create, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, PsowChop (time-grain pairs), PsowReinforce (harmonic-level pairs), PsowSynth (oscillator data, per mode), FofexConstruct (fofinf; opened from FOFEX EXTRACT with the fofbank) |
 | **Envelope asset input** | Envtobrk, Envtodb, Impose, Replace, Reshape (read-only contour and loaded duration) |
 | **CREATE envelope graph** | Create (synchronised time/level graph and native text) |
@@ -373,6 +374,19 @@ Shell modules are left out.
 | **StrangeInvert** | Analysis file source · Choice · Analysis file result · Engine notes (BLUR-002) |
 | **StrangeShift** | Analysis file source · Spectral shift placement · Choice · Type 1 curves · Boolean · Data files panel · Analysis file result · Engine notes (STRANGE-002, BLUR-002) |
 | **StrangeWaver** | Analysis file source · Choice · Type 1 curves · Fixed numbers · Data files panel · Analysis file result · Engine notes (STRANGE-003, STRANGE-004, BLUR-002) |
+
+### SPEC
+
+| Transformation | Modules |
+|---|---|
+| **Analjoin** | Analysis file source · Labelled sources (ordered analysis list) · Analysis file result |
+| **SpecBare** | Analysis file source · Binary pitch file · Boolean · Analysis file result · Engine notes (SPEC-001, BLUR-002) |
+| **SpecClean** | Analysis file source · Labelled sources (two or three analysis roles) · Choice · Fixed numbers · Analysis file result · Engine notes (SPEC-003, BLUR-002) |
+| **SpecCut** | Analysis file source · Fixed numbers · Analysis file result · Engine notes (SPEC-003, BLUR-002) |
+| **SpecGain** | Analysis file source · Type 1 curve · Data files panel · Analysis file result · Engine notes (SPEC-002, BLUR-002) |
+| **SpecGate** | Analysis file source · Type 1 curve · Data files panel · Analysis file result |
+| **SpecGrab** | Analysis file source · Fixed number · Analysis file result |
+| **SpecMagnify** | Analysis file source · Fixed numbers · Analysis file result |
 
 ### MULTICHANNEL
 
