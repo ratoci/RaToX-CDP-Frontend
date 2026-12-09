@@ -82,6 +82,15 @@ Rules:
 3. Never skip, disable or loosen a scenario to make a run pass.
 4. New pages: add their scenario file in the same pull request. A page without scenarios is not tested at all.
 
+## Merging
+
+Rule set by the project owner on 2026-12-09, for speed:
+
+1. ChatGPT and other build agents never merge. They push their own branch and open a pull request.
+2. Claude reviews the pull request and merges it once `run.js` ends with `All passed.` on the pull request brought up to date with `main`. The owner's hand test is not required before the merge.
+3. Problems found in the owner's hand test after a merge are fixed in a follow-up pull request. The owner's "ok" list records "hand-tested", not "allowed to merge".
+4. A pull request that changes shared code (`cdp-lib.js`, `render.js`, `index.html` and the other shared files listed above) gets a closer review. Merge it when the change is additive: existing pages keep their behaviour and their reports stay identical. Otherwise it waits for the owner.
+
 ## Writing style
 
 Plain, precise and restrained. Concrete statements over atmosphere. No marketing tone, no inflated adjectives.
