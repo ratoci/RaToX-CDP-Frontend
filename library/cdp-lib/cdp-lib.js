@@ -2977,11 +2977,12 @@ function parseAnalysis(bytes) {
   const pc = Array.from(bytes.subarray(fmtAt + 24, fmtAt + 40));
   const pvx = fmtSize >= 80 && u16(fmtAt) === 65534 &&
     pc.every((v, i) => v === [0xc2, 0xb9, 0x12, 0x83, 0x6e, 0x2e, 0xd4, 0x11, 0xa8, 0x24, 0xde, 0x5b, 0x96, 0xc3, 0xab, 0x21][i]);
-  let rate, channels, bins, width, hop, window, paired = true;
+  let rate, channels, bins, width, hop, window, originalSampleType, paired = true;
   if (pvx) {
     rate = u32(fmtAt + 4); channels = u16(fmtAt + 2);
     bins = u32(fmtAt + 56); width = u32(fmtAt + 68) * channels;
     hop = u32(fmtAt + 64); window = u32(fmtAt + 60);
+    originalSampleType = u16(fmtAt + 52);
     if (u16(fmtAt + 48) !== 0 || u16(fmtAt + 50) !== 0 || width !== bins * 8 * channels) {
       throw Error('Choose an amplitude/frequency float32 PVOC-EX file.');
     }
@@ -2989,6 +2990,7 @@ function parseAnalysis(bytes) {
     const kind = u16(fmtAt) === 65534 && fmtSize >= 40 ? u16(fmtAt + 24) : u16(fmtAt);
     if (kind !== 3 || u16(fmtAt + 14) !== 32) throw incompatible();
     rate = properties.get('original sample rate'); channels = 1;
+    originalSampleType = properties.get('original sampsize');
     const blockSize = properties.get('blocksize');
     paired = !blockSize;
     bins = blockSize || u16(fmtAt + 2) / 2;
@@ -2998,7 +3000,7 @@ function parseAnalysis(bytes) {
   if (!rate || !hop || !window || !Number.isInteger(bins) || bins < 2 || !channels || !width) throw incompatible();
   if (!dataBytes || dataBytes % width) throw Error('The analysis file contains no complete frames or has a truncated frame.');
   const frames = dataBytes / width, frameRate = rate / hop;
-  return {bytes, ext: pvx ? 'pvx' : 'ana', paired, rate, channels, bins, points: 2 * (bins - 1), window, hop, frames, frameRate, d: frames / frameRate};
+  return {bytes, ext: pvx ? 'pvx' : 'ana', paired, rate, channels, bins, points: 2 * (bins - 1), window, hop, originalSampleType, frames, frameRate, d: frames / frameRate};
 }
 function analysisSummary(a) {
   return (a.ext === 'pvx' ? 'PVOC-EX' : a.paired ? 'CDP analysis' : 'CDP value data') + ' · ' +
@@ -5887,23 +5889,30 @@ CDP.modules.printedResult = function (ctx, opts = {}) {
 // move them and remove them (MODIFY SAUSAGE, LOUDNESS 7–8). `swap` adds “Swap 1 and 2”, which exchanges the first two
 // sounds (the second one then shows in the Source player). `byMode` replaces these options in the listed modes
 // (LOUDNESS: two roles in mode 5, a list in modes 7–8). CDP receives /in.wav, /in2.wav, /in3.wav … in slot order.
+// With analysis: true, slots take mono analysis files and stage each one under its native suffix.
 // The preset lists the slot names.
 CDP.modules.labelledSources = function (ctx, opts = {}) {
   const o = () => ({...opts, ...(opts.byMode?.[ctx.mode] || {})});
   const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   const roles = () => o().roles || ['Source (infile)'];
+  const analysis = opts.analysis ? CDP.analysisSource : null;
+  const accept = analysis?.accept || '.wav,.wave,audio/wav';
+  const loadLabel = analysis?.label || 'Load WAV';
+  const inputPath = (file, i) => '/in' + (i ? i + 1 : '') + '.' + (analysis ? file.ext : 'wav');
   const extra = [];   // slots 2 …
   const label = i => roles()[i] ?? (o().more ? o().more(i + 1) : 'Source ' + (i + 1));
   // The extra slots in use: one per further role, and every added source when the mode takes a list.
   const used = () => { while (extra.length < roles().length - 1) extra.push(null); return o().more ? extra.length : roles().length - 1; };
   const player = new Audio();
   let panel, request = 0, playing = null;
-  const mainEntry = () => ctx.source ? {name: ctx.source.name, bytes: ctx.source.bytes, rate: ctx.source.rate, channels: ctx.source.channels, d: ctx.source.d} : null;
+  const mainEntry = () => analysis ? ctx.source : ctx.source ? {name: ctx.source.name, bytes: ctx.source.bytes, rate: ctx.source.rate, channels: ctx.source.channels, d: ctx.source.d} : null;
   async function entry(file) {
-    const bytes = new Uint8Array(await file.arrayBuffer()), w = parseWave(bytes);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (analysis) return {...analysis.parse(bytes), name: file.name};
+    const w = parseWave(bytes);
     return {name: file.name, bytes, rate: w.rate, channels: w.channels, d: w.d};
   }
-  const describe = f => f ? f.name + ' · ' + f.channels + ' ch · ' + f.rate + ' Hz · ' + fmt(f.d, 3) + ' s' : 'not loaded';
+  const describe = f => f ? f.name + ' · ' + (analysis ? analysis.summary(f) : f.channels + ' ch · ' + f.rate + ' Hz · ' + fmt(f.d, 3) + ' s') : 'not loaded';
   function changed() { player.pause(); ctx.markChanged(); ctx.update(); render(); }
   function play(f) {
     if (!f) return; if (playing === f && !player.paused) { player.pause(); return; }
@@ -5917,30 +5926,30 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
   function row(i) {
     const f = i ? extra[i - 1] : mainEntry(), k = i - 1, fixed = i < roles().length, more = o().more;
     const box = el('div', {class: 'controls labelled-source', 'data-slot': String(i + 1)},
-      el('b', {text: (i + 1) + ' · ' + label(i)}), el('span', {class: f ? '' : 'subtle', text: i ? describe(f) : f ? describe(f) : 'load it with Load WAV above'}));
+      el('b', {text: (i + 1) + ' · ' + label(i)}), el('span', {class: f ? '' : 'subtle', text: i ? describe(f) : f ? describe(f) : 'load it with ' + loadLabel + ' above'}));
     if (i) {
-      const pick = el('input', {type: 'file', accept: '.wav,.wave,audio/wav', id: 'lsLoad' + i, 'aria-label': 'Load ' + label(i)});
+      const pick = el('input', {type: 'file', accept, id: 'lsLoad' + i, 'aria-label': 'Load ' + label(i)});
       pick.onchange = async e => {
         const file = e.target.files[0]; e.target.value = ''; if (!file) return; const n = ++request;
         try { const x = await entry(file); if (n === request) { extra[k] = x; $('lsMsg').textContent = ''; changed(); } }
         catch (err) { if (n === request) $('lsMsg').textContent = err.message; }
       };
-      box.append(el('label', {class: 'button'}, f ? 'Replace' : 'Load WAV', pick));
+      box.append(el('label', {class: 'button'}, f ? 'Replace' : loadLabel, pick));
     }
-    if (f) box.append(el('button', {type: 'button', text: '▶ Play', onclick: () => play(f)}));
+    if (f && !analysis) box.append(el('button', {type: 'button', text: '▶ Play', onclick: () => play(f)}));
     if (i && more && !fixed) {
       box.append(el('button', {type: 'button', text: 'Earlier', disabled: i <= roles().length, onclick: () => { [extra[k - 1], extra[k]] = [extra[k], extra[k - 1]]; changed(); }}),
         el('button', {type: 'button', text: 'Later', disabled: i >= extra.length, onclick: () => { [extra[k + 1], extra[k]] = [extra[k], extra[k + 1]]; changed(); }}),
         el('button', {type: 'button', text: 'Remove', onclick: () => { extra.splice(k, 1); changed(); }}));
     }
-    if (i && more && f) box.append(el('button', {type: 'button', text: 'Make it source 1', title: 'Exchange it with source 1, which then plays in the Source player', onclick: () => swapFirst(k)}));
+    if (i && more && f) box.append(el('button', {type: 'button', text: 'Make it source 1', title: analysis ? 'Exchange it with source 1' : 'Exchange it with source 1, which then plays in the Source player', onclick: () => swapFirst(k)}));
     return box;
   }
   function render() {
     if (!panel) return;
     panel.hidden = !on();   // the rows are built in every mode, so a sound can be loaded before the mode is chosen
     const n = used(), more = o().more, loaded = extra.slice(0, n).filter(Boolean).length;
-    panel.querySelector('h3').textContent = o().title || 'Input sounds';
+    panel.querySelector('h3').textContent = o().title || (analysis ? 'Input analysis files' : 'Input sounds');
     $('lsList').replaceChildren(...Array.from({length: 1 + n}, (_, i) => row(i)));
     $('lsSwap').hidden = !o().swap; $('lsSwap').disabled = !mainEntry() || !extra[0];
     $('lsAddLabel').hidden = !more;
@@ -5951,7 +5960,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
       el('h3', {text: ''}), el('div', {id: 'lsList'}),
       el('div', {class: 'controls'},
         el('button', {type: 'button', id: 'lsSwap', text: 'Swap 1 and 2', onclick: () => swapFirst(0)}),
-        el('label', {class: 'button', id: 'lsAddLabel'}, 'Add sources', el('input', {type: 'file', multiple: true, id: 'lsAdd', accept: '.wav,.wave,audio/wav', 'aria-label': 'Add sources',
+        el('label', {class: 'button', id: 'lsAddLabel'}, 'Add sources', el('input', {type: 'file', multiple: true, id: 'lsAdd', accept, 'aria-label': 'Add sources',
           onchange: async e => {
             const files = [...e.target.files]; e.target.value = ''; if (!files.length) return; const n = ++request;
             try { const xs = []; for (const f of files) xs.push(await entry(f)); if (n !== request) return;
@@ -5971,14 +5980,24 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     if (missing >= 0) return 'Load source ' + (missing + 2) + ': ' + label(missing + 1) + '.';
     const all = list();
     if ((o().min || 0) > all.length) return 'Load at least ' + o().min + ' sources.';
-    if (all.some(f => f.rate !== all[0].rate)) return 'Every input sound must have the same sample rate (source 1: ' + all[0].rate + ' Hz).';
+    if (analysis) {
+      const first = all[0];
+      // The containers encode original sample type differently. CDP checks mixed containers during render.
+      const badType = all.findIndex(f => f.ext === first.ext && f.originalSampleType !== undefined &&
+        first.originalSampleType !== undefined && f.originalSampleType !== first.originalSampleType);
+      if (badType >= 0) return 'CDP: “Incompatible original-sample-type in input file ' + inputPath(all[badType], badType) + '.”';
+      if (all.some(f => f.rate !== first.rate || f.bins !== first.bins || f.window !== first.window || f.hop !== first.hop)) {
+        return 'Use analysis files with matching sample rate, FFT size, window size and frame hop.';
+      }
+    }
+    if (!analysis && all.some(f => f.rate !== all[0].rate)) return 'Every input sound must have the same sample rate (source 1: ' + all[0].rate + ' Hz).';
     return opts.check?.(all, ctx) || '';
   }
   return {mountSource, render, update: render, earlyProblem: problem, sourceLoaded: render,
     inputFiles() {
       if (!ctx.source) return {};
-      const out = {'/in.wav': ctx.source.bytes};
-      if (on()) list().slice(1).forEach((f, k) => { out['/in' + (k + 2) + '.wav'] = f.bytes; });
+      const out = {[inputPath(ctx.source, 0)]: ctx.source.bytes};
+      if (on()) list().slice(1).forEach((f, k) => { out[inputPath(f, k + 1)] = f.bytes; });
       return out;
     },
     list,

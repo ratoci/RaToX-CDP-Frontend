@@ -180,6 +180,14 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       }, {selector, name});
       assets[target] = new Uint8Array(bytes);
     }
+    // Derived auxiliary inputs must be identical in the page and the direct engine run.
+    if (scenarios.prepareInputs) {
+      if (sc.mode) await pg.evaluate(mode => {
+        const preset = CDP.page.preset();
+        if (preset.mode !== mode) { preset.mode = mode; CDP.page.restore(preset); }
+      }, sc.mode);
+      Object.assign(assets, await scenarios.prepareInputs({page: pg, scenario: sc, cdp: cdpPlain, inputPath, inputBytes, wavBytes}));
+    }
     const sourceInputs = () => {
       const inputs = inputBytes ? {[inputPath]: new Uint8Array(inputBytes)} : multi ? Object.fromEntries(multi.map((b, i) => ['/in' + i + '.wav', new Uint8Array(b)])) : {};
       auxList.forEach((a, i) => { inputs[a.path] = new Uint8Array(auxiliary[i]); });
