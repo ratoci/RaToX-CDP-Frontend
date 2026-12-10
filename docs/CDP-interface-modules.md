@@ -892,7 +892,7 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 
 | ID | Behaviour |
 |---|---|
-| PITCH-001 | PICK modes 4–5 take two positional arguments in the bundled engine and accept both as breakpoint files. The CDP8 parameter structure includes an unused third slot. |
+| PITCH-001 | The CDP8 parameter structure declares time-varying positional parameters in PICK modes 4–5. The bundled engine takes two positional arguments and rejects breakpoint files for both. The page reports the native error and offers fixed values. Clarity accepts curves. |
 | PITCH-002 | TRANSP checks each analysis window if a split or shift is a curve. This repeats the semitone-to-ratio conversion of any fixed shift (`dev/pitch/ap_pitch.c`). |
 | PITCH-003 | TUNE and TUNEVARY initialise clarity to 1, though their usage says 0. |
 | PITCH-004 | SPECTUNE mode 4 prints the pitch with no output name. Mode 6 writes a text file and replaces its last segment boundary with EOF. The readers count values by line. |
