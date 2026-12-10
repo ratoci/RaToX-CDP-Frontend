@@ -20,6 +20,7 @@
             const bytes = new Uint8Array(await file.arrayBuffer());
             if (request !== revision) return;
             if (!bytes.length) throw Error('The pitch file is empty.');
+            if (CDP_PITCH_DATA.parse(bytes).transposition) throw Error('This is a transposition file. Load binary pitch data from REPITCH GETPITCH mode 1.');
             pitch = bytes;
             status.textContent = file.name;
             ctx.markChanged();

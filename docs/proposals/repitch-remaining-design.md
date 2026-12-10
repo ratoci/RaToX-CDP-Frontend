@@ -95,11 +95,11 @@ Each input is a binary file or a drawn breakpoint line. Drawing uses the roll fo
 
 **SYNTH**. Pitch file + a list of harmonic amplitudes 0–1: the Spectrum editor, untimed, harmonics 1…N as bars. Output is an analysis file, played through `pvoc synth`.
 
-**VOWELS**. Pitch file + one vowel or a time/vowel list. A vowel lane under the trace: blocks labelled with CDP's 15 vowel names (ee, i, ai, aii, e, a, ar, o, or, u, uu, ui, x, xx, n), placed in time, with the "as in …" word on hover. One block = one vowel for the whole file. Five fixed values: halfwidth 0.01–10, curve 0.1–10, pk_range 0–1, fweight 0–1, foffset 0–1. Output is an analysis file, played through `pvoc synth`.
+**VOWELS**. Pitch file + one vowel or a time/vowel list. A vowel lane under the trace: timepoints labelled with a vowel name (the 15 of the usage text plus oo, oa, m, r, th, which CDP also accepts), placed in time. CDP glides the formants linearly from one timepoint to the next (`generate_vowels`), so the lane shades between them; one vowel alone is passed as a word. Five fixed values: halfwidth 0.01–10, curve 0.1–10, pk_range 0–1, fweight 0–1, foffset 0–1. Output is an analysis file, played through `pvoc synth`.
 
 ```
  Pitch  ────╮___╭──────╮____
- Vowel  [ ee     ][ a        ][ o    ]      click to add, drag edges, menu to change
+ Vowel  |ee ······|a ·········|o ······      click to add, drag to move, menu to change
 ```
 
 ### E. Plain pages
@@ -115,7 +115,6 @@ Each input is a binary file or a drawn breakpoint line. Drawing uses the roll fo
 
 - `brktopi` is a standalone program (`dev/standalone/brktopi.c`), not part of `repitch`. Check that cdp-wasm has it; if not, the page is listed as "engine missing" until it is added.
 - ANALENV output format: read it back and decide whether the existing envelope readers can draw it.
-- VOWELS: check whether CDP glides or steps between vowels in a time/vowel list; draw the lane to match.
 - COMBINE mode 1 direction (input 2 ÷ input 1 or the reverse), by a run (from the first note).
 
 ## 5. Build plan

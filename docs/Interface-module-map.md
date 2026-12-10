@@ -82,9 +82,12 @@ The page shell supplies these to all 358 transformations.
 | Module | Used by |
 |---|---|
 | **Analysis file source** *(new)*<br>mono .ana or .pvx with native frame metadata | PvocSynth, FturanalAnal, SpecinfoChannel, SpecinfoFrequency, SpecinfoWindowcnt, SpecinfoLevel, SpecinfoOctvu, SpecinfoPeak, SpecinfoPrint, SpecinfoReport, GetPartials, PeakExtract, BlurAvrg, BlurBlur, Caltrain, BlurChorus, BlurDrunk, BlurNoise, BlurScatter, Selfsim, BlurShuffle, BlurSpread, BlurSuppress, SuppressPartials, BlurWeave, FocusAccu, FocusExag, FocusFocus, FocusFold, FocusFreeze, FocusHold, FocusStep, Specfold, Superaccu, HiliteArpeg, HiliteBand, HiliteBltr, HiliteFilter, Glisten, HiliteGreq, HilitePluck, HiliteTrace, HiliteVowels, RepitchGetpitch, RepitchTransposef, StrangeGlis, StrangeInvert, StrangeShift, StrangeWaver, Analjoin, SpecBare, SpecClean, SpecCut, SpecGain, SpecGate, SpecGrab, SpecMagnify |
-| **Pitch file source** *(new)*<br>CDP binary pitch file (.frq) as the source | RepitchSmooth, RepitchQuantise |
-| **Pitch view** *(new)*<br>input trace, result, pitch set, mean pitch and transposition on one note axis | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate, RepitchTransposef |
-| **Pitch data result** *(new)*<br>binary pitch or transposition file, unchanged | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate |
+| **Pitch file source** *(new)*<br>CDP binary pitch file (.frq) as the source | RepitchSmooth, RepitchQuantise, RepitchSynth, RepitchVowels |
+| **Pitch view** *(new)*<br>input trace, result, pitch set, mean pitch and transposition on one note axis | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate, RepitchTranspose, RepitchTransposef, RepitchSynth, RepitchVowels, RepitchCombine, RepitchCombineb |
+| **Pitch data result** *(new)*<br>binary pitch or transposition file, unchanged | RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate, RepitchCombine, RepitchCombineb |
+| **Transposition file input**<br>TRANSPOSE[F] mode 4 input 2 | RepitchTranspose, RepitchTransposef |
+| **Vowel lane** *(new)*<br>vowel timepoints, formants glide between | RepitchVowels |
+| **Second pitch input** *(new)*<br>file or drawn input 2 | RepitchCombine, RepitchCombineb |
 | **Spectral shift placement**<br>analysis spectrogram with editable SHIFT boundaries | StrangeShift |
 | **Spectral band placement**<br>drag band edges over the measured analysis; per-band action-bit checkboxes, gain and transposition sliders; band response overlay | HiliteBand |
 | **Binary pitch data source**<br>native REPITCH data on its analysis clock | PitchinfoConvert, PitchinfoHear, PitchinfoInfo, PitchinfoSee, PitchinfoZeros |

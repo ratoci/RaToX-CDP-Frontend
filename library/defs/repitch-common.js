@@ -13,23 +13,10 @@
     return NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : '');
   }
 
-  // ---- CDP binary pitch and transposition files
-  function properties(bytes) {
-    const text = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 8192))), out = {};
-    const m = /sfif([\s\S]*?)(?:\n\n|data)/.exec(text); if (!m) return out;
-    const lines = m[1].split('\n');
-    for (let i = 0; i + 1 < lines.length; i++) if (/^[0-9a-f]{8}$/i.test(lines[i + 1])) out[lines[i]] = Uint8Array.from(lines[i + 1].match(/../g), h => parseInt(h, 16));
-    return out;
-  }
-  const asInt = b => b ? new DataView(b.buffer).getInt32(0, true) : 0, asFloat = b => b ? new DataView(b.buffer).getFloat32(0, true) : 0;
+  // ---- CDP binary pitch and transposition files: read by the shared reader in defs/pitch-data.js
   function parsePitchData(bytes) {
-    const p = properties(bytes), kind = asInt(p['is a pitch file']) ? 'pitch' : asInt(p['is a transpos file']) ? 'transpos' : '';
-    if (!kind) throw Error('Choose a CDP binary pitch file (.frq), made by REPITCH GETPITCH or REPITCH GENERATE.');
-    const w = CDP.util.parseWave(bytes, true), frameRate = asFloat(p.arate) || w.rate;
-    if (w.channels !== 1) throw Error('A CDP pitch file has one value per window.');
-    const values = w.samples, frames = values.length;
-    return {bytes, kind, values, frames, frameRate, d: frames / frameRate, rate: asInt(p['original sample rate']) || 44100, channels: 1,
-      window: asInt(p.analwinlen), hop: asInt(p.decfactor)};
+    try { return CDP_PITCH_DATA.parse(bytes); }
+    catch (e) { throw /non-finite/.test(e.message) ? e : Error('Choose a CDP binary pitch file (.frq), made by REPITCH GETPITCH or REPITCH GENERATE.'); }
   }
   function counts(values, kind) {
     let pitched = 0, unpitched = 0, silent = 0;
@@ -183,6 +170,36 @@
     };
   };
 
+  // ---- MODULE: Transposition file input (TRANSPOSE and TRANSPOSEF mode 4). The transposition file (input 2), and an
+  // optional pitch file of the same sound, for display only.
+  CDP.modules.transposfInputs = ctx => {
+    let trn = null, ref = null, msgT, msgR, wrap;
+    const load = (accept, onBytes, msg) => {
+      const input = CDP.util.el('input', {type: 'file', accept});
+      input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
+        try { onBytes(parsePitchData(new Uint8Array(await f.arrayBuffer())), f.name); msg.textContent = f.name; ctx.markChanged(); ctx.update(); ctx.module('pitchView')?.setResult(ctx.mode === 4 ? trn : null); }
+        catch (e) { msg.textContent = e.message; } };
+      return input;
+    };
+    return {
+      mount(holder) {
+        const el = CDP.util.el;
+        msgT = el('span', {role: 'status', text: 'Choose a file.'}); msgR = el('span', {role: 'status', class: 'subtle', text: 'Optional, for the display.'});
+        const t = load('.trn,.frq', d => { if (d.kind !== 'transpos') throw Error('This is a pitch file. Load a transposition file (mode 2 of SMOOTH, QUANTISE and the other REPITCH processes).'); trn = d; }, msgT);
+        const r = load('.frq', d => { if (d.kind !== 'pitch') throw Error('Load a pitch file (.frq) of the same sound.'); ref = d; }, msgR);
+        wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load transposition file (transpos)', t), msgT);
+        holder.append(wrap, el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load pitch file of the source', r), msgR));
+      },
+      update() { if (wrap) wrap.hidden = ctx.mode !== 4; },
+      inputFiles() {
+        const inputs = ctx.source ? {[CDP.analysisSource.path(ctx.source)]: ctx.source.bytes} : {};
+        if (ctx.mode === 4 && trn) inputs['/transpos.trn'] = trn.bytes;
+        return inputs;
+      },
+      earlyProblem: () => ctx.mode === 4 && !trn ? 'Load a transposition file before rendering.' : '',
+      get reference() { return ref; }
+    };
+  };
   // ---- shared settings
   const frameMs = (d, r, c, s) => 1000 / (s?.frameRate || 44100 / 128);
   const outputModes = [{label: 'Pitch file out'}, {label: 'Transposition file out'}];
