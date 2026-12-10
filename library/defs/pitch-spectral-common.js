@@ -17,7 +17,7 @@
     {id: 'cutOn', native: '-b bcut', type: 'switch', desc: 'Use a bass cutoff'}
   ];
   const tuneArgs = ['focus', 'clarity', 'trace', 'bcut'];
-  const chord = formants => {
+  const chord = () => {
     const low = 12 * Math.log2(.00383);
     return S.textFile('transpose_file', 'Transposition list (transpose_file, above ' + low.toFixed(5) + ' to 96 semitones)', '0\n7\n12\n', text => {
       const values = parseList(text);
