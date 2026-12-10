@@ -40,10 +40,11 @@
   // sound (−2). opts: {key, input(ctx) → pitch data to draw as input (default: the source), lines(ctx) → MIDI values
   // drawn as dashed lines (QUANTISE q-set), mean: curve id drawn as a pitch line (EXAG, INVERT, SMOOTH meanpch),
   // shift: {curve, mode → 'ratio'|'oct'|'st'} a transposition lane drawn applied to the input (TRANSPOSE[F] modes 1–3),
+  // shiftField: fixed semitone field edited by dragging the input, bounds: [{id, label, colour}] for draggable MIDI limits,
   // previous: compare the previous successful render on the same input and relabel Render after success,
   // help}. Other modules call setResult(data) with parsed pitch data.
   CDP.modules.pitchView = (ctx, opts = {}) => {
-    let canvas, readout, result = null, previous = null, view = null, playing = null;
+    let canvas, readout, result = null, previous = null, view = null, playing = null, drag = null, renderedShift = null;
     const input = () => opts.input ? opts.input(ctx) : ctx.source;
     const resultTrace = (data = result) => {
       if (!data) return null;
@@ -52,12 +53,17 @@
       return {...data, kind: 'pitch', values: data.values.map((r, i) => { const v = s.values[Math.min(i, s.frames - 1)]; return v > 0 ? v * r : v; })};
     };
     const shiftAt = t => {
+      if (opts.shiftField) {
+        const semitones = ctx.state[opts.shiftField];
+        return Number.isFinite(semitones) && semitones !== 0 && semitones !== renderedShift ? 2 ** (semitones / 12) : null;
+      }
       if (!opts.shift || !ctx.curves) return null;
       const m = opts.shift.mode(ctx.mode); if (!m) return null;
       const v = ctx.curves.valueAt(opts.shift.curve[m], t);
       return m === 'ratio' ? v : m === 'oct' ? 2 ** v : 2 ** (v / 12);
     };
     function range() {
+      if (drag) return drag.view;
       const vals = [];
       const s0 = input(), step = s0 ? Math.max(1, Math.floor(s0.frames / 2000)) : 1;
       for (const s of [s0, resultTrace(), resultTrace(previous)]) if (s) for (let i = 0; i < s.frames; i += step) if (s.values[i] > 0) vals.push(midiOf(s.values[i]));
@@ -97,7 +103,7 @@
       };
       const s = input(), r = resultTrace();
       trace(s, r ? '#76908c' : '#c1d4b5', r ? 1 : 1.5);
-      if (s && shiftAt(0) !== null) trace(s, '#e0a040', 1.5, (v, t) => v > 0 ? v * shiftAt(t) : v);
+      if (s && shiftAt(0) !== null) trace(s, opts.shiftField ? '#7fb6ff' : '#e0a040', 1.5, (v, t) => v > 0 ? v * shiftAt(t) : v);
       if (opts.mean && ctx.curves && ctx.module && opts.meanOn?.(ctx) !== false) {
         c.strokeStyle = '#7fb6ff'; c.lineWidth = 2; c.beginPath();
         for (let px = 0; px <= w; px += 2) { const m = ctx.curves.valueAt(opts.mean, px / w * D); if (px) c.lineTo(px, y(m)); else c.moveTo(px, y(m)); }
@@ -105,7 +111,40 @@
       }
       trace(resultTrace(previous), '#83755b', 1, undefined, false);
       trace(r, '#e0a040', 1.5);
+      for (const bound of opts.bounds || []) {
+        const value = ctx.state[bound.id];
+        if (!Number.isFinite(value)) continue;
+        const py = clamp(y(value), 8, ph - 8);
+        c.setLineDash([6, 3]);
+        line(c, 0, py, w, py, bound.colour, 2);
+        c.setLineDash([]);
+        c.fillStyle = bound.colour;
+        c.textAlign = 'right';
+        c.fillText(bound.label + ' ' + fmt(value, 4), w - 5, py < 16 ? py + 11 : py - 4);
+        c.textAlign = 'left';
+      }
       line(c, 0, h - strip - 1, w, h - strip - 1, '#3f5555');
+    }
+    function pitchDrag(e) {
+      if (!view || !input() || e.button !== 0) return;
+      const box = canvas.getBoundingClientRect(), y = e.clientY - box.top, height = box.height - 10;
+      const [lo, hi] = view;
+      const bound = (opts.bounds || []).map(b => ({id: b.id,
+        distance: Math.abs(y - clamp(height * (hi - ctx.state[b.id]) / (hi - lo), 8, height - 8))
+      })).sort((a, b) => a.distance - b.distance)[0];
+      if (!opts.shiftField && !(bound?.distance <= 12)) return;
+      drag = {id: opts.shiftField || bound.id, pointer: e.pointerId, view, y, height, start: ctx.state[opts.shiftField || bound.id]};
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }
+    function movePitch(e) {
+      if (!drag || drag.pointer !== e.pointerId) return false;
+      const [lo, hi] = drag.view, y = e.clientY - canvas.getBoundingClientRect().top;
+      const f = document.getElementById('f-' + drag.id);
+      const value = opts.shiftField ? drag.start + (drag.y - y) * (hi - lo) / drag.height : hi - y * (hi - lo) / drag.height;
+      f.value = clamp(Math.round(value * 100) / 100, Number(f.min), Number(f.max));
+      f.dispatchEvent(new Event('input'));
+      return true;
     }
     function hover(e) {
       if (!view) return; const b = canvas.getBoundingClientRect(), t = (e.clientX - b.left) / b.width * duration();
@@ -127,7 +166,12 @@
     const mount = holder => {
         canvas = el('canvas', {class: 'canvas', style: 'width:100%;height:220px', 'aria-label': 'Pitch trace: input in grey, result in colour'});
         readout = el('div', {class: 'subtle', text: opts.help || (opts.noInput ? 'The pitch file CDP writes. Bottom strip: orange = no pitch (−1), dark = no sound (−2).' : 'Grey: input pitch trace. Colour: the rendered result. Bottom strip: orange = no pitch (−1), dark = no sound (−2).')});
-        canvas.onpointermove = hover;
+        canvas.onpointermove = e => { if (!movePitch(e)) hover(e); };
+        if (opts.shiftField || opts.bounds) {
+          canvas.style.touchAction = 'none';
+          canvas.onpointerdown = pitchDrag;
+          canvas.onlostpointercapture = () => { drag = null; draw(); };
+        }
         const playIn = el('button', {text: 'Play input as tone', hidden: !!opts.noInput, onclick: () => play(input())});
         const playOut = el('button', {text: 'Play result as tone', onclick: () => play(resultTrace())});
         holder.append(el('div', {}, el('h3', {text: opts.title || 'Pitch trace'}), canvas, readout,
@@ -138,7 +182,7 @@
       [opts.place === 'result' ? 'mountResult' : 'mountSource']: mount,
       update: draw, render: draw,
       sourceLoaded() {
-        result = previous = null;
+        result = previous = drag = renderedShift = null;
         if (opts.previous) document.getElementById('render').textContent = 'Render';
         draw();
       },
@@ -148,6 +192,7 @@
           document.getElementById('render').textContent = 'Render again';
         }
         result = data;
+        if (opts.shiftField) renderedShift = ctx.state[opts.shiftField];
         draw();
       },
       get previous() { return previous; },
