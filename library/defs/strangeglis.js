@@ -16,6 +16,6 @@
     ],
     argv: ['@out', ...S.formantArgs, 'glisrate', 'hzstep', 'topfrq'],
     notes: [{id: 'STRANGE-001', text: 'Usage says topfrq must exceed twice the channel width. CDP accepts 5 Hz through Nyquist, and -t can be omitted.'},
-      {id: 'STRANGE-005', text: 'Mode 3 with a downward (negative) rate is a CDP fault: the downward code writes one channel past the frequency array (strange.c). With the test sound every negative rate stopped with “memory access out of bounds”. In one test browser (headless Chromium on Linux) the tab crashed instead.'}]
+      {id: 'STRANGE-005', text: 'Mode 3 with a downward (negative) rate is a CDP fault: the downward code writes one channel past the frequency array (strange.c). With the test sound every negative rate stopped with “memory access out of bounds”.'}]
   });
 })();

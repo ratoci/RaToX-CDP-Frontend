@@ -73,6 +73,8 @@ Old presets must keep loading. When a definition changes its preset format, exte
 
 A file belongs to the pages that load it: the runner reads each page's script and stylesheet tags and the files its test scenarios require. When more than half of the pages are affected, it runs full. When in doubt it runs full; do not work around the tier choice.
 
+Browser: every test launches Chromium through `library/tests/browser.js`. It uses Playwright's full Chromium build in headless mode (`npx playwright install chromium` installs it). Playwright's default headless shell crashes the tab on Linux when a CDP program traps ("memory access out of bounds"), so do not call `chromium.launch()` directly in a test. Without the full build, `browser.js` falls back to the headless shell with V8's explicit bounds checks.
+
 Flags: `--smoke`, `--full`, `--pages Loop,Sorter` (these pages in full), `-j <n>` (pages at the same time), `--dry-run` (show the tier and the pages, run nothing), `--save-reports` (store the new reports as the committed baseline). Logs are in `library/tests/out/`.
 
 Rules:

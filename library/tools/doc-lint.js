@@ -5,7 +5,7 @@
 //   a manual entry, an intro sentence, Engine notes, control labels in the form "desc (flag native, range)",
 //   plain wording (no promotional words, no exclamation marks), and no script errors on load.
 // It also lists parameters whose description differs between pages for the same CDP name.
-const {chromium} = require('playwright');
+const {launch} = require('../tests/browser');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const outIdx = process.argv.indexOf('--out'), outFile = path.join(ROOT, outIdx > 0 ? process.argv[outIdx + 1] : 'DOC-LINT.md');
@@ -13,7 +13,7 @@ const pages = fs.readdirSync(ROOT).filter(f => f.endsWith('.html') && fs.readFil
 const PROMO = /\b(seamless(ly)?|powerful|stunning|amazing|effortless(ly)?|simply|easily|magic(al)?|unleash|cutting-edge|rich|lush)\b/i;
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   const ctx = await browser.newContext();
   await ctx.route('http://localhost:8765/**', r => {
     const f = path.join(ROOT, new URL(r.request().url()).pathname.slice(1));
