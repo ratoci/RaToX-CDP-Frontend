@@ -170,6 +170,36 @@
     };
   };
 
+  // ---- MODULE: Transposition file input (TRANSPOSE and TRANSPOSEF mode 4). The transposition file (input 2), and an
+  // optional pitch file of the same sound, for display only.
+  CDP.modules.transposfInputs = ctx => {
+    let trn = null, ref = null, msgT, msgR, wrap;
+    const load = (accept, onBytes, msg) => {
+      const input = CDP.util.el('input', {type: 'file', accept});
+      input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
+        try { onBytes(parsePitchData(new Uint8Array(await f.arrayBuffer())), f.name); msg.textContent = f.name; ctx.markChanged(); ctx.update(); ctx.module('pitchView')?.setResult(ctx.mode === 4 ? trn : null); }
+        catch (e) { msg.textContent = e.message; } };
+      return input;
+    };
+    return {
+      mount(holder) {
+        const el = CDP.util.el;
+        msgT = el('span', {role: 'status', text: 'Choose a file.'}); msgR = el('span', {role: 'status', class: 'subtle', text: 'Optional, for the display.'});
+        const t = load('.trn,.frq', d => { if (d.kind !== 'transpos') throw Error('This is a pitch file. Load a transposition file (mode 2 of SMOOTH, QUANTISE and the other REPITCH processes).'); trn = d; }, msgT);
+        const r = load('.frq', d => { if (d.kind !== 'pitch') throw Error('Load a pitch file (.frq) of the same sound.'); ref = d; }, msgR);
+        wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load transposition file (transpos)', t), msgT);
+        holder.append(wrap, el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load pitch file of the source', r), msgR));
+      },
+      update() { if (wrap) wrap.hidden = ctx.mode !== 4; },
+      inputFiles() {
+        const inputs = ctx.source ? {[CDP.analysisSource.path(ctx.source)]: ctx.source.bytes} : {};
+        if (ctx.mode === 4 && trn) inputs['/transpos.trn'] = trn.bytes;
+        return inputs;
+      },
+      earlyProblem: () => ctx.mode === 4 && !trn ? 'Load a transposition file before rendering.' : '',
+      get reference() { return ref; }
+    };
+  };
   // ---- shared settings
   const frameMs = (d, r, c, s) => 1000 / (s?.frameRate || 44100 / 128);
   const outputModes = [{label: 'Pitch file out'}, {label: 'Transposition file out'}];
