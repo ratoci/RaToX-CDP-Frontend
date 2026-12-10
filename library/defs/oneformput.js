@@ -7,8 +7,8 @@
     modes: S.modes('Impose the envelope', 'Replace the envelope'),
     params: [
       S.toggle('quick', '-i', 'Quick formant search'),
-      S.number('lolim', 'Low frequency limit', [10, S.nyq], 10, 'Hz', {flag: '-l', rangeText: '10 Hz to Nyquist'}),
-      S.number('hilim', 'High frequency limit', [10, S.nyq], S.nyq, 'Hz', {flag: '-h', rangeText: '10 Hz to Nyquist'}),
+      S.number('lolim', 'Low frequency limit', [5, S.nyq], 5, 'Hz', {flag: '-l', rangeText: '5 Hz to Nyquist'}),
+      S.number('hilim', 'High frequency limit', [5, S.nyq], S.nyq, 'Hz', {flag: '-h', rangeText: '5 Hz to Nyquist'}),
       S.number('gain', 'Output gain', [0.000002, 40], 1, '×', {flag: '-g', common: 'gain'})
     ],
     argv: ['quick', 'lolim', 'hilim', 'gain'],

@@ -50,7 +50,7 @@
     if (!validFormat || !props.has('is a formant file') || !bands || !rate || !hop || !window ||
         !Number.isInteger(bins) || bins < 2 || !Number.isInteger(frames) || frames < 1) throw bad();
     const frameRate = new Float32Array(new Uint32Array([props.get('arate')]).buffer)[0] || rate / hop;
-    return {bytes, bands, rate, channels: 1, hop, window, bins, frames, frameRate, d: frames / frameRate,
+    return {bytes, bands, rate, channels: 1, hop, window, bins, frames, frameRate, d: frames * hop / rate,
       originalSampleType: props.get('original sampsize')};
   }
 
