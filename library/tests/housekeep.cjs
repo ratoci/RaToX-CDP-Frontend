@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const {spawnSync} = require('node:child_process');
-const {chromium} = require('playwright');
+const {launch} = require('./browser');
 
 const library = path.resolve(__dirname, '..');
 const fixture = name => fs.readFileSync(path.join(__dirname, 'wav', name));
@@ -287,7 +287,7 @@ async function pageCase(browser, cdp, cfg) {
 
 async function main() {
   const {CDP} = await import(path.resolve(library, '..', 'node_modules', 'cdp-wasm', 'src', 'index.js'));
-  const cdp = new CDP(), browser = await chromium.launch();
+  const cdp = new CDP(), browser = await launch();
   const filter = process.argv[2] && new RegExp(process.argv[2], 'i');
   const selected = cases.filter(c => !filter || filter.test(c.page));
   assert(selected.length > 0, 'Select a HOUSEKEEP page.');
