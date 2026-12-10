@@ -27,6 +27,10 @@
       },
       earlyProblem() {
         if (!envelope) return 'Load a binary formant file from FORMANTS GET.';
+        const analysis = ctx.source;
+        if (envelope.rate !== analysis.rate) return 'CDP: “Incompatible original-sample-rate in input file /in2.for.”';
+        if (envelope.rate / envelope.hop !== analysis.frameRate) return 'CDP: “Incompatible analysis-sample-rate in input file /in2.for.”';
+        if (envelope.window !== analysis.window) return 'CDP: “Incompatible analysis-window-length in input file /in2.for.”';
         return '';
       },
       inputFiles() {
