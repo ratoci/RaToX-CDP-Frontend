@@ -1,6 +1,6 @@
 # REPITCH: design for the remaining 21 pages
 
-Follows `docs/proposals/repitch-design.md` (approved 7 December 2026). That note set the shared base and six page groups; the pilot (GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF) is on main. This note says, page by page, what each remaining page shows and which existing module it uses, so a brief can be written from it. Nothing is built until the owner approves.
+Follows `docs/proposals/repitch-design.md` (approved 7 December 2026). That note set the shared base and six page groups; the pilot (GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF) is on main. This note says, page by page, what each remaining page shows and which existing module it uses, so a brief can be written from it. Approved by the owner on 10 December 2026 (answers in section 6).
 
 Sources: modes from `get_maxmode` and ranges from `set_param_ranges` (`CDP8 dev/cdp2k/tklib1.c`), usage text from `dev/repitch/ap_repitch.c`, constants from `dev/include/speccon.h`. **V** = may vary over time (breakpoint file).
 
@@ -126,11 +126,11 @@ Each input is a binary file or a drawn breakpoint line. Drawing uses the roll fo
 4. Batch 3, two inputs + spectrum: COMBINE, COMBINEB, TRANSPOSE, SYNTH, VOWELS.
 5. RTX Retune, after the owner approves a sketch (it needs GETPITCH, GENERATE, COMBINE 1, TRANSPOSEF 4, all on main after batch 3).
 
-Each batch is one PR from a brief (ChatGPT), reviewed by Claude, merged under the current merge rule.
+Batches 1 and 2: one PR each by ChatGPT. Step 1 and batch 3: Claude. Every PR is reviewed by Claude and merged under the current merge rule.
 
-## 6. Questions for the owner
+## 6. Owner's answers (10 December 2026)
 
-1. **Drawn inputs on COMBINE**: allow drawing input 2 as a pitch or transposition line (CDP accepts a breakpoint file there), or keep both inputs as files only?
-2. **Random processes (APPROX, RANDOMISE)**: keep the previous result as a faint line after Render again, or show only the latest?
-3. **VIBRATO preview**: draw a computed preview before Render (not CDP output, labelled "preview"), or only show CDP's result?
-4. **Who builds**: ChatGPT from one brief per batch (plan above), or Claude for batch 3 (two-input pages, most new interface)?
+1. **Drawn inputs on COMBINE**: yes, input 2 may be drawn as a pitch or transposition line.
+2. **Random processes (APPROX, RANDOMISE)**: yes, keep the previous result as a faint line after Render again.
+3. **VIBRATO preview** (a computed preview before Render, labelled "preview"): open, not answered yet. Build without it; it can be added later.
+4. **Who builds**: ChatGPT builds batches 1 and 2 from a prompt; Claude builds batch 3 and the shared pitch-file loader (step 1).
