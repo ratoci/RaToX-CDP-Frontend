@@ -3043,6 +3043,42 @@ CDP.modules.analysisResult = (ctx, opts) => {
   };
 };
 
+// ---------------------------------------------------------------- MODULE: Formant reference
+// opts: {source: parser, label, missing, check(formants, primary)}. Stages the unchanged envelope at /in2.for.
+CDP.modules.formantReference = (ctx, opts) => {
+  let envelope, revision = 0;
+  return {
+    mountSource(holder) {
+      const picker = el('input', {id: 'formantReference', type: 'file', accept: opts.source.accept});
+      const status = el('span', {role: 'status'});
+      holder.append(el('div', {class: 'controls'},
+        el('label', {for: picker.id}, opts.label), picker, status));
+      picker.onchange = async () => {
+        const file = picker.files[0], request = ++revision;
+        if (!file) return;
+        picker.value = '';
+        try {
+          const next = opts.source.parse(new Uint8Array(await file.arrayBuffer()));
+          if (request !== revision) return;
+          envelope = next;
+          status.textContent = file.name + ' · ' + opts.source.summary(next);
+          ctx.markChanged();
+          ctx.update();
+        } catch (error) {
+          if (request === revision) status.textContent = error.message;
+        }
+      };
+    },
+    earlyProblem: () => envelope ? opts.check(envelope, ctx.source) : opts.missing,
+    inputFiles() {
+      if (!ctx.source) return {};
+      const inputs = {[opts.mainPath?.(ctx.source) || CDP.analysisSource.path(ctx.source)]: ctx.source.bytes};
+      if (envelope) inputs['/in2.for'] = envelope.bytes;
+      return inputs;
+    }
+  };
+};
+
 // ---------------------------------------------------------------- MODULE: Formant display
 // opts: {suffix} names the native pseudo-WAV download. Display one waveform across the
 // source analysis duration and show CDP's INFO lines when SEE prints the band centres.
