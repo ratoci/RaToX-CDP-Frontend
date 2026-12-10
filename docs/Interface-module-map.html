@@ -61,7 +61,7 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
   <p class="lead">Each interface module (parameter editor) from the Named modules table in <code>CDP-interface-modules.md</code>, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see “Using a module in a definition” in <code>CDP-interface-modules.md</code>. Updated through the PVOC pages. Modules marked <span class="badge">new</span> were named in this revision.</p>
 
   <h2>On every page</h2>
-  <p>The page shell supplies these to all 353 transformations.</p>
+  <p>The page shell supplies these to all 358 transformations.</p>
   <div class="shell">
     <div><b>Process paths</b><span>CDP and Soundshaper menu paths in the header.</span></div>
     <div><b>CDP help</b><span>Original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.</span></div>
@@ -156,6 +156,8 @@ const M = [
   ['Pitch data result', 'binary pitch or transposition file, unchanged', 1, ['RepitchGetpitch', 'RepitchSmooth', 'RepitchQuantise', 'RepitchGenerate']],
   ['Spectral shift placement', 'source spectrogram with editable SHIFT boundaries', 1, ['StrangeShift']],
   ['Spectral band placement', 'drag band edges over the measured analysis; per-band action-bit checkboxes, gain and transposition sliders; band response overlay', 0, ['HiliteBand']],
+  ['Binary pitch data source', 'native REPITCH data on its analysis clock', 1, ['PitchinfoConvert', 'PitchinfoHear', 'PitchinfoInfo', 'PitchinfoSee', 'PitchinfoZeros']],
+  ['Pitch data display', 'pseudo-WAV data on the pitch frame clock', 1, ['PitchinfoSee']],
   ['Spectral level display', 'pseudo-WAV data on the analysis clock', 0, ['SpecinfoLevel']],
   ['Binary pitch file', 'native REPITCH GETPITCH mode 1 data', 1, ['SpecBare']],
   ['Analysis file result', 'analysis or value file metadata and native download. BLUR, FOCUS, HILITE, STRANGE and SPEC keep the input format and add the transformation name', 1, ['PvocAnal', 'BlurAvrg', 'BlurBlur', 'Caltrain', 'BlurChorus', 'BlurDrunk', 'BlurNoise', 'BlurScatter', 'Selfsim', 'BlurShuffle', 'BlurSpread', 'BlurSuppress', 'SuppressPartials', 'BlurWeave', 'FocusAccu', 'FocusExag', 'FocusFocus', 'FocusFold', 'FocusFreeze', 'FocusHold', 'FocusStep', 'Specfold', 'Superaccu', 'HiliteArpeg', 'HiliteBand', 'HiliteBltr', 'HiliteFilter', 'Glisten', 'HiliteGreq', 'HilitePluck', 'HiliteTrace', 'HiliteVowels', 'RepitchTransposef', 'StrangeGlis', 'StrangeInvert', 'StrangeShift', 'StrangeWaver', 'Analjoin', 'SpecBare', 'SpecClean', 'SpecCut', 'SpecGain', 'SpecGate', 'SpecGrab', 'SpecMagnify']],

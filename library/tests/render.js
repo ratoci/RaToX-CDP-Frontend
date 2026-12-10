@@ -152,6 +152,8 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
       if (!made.outputs['/in.frq']) throw Error('REPITCH could not write the pitch-file test input: ' + made.stdout);
       inputPath = '/in.frq'; inputBytes = Buffer.from(made.outputs['/in.frq']);
     }
+    // A native binary source derived from the WAV fixture, such as a REPITCH pitch track.
+    if (scenarios.makeSource) inputBytes = Buffer.from(await scenarios.makeSource(cdpPlain, wavBytes, sc));
     if (inputBytes) {
       await pg.setInputFiles('#file', {name: 'render-src.' + inputPath.split('.').at(-1),
         mimeType: analysis ? 'application/octet-stream' : 'audio/wav', buffer: inputBytes});

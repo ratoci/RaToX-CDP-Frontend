@@ -384,7 +384,7 @@ These may be intended (the parameter means different things in different process
 - `frames`: "Count grouped samples" (SndinfoSmptime); "Give grouped samples" (SndinfoTimesmp)
 - `frq`: "Frequency" (SpecinfoChannel); "Frequency of the fully shrunk splinters" (Splinter); "Tremolo rate" (Tremenv); "Mean frequency" (TsTrace)
 - `fundamental`: "Fundamental" (GetPartials); "Octave centre" (SpecinfoOctvu)
-- `gain`: "Attack gain" (Attack); "Overall gain" (Bank, Iterated, Iterline, IterlineF, RTXIterlineF, Stack, Sweeping, Userbank, Variable, Varibank, Varibank2); "Output gain" (FofexConstruct, HiliteFilter); "Frozen segment gain" (Freeze); "Gain" (Iterate, PsowGrab); "Allpass gain" (Phasing); "Output level" (Rejoin); "Input gain" (Revecho)
+- `gain`: "Attack gain" (Attack); "Overall gain" (Bank, Iterated, Iterline, IterlineF, RTXIterlineF, Stack, Sweeping, Userbank, Variable, Varibank, Varibank2); "Output gain" (FofexConstruct, HiliteFilter); "Frozen segment gain" (Freeze); "Gain" (Iterate, PsowGrab); "Allpass gain" (Phasing); "Test-tone gain" (PitchinfoHear); "Output level" (Rejoin); "Input gain" (Revecho)
 - `gate`: "First threshold crossing" (Attack); "Gate level" (Endclicks); "Wavesets peaking below this level are not tested as noise" (GrainNoiseExtend); "Level the envelope must pass to count as a unit" (GrainRExtend); "Opening gate" (HousekeepExtract); "Minimum peak level relative to loudest" (Peakchop); "Level in infile2 taken as silence" (PsowImpose); "Relative peak threshold" (Shrink)
 - `grpcnt`: "Group size" (Distshift); "Grains in each chunk" (PsowReplace)
 - `hcnt`: "Harmonics" (RTXSynfilt, Synfilt); "Harmonics per band" (Varibank)
