@@ -49,7 +49,9 @@
     const frames = dataBytes / (4 * bands) - 2;  // CDP prepends two descriptor rows: band centres and upper edges.
     if (!validFormat || !props.has('is a formant file') || !bands || !rate || !hop || !window ||
         !Number.isInteger(bins) || bins < 2 || !Number.isInteger(frames) || frames < 1) throw bad();
-    return {bytes, bands, rate, channels: 1, hop, window, bins, frames, d: frames * hop / rate};
+    const frameRate = new Float32Array(new Uint32Array([props.get('arate')]).buffer)[0] || rate / hop;
+    return {bytes, bands, rate, channels: 1, hop, window, bins, frames, frameRate, d: frames / frameRate,
+      originalSampleType: props.get('original sampsize')};
   }
 
   const source = {
@@ -61,7 +63,7 @@
     let result, caption, save;
     return {
       mountResult(holder) {
-        caption = el('p', {class: 'subtle', text: 'GET writes binary envelope data for FORMANTS PUT or SEE.'});
+        caption = el('p', {class: 'subtle', text: opts.help || 'GET writes binary envelope data for FORMANTS PUT or SEE.'});
         save = el('button', {text: 'Download formant file', disabled: true, onclick: () =>
           download(result.name, result.bytes, 'application/octet-stream')});
         holder.append(caption, save);
