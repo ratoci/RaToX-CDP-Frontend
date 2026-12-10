@@ -1,6 +1,6 @@
 (() => {
   const S = SPECTRAL;
-  const {el, surface, parseWave, waveform, download, seconds} = CDP.util;
+  const {el, download, seconds} = CDP.util;
   const limits = maxGain => [
     S.number('lof', 'Low frequency cutoff', [5, S.nyq], 5, 'Hz', {flag: '-l', rangeText: '5 Hz to Nyquist'}),
     S.number('hif', 'High frequency cutoff', [5, S.nyq], S.nyq, 'Hz', {flag: '-h', rangeText: '5 Hz to Nyquist'}),
@@ -57,49 +57,26 @@
     parse: parseFormants, path: () => '/in.for',
     summary: f => f.bands + ' formant bands · ' + f.frames + ' frames · ' + seconds(f.d) + ' · ' + f.rate + ' Hz source'
   };
-  const makeResult = kind => (ctx, opts) => {
-    let result, plot, caption, messages, save;
-    function draw() {
-      if (!plot) return;
-      const box = surface(plot);
-      if (!box) return;
-      box.ctx.fillStyle = '#283334';
-      box.ctx.fillRect(0, 0, box.w, box.h);
-      if (result?.view) waveform(box, result.view);
-    }
+  CDP.modules.formantFileResult = (ctx, opts) => {
+    let result, caption, save;
     return {
       mountResult(holder) {
-        caption = el('p', {class: 'subtle', text: kind === 'formants' ? 'GET writes binary envelope data for FORMANTS PUT or SEE.'
-          : 'CDP writes a pseudo-WAV for visual inspection.'});
-        save = el('button', {text: 'Download ' + (kind === 'formants' ? 'formant file' : 'data WAV'), disabled: true,
-          onclick: () => download(result.name, result.bytes, kind === 'formants' ? 'application/octet-stream' : 'audio/wav')});
-        if (kind === 'display') {
-          plot = el('canvas', {class: 'canvas wave', role: 'img', 'aria-label': 'Formant pseudo-waveform'});
-          messages = el('pre', {class: 'subtle', hidden: true, style: 'white-space:pre-wrap'});
-          holder.append(plot, messages);
-          new ResizeObserver(draw).observe(plot);
-        }
+        caption = el('p', {class: 'subtle', text: 'GET writes binary envelope data for FORMANTS PUT or SEE.'});
+        save = el('button', {text: 'Download formant file', disabled: true, onclick: () =>
+          download(result.name, result.bytes, 'application/octet-stream')});
         holder.append(caption, save);
       },
       rendered(data) {
-        const isFormant = kind === 'formants', info = isFormant ? source.parse(data.out) : ctx.source;
-        result = {bytes: data.out, name: ctx.source.name.replace(/\.[^.]+$/, '') + '-' + opts.suffix + (isFormant ? '.for' : '.wav'),
-          view: isFormant ? null : parseWave(data.out)};
-        caption.textContent = isFormant ? source.summary(info) : '0 s to ' + seconds(info.d) + ' of source analysis · inspection only.';
-        if (messages) {
-          messages.textContent = (data.stdout || '').split(/[\r\n]+/).filter(line => line.startsWith('INFO:')).join('\n');
-          messages.hidden = !messages.textContent;
-        }
+        const info = source.parse(data.out);
+        result = {bytes: data.out, name: ctx.source.name.replace(/\.[^.]+$/, '') + '-' + opts.suffix + '.for'};
+        caption.textContent = source.summary(info);
         save.disabled = false;
-        draw();
         return 'Rendered · ' + info.frames + ' analysis frames';
       },
       hasData: () => !!result,
       get bytes() { return result?.bytes; }
     };
   };
-  CDP.modules.formantFileResult = makeResult('formants');
-  CDP.modules.formantDisplay = makeResult('display');
 
   function display(suffix) {
     return {textResult: true, resultTitle: 'Formant display', outputPath: () => '/out.wav', outPattern: '^out\\.wav$',
