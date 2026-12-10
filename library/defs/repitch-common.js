@@ -6,6 +6,7 @@
 (() => {
   const {el, download, surface, line, fmt, seconds, clamp} = CDP.util;
   const NOT_PITCH = -1, NOT_SOUND = -2;
+  const shiftRange = [-96, 96];
   const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   function noteName(m) {
@@ -55,7 +56,8 @@
     const shiftAt = t => {
       if (opts.shiftField) {
         const semitones = ctx.state[opts.shiftField];
-        return Number.isFinite(semitones) && semitones !== 0 && semitones !== renderedShift ? 2 ** (semitones / 12) : null;
+        return Number.isFinite(semitones) && semitones >= shiftRange[0] && semitones <= shiftRange[1] &&
+          semitones !== 0 && semitones !== renderedShift ? 2 ** (semitones / 12) : null;
       }
       if (!opts.shift || !ctx.curves) return null;
       const m = opts.shift.mode(ctx.mode); if (!m) return null;
@@ -287,5 +289,5 @@
       ]
     });
   }
-  window.REPITCH = {contour,NOT_PITCH, NOT_SOUND, midiOf, hzOf, noteName, parsePitchData, summary, source, frameMs, outputModes, outName, midiRange, process};
+  window.REPITCH = {contour, shiftRange,NOT_PITCH, NOT_SOUND, midiOf, hzOf, noteName, parsePitchData, summary, source, frameMs, outputModes, outName, midiRange, process};
 })();

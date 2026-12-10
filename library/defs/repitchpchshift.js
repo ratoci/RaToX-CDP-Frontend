@@ -4,7 +4,7 @@
     intro: 'Transpose every pitched window by a fixed interval. Drag the pitch trace up or down, or enter the interval in semitones.',
     params: [
       {id: 'transposition', native: 'transposition', type: 'number', desc: 'Pitch shift', unit: 'semitones',
-        range: [-96, 96], init: 0}
+        range: REPITCH.shiftRange, init: 0}
     ],
     argv: ['transposition']
   }, {shiftField: 'transposition', help: 'Drag vertically to set the shift. Blue: the selected displacement. Gold: the rendered pitch file.'});

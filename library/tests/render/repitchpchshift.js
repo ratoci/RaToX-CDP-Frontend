@@ -18,5 +18,9 @@ module.exports = {
     const value = Number(await page.locator('#f-transposition').inputValue());
     const arg = await page.evaluate(() => CDP.page.command().argv.at(-1));
     if (!(value > -7) || value !== Number(arg)) throw Error('drag did not update the transposition command');
+    await page.locator('#f-transposition').fill('1e12');
+    if (!(await page.locator('#render').isDisabled())) throw Error('an out-of-range shift still renders');
+    await page.locator('#f-transposition').fill('12');
+    if (await page.locator('#render').isDisabled()) throw Error('a valid shift did not restore Render');
   }
 };
