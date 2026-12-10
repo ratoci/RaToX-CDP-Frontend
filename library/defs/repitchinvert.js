@@ -128,9 +128,14 @@
       {use: 'textFile', key: 'map', file: '/map.txt', label: 'Interval pairs (map, input and output in −96 to 96 semitones)',
         init: '0', inline: text => unmapped(text) ? '0' : null, loadFromPanel: true,
         check: text => readMap(text) === null ? 'Enter input and output intervals in semitone pairs from −96 to 96, or choose No map.' : ''}],
+    readout: (s, ctx) => '/meanpch.txt' in ctx.command().tables ?
+      'REPITCH-008 · CDP does not follow the mean-pitch curve. Use a fixed mean pitch for a predictable inversion.' : '',
     errorHint: (s, ctx, error) => /mean values in brkpntfile/.test(error) && '/meanpch.txt' in ctx.command().tables && '/map.txt' in ctx.command().tables ?
       ' (REPITCH-007: try a fixed mean pitch when combining a map and pitch limits.)' : '',
-    notes: [{id: 'REPITCH-007', text: 'Engine. With a map and a mean-pitch curve, CDP validates pitch limits using the curve’s time column and the number of interval pairs. It can reject a valid limit. A fixed mean pitch avoids this check on the curve.'}]
+    notes: [
+      {id: 'REPITCH-007', text: 'Engine. With a map and a mean-pitch curve, CDP validates pitch limits using the curve’s time column and the number of interval pairs. It can reject a valid limit. A fixed mean pitch avoids this check on the curve.'},
+      {id: 'REPITCH-008', text: 'Engine. INVERT captures the mean pitch before reading the table and does not update it from the breakpoint values. In a pitch-file render, a moving mean can collapse the traced pitches to the engine minimum (10 Hz). The page sends the curve as entered and warns to use a fixed mean.'}
+    ]
   }, {mean: 'meanpch', meanOn: c => c.state.use_mean,
     bounds: [{id: 'bot', label: 'Bottom', colour: '#8ec1ae'}, {id: 'top', label: 'Top', colour: '#8ec1ae'}],
     help: 'Drag the top or bottom line to set a MIDI limit. Blue: the supplied mean pitch. Gold: the rendered inversion.'});

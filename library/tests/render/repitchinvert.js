@@ -15,6 +15,15 @@ module.exports = {
     {name: 'Reject an out-of-range map value', mode: 1, preset: {map: '-10 100\n'}, problem: /Enter input and output intervals/}
   ],
   async afterRender(page, scenario) {
+    if (scenario.name === 'Mean-pitch curve without an interval map') {
+      const probe = await page.evaluate(() => {
+        const output = REPITCH.parsePitchData(CDP.page.module('textResult').bytes);
+        return {low: output.values.some(v => v > 0) && output.values.every(v => v <= 0 || Math.abs(v - 10) < 0.001),
+          warning: document.getElementById('readout').textContent};
+      });
+      if (!probe.low || !probe.warning.includes('REPITCH-008')) throw Error('mean-pitch curve fault or warning did not reproduce');
+      return;
+    }
     if (scenario.name !== 'Plain mirror around the source mean') return;
     await page.getByRole('button', {name: 'Mirror', exact: true}).click();
     const mirrorText = await page.locator('#dataText-map').inputValue();
@@ -26,5 +35,15 @@ module.exports = {
     if (map.trim().split('\n').length !== 4) throw Error('click did not add a native interval pair');
     await page.getByRole('button', {name: 'No map', exact: true}).click();
     if (await page.evaluate(() => CDP.page.command().argv.at(-1)) !== '0') throw Error('No map did not restore the literal argument');
+    const trace = page.locator('#sourceModules canvas');
+    await trace.scrollIntoViewIfNeeded();
+    const plotBox = await trace.boundingBox(), x = plotBox.x + plotBox.width * 0.7;
+    await page.mouse.move(x, plotBox.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(x, plotBox.y + 45);
+    await page.mouse.up();
+    const top = Number(await page.locator('#f-top').inputValue());
+    const cmd = await page.evaluate(() => CDP.page.command().argv);
+    if (!(top < 127) || !cmd.includes('-t' + top)) throw Error('pitch bound did not write the native flag');
   }
 };
