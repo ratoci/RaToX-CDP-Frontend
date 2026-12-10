@@ -40,15 +40,16 @@
   // sound (−2). opts: {key, input(ctx) → pitch data to draw as input (default: the source), lines(ctx) → MIDI values
   // drawn as dashed lines (QUANTISE q-set), mean: curve id drawn as a pitch line (EXAG, INVERT, SMOOTH meanpch),
   // shift: {curve, mode → 'ratio'|'oct'|'st'} a transposition lane drawn applied to the input (TRANSPOSE[F] modes 1–3),
+  // previous: compare the previous successful render on the same input and relabel Render after success,
   // help}. Other modules call setResult(data) with parsed pitch data.
   CDP.modules.pitchView = (ctx, opts = {}) => {
-    let canvas, readout, result = null, view = null, playing = null;
+    let canvas, readout, result = null, previous = null, view = null, playing = null;
     const input = () => opts.input ? opts.input(ctx) : ctx.source;
-    const resultTrace = () => {
-      if (!result) return null;
-      if (result.kind === 'pitch') return result;
+    const resultTrace = (data = result) => {
+      if (!data) return null;
+      if (data.kind === 'pitch') return data;
       const s = input(); if (!s || s.kind !== 'pitch') return null;   // a transposition result, applied to the input trace
-      return {...result, kind: 'pitch', values: result.values.map((r, i) => { const v = s.values[Math.min(i, s.frames - 1)]; return v > 0 ? v * r : v; })};
+      return {...data, kind: 'pitch', values: data.values.map((r, i) => { const v = s.values[Math.min(i, s.frames - 1)]; return v > 0 ? v * r : v; })};
     };
     const shiftAt = t => {
       if (!opts.shift || !ctx.curves) return null;
@@ -59,7 +60,7 @@
     function range() {
       const vals = [];
       const s0 = input(), step = s0 ? Math.max(1, Math.floor(s0.frames / 2000)) : 1;
-      for (const s of [s0, resultTrace()]) if (s) for (let i = 0; i < s.frames; i += step) if (s.values[i] > 0) vals.push(midiOf(s.values[i]));
+      for (const s of [s0, resultTrace(), resultTrace(previous)]) if (s) for (let i = 0; i < s.frames; i += step) if (s.values[i] > 0) vals.push(midiOf(s.values[i]));
       if (s0 && shiftAt(0) !== null) for (let i = 0; i < s0.frames; i += step) if (s0.values[i] > 0) vals.push(midiOf(s0.values[i] * shiftAt(i / s0.frameRate)));
       if (!vals.length) for (const m of opts.lines?.(ctx) || []) vals.push(m);   // the set lines are clipped to the trace's range
       if (!vals.length) return [48, 72];
@@ -67,7 +68,7 @@
       lo = Math.floor(lo) - 2; hi = Math.ceil(hi) + 2; if (hi - lo < 12) { const c = (lo + hi) / 2; lo = Math.floor(c - 6); hi = lo + 12; }
       return [lo, hi];
     }
-    const duration = () => Math.max(input()?.d || 0, result?.d || 0, ctx.curves && !ctx.source ? ctx.curves.duration : 0) || 1;
+    const duration = () => Math.max(input()?.d || 0, result?.d || 0, previous?.d || 0, ctx.curves && !ctx.source ? ctx.curves.duration : 0) || 1;
     function draw() {
       const g = canvas && surface(canvas); if (!g) return;
       const {ctx: c, w, h} = g, strip = 8, ph = h - strip - 2, D = duration();
@@ -80,7 +81,7 @@
         if (k === 0 || (hi - lo <= 24 && !black)) { c.fillStyle = '#7f9b95'; c.fillText(noteName(m), 3, y(m) + 4); }
       }
       for (const m of (opts.lines?.(ctx) || []).filter(m => m >= lo && m <= hi)) { c.setLineDash([5, 4]); line(c, 0, y(m), w, y(m), '#5b8fd8'); c.setLineDash([]); }
-      const trace = (s, ink, width, map = (v, i) => v) => {
+      const trace = (s, ink, width, map = v => v, showStrip = true) => {
         if (!s) return; c.strokeStyle = ink; c.lineWidth = width; c.beginPath(); let on = false;
         const step = Math.max(1, Math.floor(s.frames / (w * 4)));   // a long file (REPITCH-001) is drawn from every step-th window
         for (let i = 0; i < s.frames; i += step) {
@@ -88,9 +89,10 @@
           if (v > 0) { const px = x(i / s.frameRate), py = y(midiOf(v)); if (on) c.lineTo(px, py); else c.moveTo(px, py); on = true; } else on = false;
         }
         c.stroke();
+        if (!showStrip) return;
         for (let i = 0; i < s.frames; i += step) {
           const v = s.values[i]; if (v > 0) continue;
-            c.fillStyle = v === NOT_SOUND ? '#41504f' : '#c2772e'; c.fillRect(x(i / s.frameRate), h - strip, Math.max(1, w * step / s.frames), strip);
+            c.fillStyle = v === NOT_SOUND ? '#41504f' : '#c2772e'; c.fillRect(x(i / s.frameRate), h - strip, Math.max(1, w * step / (D * s.frameRate)), strip);
         }
       };
       const s = input(), r = resultTrace();
@@ -101,6 +103,7 @@
         for (let px = 0; px <= w; px += 2) { const m = ctx.curves.valueAt(opts.mean, px / w * D); if (px) c.lineTo(px, y(m)); else c.moveTo(px, y(m)); }
         c.stroke();
       }
+      trace(resultTrace(previous), '#83755b', 1, undefined, false);
       trace(r, '#e0a040', 1.5);
       line(c, 0, h - strip - 1, w, h - strip - 1, '#3f5555');
     }
@@ -128,13 +131,26 @@
         const playIn = el('button', {text: 'Play input as tone', hidden: !!opts.noInput, onclick: () => play(input())});
         const playOut = el('button', {text: 'Play result as tone', onclick: () => play(resultTrace())});
         holder.append(el('div', {}, el('h3', {text: opts.title || 'Pitch trace'}), canvas, readout,
-          el('div', {class: 'controls'}, playIn, playOut, el('span', {class: 'subtle', text: 'A sine at the traced pitch, for listening only.'}))));
+          el('div', {class: 'controls'}, playIn, playOut, el('span', {class: 'subtle', text: opts.previous ? 'Tones follow the pitch trace. The previous render is shown as a faint line.' : 'A sine at the traced pitch, for listening only.'}))));
         new ResizeObserver(draw).observe(canvas);
     };
     return {
       [opts.place === 'result' ? 'mountResult' : 'mountSource']: mount,
-      update: draw, render: draw, sourceLoaded: () => { result = null; draw(); },
-      setResult(data) { result = data; draw(); },
+      update: draw, render: draw,
+      sourceLoaded() {
+        result = previous = null;
+        if (opts.previous) document.getElementById('render').textContent = 'Render';
+        draw();
+      },
+      setResult(data) {
+        if (opts.previous) {
+          previous = result;
+          document.getElementById('render').textContent = 'Render again';
+        }
+        result = data;
+        draw();
+      },
+      get previous() { return previous; },
       get view() { return view; }
     };
   };
@@ -209,5 +225,22 @@
     key, title: 'REPITCH ' + argv0.toUpperCase(), processId: 'cdp.repitch.' + argv0, program: 'repitch', argv0, engine: ['repitch'],
     paths: {cdp: 'Spectral domain › REPITCH › ' + argv0.toUpperCase(), command: 'repitch ' + argv0}, manual: key,
     textResult: true, ...def});
-  window.REPITCH = {NOT_PITCH, NOT_SOUND, midiOf, hzOf, noteName, parsePitchData, summary, source, frameMs, outputModes, outName, midiRange, process};
+  // The contour pages take the same pitch source and write the same native binary result.
+  function contour(key, def, view = {}) {
+    const isTransposition = def.isTransposition || (mode => mode === 2);
+    process('repitch' + key, key, {
+      sourceFile: source, modes: outputModes, dataPanel: true,
+      timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'},
+      resultTitle: 'Render pitch data',
+      outputPath: mode => isTransposition(mode) ? '/out.trn' : '/out.frq',
+      outPattern: '^out\\.(frq|trn)$',
+      ...def,
+      modules: [
+        {use: 'pitchView', ...view},
+        {use: 'pitchResult', key: 'textResult', name: mode => outName(key, isTransposition(mode) ? 2 : 1)},
+        ...(def.modules || [])
+      ]
+    });
+  }
+  window.REPITCH = {contour,NOT_PITCH, NOT_SOUND, midiOf, hzOf, noteName, parsePitchData, summary, source, frameMs, outputModes, outName, midiRange, process};
 })();
