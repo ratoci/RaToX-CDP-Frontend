@@ -13,23 +13,10 @@
     return NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : '');
   }
 
-  // ---- CDP binary pitch and transposition files
-  function properties(bytes) {
-    const text = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 8192))), out = {};
-    const m = /sfif([\s\S]*?)(?:\n\n|data)/.exec(text); if (!m) return out;
-    const lines = m[1].split('\n');
-    for (let i = 0; i + 1 < lines.length; i++) if (/^[0-9a-f]{8}$/i.test(lines[i + 1])) out[lines[i]] = Uint8Array.from(lines[i + 1].match(/../g), h => parseInt(h, 16));
-    return out;
-  }
-  const asInt = b => b ? new DataView(b.buffer).getInt32(0, true) : 0, asFloat = b => b ? new DataView(b.buffer).getFloat32(0, true) : 0;
+  // ---- CDP binary pitch and transposition files: read by the shared reader in defs/pitch-data.js
   function parsePitchData(bytes) {
-    const p = properties(bytes), kind = asInt(p['is a pitch file']) ? 'pitch' : asInt(p['is a transpos file']) ? 'transpos' : '';
-    if (!kind) throw Error('Choose a CDP binary pitch file (.frq), made by REPITCH GETPITCH or REPITCH GENERATE.');
-    const w = CDP.util.parseWave(bytes, true), frameRate = asFloat(p.arate) || w.rate;
-    if (w.channels !== 1) throw Error('A CDP pitch file has one value per window.');
-    const values = w.samples, frames = values.length;
-    return {bytes, kind, values, frames, frameRate, d: frames / frameRate, rate: asInt(p['original sample rate']) || 44100, channels: 1,
-      window: asInt(p.analwinlen), hop: asInt(p.decfactor)};
+    try { return CDP_PITCH_DATA.parse(bytes); }
+    catch (e) { throw /non-finite/.test(e.message) ? e : Error('Choose a CDP binary pitch file (.frq), made by REPITCH GETPITCH or REPITCH GENERATE.'); }
   }
   function counts(values, kind) {
     let pitched = 0, unpitched = 0, silent = 0;
