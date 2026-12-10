@@ -221,8 +221,8 @@ check('tail: stops below -96 dB, or fades at the maximum', () => {
 
 (async () => {
   if (process.argv.includes('--page')) {
-    const {chromium} = require('playwright');
-    const browser = await chromium.launch(), ctx = await browser.newContext();
+    const {launch} = require('./browser');
+    const browser = await launch(), ctx = await browser.newContext();
     await ctx.route('http://localhost:8765/**', route => {
       const file = path.join(ROOT, 'library', new URL(route.request().url()).pathname.slice(1));
       if (!fs.existsSync(file)) return route.fulfill({status: 404, body: 'missing'});

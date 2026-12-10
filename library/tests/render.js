@@ -23,7 +23,7 @@
 // WAV with pvoc anal 1 and repitch getpitch 1; `outputFile` names the output to compare; `expectWindows` checks only the window
 // count of a binary pitch result (a fault-layer chain). `analysisSource` makes a .ana or .pvx from the fixture WAV
 // with PVOC ANAL mode 1. `analysisResult: true` compares the Analysis file result's native chunks.
-const {chromium} = require('playwright');
+const {launch} = require('./browser');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -113,7 +113,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     return {exitCode, stdout, stderr: '', outputs: out};
   }
   const cdp = {run: (...a) => scenarios.flushed ? flushedRun(...a) : cdpFor(commandEnv).run(...a)};
-  const browser = await chromium.launch(), report = [];
+  const browser = await launch(), report = [];
   let envelopeFixture;
   async function envelopeAsset() {
     if (!envelopeFixture) {

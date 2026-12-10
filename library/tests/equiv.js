@@ -8,7 +8,7 @@
 //   4. compare the CDP argument list and breakpoint/table files,
 //   5. with --render, render both in the WASM engine and compare the output WAV byte for byte.
 // It also compares, per mode, which controls are visible and their min, max and default values.
-const {chromium} = require('playwright');
+const {launch} = require('./browser');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 // Repository root (two levels up). The original single-file editors are the reference: they live in
 // reference/originals/ in the repository, or at the root of the older flat project folder.
@@ -106,7 +106,7 @@ function captureArgv(reset) {
   });
 }
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   const report = {page, scenarios: [], controls: []};
   const onlyIdx = process.argv.indexOf('--only'), only = onlyIdx > 0 ? new RegExp(process.argv[onlyIdx + 1]) : null;   // --only <regex>: selected scenarios, no controls pass
   const smoke = process.argv.includes('--smoke');

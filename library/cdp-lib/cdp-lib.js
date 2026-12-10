@@ -3043,6 +3043,43 @@ CDP.modules.analysisResult = (ctx, opts) => {
   };
 };
 
+// ---------------------------------------------------------------- MODULE: Formant display
+// opts: {suffix} names the native pseudo-WAV download. Display one waveform across the
+// source analysis duration and show CDP's INFO lines when SEE prints the band centres.
+CDP.modules.formantDisplay = (ctx, opts) => {
+  let result, plot, caption, messages, save;
+  function draw() {
+    const box = surface(plot);
+    if (!box) return;
+    box.ctx.fillStyle = '#283334';
+    box.ctx.fillRect(0, 0, box.w, box.h);
+    if (result) waveform(box, result.view);
+  }
+  return {
+    mountResult(holder) {
+      plot = el('canvas', {class: 'canvas wave', role: 'img', 'aria-label': 'Formant pseudo-waveform'});
+      messages = el('pre', {class: 'subtle', hidden: true, style: 'white-space:pre-wrap'});
+      caption = el('p', {class: 'subtle', text: 'CDP writes a pseudo-WAV for visual inspection.'});
+      save = el('button', {text: 'Download data WAV', disabled: true, onclick: () =>
+        download(result.name, result.bytes, 'audio/wav')});
+      holder.append(plot, messages, caption, save);
+      new ResizeObserver(draw).observe(plot);
+    },
+    rendered(data) {
+      const {d, frames, name} = ctx.source;
+      result = {bytes: data.out, name: name.replace(/\.[^.]+$/, '') + '-' + opts.suffix + '.wav', view: parseWave(data.out)};
+      caption.textContent = '0 s to ' + seconds(d) + ' of source analysis · inspection only.';
+      messages.textContent = (data.stdout || '').split(/[\r\n]+/).filter(line => line.startsWith('INFO:')).join('\n');
+      messages.hidden = !messages.textContent;
+      save.disabled = false;
+      draw();
+      return 'Rendered · ' + frames + ' analysis frames';
+    },
+    hasData: () => !!result,
+    get bytes() { return result?.bytes; }
+  };
+};
+
 // ---------------------------------------------------------------- Handoff between pages
 // One page gives a datafile to another (VFILTERS output → VARIBANK editor). The text goes through localStorage of the
 // same origin (served pages) and is taken once, within ten minutes, by the page with that key.
