@@ -95,7 +95,8 @@ The page shell supplies these to all 369 transformations.
 | **Spectral band placement**<br>drag band edges over the measured analysis; per-band action-bit checkboxes, gain and transposition sliders; band response overlay | HiliteBand |
 | **Binary pitch data source**<br>native REPITCH data on its analysis clock | PitchinfoConvert, PitchinfoHear, PitchinfoInfo, PitchinfoSee, PitchinfoZeros |
 | **Pitch data display**<br>pseudo-WAV data on the pitch frame clock | PitchinfoSee |
-| **Binary formant file**<br>native FORMANTS GET data | FormantsGet, FormantsPut, FormantsSee |
+| **Binary formant file**<br>native FORMANTS GET data | FormantsGet, FormantsPut, FormantsSee, OneformGet |
+| **Formant reference**<br>second input as native formant data | FormantsPut, OneformPut, OneformCombine |
 | **Formant display**<br>native pseudo-WAV for inspection | FormantsGetsee, FormantsSee |
 | **Spectral level display**<br>pseudo-WAV data on the analysis clock | SpecinfoLevel |
 | **Binary pitch file**<br>REPITCH GETPITCH mode 1 data | SpecBare |

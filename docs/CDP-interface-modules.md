@@ -49,6 +49,7 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Binary pitch data source** | Loads native REPITCH pitch or transposition data, reads its analysis clock and stages the unchanged file for CDP. |
 | **Pitch data display** | Displays the pseudo-WAV from PITCHINFO SEE on the pitch frame clock and downloads the unchanged bytes. |
 | **Binary formant file** | GET downloads the native .for data. SEE reads that file as its source and PUT reads it as its envelope reference. |
+| **Formant reference** | Loads a native binary envelope as the second input and checks source compatibility. ONEFORM PUT and COMBINE require a single envelope frame. |
 | **Formant display** | Shows the pseudo-WAV from GETSEE or SEE on a visual axis covering the source analysis. SEE can show CDP's printed band centres with -v. |
 | **Spectral level display** | Displays the LEVEL pseudo-WAV on the analysis frame clock and downloads CDP’s data. |
 | **Binary pitch file** | Loads native REPITCH GETPITCH mode 1 data as the pitch reference for SPEC BARE. |
@@ -153,7 +154,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Spectral band placement** | `defs/hiliteband.js` (`hiliteBand`, process-specific) | Wrap `textFile` with `use: 'hiliteBand'`. Graph and exact edge inputs update the same native rows that `textFile` loads, saves and supplies to CDP. | HiliteBand |
 | **Binary pitch data source** | `defs/pitchinfo-common.js` | `PITCHINFO.process(name, def)` installs a source picker for native binary pitch and transposition files. The source supplies frame count, frame rate and duration from the CDP header. | PitchinfoConvert, PitchinfoHear, PitchinfoInfo, PitchinfoSee, PitchinfoZeros |
 | **Pitch data display** | `defs/pitchinfosee.js` (process-specific) | `{use: 'pitchinfoSee', key: 'textResult'}` displays the native output values and supplies a data download. | PitchinfoSee |
-| **Binary formant file** | `defs/formants-common.js`, `defs/formantsput.js` | `sourceFile: FORMANTS.source` loads a native .for for SEE. `{use: 'formantReference'}` stages it beside the analysis for PUT. GET uses `formantFileResult` in the result slot. | FormantsGet, FormantsPut, FormantsSee |
+| **Binary formant file** | `defs/formants-common.js` | `sourceFile: FORMANTS.source` loads native .for data. `{use: 'formantFileResult', key: 'textResult'}` downloads the engine output. | FormantsGet, FormantsSee, OneformGet |
+| **Formant reference** | `cdp-lib.js` (`formantReference`) | `{use: 'formantReference', source: FORMANTS.source, label, missing, check}` stages the envelope at `/in2.for`. ONEFORM supplies a single-frame parser, and COMBINE sets `mainPath: () => '/in.frq'`. | FormantsPut, OneformPut, OneformCombine |
 | **Formant display** | `cdp-lib.js` (`formantDisplay`) | `FORMANTS.display(suffix)` sets up the pseudo-WAV result and displays the printed band centres when present. | FormantsGetsee, FormantsSee |
 | **Spectral level display** | `defs/specinfolevel.js` (process-specific) | `{use: 'spectralLevel', key: 'textResult'}` displays native LEVEL data alongside its download. | SpecinfoLevel |
 | **Morph analysis set** | `defs/newmorph.js` | `{use: 'morphAnalysisSet', key: 'textResult'}` connects CDP’s numbered analyses to the existing Analysis file result. | Newmorph |
@@ -905,6 +907,16 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 | MORPH-002 | NEWMORPH2 modes 2–3 truncate a morph endpoint after EOF to the input duration (`dev/new/newmorph.c`). |
 
 Later interface ideas (ChatGPT, 2026-12-11, not built): drag the second source along a timeline and set the amplitude and frequency transitions on separate lanes within the overlap; in NEWMORPH2, pick and rank target peaks directly on the spectrum, then audition the morph from that edited peak list.
+
+### ONEFORM engine observations
+
+| ID | Behaviour |
+|---|---|
+| ONEFORM-001 | GET copies the first envelope frame whose time is at or after the requested time. Near EOF an accepted time may have no corresponding frame (`dev/standalone/oneform.c`). |
+| ONEFORM-002 | PUT accepts undocumented `-i` before the cutoff and gain flags. PUT also accepts reversed cutoffs and applies both. |
+| ONEFORM-003 | COMBINE can report a PEAK-data write warning on its valid analysis output. |
+
+Later interface ideas (ChatGPT, 2026-12-11, not built): click a moment in the donor spectrogram, freeze its envelope and audition it on the same carrier before exporting the .for; in PUT, overlay the source, donor and result envelopes, drag the cutoffs by eye, and compare impose with replace at matched listening levels.
 
 ### REPITCH engine observations
 
