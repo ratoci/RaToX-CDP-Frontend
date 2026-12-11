@@ -53,6 +53,8 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Spectral level display** | Displays the LEVEL pseudo-WAV on the analysis frame clock and downloads CDP’s data. |
 | **Binary pitch file** | Loads native REPITCH GETPITCH mode 1 data as the pitch reference for SPEC BARE. |
 | **Analysis file result** | Shows metadata for the native analysis or value file and downloads the unchanged bytes. BLUR, FOCUS, HILITE, STRANGE, SPEC and FORMANTS keep the input analysis format and add the transformation name to the download. |
+| **Morph analysis set** | NEWMORPH mode 7 lists the numbered native analyses and lets the user download the selected step. |
+| **Peak morph result** | NEWMORPH2 shows a native text peak list in mode 1 and analysis metadata and download in modes 2 and 3. |
 | **Type 1 curve · numeric** | Fixed value or ordered time/value pairs. Declare the time reference per parameter. A source-time envelope follows the duration of the loaded WAV or analysis file. The Y coordinate has the parameter’s units. |
 | **Repetition stream table** | Edit count, pitch range, filter type and cutoff range per stream. Remove individual rows or clear the entire table. Rendering requires at least two distinct counts. Equal bounds give fixed values. |
 | **Seeded event lanes** | Show one line of attacks per count. Select an attack to inspect pitch, cutoff and speakers. The optional duration bar shows the selected voice through its end. The renderer uses the same scheduler. |
@@ -154,6 +156,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Binary formant file** | `defs/formants-common.js`, `defs/formantsput.js` | `sourceFile: FORMANTS.source` loads a native .for for SEE. `{use: 'formantReference'}` stages it beside the analysis for PUT. GET uses `formantFileResult` in the result slot. | FormantsGet, FormantsPut, FormantsSee |
 | **Formant display** | `cdp-lib.js` (`formantDisplay`) | `FORMANTS.display(suffix)` sets up the pseudo-WAV result and displays the printed band centres when present. | FormantsGetsee, FormantsSee |
 | **Spectral level display** | `defs/specinfolevel.js` (process-specific) | `{use: 'spectralLevel', key: 'textResult'}` displays native LEVEL data alongside its download. | SpecinfoLevel |
+| **Morph analysis set** | `defs/newmorph.js` | `{use: 'morphAnalysisSet', key: 'textResult'}` connects CDP’s numbered analyses to the existing Analysis file result. | Newmorph |
+| **Peak morph result** | `defs/newmorph2.js` | `{use: 'peakMorphResult', key: 'textResult'}` selects the Text result or Analysis file result by mode. | Newmorph2 |
 | **Type 1 curve · numeric** | `cdp-lib.js` (`CDP.curveEditor`) | `{id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], init: 20, view: [1, 200]}`; add `timeline: {sourceClock: true}` for source time | Doublets (segdur, source clock), Drunk, DVDWind (source clock), EnvSpeak (source clock), Freeze, Hover (frqrand, locrand), Hover2 (frqrand, locrand), Iterate, Iterline, IterlineF, Madrid, Motor, Pulser, PulserMulti, Repeater (typed, no graph), Repetitions (level, source clock), Rotor, RTX EnvSpeak (source clock), RTX IterlineF, SFEcho, Sorter (esiz on source clock, opch on output clock), Stutter, Userbank (Q, source clock), Variable (acuity, frq, source clock), Wave (frequency and amplitude, output clock), Impulse, Multiosc, Newsynth, PulserSynth, Spectra, Synfilt, RTX Synfilt, Synspline, TsOscil, TsTrace, Sweeping (acuity, lofrq, hifrq, sweepfrq, source clock), Phasing (delay in ms, source clock), Varibank (Q, source clock), Varibank2 (Q, source clock), Phasor (phasfrq, shift, source clock), Peakchop (output seconds in mode 1, source seconds in mode 2), Brktoenv, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, SfeditJoinseq (pattern), Retime (resyncdata, retempodata, maskdata), SubmixBalance (-k balance, source clock) |
 | **Repetition stream table** | `defs/rtxceracu.js` (`ceracu`, process-specific) | `modules: [{use: 'ceracu'}]` | RTX Ceracu, RTX Ceracu 2 |
 | **Seeded event lanes** | `defs/rtxceracu.js` (`ceracu`, process-specific) | Part of the `ceracu` module | RTX Ceracu, RTX Ceracu 2 |
@@ -892,6 +896,15 @@ Ranges and input formats follow [SPECINFO source](https://github.com/ratoci/CDP8
 | STRETCHA-001 | `-fsndfile` only reads a sound's duration. The page has no sound input and offers `-d` instead. |
 
 [Native STRETCH source](https://github.com/ratoci/CDP8/tree/main/dev/stretch), [spectstr.c](https://github.com/ratoci/CDP8/blob/main/dev/science/spectstr.c), [stretcha.c](https://github.com/ratoci/CDP8/blob/main/dev/misc/stretcha.c).
+
+### MORPH engine observations
+
+| ID | Behaviour |
+|---|---|
+| MORPH-001 | NEWMORPH mode 7 numbers output from 0 and hardcodes the legacy analysis suffix even when input is PVOC-EX (`dev/new/newmorph.c`). |
+| MORPH-002 | NEWMORPH2 modes 2–3 truncate a morph endpoint after EOF to the input duration (`dev/new/newmorph.c`). |
+
+Later interface ideas (ChatGPT, 2026-12-11, not built): drag the second source along a timeline and set the amplitude and frequency transitions on separate lanes within the overlap; in NEWMORPH2, pick and rank target peaks directly on the spectrum, then audition the morph from that edited peak list.
 
 ### REPITCH engine observations
 
