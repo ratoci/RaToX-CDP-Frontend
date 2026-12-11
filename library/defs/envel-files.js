@@ -31,8 +31,10 @@
   }
   const windowInfo = info => info.wave.samples.length + ' windows · ' + fmt(info.milliseconds, 7) + ' ms per window';
 
-  // opts.files: {path, label, modes, accept}, optionally preview and onEnvelope for .evl loads.
-  CDP.modules.envelInput = (ctx, {files, preview, onEnvelope}) => {
+  CDP.envelopeInfo = envelopeInfo;
+
+  // opts.files: {path, label, modes, accept, parse(bytes)}, with optional mainPath, preview and onEnvelope.
+  CDP.modules.envelInput = (ctx, {files, preview, onEnvelope, mainPath = '/in.wav'}) => {
     const assets = new Map();
     const fields = [];
     const active = spec => !spec.modes || spec.modes.includes(ctx.mode);
@@ -60,7 +62,7 @@
             if (!file) return;
             try {
               const bytes = new Uint8Array(await file.arrayBuffer());
-              const info = spec.path.endsWith('.wav') ? parseWave(bytes) : envelopeInfo(bytes);
+              const info = spec.parse ? spec.parse(bytes) : spec.path.endsWith('.wav') ? parseWave(bytes) : envelopeInfo(bytes);
               if (sequence !== request) return;
               assets.set(spec.path, {bytes, info});
               message.textContent = file.name;
@@ -83,7 +85,7 @@
       update() { for (const {spec, wrap} of fields) wrap.hidden = !active(spec); },
       get: path => assets.get(path)?.info,
       inputFiles() {
-        const inputs = ctx.source ? {'/in.wav': ctx.source.bytes} : {};
+        const inputs = ctx.source ? {[mainPath]: ctx.source.bytes} : {};
         for (const spec of files) {
           if (active(spec) && assets.has(spec.path)) inputs[spec.path] = assets.get(spec.path).bytes;
         }
