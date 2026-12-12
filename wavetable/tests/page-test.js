@@ -1,0 +1,41 @@
+// Browser test of wavetable/index.html: load a test sound, track pitch, add cycles, export ZIP and wavetable.
+// Run from the repository root: node wavetable/tests/page-test.js   (starts its own server on port 8765)
+'use strict';
+const {spawn} = require('child_process'), path = require('path'), fs = require('fs');
+const {launch} = require('../../library/tests/browser.js');
+const ROOT = path.join(__dirname, '..', '..'), OUT = path.join(__dirname, 'out');
+const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.exitCode = 1; } else console.log('ok   ' + msg); };
+
+(async () => {
+  fs.mkdirSync(OUT, {recursive: true});
+  const srv = spawn('python3', ['library/tools/serve.py', '8765'], {cwd: ROOT, stdio: 'ignore'});
+  await new Promise(r => setTimeout(r, 800));
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({viewport: {width: 1200, height: 1700}});
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.goto('http://localhost:8765/wavetable/');
+    await page.selectOption('#test', 'vox01.wav');
+    await page.waitForFunction(() => /pitched/.test(document.getElementById('tstatus').textContent), null, {timeout: 60000});
+    const st = await page.textContent('#tstatus'); console.log('     ' + st);
+    const pct = +st.match(/(\d+) % pitched/)[1];
+    assert(pct > 20, 'vox01 has pitched frames (' + pct + ' %)');
+    // click in the middle of the detail view, then add evenly spaced cycles over the whole file
+    const box = await page.locator('#det').boundingBox();
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height / 2);
+    await page.click('#add');
+    await page.fill('#nspread', '6'); await page.click('#spread');
+    const n = await page.evaluate(() => window.WTApp.bag.length);
+    assert(n >= 4, n + ' cycles in the bag');
+    await page.click('#zcyc');
+    await page.screenshot({path: path.join(OUT, 'page.png'), fullPage: true});
+    const [d1] = await Promise.all([page.waitForEvent('download'), page.click('#xtable')]);
+    const f1 = path.join(OUT, await d1.suggestedFilename()); await d1.saveAs(f1);
+    const wav = fs.readFileSync(f1), dataAt = wav.indexOf('data'), len = wav.readUInt32LE(dataAt + 4);
+    assert(len === n * 2048 * 3, 'wavetable ' + path.basename(f1) + ' has ' + n + ' × 2048 24-bit frames');
+    const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#xsingle')]);
+    const f2 = path.join(OUT, await d2.suggestedFilename()); await d2.saveAs(f2);
+    assert(fs.readFileSync(f2).readUInt32LE(0) === 0x04034b50, 'single-cycle ZIP ' + path.basename(f2));
+    assert(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
+  } finally { await browser.close(); srv.kill(); }
+})();
