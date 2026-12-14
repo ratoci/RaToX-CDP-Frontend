@@ -1,7 +1,7 @@
-// Wavetable cycle extractor: page logic for Cycles.html and CyclesPlus.html. Signal processing is in dsp.js (window.WT).
+// Wavetable cycle extractor: page logic for library/RTXCycles.html and library/RTXCyclesPlus.html. Signal processing is in dsp.js (window.WT).
 (function () {
 'use strict';
-// Two pages share this file: Cycles.html (automatic: YIN, period cut) and CyclesPlus.html (detector choice, manual cut,
+// Two pages share this file: RTXCycles.html (automatic: YIN, period cut) and RTXCyclesPlus.html (detector choice, manual cut,
 // spectral snapshot). A control the page does not have reads as its default below, so the automatic page runs the original logic.
 const DEFAULTS = {'det-kind': 'yin', xmode: 'cut', mhz: '220', prange: '20', swin: '16', srange: '60', sphase: 'sine'};
 const $ = id => document.getElementById(id) || {value: DEFAULTS[id] ?? '', checked: false, textContent: '', hidden: true, dataset: {}};

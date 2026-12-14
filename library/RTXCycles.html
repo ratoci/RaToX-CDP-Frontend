@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cycles+ · wavetable cycle extractor · RaToX tools</title>
-<link rel="stylesheet" href="../library/cdp-lib/cdp-lib.css">
+<title>RTX Cycles · CDP Toolbox</title>
+<meta name="cdp-family" content="WAVETABLE">
+<link rel="stylesheet" href="cdp-lib/cdp-lib.css">
 <style>
 .wt-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .wt-row label{display:inline-flex;gap:5px;align-items:center}
@@ -25,12 +26,12 @@
 </head>
 <body>
 <main>
-<header><h1>CYCLES+</h1><span>wavetable cycle extractor · detectors, manual cut, spectral snapshot · own DSP · not a CDP process</span></header>
+<header><h1>RTX CYCLES</h1><span>wavetable cycle extractor · automatic · own DSP · not a CDP process</span></header>
 
 <p class="help">Load a sound, follow its pitch trace, pick single pitch cycles at different moments, collect them in the bag, and export them
 as single-cycle WAV files or as one wavetable (frames of equal length, one after the other).
-This page adds a choice of pitch detector, a manual cut at zero crossings and spectral extraction to the automatic page,
-<a href="Cycles.html">CYCLES</a>.</p>
+Pitch detection and cutting are automatic (YIN, one period). For other detectors, a manual cut and spectral extraction, use
+<a href="RTXCyclesPlus.html">RTX CYCLES+</a>.</p>
 
 <section class="section">
   <div class="head"><h2>Source</h2></div>
@@ -45,26 +46,14 @@ This page adds a choice of pitch detector, a manual cut at zero crossings and sp
 <section class="section">
   <div class="head"><h2>Pitch trace</h2></div>
   <div class="wt-row">
-    <label>Detector <select id="det-kind">
-      <option value="yin">YIN (periodicity)</option>
-      <option value="partial">Lowest strong partial (spectral)</option>
-      <option value="manual">Manual frequency (Hz)</option></select></label>
-    <label data-for="manual">Frequency <input type="number" id="mhz" value="220" min="10" max="5000" step="0.01"> Hz</label>
-    <label data-for="partial" title="A peak counts as a partial when it is no more than this many dB below the strongest peak of the frame.">Partial level range <input type="number" id="prange" value="20" min="6" max="90"> dB</label>
     <label>Lowest pitch <input type="number" id="fmin" value="50" min="20" max="2000"> Hz</label>
     <label>Highest pitch <input type="number" id="fmax" value="1000" min="40" max="5000"> Hz</label>
-    <label data-for="yin" title="Largest YIN aperiodicity still counted as pitched. Higher = more frames pitched, more errors.">Voicing threshold <input type="number" id="voicing" value="0.3" min="0.05" max="0.9" step="0.05"></label>
-    <label data-for="yin" title="Cost per octave of pitch change between frames. Higher = smoother trace, fewer octave jumps.">Octave-jump penalty <input type="number" id="jump" value="2.5" min="0" max="20" step="0.5"></label>
+    <label title="Largest YIN aperiodicity still counted as pitched. Higher = more frames pitched, more errors.">Voicing threshold <input type="number" id="voicing" value="0.3" min="0.05" max="0.9" step="0.05"></label>
+    <label title="Cost per octave of pitch change between frames. Higher = smoother trace, fewer octave jumps.">Octave-jump penalty <input type="number" id="jump" value="2.5" min="0" max="20" step="0.5"></label>
     <button id="retrack">Track pitch</button>
     <span id="tstatus" class="subtle"></span>
   </div>
   <details class="help"><summary>How the pitch tracking works</summary>
-    <p><b>YIN (periodicity)</b> measures how well the waveform repeats itself, so it needs a waveform that repeats: partials at whole-number
-    multiples of f₀. <b>Lowest strong partial (spectral)</b> follows the lowest spectral peak between the lowest and highest pitch that is within the
-    level range of the frame's strongest peak. It suits sounds whose partials are not whole-number multiples, where YIN finds a false, much longer period.
-    <b>Manual frequency</b> uses one fixed frequency wherever the sound is above the silence gate. With the spectral and manual detectors the
-    extractor does not refine the period with YIN.</p>
-    <p>Details of the YIN detector:</p>
     <p>Each 5 ms frame is analysed with the YIN difference function (de Cheveigné and Kawahara 2002). Up to six candidate periods are kept per frame,
     together with an unpitched state. A Viterbi search then chooses the path with the lowest total cost: aperiodicity of each candidate, plus a penalty
     for every octave of pitch change between frames, plus a cost for switching between pitched and unpitched. This is the idea of pYIN (Mauch and Dixon 2014)
@@ -102,25 +91,11 @@ This page adds a choice of pitch detector, a manual cut at zero crossings and sp
   <p class="subtle">The cycle is drawn twice so the loop seam (dashed line) is visible: a jump there would click when the table loops.</p>
   <div id="cread" class="readout"></div>
   <div class="wt-row">
-    <label>Extraction <select id="xmode"><option value="cut">Period cut (time domain)</option><option value="snap">Spectral snapshot (harmonic rounding)</option></select></label>
-  </div>
-  <div class="wt-row" data-for="cut">
-    <span class="mono">Cycle start</span><button id="s-prev" title="Previous rising zero crossing">◀ zero</button><button id="s-next" title="Next rising zero crossing">zero ▶</button>
-    <span class="mono">Cycle end</span><button id="e-prev" title="Previous rising zero crossing">◀ zero</button><button id="e-next" title="Next rising zero crossing">zero ▶</button>
-    <button id="r-snap" title="Move start and end to the nearest rising zero crossings">Both to nearest zero</button>
-    <button id="r-auto">Automatic</button><span id="rinfo" class="mono subtle"></span>
-  </div>
-  <div class="wt-row" data-for="snap">
-    <label title="Analysis window length, in periods of f₀. Longer = finer frequency resolution, slower changes.">Window <input type="number" id="swin" value="16" min="2" max="64"> periods</label>
-    <label title="Peaks more than this many dB below the strongest peak are ignored.">Level range <input type="number" id="srange" value="60" min="20" max="100"> dB</label>
-    <label>Phases <select id="sphase"><option value="sine">All sine (aligned)</option><option value="source">From the source</option></select></label>
-  </div>
-  <div class="wt-row">
     <label>Frame length <select id="N"><option>256</option><option>512</option><option>1024</option><option selected>2048</option><option>4096</option></select> samples</label>
-    <label data-for="cut" title="Where a cycle starts.">Start point <select id="anchor">
+    <label title="Where a cycle starts.">Start point <select id="anchor">
       <option value="phase">Fundamental phase (aligned)</option><option value="zero">Rising zero crossing near it</option></select></label>
-    <label data-for="cut" title="Average this many consecutive periods. Reduces noise; blurs fast changes.">Average <select id="avg"><option>1</option><option>2</option><option>4</option><option>8</option></select> period(s)</label>
-    <label data-for="cut"><input type="checkbox" id="seam" checked> Seam drift correction</label>
+    <label title="Average this many consecutive periods. Reduces noise; blurs fast changes.">Average <select id="avg"><option>1</option><option>2</option><option>4</option><option>8</option></select> period(s)</label>
+    <label><input type="checkbox" id="seam" checked> Seam drift correction</label>
     <label><input type="checkbox" id="dc" checked> Remove DC</label>
     <label><input type="checkbox" id="norm" checked> Normalise each frame</label>
   </div>
@@ -132,15 +107,7 @@ This page adds a choice of pitch detector, a manual cut at zero crossings and sp
     which matters later when frames are crossfaded or interpolated: unaligned cycles cancel partials in a crossfade. <b>Rising zero crossing</b>
     moves the start to the nearest point where the waveform itself crosses zero upwards; the frame starts at 0, but alignment between frames can be worse.</p>
     <p><b>Seam drift correction</b> removes the small difference between the start of this period and the start of the next (pitch or level drift)
-    with a straight ramp, so the loop closes.</p>
-    <p><b>Cycle start and end</b> override the automatic cut for the current moment: each button moves one edge to the previous or next rising
-    zero crossing, and the region between them is resampled to the frame length. The loop then closes at zero, whatever the period.
-    <b>Automatic</b> returns to the detected period. A cycle added to the bag keeps its own start and end.</p>
-    <p><b>Spectral snapshot</b> analyses the spectrum around the chosen moment (Blackman-Harris window), moves every peak to the nearest whole-number
-    multiple of f₀ and builds the frame additively from those amplitudes. The loop always closes. Partials that are not whole-number multiples of f₀ are
-    rounded: the frame is a harmonic version of the spectrum. With phases "All sine" every frame starts with every harmonic at zero phase, so frames
-    stay aligned for interpolation.</p>
-    <p>A single-cycle frame is always harmonic: it repeats exactly at its own frequency. Changing these settings updates every frame in the bag: one wavetable has one frame length.</p>
+    with a straight ramp, so the loop closes. Changing these settings updates every frame in the bag: one wavetable has one frame length.</p>
   </details>
   <div class="wt-row">
     <label>Add <input type="number" id="nspread" value="8" min="2" max="256"> cycles evenly over the visible range</label><button id="spread">Add</button>
@@ -171,7 +138,7 @@ This page adds a choice of pitch detector, a manual cut at zero crossings and sp
   </div>
 </section>
 </main>
-<script src="dsp.js"></script>
-<script src="app.js"></script>
+<script src="../wavetable/dsp.js"></script>
+<script src="../wavetable/app.js"></script>
 </body>
 </html>
