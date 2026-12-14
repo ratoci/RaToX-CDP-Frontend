@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTXMorphWorkspace · CDP Toolbox</title>
+<meta name="cdp-family" content="MORPH">
+<link rel="stylesheet" href="cdp-lib/cdp-lib.css">
+<style>
+.mw-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.mw-row label{display:inline-flex;gap:5px;align-items:center}
+.mw-row input[type=number]{width:72px}
+.sono{height:220px;background:#172e31;cursor:crosshair;touch-action:none}
+.wave{height:44px;background:#172e31}
+.spec{height:260px;background:#fffef7;border:1px solid var(--line);cursor:crosshair}
+.readout{font:13px/1.5 ui-monospace,monospace}
+.tag-a{color:#0b7a8f;font-weight:600}.tag-b{color:#c2581b;font-weight:600}
+.hist{list-style:none;padding:0;margin:6px 0;font:12px/1.5 ui-monospace,monospace}
+.hist li{border-bottom:1px solid var(--line);padding:2px 0}
+fieldset.mw{border:1px solid var(--line);border-radius:6px;padding:4px 10px;margin:6px 0}
+fieldset.mw legend{font-weight:600;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>RTX MORPH WORKSPACE</h1><span>prepares two sounds for <a href="RTXMorph.html">RTX MORPH</a> · every change to a sound is a CDP process · analysis and display are own DSP</span></header>
+
+<p class="help">Load sound A and sound B. The page measures the pitch (or the lowest strong partial) of each, shows a sonogram and the
+spectrum at the cursor, and transposes either sound so that both share the same fundamental or lowest partial. You can also cut,
+add silence and add reverb to each sound. Every change is a CDP command, listed under the sound and in the script; Undo goes back one step.
+Then open the pair in RTX MORPH or download it.</p>
+
+<section class="section">
+  <div class="head"><h2>Analysis</h2></div>
+  <div class="mw-row">
+    <label>Detector <select id="det">
+      <option value="yin">YIN (periodicity)</option>
+      <option value="partial">Lowest strong partial (spectral)</option>
+      <option value="manual">Manual frequency (Hz)</option></select></label>
+    <label>Lowest (Hz) <input type="number" id="fmin" value="50" min="20" max="2000" step="1"></label>
+    <label>Highest (Hz) <input type="number" id="fmax" value="1200" min="40" max="8000" step="1"></label>
+    <label>Sonogram up to <select id="view">
+      <option value="1000">1 kHz</option><option value="2000">2 kHz</option><option value="4000" selected>4 kHz</option>
+      <option value="8000">8 kHz</option><option value="0">Nyquist</option></select></label>
+  </div>
+  <p class="subtle">The measured value is the median of the detected frequency over the selection (drag on a sonogram), or over the whole sound when nothing is selected. Click sets the cursor; double-click clears the selection.</p>
+</section>
+
+<section class="section" id="sndA"></section>
+<section class="section" id="sndB"></section>
+
+<section class="section">
+  <div class="head"><h2>Instant spectrum</h2></div>
+  <canvas id="spec" class="canvas spec"></canvas>
+  <div class="readout" id="specInfo">Spectrum of each sound at its cursor (8192-point FFT). Vertical lines: measured frequency and its multiples.</div>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Match</h2></div>
+  <div class="readout" id="match">Load both sounds.</div>
+  <div class="mw-row">
+    <label>Method <select id="method">
+      <option value="tape" selected>Tape (varispeed): MODIFY SPEED mode 2 · duration and formants change</option>
+      <option value="spectral">Spectral: PVOC ANAL, REPITCH TRANSPOSE mode 3, PVOC SYNTH · duration stays</option></select></label>
+  </div>
+  <div class="mw-row">
+    <button type="button" id="bToA">Transpose B to A</button>
+    <button type="button" id="aToB">Transpose A to B</button>
+    <button type="button" id="both">Transpose both to</button>
+    <label><input type="number" id="target" value="220" min="20" max="8000" step="0.1"> Hz</label>
+  </div>
+  <p class="subtle">Tape has fewer artefacts but moves the formants with the pitch and changes the length. Spectral keeps the length; PVOC adds a few milliseconds at the end.</p>
+</section>
+
+<section class="section bottom">
+  <div class="head"><h2>Hand over</h2></div>
+  <div class="mw-row">
+    <button type="button" id="open" disabled>Open in RTX MORPH</button>
+    <button type="button" id="zip" disabled>Download A + B (ZIP)</button>
+    <button type="button" id="script" disabled>Download script (.sh)</button>
+  </div>
+  <div class="readout" id="status" role="status"></div>
+</section>
+</main>
+<script src="cdp-lib/engines/core.js"></script>
+<script src="cdp-lib/engines/modify.js"></script>
+<script src="cdp-lib/engines/pvoc.js"></script>
+<script src="cdp-lib/engines/repitch.js"></script>
+<script src="cdp-lib/engines/sfedit.js"></script>
+<script src="cdp-lib/engines/silend.js"></script>
+<script src="cdp-lib/engines/housekeep.js"></script>
+<script src="cdp-lib/engines/reverb.js"></script>
+<script src="cdp-lib/legal.js"></script>
+<script src="cdp-lib/cdp-lib.js"></script>
+<script src="../wavetable/dsp.js"></script>
+<script src="defs/rtxmorphworkspace.js"></script>
+</body>
+</html>

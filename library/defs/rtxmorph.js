@@ -422,6 +422,14 @@
           el('p', {class: 'subtle', text: 'Choose a mono WAV for each sound. When both are chosen, the page runs pvoc anal 1 on both with the same settings and loads the results as sound 1 and sound 2 above. Changing the FFT settings needs Analyse both again.'}),
           pick(0), pick(1),
           el('div', {class: 'controls'}, el('label', {text: 'FFT points (-c points, 2–8192) '}, points), el('label', {text: 'Overlap (-o overlap, 1–4) '}, ov), go), typeNote));
+        // Two prepared sounds handed over by RTX MORPH WORKSPACE (“Open in RTX MORPH”): load them as if chosen here.
+        if (/[?&]from=workspace\b/.test(location.search)) CDP.handoff.takeFiles('morph-pair').then(files => {
+          if (!files) return;
+          Object.entries(files).slice(0, 2).forEach(([name, bytes], i) => {
+            const dt = new DataTransfer(); dt.items.add(new File([bytes], name, {type: 'audio/wav'}));
+            const input = document.getElementById('morphWav' + (i + 1)); input.files = dt.files; input.dispatchEvent(new Event('change'));
+          });
+        });
       },
       mountResult(holder) {
         audio = new Audio(); view = {playing: null}; listenMsg = el('span', {class: 'subtle', id: 'morphListenMsg', role: 'status'});
