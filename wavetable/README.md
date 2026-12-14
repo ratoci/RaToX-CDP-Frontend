@@ -18,7 +18,7 @@ What it does
 3. At a chosen moment, refines the period locally and extracts one period. Start point: fundamental in rising-sine phase (cycles aligned in phase across the file) or the nearest rising zero crossing. Optional averaging over 2-8 periods, seam drift correction, DC removal, normalisation.
    Manual cut: buttons move the cycle start or end to the previous or next rising zero crossing; the region is resampled to the frame length.
    Spectral snapshot (harmonic rounding): Blackman-Harris spectrum around the moment, each peak moved to the nearest harmonic of f0, frame built additively (phases all sine or from the source). The loop always closes.
-4. Resamples the period (fractional length) to 256-4096 points with a windowed-sinc interpolator.
+4. Resamples the period (fractional length) to 16-4096 points (powers of 2) with a windowed-sinc interpolator.
 5. Collects cycles in a bag (order, labels, tick for the wavetable).
 6. Plays the shift-drag selection, the visible range or the whole source.
 7. Exports ticked frames as single-cycle WAVs (ZIP) or as one wavetable WAV (frames concatenated). 16/24-bit or 32-bit float. Optional `clm ` chunk with the frame length, read by Serum and compatible synths.

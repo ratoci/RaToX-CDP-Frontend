@@ -62,3 +62,15 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
   assert(zp[0] === 0x50 && zp[1] === 0x4b && zp.length > 2 * w.length, 'ZIP written');
   require('fs').writeFileSync(require('os').tmpdir() + '/wt-test.zip', zp);
 })();
+
+// Every frame length offered by the pages (powers of 2, 16 to 4096).
+(async () => {
+  const sr = 48000, y = new Float32Array(sr), f = 220.5;
+  for (let i = 0; i < sr; i++) { const p = 2 * Math.PI * f * i / sr; y[i] = Math.sin(p) + 0.3 * Math.sin(3 * p); }
+  let ok = true;
+  for (let N = 16; N <= 4096; N *= 2) {
+    const c = WT.extractCycle(y, sr, 0.5, f, {N}), s = WT.spectralSnapshot(y, sr, 0.5, f, {N});
+    if (c.data.length !== N || s.data.length !== N || !c.data.every(Number.isFinite) || !s.data.every(Number.isFinite)) ok = false;
+  }
+  assert(ok, 'frame lengths 16 to 4096: period cut and spectral snapshot');
+})();

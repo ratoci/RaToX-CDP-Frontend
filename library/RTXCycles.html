@@ -91,7 +91,7 @@ Pitch detection and cutting are automatic (YIN, one period). For other detectors
   <p class="subtle">The cycle is drawn twice so the loop seam (dashed line) is visible: a jump there would click when the table loops.</p>
   <div id="cread" class="readout"></div>
   <div class="wt-row">
-    <label>Frame length <select id="N"><option>256</option><option>512</option><option>1024</option><option selected>2048</option><option>4096</option></select> samples</label>
+    <label>Frame length <select id="N"><option>4096</option><option selected>2048</option><option>1024</option><option>512</option><option>256</option><option>128</option><option>64</option><option>32</option><option>16</option></select> samples</label>
     <label title="Where a cycle starts.">Start point <select id="anchor">
       <option value="phase">Fundamental phase (aligned)</option><option value="zero">Rising zero crossing near it</option></select></label>
     <label title="Average this many consecutive periods. Reduces noise; blurs fast changes.">Average <select id="avg"><option>1</option><option>2</option><option>4</option><option>8</option></select> period(s)</label>
