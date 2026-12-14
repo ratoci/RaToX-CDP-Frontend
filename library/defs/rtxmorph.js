@@ -159,7 +159,7 @@
         const img = strip('two:' + b.name + b.frames + ':' + bw, bw, h2 - 2, b.bins, x => { const f = Math.floor(x / bw * b.frames); return f < b.frames ? frameOf(b, f) : null; });
         g.save(); g.beginPath(); g.rect(L + 1, y2 + 1, iw - 2, h2 - 2); g.clip(); g.drawImage(img, xOf(s.stagger) + 1, y2 + 1); g.restore();
       }
-      if (p) {
+      if (b) {
         // Zones where CDP refuses a start (before sound 2 enters) or an end (after either sound ends).
         const [o0, o1] = [s.stagger, Math.min(a.d, s.stagger + b.d)];
         for (const k of ['amp', 'frq']) {
@@ -177,6 +177,9 @@
             g.fillStyle = '#fff'; g.beginPath(); sq ? g.rect(xOf(t) - 5, hy(r) - 5, 10, 10) : g.arc(xOf(t), hy(r), 6, 0, 7); g.fill(); g.stroke();
           }
         }
+      }
+      if (!p && updateBtn) updateBtn.disabled = true;
+      if (p) {
         const pa = rendered ? null : reader(a), pb = rendered ? null : reader(b);
         // The prediction is recomputed when a drag ends (or with Update preview), not while a handle moves.
         const want = [a.name, b.name, a.frames, b.frames, T, iw, ctx.mode, s.as, s.ae, s.fs, s.fe, s.expa, s.expf, s.stagger].join(',');
@@ -233,13 +236,13 @@
     function hit(e) {
       const rect = map.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top, p = P();
       const row = Object.keys(top).find(k => k !== 'axis' && y >= top[k][0] && y <= top[k][0] + top[k][1]);
-      if (p && (row === 'amp' || row === 'frq')) {
+      if (A() && B() && (row === 'amp' || row === 'frq')) {
         const [y0, h] = top[row], [S0, E, e1] = row === 'amp' ? [s.as, s.ae, s.expa] : [s.fs, s.fe, s.expf];
         const hy = r => y0 + h - 4 - r * (h - 8), mid = S0 + (E - S0) / 4;
         const near = [['start', S0, 0], ['end', E, 1], ['bend', mid, shape(ctx.mode, .25, e1)]].map(([kind, t, r]) => ({kind, d: Math.hypot(xOf(t) - x, hy(r) - y)})).sort((u, v) => u.d - v.d)[0];
         if (near.d < 12) return {row, kind: near.kind, x, y};
       }
-      if (p && row === 'two') return {row, kind: 'stagger', x, start: s.stagger, times: {as: s.as, ae: s.ae, fs: s.fs, fe: s.fe}};
+      if (A() && B() && row === 'two') return {row, kind: 'stagger', x, start: s.stagger, times: {as: s.as, ae: s.ae, fs: s.fs, fe: s.fe}};
       return {row: 'cursor', x};
     }
     function pointerDown(e) {
@@ -252,14 +255,17 @@
       const a = A(), b = B(), ft = frameTime(a), t = tOf(x);
       if (drag.row === 'cursor') { cursor = t; if (audio && !audio.paused) audio.currentTime = Math.max(0, cursor - (view.playing === 'two' ? s.stagger : 0)); draw(); return; }
       if (drag.kind === 'stagger') {
-        const st = clamp(drag.start + (x - drag.x) / (W() - L - R) * span(), 0, (a.frames - 1) * ft), d = st - drag.start;
-        set({stagger: st, ...(follow.checked ? Object.fromEntries(Object.entries(drag.times).map(([k, v]) => [k, Math.max(0, v + d)])) : {})});
+        // Sound 2 must enter early enough to leave room for a morph inside both sounds.
+        const st = clamp(drag.start + (x - drag.x) / (W() - L - R) * span(), 0, Math.max(0, a.d - 3 * ft)), d = st - drag.start;
+        const times = follow.checked ? Object.fromEntries(Object.entries(drag.times).map(([k, v]) => [k, v + d])) : {...drag.times};
+        set({stagger: st, ...legal(times, st)});
         return;
       }
       const ids = drag.row === 'amp' ? ['as', 'ae', 'expa'] : ['fs', 'fe', 'expf'], other = drag.row === 'amp' ? ['fs', 'fe', 'expf'] : ['as', 'ae', 'expa'];
       const out = {};
-      if (drag.kind === 'start') out[ids[0]] = clamp(t, 0, s[ids[1]] - ft);
-      if (drag.kind === 'end') out[ids[1]] = clamp(t, s[ids[0]] + ft, Math.max(a.d, s.stagger + b.d));
+      const [o0, o1] = [s.stagger, Math.min(a.d, s.stagger + b.d)];   // CDP's limits (check_consistency_of_morph_params)
+      if (drag.kind === 'start') out[ids[0]] = clamp(t, o0, Math.min(s[ids[1]], o1) - ft);
+      if (drag.kind === 'end') out[ids[1]] = clamp(t, Math.max(s[ids[0]], o0) + ft, o1);
       if (drag.kind === 'bend') {
         const [y0, h] = top[drag.row], want = clamp((y0 + h - 4 - y) / (h - 8), .001, .999);
         let lo = Math.log(.02), hi = Math.log(50);   // bisection: the ratio at a quarter of the span falls as the exponent rises
@@ -267,7 +273,16 @@
         out[ids[2]] = clamp(Math.exp((lo + hi) / 2), .02, 50);
       }
       if (link.checked) for (const [i, k] of ids.entries()) if (k in out) out[other[i]] = out[k];
-      set(out);
+      set({...out, ...legal({as: out.as ?? s.as, ae: out.ae ?? s.ae, fs: out.fs ?? s.fs, fe: out.fe ?? s.fe}, s.stagger)});
+    }
+    // Morph times moved inside CDP's limits: starts at or after the stagger, ends by the end of both sounds,
+    // each end at least one window after its start. A handle dragged too far stops at the limit and stays visible.
+    function legal(t, st) {
+      const a = A(), b = B(), ft = frameTime(a), o1 = Math.min(a.d, st + b.d), out = {};
+      for (const [S0, E] of [['as', 'ae'], ['fs', 'fe']]) {
+        out[S0] = clamp(t[S0], st, o1 - ft); out[E] = clamp(t[E], out[S0] + ft, o1);
+      }
+      return out;
     }
     function pointerUp() { const was = drag; drag = null; if (was && was.row !== 'cursor') { frozen = null; cache.clear(); } draw(); }
     function shapePreset(kind) {

@@ -73,6 +73,15 @@ module.exports = {
       const moved = after.stagger - before.stagger;
       assert.ok(moved > .02, 'stagger moved by ' + moved);
       assert.ok(Math.abs(after.as - before.as - moved) < 1e-3, 'as follows the stagger');
+      // Drag the amplitude end handle far past the end of sound 1: it stops at CDP's limit and the settings stay valid.
+      const st = await page.evaluate(() => ({...CDP.page.state, span: CDP.page.module('labelledSources').list()[0].d}));
+      const xOf = t => box.x + 112 + t / Math.max(st.span, st.stagger + 2) * (box.width - 122);
+      const ay = box.y + 4 + 2 * 70 + 52 - 4 - (52 - 8);   // amplitude lane, ratio 1
+      await page.mouse.move(xOf(st.ae), ay); await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 2, ay, {steps: 4}); await page.mouse.move(box.x + box.width + 200, ay); await page.mouse.up();
+      const end = await page.evaluate(() => ({ae: CDP.page.state.ae, problem: CDP.page.problem()}));
+      assert.equal(end.problem, '', 'dragged too far: ' + end.problem);
+      assert.ok(end.ae > st.ae && end.ae <= st.span, 'ae stops at the end of sound 1: ' + JSON.stringify([st.ae, end.ae, st.span]));
     }
   }
 };
