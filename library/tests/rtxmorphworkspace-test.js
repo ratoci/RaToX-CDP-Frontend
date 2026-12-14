@@ -75,6 +75,27 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
       assert(full.includes(k), 'script has ' + k.trim());
     fs.writeFileSync(path.join(OUT, 'rtxmorphworkspace.sh'), full);
     await page.screenshot({path: path.join(OUT, 'rtxmorphworkspace.png'), fullPage: true});
+    // Two analysis files loaded directly: resynthesised for display, morphed as they are.
+    const anas = await page.evaluate(async () => {
+      const out = [];
+      for (const n of ['vox01.wav', 'vox01-low.wav']) {
+        let b = new Uint8Array(await (await fetch('test-sounds/' + n)).arrayBuffer());
+        b = (await CDP.batch(['modify'], [['loudness', '1', '/in.wav', '-f/out.wav', '1']], {'/in.wav': b}).done)[0].bytes;   // same sample type
+        out.push(Array.from((await CDP.batch(['pvoc'], [['anal', '1', '/in.wav', '/out.wav', '-c1024', '-o3']], {'/in.wav': b}).done)[0].bytes));
+      }
+      return out;
+    });
+    await page.setInputFiles('#fileA', {name: 'one.ana', mimeType: 'application/octet-stream', buffer: Buffer.from(anas[0])});
+    await page.waitForFunction(() => MorphWorkspace.S[0].ana && MorphWorkspace.S[0].track && !MorphWorkspace.S[0].busy, null, {timeout: 120000});
+    await page.setInputFiles('#fileB', {name: 'two.ana', mimeType: 'application/octet-stream', buffer: Buffer.from(anas[1])});
+    await page.waitForFunction(() => MorphWorkspace.S[1].ana && MorphWorkspace.S[1].track && !document.getElementById('render').disabled, null, {timeout: 120000});
+    await page.evaluate(() => { MorphWorkspace.R.bytes = null; });
+    await page.click('#render');
+    await page.waitForFunction(() => /rendered|failed/.test(document.getElementById('status').textContent) && MorphWorkspace.R.bytes || /failed/.test(document.getElementById('status').textContent), null, {timeout: 180000});
+    const st3 = await page.textContent('#status');
+    assert(/from the two analysis files/.test(st3), 'morph of two .ana files: ' + st3);
+    const sc = await page.evaluate(() => MorphWorkspace.script());
+    assert(sc.includes("pvoc synth 'one.ana' A-one.wav") && sc.includes('morph morph 1 one.ana two.ana morph.ana'), 'script uses the analysis files');
     assert(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   } finally { await browser.close(); srv.kill(); }
 })();

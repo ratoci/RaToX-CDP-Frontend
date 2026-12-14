@@ -11,7 +11,7 @@
 //   sample rate        housekeep respec 1 in out rate
 //   morph              [modify loudness 1 in -fout 1 when the sample types differ] · pvoc anal 1 (both) ·
 //                      morph morph 1-2 A.ana B.ana out.ana as ae fs fe expa expf -sstagger · pvoc synth
-// Morph rules (interpolation curve, CDP's checks) as in defs/morphmorph.js and defs/rtxmorph.js (CDP8 dev/morph/morph.c).
+// Morph rules (interpolation curve, CDP's checks) as in defs/morphmorph.js (CDP8 dev/morph/morph.c).
 // Analysis and display are own DSP: pitch detectors from wavetable/dsp.js (WT.trackPitch, WT.trackPartial, WT.trackManual,
 // as in RTX Cycles+), STFT sonogram and the instant spectrum. The instant spectrum is drawn on one frequency axis for both
 // sounds, so that RTX MORPH WORKSPACE+ can later add range handles (stretch/compress a band) to the same plot.
@@ -29,7 +29,7 @@
 
   function panel(s) {
     const sec = $(s.i ? 'sndB' : 'sndA'), k = NAME[s.i];
-    const input = el('input', {type: 'file', id: 'file' + k, accept: '.wav,.wave,audio/wav', 'aria-label': 'WAV for sound ' + k});
+    const input = el('input', {type: 'file', id: 'file' + k, accept: '.wav,.wave,audio/wav,.ana,.pvx', 'aria-label': 'WAV or analysis file for sound ' + k});
     input.onchange = async () => { const f = input.files[0]; input.value = ''; if (f) load(s, new Uint8Array(await f.arrayBuffer()), f.name); };
     const test = el('select', {id: 'test' + k, 'aria-label': 'Test sound ' + k}, new Option('Test sound…', ''),
       ...['bellae48.wav', 'vox01.wav', 'vox01-low.wav'].map(n => new Option(n, n)));
@@ -38,7 +38,7 @@
     const btn = (id, text, fn) => { const b = el('button', {type: 'button', id: id + k, text}); b.onclick = fn; return b; };
     sec.append(
       el('div', {class: 'head'}, el('h2', {}, el('span', {class: 'tag-' + k.toLowerCase(), text: 'Sound ' + k}))),
-      el('div', {class: 'mw-row'}, el('label', {class: 'button'}, 'Choose WAV', input), test,
+      el('div', {class: 'mw-row'}, el('label', {class: 'button'}, 'Choose WAV or .ana/.pvx', input), test,
         el('span', {class: 'readout', id: 'info' + k, text: 'none'})),
       el('canvas', {id: 'wave' + k, class: 'canvas wave'}),
       el('canvas', {id: 'sono' + k, class: 'canvas sono', tabindex: '0'}),
@@ -100,7 +100,18 @@ self.onmessage = async ({data}) => {
   }
 
   // ------------------------------------------------------------ loading and CDP steps
+  // An analysis file (.ana or .pvx) is resynthesised with pvoc synth for listening, display and editing. While the sound has
+  // no edit steps and the other sound is an unedited analysis too, the morph uses the two analysis files as they are.
   async function load(s, bytes, name) {
+    s.ana = null;
+    const ext = (name.match(/\.(ana|pvx)$/i) || [])[1];
+    if (ext) {
+      status('Sound ' + NAME[s.i] + ': pvoc synth of ' + name + '…');
+      const e = ext.toLowerCase();
+      try { const wav = (await CDP.batch(['pvoc'], [['synth', '/in.' + e, '/out.wav']], {['/in.' + e]: bytes}).done)[0].bytes; s.ana = {bytes, name, ext: e}; bytes = wav; }
+      catch (err) { status('Sound ' + NAME[s.i] + ': pvoc synth of ' + name + ' failed: ' + err.message); return; }
+      status('Sound ' + NAME[s.i] + ': ' + name + ' resynthesised; the morph uses the analysis file itself while both sounds are unedited analyses.');
+    }
     let w;
     try { w = parseWave(bytes); } catch (e) { status('Sound ' + NAME[s.i] + ': ' + e.message); return; }
     if (w.channels > 2) { status('Sound ' + NAME[s.i] + ': choose a mono or stereo WAV (PVOC ANAL needs mono; the page mixes stereo to mono).'); return; }
@@ -441,7 +452,7 @@ self.onmessage = async ({data}) => {
     new ResizeObserver(() => draw(R)).observe($('sonoR'));
     showResult();
   }
-  const resultName = () => 'morph-' + stem(S[0]) + '-' + stem(S[1]) + '.wav';
+  const resultName = () => 'rtx_morph.wav';
   function showResult() {
     for (const id of ['playR', 'stopR', 'dlR', 'zip', 'script']) $(id).disabled = id === 'script' ? !(S[0].bytes || S[1].bytes) : !R.bytes;
     $('infoR').textContent = R.w ? resultName() + ' · ' + R.w.rate + ' Hz · ' + R.w.d.toFixed(3) + ' s' + (R.stale ? ' · the sounds or the map changed after this render: render again' : '') : 'Render the morph to hear it here.';
@@ -453,7 +464,18 @@ self.onmessage = async ({data}) => {
     $('render').disabled = true;
     const [A, B] = S, flags = ['-c' + $('mPoints').value, '-o' + $('mOverlap').value], n = x => num(x);
     const src = [A, B].map(s => ({bytes: s.bytes, name: outName(s)})), cmds = [];
+    const direct = [A, B].every(s => s.ana && !s.steps.length);
     try {
+      if (direct) {
+        status('Morph: morph morph on the two analysis files…');
+        const args = [String(M.mode), '/a.' + A.ana.ext, '/b.' + B.ana.ext, '/out.wav', n(M.as), n(M.ae), n(M.fs), n(M.fe), n(M.expa), n(M.expf), '-s' + n(M.stagger)];
+        const ana = (await CDP.batch(['morph'], [['morph', ...args]], {[args[1]]: A.ana.bytes, [args[2]]: B.ana.bytes}).done)[0].bytes;
+        cmds.push('morph morph ' + args.map(a => a === args[1] ? A.ana.name : a === args[2] ? B.ana.name : a === args[3] ? 'morph.ana' : a).join(' '));
+        const wav = (await CDP.batch(['pvoc'], [['synth', '/a.ana', '/out.wav']], {'/a.ana': ana}).done)[0].bytes;
+        cmds.push('pvoc synth morph.ana ' + resultName());
+        Object.assign(R, {bytes: wav, w: parseWave(wav, true), sono: null, cursor: 0, cmds, stale: false});
+        showResult(); status('Morph rendered from the two analysis files: ' + R.w.d.toFixed(3) + ' s.'); syncFields(); return;
+      }
       // CDP refuses two analyses of different original sample types: integer sounds are then copied as float with
       // modify loudness 1 at gain 1 and the -f output prefix (the samples stay the same).
       const type = w => w.type + ':' + w.bits;
@@ -487,7 +509,7 @@ self.onmessage = async ({data}) => {
       '# Run it in a folder that holds the source files, with the CDP programs on the PATH.', '# made ' + new Date().toISOString().slice(0, 10), 'set -e', ''];
     for (const s of S) {
       if (!s.name) continue;
-      lines.push('# Sound ' + NAME[s.i], 'cp ' + q(s.name) + ' ' + file(s, 0));
+      lines.push('# Sound ' + NAME[s.i], s.ana ? 'pvoc synth ' + q(s.ana.name) + ' ' + file(s, 0) : 'cp ' + q(s.name) + ' ' + file(s, 0));
       for (const x of s.steps) lines.push(...x.lines);
       lines.push('');
     }
