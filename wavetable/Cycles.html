@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cycles · wavetable cycle extractor · RaToX tools</title>
+<link rel="stylesheet" href="../library/cdp-lib/cdp-lib.css">
+<style>
+.wt-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.wt-row label{display:inline-flex;gap:5px;align-items:center}
+.ov{height:46px;background:#172e31;cursor:pointer}
+.det{height:170px;background:#172e31;cursor:crosshair}
+.pit{height:120px;background:#fffef7;border:1px solid var(--line);cursor:crosshair}
+.cyc{height:190px;background:#172e31}
+.prev{height:170px;background:#fffef7;border:1px solid var(--line)}
+#bag{list-style:none;padding:0;margin:8px 0;border-top:1px solid var(--line)}
+#bag li{display:flex;gap:9px;align-items:center;border-bottom:1px solid var(--line);padding:5px 0;flex-wrap:wrap}
+#bag li canvas{width:150px;height:40px;background:#172e31}
+#bag li .mono{min-width:210px}
+#bag li input[type=text]{width:120px;font:13px ui-monospace,monospace;border:1px solid #9ea99d;border-radius:4px;padding:4px 6px;background:#fffef7}
+#bag li button{padding:3px 7px}
+.readout{font:13px/1.5 ui-monospace,monospace}
+.two{display:grid;grid-template-columns:1fr;gap:6px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>CYCLES</h1><span>wavetable cycle extractor · automatic · own DSP · not a CDP process</span></header>
+
+<p class="help">Load a sound, follow its pitch trace, pick single pitch cycles at different moments, collect them in the bag, and export them
+as single-cycle WAV files or as one wavetable (frames of equal length, one after the other).
+Pitch detection and cutting are automatic (YIN, one period). For other detectors, a manual cut and spectral extraction, use
+<a href="CyclesPlus.html">CYCLES+</a>.</p>
+
+<section class="section">
+  <div class="head"><h2>Source</h2></div>
+  <div class="wt-row">
+    <span class="button">Open sound…<input type="file" id="file" accept="audio/*,.wav,.aif,.aiff,.mp3,.m4a,.flac"></span>
+    <label>Test sound <select id="test"><option value="">—</option><option>vox01.wav</option><option>bellae48.wav</option><option>vox01-low.wav</option></select></label>
+    <label>Channel <select id="chan"><option value="mix">Mix to mono</option></select></label>
+    <span id="info" class="subtle">No sound loaded.</span>
+  </div>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Pitch trace</h2></div>
+  <div class="wt-row">
+    <label>Lowest pitch <input type="number" id="fmin" value="50" min="20" max="2000"> Hz</label>
+    <label>Highest pitch <input type="number" id="fmax" value="1000" min="40" max="5000"> Hz</label>
+    <label title="Largest YIN aperiodicity still counted as pitched. Higher = more frames pitched, more errors.">Voicing threshold <input type="number" id="voicing" value="0.3" min="0.05" max="0.9" step="0.05"></label>
+    <label title="Cost per octave of pitch change between frames. Higher = smoother trace, fewer octave jumps.">Octave-jump penalty <input type="number" id="jump" value="2.5" min="0" max="20" step="0.5"></label>
+    <button id="retrack">Track pitch</button>
+    <span id="tstatus" class="subtle"></span>
+  </div>
+  <details class="help"><summary>How the pitch tracking works</summary>
+    <p>Each 5 ms frame is analysed with the YIN difference function (de Cheveigné and Kawahara 2002). Up to six candidate periods are kept per frame,
+    together with an unpitched state. A Viterbi search then chooses the path with the lowest total cost: aperiodicity of each candidate, plus a penalty
+    for every octave of pitch change between frames, plus a cost for switching between pitched and unpitched. This is the idea of pYIN (Mauch and Dixon 2014)
+    in a simpler form. It removes most octave jumps. Frames more than 50 dB below the loudest frame count as silence.</p>
+    <p>Point opacity in the trace shows confidence (1 − aperiodicity). The extractor refines the period locally at the chosen moment, so the trace only has
+    to be roughly right.</p>
+  </details>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Waveform</h2>
+    <div class="controls">
+      <button id="zout" title="Zoom out">−</button><button id="zin" title="Zoom in">+</button>
+      <button id="zcyc">Zoom to cycles</button><button id="zfit">Whole file</button>
+      <button id="playsel">Play selection</button><button id="playall">Play all</button><button id="stop">Stop</button>
+      <span id="vinfo" class="mono subtle"></span>
+    </div>
+  </div>
+  <canvas id="ov" class="canvas ov"></canvas>
+  <div class="two">
+    <canvas id="det" class="canvas det" tabindex="0"></canvas>
+    <canvas id="pit" class="canvas pit"></canvas>
+  </div>
+  <p class="subtle">Click to choose a moment. Shift-drag to select a passage for playback (no selection: Play selection plays the visible range). Drag to move the view, scroll (or the − + buttons) to zoom. Arrow keys step one cycle, A adds the cycle to the bag.
+  Orange = the cycle that will be extracted, blue = selection. Small marks = cycles already in the bag.</p>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Cycle</h2>
+    <div class="controls">
+      <button id="playc">Play loop</button><button id="plays">Play source</button><button id="add" class="primary">Add to bag (A)</button>
+    </div>
+  </div>
+  <canvas id="cyc" class="canvas cyc"></canvas>
+  <p class="subtle">The cycle is drawn twice so the loop seam (dashed line) is visible: a jump there would click when the table loops.</p>
+  <div id="cread" class="readout"></div>
+  <div class="wt-row">
+    <label>Frame length <select id="N"><option>256</option><option>512</option><option>1024</option><option selected>2048</option><option>4096</option></select> samples</label>
+    <label title="Where a cycle starts.">Start point <select id="anchor">
+      <option value="phase">Fundamental phase (aligned)</option><option value="zero">Rising zero crossing near it</option></select></label>
+    <label title="Average this many consecutive periods. Reduces noise; blurs fast changes.">Average <select id="avg"><option>1</option><option>2</option><option>4</option><option>8</option></select> period(s)</label>
+    <label><input type="checkbox" id="seam" checked> Seam drift correction</label>
+    <label><input type="checkbox" id="dc" checked> Remove DC</label>
+    <label><input type="checkbox" id="norm" checked> Normalise each frame</label>
+  </div>
+  <details class="help"><summary>What is extracted</summary>
+    <p>One pitch period (1/f₀) is read from the sound at the refined period length, which is almost never a whole number of samples, and resampled
+    with a band-limited (windowed sinc) interpolator to the frame length. Played as a loop, it reproduces the harmonic spectrum of that moment.
+    Noise, transients and inharmonic partials do not fit in one period: they are lost or frozen into a static timbre.</p>
+    <p><b>Fundamental phase</b> starts every cycle where its first harmonic is a rising sine. Cycles taken at different moments are then aligned in phase,
+    which matters later when frames are crossfaded or interpolated: unaligned cycles cancel partials in a crossfade. <b>Rising zero crossing</b>
+    moves the start to the nearest point where the waveform itself crosses zero upwards; the frame starts at 0, but alignment between frames can be worse.</p>
+    <p><b>Seam drift correction</b> removes the small difference between the start of this period and the start of the next (pitch or level drift)
+    with a straight ramp, so the loop closes. Changing these settings updates every frame in the bag: one wavetable has one frame length.</p>
+  </details>
+  <div class="wt-row">
+    <label>Add <input type="number" id="nspread" value="8" min="2" max="256"> cycles evenly over the visible range</label><button id="spread">Add</button>
+  </div>
+</section>
+
+<section class="section bottom">
+  <div class="head"><h2>Bag</h2>
+    <div class="controls">
+      <button id="all">Tick all</button><button id="none">Tick none</button><button id="sortt">Sort by time</button><button id="clear">Empty bag</button>
+      <button id="playwt">Play ticked frames</button>
+    </div>
+  </div>
+  <canvas id="prev" class="canvas prev"></canvas>
+  <p class="subtle">Ticked frames, in bag order, as they will appear in the wavetable (front = first frame).</p>
+  <ul id="bag"></ul>
+  <div class="wt-row">
+    <label>Name <input type="text" id="base" value="cycles" style="width:140px;font:13px ui-monospace,monospace;border:1px solid #9ea99d;border-radius:4px;padding:4px 6px;background:#fffef7"></label>
+    <label>Format <select id="bits"><option value="16">16-bit</option><option value="24" selected>24-bit</option><option value="32">32-bit float</option></select></label>
+    <label title="Only stored in the file header. A single-cycle file has no pitch of its own.">Sample rate <select id="osr"><option value="src">as source</option><option>44100</option><option>48000</option></select></label>
+    <label title="Adds a 'clm ' chunk that tells Serum-compatible synths the frame length.">
+      <input type="checkbox" id="clm" checked> Frame-length marker</label>
+  </div>
+  <div class="wt-row">
+    <button id="xsingle" class="primary">Ticked frames as single WAVs (ZIP)</button>
+    <button id="xtable" class="primary">Ticked frames as one wavetable WAV</button>
+    <span id="xinfo" class="subtle"></span>
+  </div>
+</section>
+</main>
+<script src="dsp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

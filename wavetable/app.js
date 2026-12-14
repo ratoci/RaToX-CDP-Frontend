@@ -1,7 +1,10 @@
-// Wavetable cycle extractor: page logic. Signal processing is in dsp.js (window.WT).
+// Wavetable cycle extractor: page logic for Cycles.html and CyclesPlus.html. Signal processing is in dsp.js (window.WT).
 (function () {
 'use strict';
-const $ = id => document.getElementById(id);
+// Two pages share this file: Cycles.html (automatic: YIN, period cut) and CyclesPlus.html (detector choice, manual cut,
+// spectral snapshot). A control the page does not have reads as its default below, so the automatic page runs the original logic.
+const DEFAULTS = {'det-kind': 'yin', xmode: 'cut', mhz: '220', prange: '20', swin: '16', srange: '60', sphase: 'sine'};
+const $ = id => document.getElementById(id) || {value: DEFAULTS[id] ?? '', checked: false, textContent: '', hidden: true, dataset: {}};
 const S = {buf: null, x: null, sr: 48000, name: '', track: null, view: [0, 1], cursor: 0, bag: [], nextId: 1, cache: new Map(), ctx: null, src: null, region: null, sel: null};
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = f => { const m = 69 + 12 * Math.log2(f / 440), r = Math.round(m), c = Math.round((m - r) * 100); return NOTES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' ') + c + 'c' : ''); };

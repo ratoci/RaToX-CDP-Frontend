@@ -1,4 +1,4 @@
-// Browser test of wavetable/index.html: load a test sound, track pitch, add cycles, export ZIP and wavetable.
+// Browser test of wavetable/Cycles.html (automatic) and wavetable/CyclesPlus.html: load test sounds, track pitch, add cycles, export, play.
 // Run from the repository root: node wavetable/tests/page-test.js   (starts its own server on port 8765)
 'use strict';
 const {spawn} = require('child_process'), path = require('path'), fs = require('fs');
@@ -14,7 +14,7 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
   try {
     const page = await browser.newPage({viewport: {width: 1200, height: 1700}});
     const errors = []; page.on('pageerror', e => errors.push(e.message));
-    await page.goto('http://localhost:8765/wavetable/');
+    await page.goto('http://localhost:8765/wavetable/Cycles.html');
     await page.selectOption('#test', 'vox01.wav');
     await page.waitForFunction(() => /pitched/.test(document.getElementById('tstatus').textContent), null, {timeout: 60000});
     const st = await page.textContent('#tstatus'); console.log('     ' + st);
@@ -36,7 +36,10 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
     const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#xsingle')]);
     const f2 = path.join(OUT, await d2.suggestedFilename()); await d2.saveAs(f2);
     assert(fs.readFileSync(f2).readUInt32LE(0) === 0x04034b50, 'single-cycle ZIP ' + path.basename(f2));
-    // Inharmonic material: spectral detector, zero-crossing edges, spectral snapshot, playback buttons.
+    await page.click('#playall'); await page.click('#stop');
+    assert(await page.locator('#det-kind').count() === 0, 'Cycles.html has no detector choice (automatic page)');
+    // CyclesPlus.html with inharmonic material: spectral detector, zero-crossing edges, spectral snapshot, playback buttons.
+    await page.goto('http://localhost:8765/wavetable/CyclesPlus.html');
     await page.selectOption('#test', 'bellae48.wav');
     await page.waitForFunction(() => /pitched/.test(document.getElementById('tstatus').textContent), null, {timeout: 60000});
     const info = await page.textContent('#info');
