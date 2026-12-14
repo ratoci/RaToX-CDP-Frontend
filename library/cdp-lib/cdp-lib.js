@@ -3018,6 +3018,48 @@ CDP.analysisSource = {
   summary: analysisSummary, path: file => '/in.' + file.ext
 };
 
+// ---------------------------------------------------------------- MODULE: Binary pitch file
+// opts: {assetPath}. The loaded pitch bytes are staged as a second input alongside the analysis.
+CDP.modules.specBarePitch = (ctx, opts) => {
+  let pitch, revision = 0;
+  return {
+    mountSource(holder) {
+      const label = document.createElement('label');
+      label.textContent = 'Binary pitch data (pitchfile, REPITCH GETPITCH mode 1) ';
+      const picker = document.createElement('input');
+      picker.type = 'file';
+      picker.id = 'specPitchFile';
+      const status = document.createElement('span');
+      status.setAttribute('role', 'status');
+      picker.onchange = async () => {
+        const file = picker.files[0];
+        if (!file) return;
+        const request = ++revision;
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          if (request !== revision) return;
+          if (!bytes.length) throw Error('The pitch file is empty.');
+          if (CDP_PITCH_DATA.parse(bytes).transposition) throw Error('This is a transposition file. Load binary pitch data from REPITCH GETPITCH mode 1.');
+          pitch = bytes;
+          status.textContent = file.name;
+          ctx.markChanged();
+          ctx.update();
+        } catch (error) {
+          if (request === revision) status.textContent = error.message;
+        }
+      };
+      label.append(picker);
+      holder.append(label, status);
+    },
+    earlyProblem: () => pitch ? '' : 'Load binary pitch data from REPITCH GETPITCH mode 1.',
+    inputFiles() {
+      const inputs = {[CDP.analysisSource.path(ctx.source)]: ctx.source.bytes};
+      if (pitch) inputs[opts.assetPath || '/pitch.wav'] = pitch;
+      return inputs;
+    }
+  };
+};
+
 // ---------------------------------------------------------------- MODULE: Analysis file result
 // Register as key: 'textResult' with textResult: true to use the file result slot. label(mode) names its data.
 CDP.modules.analysisResult = (ctx, opts) => {
@@ -3040,6 +3082,42 @@ CDP.modules.analysisResult = (ctx, opts) => {
     hasData: () => asset !== null,
     get bytes() { return asset?.analysis.bytes; },
     get analysis() { return asset?.analysis; }
+  };
+};
+
+// ---------------------------------------------------------------- MODULE: Formant reference
+// opts: {source: parser, label, missing, check(formants, primary)}. Stages the unchanged envelope at /in2.for.
+CDP.modules.formantReference = (ctx, opts) => {
+  let envelope, revision = 0;
+  return {
+    mountSource(holder) {
+      const picker = el('input', {id: 'formantReference', type: 'file', accept: opts.source.accept});
+      const status = el('span', {role: 'status'});
+      holder.append(el('div', {class: 'controls'},
+        el('label', {for: picker.id}, opts.label), picker, status));
+      picker.onchange = async () => {
+        const file = picker.files[0], request = ++revision;
+        if (!file) return;
+        picker.value = '';
+        try {
+          const next = opts.source.parse(new Uint8Array(await file.arrayBuffer()));
+          if (request !== revision) return;
+          envelope = next;
+          status.textContent = file.name + ' · ' + opts.source.summary(next);
+          ctx.markChanged();
+          ctx.update();
+        } catch (error) {
+          if (request === revision) status.textContent = error.message;
+        }
+      };
+    },
+    earlyProblem: () => envelope ? opts.check(envelope, ctx.source) : opts.missing,
+    inputFiles() {
+      if (!ctx.source) return {};
+      const inputs = {[opts.mainPath?.(ctx.source) || CDP.analysisSource.path(ctx.source)]: ctx.source.bytes};
+      if (envelope) inputs['/in2.for'] = envelope.bytes;
+      return inputs;
+    }
   };
 };
 

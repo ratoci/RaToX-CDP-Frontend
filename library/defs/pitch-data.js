@@ -51,7 +51,7 @@
       values[i] = value; negative ||= value < 0; pitched ||= value > 0.000002; unity &&= value === 1;
     }
     return {bytes, kind: transposition ? 'transpos' : 'pitch', transposition, values, frames, frameRate, d: frames / frameRate,
-      rate, channels: 1, window: int('analwinlen'), hop: int('decfactor'), negative, pitched, unity};
+      rate, channels: 1, bins: int('orig channels') / 2, originalSampleType: int('original sampsize'), window: int('analwinlen'), hop: int('decfactor'), negative, pitched, unity};
   }
   window.CDP_PITCH_DATA = {parse};
 })();
