@@ -2,16 +2,33 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
-const S = {buf: null, x: null, sr: 48000, name: '', track: null, view: [0, 1], cursor: 0, bag: [], nextId: 1, cache: new Map(), ctx: null, src: null};
+const S = {buf: null, x: null, sr: 48000, name: '', track: null, view: [0, 1], cursor: 0, bag: [], nextId: 1, cache: new Map(), ctx: null, src: null, region: null, sel: null};
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = f => { const m = 69 + 12 * Math.log2(f / 440), r = Math.round(m), c = Math.round((m - r) * 100); return NOTES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' ') + c + 'c' : ''); };
 const dur = () => S.x ? S.x.length / S.sr : 1;
-const opts = () => ({N: +$('N').value, anchor: $('anchor').value, average: +$('avg').value, seam: $('seam').checked, dc: $('dc').checked, normalise: $('norm').checked});
+const opts = () => ({N: +$('N').value, anchor: $('anchor').value, average: +$('avg').value, seam: $('seam').checked, dc: $('dc').checked, normalise: $('norm').checked,
+  mode: $('xmode').value, refine: $('det-kind').value === 'yin', window: +$('swin').value, range: +$('srange').value, phases: $('sphase').value});
+// Show only the controls of the chosen detector and extraction mode.
+function showFor() {
+  const on = new Set([$('det-kind').value, $('xmode').value]);
+  document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !on.has(el.dataset.for); });
+}
 const optKey = () => JSON.stringify(opts());
 
 // ---- loading ----
+// Sample rate from a WAV or AIFF header, so that decoding does not resample. Other formats decode at 48 kHz.
+function headerRate(ab) {
+  const v = new DataView(ab), tag = o => String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3));
+  try {
+    if (tag(0) === 'RIFF' && tag(8) === 'WAVE') for (let o = 12; o + 8 <= v.byteLength;) { const sz = v.getUint32(o + 4, true); if (tag(o) === 'fmt ') return v.getUint32(o + 12, true); o += 8 + sz + (sz & 1); }
+    if (tag(0) === 'FORM' && /AIF[FC]/.test(tag(8))) for (let o = 12; o + 8 <= v.byteLength;) { const sz = v.getUint32(o + 4); if (tag(o) === 'COMM') { // 80-bit extended float
+      const e = v.getUint16(o + 16) & 0x7fff, m = v.getUint32(o + 18); return Math.round(m * Math.pow(2, e - 16383 - 31)); } o += 8 + sz + (sz & 1); }
+  } catch (e) {}
+  return 48000;
+}
 async function loadArrayBuffer(ab, name) {
-  const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+  const rate = Math.min(384000, Math.max(8000, headerRate(ab)));
+  const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, rate);
   const buf = await ctx.decodeAudioData(ab);
   S.buf = buf; S.name = name; S.sr = buf.sampleRate;
   const ch = $('chan'); ch.innerHTML = '<option value="mix">Mix to mono</option>';
@@ -35,8 +52,12 @@ async function track() {
   if (!S.x) return;
   $('tstatus').textContent = 'Tracking…';
   const t0 = performance.now();
-  S.track = await WT.trackPitch(S.x, S.sr, {fmin: +$('fmin').value, fmax: +$('fmax').value, voicing: +$('voicing').value, jump: +$('jump').value},
-    p => { $('tstatus').textContent = 'Tracking… ' + Math.round(p * 100) + ' %'; });
+  const kind = $('det-kind').value, prog = p => { $('tstatus').textContent = 'Tracking… ' + Math.round(p * 100) + ' %'; };
+  const range = {fmin: +$('fmin').value, fmax: +$('fmax').value};
+  if (kind === 'partial') S.track = await WT.trackPartial(S.x, S.sr, {...range, range: +$('prange').value}, prog);
+  else if (kind === 'manual') S.track = WT.trackManual(S.x, S.sr, +$('mhz').value, range);
+  else S.track = await WT.trackPitch(S.x, S.sr, {...range, voicing: +$('voicing').value, jump: +$('jump').value}, prog);
+  S.region = null;
   let voiced = 0; for (const f of S.track.f0) if (f) voiced++;
   $('tstatus').textContent = S.track.f0.length + ' frames, ' + Math.round(100 * voiced / S.track.f0.length) + ' % pitched, ' + Math.round(performance.now() - t0) + ' ms';
   S.cache.clear();
@@ -48,16 +69,27 @@ $('file').onchange = async e => { const f = e.target.files[0]; if (f) await load
 $('test').onchange = async e => { const n = e.target.value; if (!n) return; const r = await fetch('../library/test-sounds/' + n); await loadArrayBuffer(await r.arrayBuffer(), n); };
 $('chan').onchange = () => { pickChannel(); track(); };
 $('retrack').onclick = track;
+$('det-kind').onchange = () => { showFor(); track(); };
+$('mhz').onchange = () => { if ($('det-kind').value === 'manual') track(); };
 
 // ---- cycle extraction (cached per time and settings) ----
-function cycleAt(t) {
+// f0 and region default to the current track and the current manual cut; a bag item passes its own.
+function cycleAt(t, f0, region) {
   if (!S.track) return null;
-  const f0 = WT.f0At(S.track, t);
+  if (f0 === undefined) f0 = WT.f0At(S.track, t);
   if (!f0) return null;
-  const key = optKey() + '@' + t;
-  if (!S.cache.has(key)) { if (S.cache.size > 400) S.cache.clear(); S.cache.set(key, WT.extractCycle(S.x, S.sr, t, f0, opts())); }
+  const o = opts(), snap = o.mode === 'snap';
+  if (snap) region = null;
+  const key = optKey() + '@' + t + '@' + f0 + (region ? '@' + region.start + '-' + region.end : '');
+  if (!S.cache.has(key)) {
+    if (S.cache.size > 400) S.cache.clear();
+    S.cache.set(key, snap ? WT.spectralSnapshot(S.x, S.sr, t, f0, o) : WT.extractCycle(S.x, S.sr, t, f0, {...o, region}));
+  }
   return S.cache.get(key);
 }
+const current = () => cycleAt(S.cursor, undefined, S.region);
+const itemCycle = it => cycleAt(it.t, it.f0, it.region);
+function setCursor(t) { S.cursor = t; S.region = null; }
 
 // ---- drawing ----
 function fit(cv) {
@@ -97,11 +129,12 @@ function bagMarks(g, w, h) {
 }
 function drawDetail() {
   const {g, w, h} = fit($('det')); if (!S.x) return;
-  const c = cycleAt(S.cursor);
+  const c = current();
+  if (S.sel) { const a = tx(S.sel[0], w), b = tx(S.sel[1], w); g.fillStyle = 'rgba(53,105,129,.45)'; g.fillRect(a, 0, Math.max(1, b - a), h); }
   if (c) {
-    const avg = +$('avg').value, s0 = c.start - Math.floor((avg - 1) / 2) * c.period;
-    const a = tx(s0 / S.sr, w), b = tx((s0 + avg * c.period) / S.sr, w);
-    g.fillStyle = 'rgba(173,75,46,.38)'; g.fillRect(a, 0, Math.max(1, b - a), h);
+    const snap = !!c.harmonics, avg = snap || S.region ? 1 : +$('avg').value, s0 = c.start - Math.floor((avg - 1) / 2) * c.period;
+    const len = snap ? c.window : avg * c.period, a = tx(s0 / S.sr, w), b = tx((s0 + len) / S.sr, w);
+    g.fillStyle = snap ? 'rgba(173,75,46,.22)' : 'rgba(173,75,46,.38)'; g.fillRect(a, 0, Math.max(1, b - a), h);
   }
   g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, h / 2, w, 1);
   drawWave(g, w, h, S.view[0], S.view[1], '#a9d3c4');
@@ -135,25 +168,28 @@ function drawLoop(cv, data, two) {
   g.stroke();
 }
 function drawCycle() {
-  const c = cycleAt(S.cursor);
+  const c = current();
+  showRegion(c);
   if (!c) { fit($('cyc')); $('cread').textContent = S.track ? 'No pitch at ' + S.cursor.toFixed(3) + ' s (unpitched or silent). Choose another moment.' : ''; return; }
   drawLoop($('cyc'), c.data, true);
   const fi = Math.round(S.cursor / S.track.hop), conf = S.track.conf[Math.min(fi, S.track.conf.length - 1)];
   $('cread').textContent = 'time ' + S.cursor.toFixed(4) + ' s · f₀ ' + c.f0.toFixed(2) + ' Hz (' + noteName(c.f0) + ') · period ' + c.period.toFixed(2) +
-    ' samples · confidence ' + conf.toFixed(2) + ' · seam jump before correction ' + (c.seamJump / (c.peak || 1) * 100).toFixed(2) + ' % of peak';
+    ' samples · confidence ' + conf.toFixed(2) + (c.harmonics
+      ? ' · harmonics used ' + c.harmonics.length + ': ' + c.harmonics.slice(0, 8).map(q => q.h + ' ← ' + Math.round(q.main) + ' Hz (' + (20 * Math.log10(q.amp)).toFixed(0) + ' dB' + (q.from.length > 1 ? ', ' + q.from.length + ' peaks' : '') + ')').join(', ') + (c.harmonics.length > 8 ? ' …' : '')
+      : ' · seam jump before correction ' + (c.seamJump / (c.peak || 1) * 100).toFixed(2) + ' % of peak' + (S.region ? ' · manual start/end' : ''));
 }
 
 // ---- bag ----
-function addToBag(t) {
-  const c = cycleAt(t); if (!c) return false;
-  S.bag.push({id: S.nextId++, t, label: '', on: true}); return true;
+function addToBag(t, region) {
+  const f0 = S.track ? WT.f0At(S.track, t) : 0; if (!f0) return false;
+  S.bag.push({id: S.nextId++, t, f0, region: region && $('xmode').value === 'cut' ? {...region} : null, label: '', on: true}); return true;
 }
 function drawBag() {
   const ul = $('bag'); ul.innerHTML = '';
   S.bag.forEach((it, i) => {
-    const c = cycleAt(it.t), li = document.createElement('li');
+    const c = itemCycle(it), li = document.createElement('li');
     li.innerHTML = '<input type="checkbox" title="In the wavetable"' + (it.on ? ' checked' : '') + '><span class="mono">' + String(i + 1).padStart(2, '0') + ' · ' +
-      it.t.toFixed(3) + ' s · ' + (c ? c.f0.toFixed(1) + ' Hz ' + noteName(c.f0) : '—') + '</span><canvas class="canvas"></canvas>' +
+      it.t.toFixed(3) + ' s · ' + (it.region ? 'manual cut · ' : '') + (c ? c.f0.toFixed(1) + ' Hz ' + noteName(c.f0) : '—') + '</span><canvas class="canvas"></canvas>' +
       '<input type="text" placeholder="label">' +
       '<button data-a="go" title="Show in waveform">Show</button><button data-a="play">Play</button><button data-a="up">▲</button><button data-a="down">▼</button><button data-a="wav">WAV</button><button data-a="del">✕</button>';
     ul.appendChild(li);
@@ -162,7 +198,7 @@ function drawBag() {
     const lab = li.querySelector('input[type=text]'); lab.value = it.label; lab.oninput = () => { it.label = lab.value; };
     li.querySelectorAll('button').forEach(b => b.onclick = () => {
       const a = b.dataset.a;
-      if (a === 'go') { S.cursor = it.t; centreOn(it.t); drawAll(); return; }
+      if (a === 'go') { setCursor(it.t); S.region = it.region ? {...it.region} : null; centreOn(it.t); drawAll(); return; }
       if (a === 'play') return c && playLoop(c.data, c.f0);
       if (a === 'wav') return c && download(WT.encodeWav(c.data, outSr(), +$('bits').value, $('clm').checked ? c.data.length : 0), fileName(it, i));
       if (a === 'del') S.bag.splice(i, 1);
@@ -175,7 +211,7 @@ function drawBag() {
   const n = ticked().length;
   $('xinfo').textContent = S.bag.length + ' in the bag, ' + n + ' ticked' + (n ? ' · wavetable ' + n + ' × ' + $('N').value + ' = ' + n * +$('N').value + ' samples' : '');
 }
-const ticked = () => S.bag.filter(it => it.on).map(it => ({it, c: cycleAt(it.t)})).filter(o => o.c);
+const ticked = () => S.bag.filter(it => it.on).map(it => ({it, c: itemCycle(it)})).filter(o => o.c);
 function drawPreview() {
   const {g, w, h, d} = fit($('prev')), fr = ticked();
   if (!fr.length) return;
@@ -187,7 +223,7 @@ function drawPreview() {
     g.stroke();
   }
 }
-$('add').onclick = () => { addToBag(S.cursor); drawAll(); };
+$('add').onclick = () => { addToBag(S.cursor, S.region); drawAll(); };
 $('spread').onclick = () => {
   const n = Math.max(2, +$('nspread').value), [a, b] = S.view;
   for (let k = 0; k < n; k++) { const t = a + (b - a) * (k + 0.5) / n; addToBag(t); }
@@ -197,7 +233,35 @@ $('all').onclick = () => { S.bag.forEach(it => it.on = true); drawAll(); };
 $('none').onclick = () => { S.bag.forEach(it => it.on = false); drawAll(); };
 $('sortt').onclick = () => { S.bag.sort((p, q) => p.t - q.t); drawAll(); };
 $('clear').onclick = () => { if (S.bag.length && confirm('Remove all ' + S.bag.length + ' frames from the bag?')) { S.bag = []; drawAll(); } };
-['N', 'anchor', 'avg', 'seam', 'dc', 'norm'].forEach(id => $(id).onchange = drawAll);
+['N', 'anchor', 'avg', 'seam', 'dc', 'norm', 'swin', 'srange', 'sphase'].forEach(id => $(id).onchange = drawAll);
+$('xmode').onchange = () => { showFor(); drawAll(); };
+
+// ---- manual cycle start and end (rising zero crossings) ----
+function showRegion(c) {
+  const r = S.region || (c && !c.harmonics ? {start: c.start, end: c.start + c.period} : null);
+  $('rinfo').textContent = r ? (S.region ? 'manual · ' : 'automatic · ') + (r.end - r.start).toFixed(2) + ' samples = ' + (S.sr / (r.end - r.start)).toFixed(2) + ' Hz' : '';
+}
+function moveEdge(edge, dir) {
+  const c = current(); if (!c || c.harmonics) return;
+  const r = S.region ? {...S.region} : {start: c.start, end: c.start + c.period};
+  const z = WT.zeroCrossing(S.x, r[edge], dir);
+  if (z === null) return;
+  r[edge] = z;
+  if (r.end - r.start < 4) return;
+  S.region = r; drawAll();
+}
+$('s-prev').onclick = () => moveEdge('start', -1); $('s-next').onclick = () => moveEdge('start', 1);
+$('e-prev').onclick = () => moveEdge('end', -1); $('e-next').onclick = () => moveEdge('end', 1);
+$('r-snap').onclick = () => {
+  const c = current(); if (!c || c.harmonics) return;
+  const r = S.region || {start: c.start, end: c.start + c.period}, near = p => {
+    const a = WT.zeroCrossing(S.x, p + 1e-3, -1), b = WT.zeroCrossing(S.x, p - 1e-3, 1);
+    return a === null ? b : b === null ? a : (p - a <= b - p ? a : b);
+  };
+  const s0 = near(r.start), e0 = near(r.end);
+  if (s0 !== null && e0 !== null && e0 - s0 >= 4) { S.region = {start: s0, end: e0}; drawAll(); }
+};
+$('r-auto').onclick = () => { S.region = null; drawAll(); };
 ['bits', 'osr', 'clm'].forEach(id => $(id).onchange = drawBag);
 
 // ---- export ----
@@ -209,7 +273,7 @@ function download(bytes, name, type = 'audio/wav') {
 }
 $('xsingle').onclick = () => {
   const files = [];
-  S.bag.forEach((it, i) => { if (!it.on) return; const c = cycleAt(it.t); if (c) files.push({name: fileName(it, i), data: WT.encodeWav(c.data, outSr(), +$('bits').value, $('clm').checked ? c.data.length : 0)}); });
+  S.bag.forEach((it, i) => { if (!it.on) return; const c = itemCycle(it); if (c) files.push({name: fileName(it, i), data: WT.encodeWav(c.data, outSr(), +$('bits').value, $('clm').checked ? c.data.length : 0)}); });
   if (files.length) download(WT.zipStore(files), $('base').value + '_cycles.zip', 'application/zip');
 };
 $('xtable').onclick = () => {
@@ -244,7 +308,11 @@ function playFrames(frames, f0) { // each frame for 0.4 s, short crossfades betw
   }
   play(fade(out, sr), sr);
 }
-$('playc').onclick = () => { const c = cycleAt(S.cursor); if (c) playLoop(c.data, c.f0); };
+$('playc').onclick = () => { const c = current(); if (c) playLoop(c.data, c.f0); };
+function playRange(a, b) { if (!S.x) return; const i = Math.max(0, Math.round(a * S.sr)), j = Math.min(S.x.length, Math.round(b * S.sr)); if (j - i > 8) play(fade(S.x.slice(i, j), S.sr), S.sr); }
+$('playsel').onclick = () => S.sel ? playRange(S.sel[0], S.sel[1]) : playRange(S.view[0], S.view[1]);
+$('playall').onclick = () => playRange(0, dur());
+$('stop').onclick = () => { if (S.src) try { S.src.stop(); } catch (e) {} };
 $('plays').onclick = () => { if (!S.x) return; const a = Math.max(0, Math.round((S.cursor - 0.3) * S.sr)), seg = S.x.slice(a, a + Math.round(0.6 * S.sr)); play(fade(seg, S.sr), S.sr); };
 $('playwt').onclick = () => { const fr = ticked(); if (fr.length) playFrames(fr.map(o => o.c.data), fr[0].c.f0); };
 
@@ -257,16 +325,18 @@ function zoom(f, at) { const [a, b] = S.view, c = at ?? (S.cursor >= a && S.curs
 function centreOn(t) { const s = S.view[1] - S.view[0]; setView(t - s / 2, t + s / 2); }
 $('zin').onclick = () => zoom(0.5); $('zout').onclick = () => zoom(2);
 $('zfit').onclick = () => { setView(0, dur()); drawAll(); };
-$('zcyc').onclick = () => { const c = cycleAt(S.cursor), P = c ? c.period / S.sr : 0.01; setView(S.cursor - 4 * P, S.cursor + 4 * P); drawAll(); };
+$('zcyc').onclick = () => { const c = current(), P = c ? c.period / S.sr : 0.01; setView(S.cursor - 4 * P, S.cursor + 4 * P); drawAll(); };
 function pointerView(cv) {
   let down = null;
-  cv.addEventListener('pointerdown', e => { down = {x: e.clientX, v: S.view.slice(), moved: false}; cv.setPointerCapture(e.pointerId); });
+  const timeAt = e => { const r = cv.getBoundingClientRect(); return S.view[0] + (e.clientX - r.left) / r.width * (S.view[1] - S.view[0]); };
+  cv.addEventListener('pointerdown', e => { down = {x: e.clientX, v: S.view.slice(), moved: false, sel: e.shiftKey ? timeAt(e) : null}; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => {
     if (!down) return; const dx = e.clientX - down.x; if (Math.abs(dx) > 3) down.moved = true;
+    if (down.moved && down.sel !== null) { const t = Math.max(0, Math.min(dur(), timeAt(e))); S.sel = [Math.min(down.sel, t), Math.max(down.sel, t)]; drawAll(); return; }
     if (down.moved) { const sp = down.v[1] - down.v[0], r = cv.getBoundingClientRect(); setView(down.v[0] - dx / r.width * sp, down.v[1] - dx / r.width * sp); drawAll(); }
   });
   cv.addEventListener('pointerup', e => {
-    if (down && !down.moved) { const r = cv.getBoundingClientRect(); S.cursor = S.view[0] + (e.clientX - r.left) / r.width * (S.view[1] - S.view[0]); drawAll(); }
+    if (down && !down.moved) { if (down.sel !== null) S.sel = null; else setCursor(timeAt(e)); drawAll(); }
     down = null;
   });
   cv.addEventListener('wheel', e => {
@@ -283,12 +353,13 @@ pointerView($('det')); pointerView($('pit'));
 document.addEventListener('keydown', e => {
   if (!S.x || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    const c = cycleAt(S.cursor), P = c ? c.period / S.sr : 0.005;
-    S.cursor = Math.max(0, Math.min(dur(), S.cursor + (e.key === 'ArrowRight' ? P : -P)));
+    const c = current(), P = c ? c.period / S.sr : 0.005;
+    setCursor(Math.max(0, Math.min(dur(), S.cursor + (e.key === 'ArrowRight' ? P : -P))));
     if (S.cursor < S.view[0] || S.cursor > S.view[1]) centreOn(S.cursor);
     drawAll(); e.preventDefault();
-  } else if (e.key === 'a' || e.key === 'A') { addToBag(S.cursor); drawAll(); }
+  } else if (e.key === 'a' || e.key === 'A') { addToBag(S.cursor, S.region); drawAll(); }
 });
 window.addEventListener('resize', drawAll);
+showFor();
 window.WTApp = S; // for tests
 })();

@@ -39,6 +39,22 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
   const z = WT.extractCycle(y, sr, 0.5, f, {N: 2048, anchor: 'zero', normalise: false, seam: false, dc: false});
   assert(Math.abs(z.data[0]) < 1e-3 && z.data[5] > z.data[0], 'zero anchor starts at a rising zero crossing');
 
+  // Inharmonic test sound (bellae48: lowest partial about 375 Hz, partials at 2.81, 5.22, 5.33, 8.32 × that).
+  const b = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'library', 'test-sounds', 'bellae48.wav'));
+  let o = 12, at = 0, len = 0; while (o < b.length) { const id = b.toString('ascii', o, o + 4), sz = b.readUInt32LE(o + 4); if (id === 'data') { at = o + 8; len = sz; break; } o += 8 + sz + (sz & 1); }
+  const bx = new Float32Array(len / 2); for (let i = 0; i < bx.length; i++) bx[i] = b.readInt16LE(at + 2 * i) / 32768;
+  const bt = await WT.trackPartial(bx, 48000, {fmin: 50, fmax: 1000});
+  let near = 0, pitched = 0; for (const v of bt.f0) if (v) { pitched++; if (Math.abs(v - 375) < 4) near++; }
+  assert(near / pitched > 0.9, 'lowest strong partial: ' + (100 * near / pitched).toFixed(0) + ' % of pitched frames within 4 Hz of 375 Hz');
+  const sn = WT.spectralSnapshot(bx, 48000, 1, WT.f0At(bt, 1), {N: 2048});
+  const strong = sn.harmonics.filter(q => q.amp > 0.3).map(q => q.h).join(',');
+  assert(strong === '1,3,5,8', 'spectral snapshot rounds the partials to harmonics ' + strong + ' (expected 1,3,5,8)');
+  const m = WT.trackManual(bx, 48000, 375.2);
+  assert(m.f0[100] === Math.fround(375.2) && m.f0[m.f0.length - 1] === 0, 'manual frequency: fixed value, silence at the end');
+  const z0 = WT.zeroCrossing(bx, 48000, 1), z1 = WT.zeroCrossing(bx, z0 + 128, 1), zb = WT.zeroCrossing(bx, z0, -1);
+  const rc = WT.extractCycle(bx, 48000, 1, 375.2, {N: 2048, region: {start: z0, end: z1}, normalise: false, seam: false, dc: false});
+  assert(zb < z0 && z1 > z0 + 128 && Math.abs(rc.data[0]) < 2e-3 && Math.abs(rc.seamJump) < 2e-3, 'zero-crossing region: starts and closes at zero (' + (z1 - z0).toFixed(1) + ' samples)');
+
   const w = WT.encodeWav(c.data, 48000, 24, 2048);
   const s = String.fromCharCode(...w.slice(0, 4)) + String.fromCharCode(...w.slice(36, 40));
   assert(s === 'RIFFclm ' && w.length === 44 + 8 + 48 + 2048 * 3, 'WAV 24-bit with clm chunk (' + w.length + ' bytes)');

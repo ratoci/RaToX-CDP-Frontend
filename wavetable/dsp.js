@@ -5,6 +5,9 @@
 //   fft(re, im, inverse)           in-place radix-2 FFT
 //   trackPitch(x, sr, opt, onProgress)   YIN difference function per frame + candidate dips + Viterbi path (pYIN-like)
 //   f0At(track, t)                 pitch (Hz) at time t from the track, 0 when unvoiced
+//   trackPartial / trackManual      lowest strong spectral partial; fixed manual pitch (for inharmonic sounds)
+//   zeroCrossing(x, pos, dir)      previous or next rising zero crossing
+//   spectralSnapshot(x, sr, t, f0, opt)  partials moved to the nearest harmonic, table built additively
 //   refinePeriod(x, sr, centre, P) local YIN search around an approximate period, fractional result
 //   extractCycle(x, sr, t, f0, opt)   one period resampled to N points, start chosen by the anchor rule
 //   encodeWav(data, sr, bits, clm) mono WAV (16/24-bit PCM or 32-bit float), optional Serum-style 'clm ' frame marker
@@ -191,7 +194,8 @@ function fundamentalPhase(x, centre, P) {
 function extractCycle(x, sr, t, f0, opt = {}) {
   const N = opt.N || 2048, avg = Math.max(1, opt.average || 1);
   const centre = t * sr;
-  const P = refinePeriod(x, sr, centre, sr / f0);
+  if (opt.region) return finishCycle(x, sr, t, opt.region.start, opt.region.end - opt.region.start, N, 1, opt);
+  const P = opt.refine === false ? sr / f0 : refinePeriod(x, sr, centre, sr / f0);
   // Start where the fundamental is a rising sine (phase -pi/2), the nearest such point to centre - P/2.
   const {phase} = fundamentalPhase(x, centre, P);
   let start = centre - (phase + Math.PI / 2) / (2 * Math.PI) * P;
@@ -207,6 +211,11 @@ function extractCycle(x, sr, t, f0, opt = {}) {
     }
     if (best !== null) start = best;
   }
+  return finishCycle(x, sr, t, start, P, N, avg, opt);
+}
+
+// Read `avg` periods of length P from `start` (centred on it), resample each to N points, average, then seam/DC/normalise.
+function finishCycle(x, sr, t, start, P, N, avg, opt) {
   const first = start - Math.floor((avg - 1) / 2) * P;
   const fc = Math.min(1, N / P) * 0.97;
   const data = new Float32Array(N);
@@ -221,6 +230,107 @@ function extractCycle(x, sr, t, f0, opt = {}) {
   let peak = 0; for (const v of data) peak = Math.max(peak, Math.abs(v));
   if (opt.normalise !== false && peak > 0) for (let k = 0; k < N; k++) data[k] *= 0.99 / peak;
   return {data, start, period: P, f0: sr / P, t, peak, seamJump: endDiff};
+}
+
+// ---- Detectors for inharmonic material (added 2026-12-14; YIN above is unchanged) ----
+
+// Lowest strong partial: STFT peak picking. In each frame, the lowest tonal spectral peak between fmin and fmax whose level is
+// within `range` dB (default 20) of the frame's strongest peak, then a 5-frame median. Same result shape as trackPitch. opt: fmin, fmax, hop, range, gate.
+async function trackPartial(x, sr, opt = {}, onProgress) {
+  const fmin = opt.fmin || 50, fmax = opt.fmax || 1200, hopS = opt.hop || 0.005, range = opt.range ?? 20, gate = opt.gate ?? 50;
+  const win = Math.min(16384, Math.max(2048, nextPow2(Math.ceil(4 * sr / fmin)))), n = 2 * win;
+  const hop = Math.max(1, Math.round(hopS * sr)), count = Math.max(1, Math.floor(x.length / hop) + 1);
+  const re = new Float64Array(n), im = new Float64Array(n), mag = new Float64Array(n / 2), hann = new Float64Array(win);
+  for (let i = 0; i < win; i++) hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / win);
+  const f0 = new Float32Array(count), conf = new Float32Array(count), energy = new Float32Array(count);
+  const kmin = Math.max(2, Math.floor(fmin * n / sr)), kmax = Math.min(n / 2 - 2, Math.ceil(fmax * n / sr));
+  let loud = 0;
+  for (let f = 0; f < count; f++) {
+    re.fill(0); im.fill(0);
+    const start = f * hop - win / 2; let e = 0;
+    for (let i = 0; i < win; i++) { const j = start + i, v = j >= 0 && j < x.length ? x[j] : 0; re[i] = v * hann[i]; e += v * v; }
+    energy[f] = e / win; if (energy[f] > loud) loud = energy[f];
+    fft(re, im, false);
+    let top = 0;
+    for (let k = 1; k < n / 2; k++) { mag[k] = Math.hypot(re[k], im[k]); if (mag[k] > top) top = mag[k]; }
+    const floor = top * Math.pow(10, -range / 20);
+    for (let k = kmin; k <= kmax; k++) {
+      if (mag[k] > floor && mag[k] > mag[k - 1] && mag[k] >= mag[k + 1] && prominent(mag, k)) {
+        const a = Math.log(mag[k - 1] + 1e-30), b = Math.log(mag[k]), c = Math.log(mag[k + 1] + 1e-30), den = a - 2 * b + c;
+        const off = den < 0 ? 0.5 * (a - c) / den : 0;
+        f0[f] = (k + off) * sr / n; conf[f] = Math.min(1, 20 * Math.log10(mag[k] / floor) / range); break;
+      }
+    }
+    if (f % 100 === 99) { if (onProgress) onProgress(f / count); await new Promise(r => setTimeout(r, 0)); }
+  }
+  const silent = loud * Math.pow(10, -gate / 10);
+  for (let f = 0; f < count; f++) if (energy[f] <= silent) { f0[f] = 0; conf[f] = 0; }
+  // 5-frame median: removes single-frame jumps to another peak.
+  const med = Float32Array.from(f0);
+  for (let f = 2; f < count - 2; f++) { const w = [f0[f - 2], f0[f - 1], f0[f], f0[f + 1], f0[f + 2]].sort((a, b) => a - b); med[f] = w[2]; }
+  if (onProgress) onProgress(1);
+  return {f0: med, conf, energy, hop: hop / sr, sr, fmin, fmax, kind: 'partial'};
+}
+
+// A peak is tonal when it stands at least 10 dB above the mean level of the surrounding quarter octave on each side
+// (the peak's own main lobe excluded). Broad noise humps fail this test.
+function prominent(mag, k) {
+  const lo = Math.max(1, Math.floor(k / 1.19)), hi = Math.min(mag.length - 1, Math.ceil(k * 1.19));
+  let sum = 0, m = 0;
+  for (let j = lo; j <= hi; j++) if (Math.abs(j - k) > 8) { sum += mag[j]; m++; }
+  return !m || mag[k] > 3.16 * sum / m;
+}
+
+// Manual base pitch: the same frequency wherever the sound is above the silence gate.
+function trackManual(x, sr, hz, opt = {}) {
+  const hop = Math.max(1, Math.round((opt.hop || 0.005) * sr)), count = Math.max(1, Math.floor(x.length / hop) + 1), gate = opt.gate ?? 50;
+  const energy = new Float32Array(count), f0 = new Float32Array(count), conf = new Float32Array(count);
+  let loud = 0;
+  for (let f = 0; f < count; f++) { let e = 0, m = 0; for (let j = f * hop - hop; j < f * hop + hop; j++) if (j >= 0 && j < x.length) { e += x[j] * x[j]; m++; } energy[f] = m ? e / m : 0; loud = Math.max(loud, energy[f]); }
+  const silent = loud * Math.pow(10, -gate / 10);
+  for (let f = 0; f < count; f++) if (energy[f] > silent) { f0[f] = hz; conf[f] = 1; }
+  return {f0, conf, energy, hop: hop / sr, sr, fmin: opt.fmin || Math.min(50, hz / 2), fmax: opt.fmax || Math.max(1000, hz * 2), kind: 'manual'};
+}
+
+// Rising zero crossing before (dir -1) or after (dir +1) the fractional position pos. Returns a fractional position or null.
+function zeroCrossing(x, pos, dir) {
+  const lim = Math.round(x.length);
+  if (dir > 0) { for (let j = Math.floor(pos); j + 1 < lim; j++) { if (x[j] <= 0 && x[j + 1] > 0) { const z = j + x[j] / (x[j] - x[j + 1]); if (z > pos + 1e-6) return z; } } }
+  else { for (let j = Math.ceil(pos) - 1; j >= 0; j--) { if (x[j] <= 0 && x[j + 1] > 0) { const z = j + x[j] / (x[j] - x[j + 1]); if (z < pos - 1e-6) return z; } } }
+  return null;
+}
+
+// Spectral snapshot: the spectrum around time t, each peak moved to the nearest harmonic of f0, table built additively.
+// opt: N, window (periods, default 16; Blackman-Harris), range (dB below the strongest peak still used, default 60), phases ('sine' | 'source').
+// Returns the same shape as extractCycle, plus harmonics: [{h, amp, main: Hz of the strongest peak, from: [Hz of all peaks merged into h]}].
+function spectralSnapshot(x, sr, t, f0, opt = {}) {
+  const N = opt.N || 2048, periods = opt.window || 16, range = opt.range ?? 60;
+  const win = Math.max(256, Math.round(periods * sr / f0)), n = nextPow2(win) * 4;
+  const re = new Float64Array(n), im = new Float64Array(n), c = Math.round(t * sr);
+  for (let i = 0; i < win; i++) { const j = c - (win >> 1) + i, v = j >= 0 && j < x.length ? x[j] : 0; const a = 2 * Math.PI * i / win; re[i] = v * (0.35875 - 0.48829 * Math.cos(a) + 0.14128 * Math.cos(2 * a) - 0.01168 * Math.cos(3 * a)); }
+  fft(re, im, false);
+  const mag = new Float64Array(n / 2); let top = 0;
+  for (let k = 1; k < n / 2; k++) { mag[k] = Math.hypot(re[k], im[k]); top = Math.max(top, mag[k]); }
+  const floor = top * Math.pow(10, -range / 20), H = Math.min(N / 2 - 1, Math.floor(sr / 2 / f0));
+  const pow = new Float64Array(H + 1), ph = new Float64Array(H + 1), best = new Float64Array(H + 1), main = new Float64Array(H + 1), from = Array.from({length: H + 1}, () => []);
+  for (let k = 2; k < n / 2 - 1; k++) {
+    if (mag[k] <= floor || mag[k] <= mag[k - 1] || mag[k] < mag[k + 1]) continue;
+    const hz = k * sr / n, h = Math.round(hz / f0);
+    if (h < 1 || h > H) continue;
+    pow[h] += mag[k] * mag[k]; from[h].push(Math.round(hz * 10) / 10);
+    if (mag[k] > best[h]) { best[h] = mag[k]; ph[h] = Math.atan2(im[k], re[k]); main[h] = hz; }
+  }
+  const data = new Float32Array(N), harmonics = [];
+  for (let h = 1; h <= H; h++) {
+    if (!pow[h]) continue;
+    const amp = Math.sqrt(pow[h]) / top, phase = opt.phases === 'source' ? ph[h] + Math.PI / 2 : 0;
+    harmonics.push({h, amp, main: main[h], from: from[h]});
+    for (let k = 0; k < N; k++) data[k] += amp * Math.sin(2 * Math.PI * h * k / N + phase);
+  }
+  if (opt.dc !== false) { let m = 0; for (const v of data) m += v; m /= N; for (let k = 0; k < N; k++) data[k] -= m; }
+  let peak = 0; for (const v of data) peak = Math.max(peak, Math.abs(v));
+  if (opt.normalise !== false && peak > 0) for (let k = 0; k < N; k++) data[k] *= 0.99 / peak;
+  return {data, start: c - win / 2, period: sr / f0, f0, t, peak, seamJump: 0, harmonics, window: win};
 }
 
 function encodeWav(data, sr, bits = 24, clm = false) {
@@ -271,6 +381,6 @@ function zipStore(files) {
   return out;
 }
 
-const WT = {fft, trackPitch, f0At, refinePeriod, extractCycle, fundamentalPhase, encodeWav, zipStore, crc32};
+const WT = {fft, trackPitch, trackPartial, trackManual, zeroCrossing, spectralSnapshot, f0At, refinePeriod, extractCycle, fundamentalPhase, encodeWav, zipStore, crc32};
 if (typeof module !== 'undefined' && module.exports) module.exports = WT; else root.WT = WT;
 })(typeof self !== 'undefined' ? self : this);

@@ -36,6 +36,32 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
     const [d2] = await Promise.all([page.waitForEvent('download'), page.click('#xsingle')]);
     const f2 = path.join(OUT, await d2.suggestedFilename()); await d2.saveAs(f2);
     assert(fs.readFileSync(f2).readUInt32LE(0) === 0x04034b50, 'single-cycle ZIP ' + path.basename(f2));
+    // Inharmonic material: spectral detector, zero-crossing edges, spectral snapshot, playback buttons.
+    await page.selectOption('#test', 'bellae48.wav');
+    await page.waitForFunction(() => /pitched/.test(document.getElementById('tstatus').textContent), null, {timeout: 60000});
+    const info = await page.textContent('#info');
+    assert(/48000 Hz/.test(info), 'decoded at the file\'s own rate: ' + info);
+    await page.selectOption('#det-kind', 'partial');
+    await page.waitForFunction(() => /pitched/.test(document.getElementById('tstatus').textContent) && window.WTApp.track.kind === 'partial', null, {timeout: 60000});
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height / 2);
+    const f = await page.evaluate(() => WT.f0At(window.WTApp.track, window.WTApp.cursor));
+    assert(Math.abs(f - 375) < 4, 'spectral detector on the bell: ' + f.toFixed(1) + ' Hz');
+    await page.click('#s-next'); await page.click('#e-prev'); await page.click('#r-snap');
+    const r = await page.evaluate(() => window.WTApp.region);
+    assert(r && r.end > r.start, 'manual start/end set: ' + (r.end - r.start).toFixed(1) + ' samples');
+    await page.click('#add');
+    await page.selectOption('#xmode', 'snap');
+    await page.click('#add');
+    const items = await page.evaluate(() => window.WTApp.bag.slice(-2).map(it => !!it.region));
+    assert(items[0] && !items[1], 'bag keeps the manual cut of the first item');
+    await page.keyboard.down('Shift');
+    await page.mouse.move(box.x + box.width * 0.2, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.6, box.y + 40, {steps: 5}); await page.mouse.up();
+    await page.keyboard.up('Shift');
+    const sel = await page.evaluate(() => window.WTApp.sel);
+    assert(sel && sel[1] > sel[0], 'shift-drag selects ' + (sel ? (sel[1] - sel[0]).toFixed(3) : '?') + ' s');
+    await page.click('#playsel'); await page.click('#playall'); await page.click('#stop');
+    await page.screenshot({path: path.join(OUT, 'page-bell.png'), fullPage: true});
+
     assert(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join('; ') : ''));
   } finally { await browser.close(); srv.kill(); }
 })();
