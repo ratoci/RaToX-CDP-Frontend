@@ -3063,25 +3063,63 @@ CDP.modules.specBarePitch = (ctx, opts) => {
 // ---------------------------------------------------------------- MODULE: Analysis file result
 // Register as key: 'textResult' with textResult: true to use the file result slot. label(mode) names its data.
 CDP.modules.analysisResult = (ctx, opts) => {
-  let asset = null, label, info, save;
+  // Listening: a page that loads the PVOC engine gets a player. The first Listen resynthesises the result once with
+  // pvoc synth; the WAV is kept, so the player replays and seeks it until the next render. The CDP command is unchanged.
+  let asset = null, label, info, save, listen, player, wavSave, note, wav = null, wavURL = '', synth = null;
+  const canListen = () => opts.listen !== false && !!window.CDP_ENGINE?.['pvoc.wasm'];
+  function forget() {
+    synth?.cancel(); synth = null; wav = null;
+    if (player) { player.pause(); player.removeAttribute('src'); player.load(); player.hidden = true; }
+    if (wavURL) URL.revokeObjectURL(wavURL); wavURL = '';
+    if (wavSave) wavSave.disabled = true;
+    if (note) note.textContent = '';
+  }
+  async function resynth() {
+    if (!asset) return;
+    if (wav) { player.currentTime = 0; player.play().catch(() => {}); return; }
+    const a = asset, path = '/in.' + a.analysis.ext;
+    listen.disabled = true; note.textContent = 'Resynthesising with pvoc synth…';
+    try {
+      synth = CDP.batch(['pvoc'], [['synth', path, '/out.wav']], {[path]: a.analysis.bytes});
+      const bytes = (await synth.done)[0].bytes;
+      if (asset !== a) return;
+      wav = bytes; wavURL = blobURL([bytes], 'audio/wav'); player.src = wavURL; player.hidden = false;
+      wavSave.disabled = false; note.textContent = 'pvoc synth ' + a.name + ' · kept until the next render.';
+      player.play().catch(() => {});
+    } catch (err) {
+      if (!err.cancelled) note.textContent = 'pvoc synth failed: ' + err.message;
+    } finally { synth = null; listen.disabled = !asset; }
+  }
   return {
     mountResult(holder) {
       label = el('h3', {text: opts.label(ctx.mode)});
       info = el('p', {class: 'subtle', text: 'Analyse a source to see its frame information.'});
       save = el('button', {id: 'analysisSave', text: 'Download analysis file', disabled: true, onclick: () =>
         download(asset.name, asset.analysis.bytes, 'application/octet-stream')});
-      holder.append(el('div', {}, label, info, save));
+      const box = el('div', {}, label, info, save);
+      if (canListen()) {
+        listen = el('button', {id: 'analysisListen', type: 'button', text: 'Listen (pvoc synth)', disabled: true, onclick: resynth});
+        wavSave = el('button', {id: 'analysisWav', type: 'button', text: 'Download WAV', disabled: true, onclick: () =>
+          download(asset.name.replace(/\.[^.]+$/, '') + '.wav', wav, 'audio/wav')});
+        player = el('audio', {id: 'analysisAudio', controls: true, hidden: true});
+        note = el('span', {class: 'subtle', role: 'status'});
+        box.append(el('div', {class: 'controls'}, listen, wavSave, note), player);
+      }
+      holder.append(box);
     },
     rendered(data) {
+      forget();
       const analysis = parseAnalysis(data.out), stem = ctx.source.name.replace(/\.[^.]+$/, '');
       asset = {analysis, name: stem + '-' + (opts.suffix?.(ctx.mode) || 'analysis') + '.' + analysis.ext};
       label.textContent = opts.label(ctx.mode); info.textContent = analysisSummary(analysis);
       save.disabled = false; save.textContent = 'Download ' + asset.name;
+      if (listen) listen.disabled = false;
       return 'Rendered · ' + analysis.frames + ' frames';
     },
     hasData: () => asset !== null,
     get bytes() { return asset?.analysis.bytes; },
-    get analysis() { return asset?.analysis; }
+    get analysis() { return asset?.analysis; },
+    get wav() { return wav; }
   };
 };
 
