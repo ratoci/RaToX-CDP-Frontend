@@ -60,13 +60,43 @@
     return out;
   }
 
+  // ------------------------------------------------------------ original sample type (RTXMORPH-003)
+  // CDP refuses two analysis files whose sources had different sample types (readfiles.c: “Incompatible
+  // original-sample-type”). It reads the type from the 'original sampsize' property of a .ana file, and for a .pvx
+  // from wSourceFormat (float) or else the source's bits per sample (sfsys.c pvx_createprops). The field only names
+  // the sample type the analysis came from; the spectral data does not depend on it.
+  function fmtAt(bytes) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let at = 12; at + 8 <= bytes.length;) {
+      const n = v.getUint32(at + 4, true); if (v.getUint32(at, false) === 0x666d7420) return at + 8; at += 8 + n + (n % 2);
+    }
+    return -1;
+  }
+  const sampsizeAt = bytes => { const i = new TextDecoder('latin1').decode(bytes).indexOf('original sampsize\n'); return i < 0 ? -1 : i + 18; };
+  const TYPE_NAMES = {0: '8-bit', 1: '16-bit', 2: '32-bit float', 3: '32-bit integer', 4: '24-bit', 5: '24-bit (in 32)', 6: '20-bit (in 24)'};   // sampletype in sfsys.h
+  function sampleType(a) {
+    const v = new DataView(a.bytes.buffer, a.bytes.byteOffset, a.bytes.byteLength);
+    if (a.ext === 'pvx') { const f = fmtAt(a.bytes); if (f < 0) return null; return v.getUint16(f + 52, true) === 3 ? 'float' : v.getUint16(f + 14, true) + '-bit'; }
+    const at = sampsizeAt(a.bytes); return at < 0 ? null : new TextDecoder('latin1').decode(a.bytes.subarray(at, at + 8));
+  }
+  const typeName = (a, t) => a.ext === 'pvx' ? (t === 'float' ? '32-bit float' : t + ' integer') : (TYPE_NAMES[new DataView(Uint8Array.from(t.match(/../g), h => parseInt(h, 16)).buffer).getUint32(0, true)] || 'type ' + t);
+  // A copy of b whose header records a's original sample type. Only those header bytes change.
+  function withTypeOf(a, b) {
+    const out = b.bytes.slice();
+    if (b.ext === 'pvx') {
+      const fa = fmtAt(a.bytes), fb = fmtAt(out);
+      for (const [from, to] of [[8, 16], [18, 20], [52, 54]]) out.set(a.bytes.subarray(fa + from, fa + to), fb + from);
+    } else out.set(a.bytes.subarray(sampsizeAt(a.bytes), sampsizeAt(a.bytes) + 8), sampsizeAt(out));
+    return out;
+  }
+
   // ------------------------------------------------------------ MODULE: Morph map (process-specific, RTX MORPH)
   // Rows on one output-time axis: sound 1, sound 2 (placed at the stagger), amplitude and frequency lanes (interpolation
   // ratio 0–1), and the result (predicted, or CDP's render once there is one). A cursor links the rows to a spectrum
   // slice of sound 1, sound 2 and the result at that moment. Drag: sound 2 strip = stagger; lane end handles = as/ae,
   // fs/fe; lane middle handle = expa/expf. Opts: none.
   CDP.modules.morphMap = (ctx) => {
-    let map, slice, info, link, follow, view, audio, listenMsg, rendered = null, cursor = 0, drag = null;
+    let map, slice, info, link, follow, auto, updateBtn, typeNote, view, audio, listenMsg, rendered = null, cursor = 0, drag = null, preview = null, refresh = false;
     const wavs = {one: null, two: null};   // original sounds when the page analysed them (Start from two sounds)
     const cache = new Map();   // strip images
     const L = 112, R = 10, rows = [['one', 64], ['two', 64], ['amp', 52], ['frq', 52], ['res', 64]], AXIS = 22;
@@ -74,7 +104,8 @@
     const H = top.axis + AXIS;
     const s = ctx.state;
     const A = () => ctx.source && ctx.source.frames ? ctx.source : null, B = () => second();
-    const span = () => { const a = A(), b = B(); return Math.max(a ? a.d : 1, b ? s.stagger + b.d : 0, rendered ? rendered.d : 0); };
+    let frozen = null;   // the time span is held while a handle is dragged, so the strips need not be redrawn
+    const span = () => frozen ?? (() => { const a = A(), b = B(); return Math.max(a ? a.d : 1, b ? s.stagger + b.d : 0, rendered ? rendered.d : 0); })();
     const W = () => map.clientWidth;
     const xOf = t => L + t / span() * (W() - L - R), tOf = x => clamp((x - L) / (W() - L - R), 0, 1) * span();
     const P = () => A() && B() && !check(s, ctx) ? plan(s, ctx.mode, A(), B()) : null;   // no prediction for settings CDP refuses
@@ -123,7 +154,11 @@
       if (!a) { g.fillStyle = '#777'; g.fillText('Load two analysis files, or start from two sounds.', L + 10, top.one[0] + 30); return; }
       const T = span(), colT = x => x / iw * T, frameAt = (an, t0) => x => { const f = Math.floor((colT(x) - t0) / frameTime(an)); return f >= 0 && f < an.frames ? frameOf(an, f) : null; };
       g.drawImage(strip('one:' + a.name + a.frames + ':' + T, iw, top.one[1] - 2, a.bins, frameAt(a, 0)), L + 1, top.one[0] + 1);
-      if (b) g.drawImage(strip('two:' + b.name + b.frames + ':' + T + ':' + s.stagger, iw, top.two[1] - 2, b.bins, frameAt(b, s.stagger)), L + 1, top.two[0] + 1);
+      if (b) {   // sound 2 is drawn once at its own length and placed at the stagger
+        const bw = Math.max(1, Math.round(iw * b.d / T)), [y2, h2] = top.two;
+        const img = strip('two:' + b.name + b.frames + ':' + bw, bw, h2 - 2, b.bins, x => { const f = Math.floor(x / bw * b.frames); return f < b.frames ? frameOf(b, f) : null; });
+        g.save(); g.beginPath(); g.rect(L + 1, y2 + 1, iw - 2, h2 - 2); g.clip(); g.drawImage(img, xOf(s.stagger) + 1, y2 + 1); g.restore();
+      }
       if (p) {
         // Zones where CDP refuses a start (before sound 2 enters) or an end (after either sound ends).
         const [o0, o1] = [s.stagger, Math.min(a.d, s.stagger + b.d)];
@@ -143,11 +178,22 @@
           }
         }
         const pa = rendered ? null : reader(a), pb = rendered ? null : reader(b);
-        const res = rendered
-          ? strip('res:r' + rendered.frames + ':' + T, iw, top.res[1] - 2, rendered.bins, frameAt(rendered, 0))
-          : strip('res:' + [a.name, b.name, a.frames, b.frames, T, ctx.mode, s.as, s.ae, s.fs, s.fe, s.expa, s.expf, s.stagger].join(','), iw, top.res[1] - 2, a.bins,
-            x => { const f = Math.floor(colT(x) / p.ft); return f < p.frames ? predictFrame(p, pa, pb, f) : null; });
-        g.drawImage(res, L + 1, top.res[0] + 1);
+        // The prediction is recomputed when a drag ends (or with Update preview), not while a handle moves.
+        const want = [a.name, b.name, a.frames, b.frames, T, iw, ctx.mode, s.as, s.ae, s.fs, s.fe, s.expa, s.expf, s.stagger].join(',');
+        if (!rendered && (refresh || (!drag && auto.checked)) && preview?.key !== want) {
+          preview = {key: want, img: strip('res:' + want, iw, top.res[1] - 2, a.bins,
+            x => { const f = Math.floor(colT(x) / p.ft); return f < p.frames ? predictFrame(p, pa, pb, f) : null; })};
+          cache.delete('res:' + want);
+        }
+        refresh = false;
+        const res = rendered ? strip('res:r' + rendered.frames + ':' + T, iw, top.res[1] - 2, rendered.bins, frameAt(rendered, 0)) : preview?.img;
+        if (res) g.drawImage(res, L + 1, top.res[0] + 1);
+        const stale = !rendered && preview?.key !== want;
+        if (stale) {
+          const [y, h] = top.res; g.fillStyle = 'rgba(245,242,235,.75)'; g.fillRect(L + 1, y + 1, iw - 2, h - 2);
+          g.fillStyle = '#555'; g.fillText(drag ? 'Preview updates when you release the handle' : 'Preview out of date · press Update preview', L + 12, y + h / 2);
+        }
+        updateBtn.disabled = !stale;
         if (rendered && rendered.frames > p.frames) {   // RTXMORPH-001: frames CDP adds after the end of sound 2
           const [y, h] = top.res; g.fillStyle = 'rgba(180,60,40,.35)'; g.fillRect(xOf(p.frames * p.ft), y, xOf(rendered.d) - xOf(p.frames * p.ft), h);
         }
@@ -198,7 +244,7 @@
     }
     function pointerDown(e) {
       if (e.button !== 0 || !A()) return;
-      drag = hit(e); map.setPointerCapture(e.pointerId); pointerMove(e);
+      drag = hit(e); if (drag.row !== 'cursor') frozen = span(); map.setPointerCapture(e.pointerId); pointerMove(e);
     }
     function pointerMove(e) {
       const rect = map.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
@@ -223,7 +269,7 @@
       if (link.checked) for (const [i, k] of ids.entries()) if (k in out) out[other[i]] = out[k];
       set(out);
     }
-    function pointerUp() { drag = null; }
+    function pointerUp() { const was = drag; drag = null; if (was && was.row !== 'cursor') { frozen = null; cache.clear(); } draw(); }
     function shapePreset(kind) {
       const a = A(), b = B(); if (!a || !b) return;
       const [o0, o1] = overlap(), Lh = o1 - o0; if (!(Lh > 0)) return;
@@ -238,7 +284,7 @@
     }
     // Start from two sounds: PVOC ANAL mode 1 on both, with the same settings, then load the two analysis files.
     async function analyseBoth(files, points, overlapFactor) {
-      if (files.length !== 2) { listenMsg.textContent = 'Choose two WAV files.'; return; }
+      if (files.filter(Boolean).length !== 2) { listenMsg.textContent = 'Choose a WAV for each sound.'; return; }
       listenMsg.textContent = 'Analysing both sounds with PVOC ANAL…';
       try {
         const bytes = await Promise.all(files.map(f => f.arrayBuffer().then(x => new Uint8Array(x))));
@@ -295,10 +341,26 @@
         if (wavs.convert[i]) lines.push('modify loudness 1 ' + w.name + ' -f' + src + ' 1');
         lines.push('pvoc anal 1 ' + src + ' ' + n + '.ana ' + wavs.flags.join(' '));
       });
+      if (typeNote?.textContent) lines.push('# ' + n2 + '.' + b.ext + ': the page changed its header to record sound 1\'s original sample type (RTXMORPH-003).',
+        '# CDP has no command for this; without it morph stops with “Incompatible original-sample-type”.');
       lines.push('morph ' + cmd.join(' '), 'pvoc synth ' + out + '.' + a.ext + ' ' + out + '.wav', '');
       download(out + '.sh', new TextEncoder().encode(lines.join('\n')), 'text/plain');
     }
     const invalidate = () => { cache.clear(); measurePeak(); };
+    // RTXMORPH-003: when the two analyses record different original sample types, sound 2 is staged with sound 1's
+    // type in its header, so CDP accepts the pair. The note says what was changed.
+    function matchTypes() {
+      if (typeNote) typeNote.textContent = '';
+      const a = A(), b = B(); if (!a || !b || a.ext !== b.ext) return;
+      if (!b.unmatched) b.unmatched = b.bytes;   // keep the loaded bytes, so a swap or a new sound 1 starts again from them
+      b.bytes = b.unmatched;
+      const ta = sampleType(a), tb = sampleType(b);
+      if (!ta || !tb || ta === tb) return;
+      b.bytes = withTypeOf(a, b); b.originalSampleType = a.originalSampleType;
+      if (typeNote) typeNote.textContent = 'Sound 1 was analysed from a ' + typeName(a, ta) + ' sound, sound 2 from a ' + typeName(b, tb) +
+        ' one. CDP refuses such a pair, so the page gives CDP a copy of sound 2 whose header records ' + typeName(a, ta) +
+        '. The spectral data is unchanged (RTXMORPH-003).';
+    }
     return {
       mount(holder) {
         map = el('canvas', {id: 'morphMap', class: 'canvas', style: 'width:100%; height:' + H + 'px; touch-action:none',
@@ -306,6 +368,8 @@
         slice = el('canvas', {id: 'morphSlice', class: 'canvas', style: 'width:100%; height:170px', role: 'img', 'aria-label': 'Spectrum slice at the cursor'});
         info = el('p', {class: 'subtle', id: 'morphInfo', role: 'status'});
         link = el('input', {type: 'checkbox', id: 'morphLink'}); follow = el('input', {type: 'checkbox', id: 'morphFollow', checked: true});
+        auto = el('input', {type: 'checkbox', id: 'morphAuto', checked: true, onchange: () => draw()});
+        updateBtn = el('button', {type: 'button', id: 'morphUpdate', text: 'Update preview', disabled: true, onclick: () => { refresh = true; draw(); }});
         const btn = (text, kind, title) => el('button', {type: 'button', text, title, onclick: () => shapePreset(kind)});
         holder.append(el('h3', {text: 'Morph map'}),
           el('p', {class: 'subtle', text: 'Drag sound 2 sideways to set when it enters (stagger). On each lane, drag the round handles to set where the morph starts and ends, and the square handle up or down to bend the curve (exponent). Click anywhere else to move the cursor. Shaded zones: CDP refuses a start before sound 2 enters and an end after either sound ends.'}),
@@ -316,19 +380,33 @@
             btn('Late and short', 'late', 'Hold sound 1, then a short morph near the end of the overlap'),
             el('label', {for: 'morphLink'}, link, ' Link amplitude and frequency handles'),
             el('label', {for: 'morphFollow'}, follow, ' Morph times follow sound 2')),
+          el('div', {class: 'controls'}, updateBtn, el('label', {for: 'morphAuto'}, auto, ' Update the preview after each change (when a drag ends)')),
           map, slice, info);
         map.onpointerdown = pointerDown; map.onpointermove = pointerMove; map.onpointerup = map.onpointercancel = pointerUp;
         new ResizeObserver(() => { cache.clear(); draw(); }).observe(map);
       },
       mountSource(holder) {
-        const files = el('input', {type: 'file', multiple: true, accept: '.wav,.wave,audio/wav', id: 'morphWavs', 'aria-label': 'Two WAV files'});
-        const points = el('select', {id: 'morphPoints', 'aria-label': 'FFT points (-c)'}, ...[256, 512, 1024, 2048, 4096].map(n => new Option(String(n), String(n), n === 1024, n === 1024)));
+        const chosen = [null, null], names = [];
+        const points = el('select', {id: 'morphPoints', 'aria-label': 'FFT points (-c)'}, ...[256, 512, 1024, 2048, 4096, 8192].map(n => new Option(String(n), String(n), n === 1024, n === 1024)));
         const ov = el('select', {id: 'morphOverlap', 'aria-label': 'Overlap (-o)'}, ...[1, 2, 3, 4].map(n => new Option(String(n), String(n), n === 3, n === 3)));
-        files.onchange = () => analyseBoth([...files.files], points.value, ov.value).then(() => { files.value = ''; });
+        const go = el('button', {type: 'button', id: 'morphAnalyse', text: 'Analyse both', disabled: true, onclick: () => analyseBoth(chosen, points.value, ov.value)});
+        // One button per sound, so the two files can come from different folders. Both are analysed with the same settings.
+        const pick = i => {
+          const input = el('input', {type: 'file', accept: '.wav,.wave,audio/wav', id: 'morphWav' + (i + 1), 'aria-label': 'WAV for sound ' + (i + 1)});
+          names[i] = el('span', {class: 'subtle', id: 'morphWavName' + (i + 1), text: 'none'});
+          input.onchange = () => {
+            const f = input.files[0]; input.value = ''; if (!f) return;
+            chosen[i] = f; names[i].textContent = f.name; go.disabled = !chosen[0] || !chosen[1];
+            if (chosen[0] && chosen[1]) analyseBoth(chosen, points.value, ov.value);
+          };
+          return el('div', {class: 'controls'}, el('b', {text: (i + 1) + ' · Sound ' + (i + 1) + (i ? ' (infile2)' : ' (infile)')}),
+            el('label', {class: 'button'}, 'Choose WAV', input), names[i]);
+        };
+        typeNote = el('p', {class: 'subtle', id: 'morphTypeNote', role: 'status'});
         holder.append(el('div', {class: 'labelled-sources'}, el('h3', {text: 'Start from two sounds'}),
-          el('p', {class: 'subtle', text: 'Choose two mono WAV files at once. The page runs pvoc anal 1 on both with the same settings and loads the results as sound 1 and sound 2. The order is the order of the file names; use Swap 1 and 2 below to exchange them.'}),
-          el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Choose two WAVs', files),
-            el('label', {text: 'FFT points (-c points, 2–8192) '}, points), el('label', {text: 'Overlap (-o overlap, 1–4) '}, ov))));
+          el('p', {class: 'subtle', text: 'Choose a mono WAV for each sound. When both are chosen, the page runs pvoc anal 1 on both with the same settings and loads the results as sound 1 and sound 2 above. Changing the FFT settings needs Analyse both again.'}),
+          pick(0), pick(1),
+          el('div', {class: 'controls'}, el('label', {text: 'FFT points (-c points, 2–8192) '}, points), el('label', {text: 'Overlap (-o overlap, 1–4) '}, ov), go), typeNote));
       },
       mountResult(holder) {
         audio = new Audio(); view = {playing: null}; listenMsg = el('span', {class: 'subtle', id: 'morphListenMsg', role: 'status'});
@@ -343,7 +421,13 @@
       update() {
         // A new sound 2 (or a swap): re-measure, and fit the morph to the overlap when the current times are refused.
         const b = B(), key = (A()?.name || '') + (b?.name || '') + (b?.frames || '');
-        if (key !== this.lastKey) { this.lastKey = key; rendered = null; invalidate(); if (A() && b && check(s, ctx)) shapePreset('together'); }
+        if (key !== this.lastKey) {
+          this.lastKey = key; rendered = null; preview = null; invalidate();
+          matchTypes();
+          if (A() && b && check(s, ctx)) shapePreset('together');
+          ctx.update();   // the source check runs again with the matched header
+          return;
+        }
         cursor = Math.min(cursor, span()); draw();
       },
       rendered(data) {
@@ -400,6 +484,7 @@
     notes: [
       {id: 'RTX', text: 'RTX page: the interface and workflow are new; the render is CDP MORPH MORPH unchanged. Presets share the process id cdp.morph.morph with the faithful MORPH page.'},
       {id: 'RTXMORPH-001', text: 'The length of CDP’s output is not exactly the end of sound 2. The last partial buffer is written with the count of sound 1’s buffer position, which stops advancing once sound 1 is no longer read (specmorph in morph.c). Depending on the buffer positions CDP adds frames that repeat frames from about 20 windows earlier, or drops the last frames. Measured with cdp-wasm 0.7.0: +13, +9 and +15 frames with two short test sounds, −4 frames with a speech sound. The frames CDP does write match the prediction. The map shades added frames on the rendered result; the status line gives the difference.'},
+      {id: 'RTXMORPH-003', text: 'CDP refuses two analysis files made from sounds of different sample types (“Incompatible original-sample-type”), for example a 16-bit and a 24-bit WAV. It compares only a header field: the original sampsize property of a .ana file, or the source format and bits per sample of a .pvx file. The spectral data does not depend on it. When the types differ, this page gives CDP a copy of sound 2 with sound 1’s type in that field and says so under Start from two sounds. The faithful MORPH page shows CDP’s error.'},
       {id: 'RTXMORPH-002', text: 'After the morph ends CDP reads no more of sound 1: the output continues with sound 2 to its end, and the rest of sound 1 is dropped. Before sound 2 enters the output is sound 1 unchanged.'}
     ]
   });
