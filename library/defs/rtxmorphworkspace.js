@@ -1,5 +1,6 @@
-// RTX MORPH WORKSPACE · prepares two sounds for RTX MORPH (RTXMorph.html).
-// Not a single CDP process: a tool page. Every change to a sound is a CDP command run with CDP.batch:
+// RTX MORPH WORKSPACE · RTX tool: prepares two sounds and morphs them, all on this page.
+// Not a single CDP process. Every change to a sound is a CDP command (CDP.batch; reverb, a standalone engine, through the
+// small worker below, so the shared library stays unchanged):
 //   mix to mono        housekeep chans 4 in out
 //   transpose (tape)   modify speed 2 in out semitones
 //   transpose (spec.)  pvoc anal 1 in a.ana -c1024 -o3 · repitch transpose 3 a.ana b.ana semitones · pvoc synth b.ana out
@@ -8,13 +9,16 @@
 //   silence at end     silend silend 1 in out dur
 //   reverb             reverb -c1 -f in out rgain mix rvbtime absorb lpfreq trtime
 //   sample rate        housekeep respec 1 in out rate
+//   morph              [modify loudness 1 in -fout 1 when the sample types differ] · pvoc anal 1 (both) ·
+//                      morph morph 1-2 A.ana B.ana out.ana as ae fs fe expa expf -sstagger · pvoc synth
+// Morph rules (interpolation curve, CDP's checks) as in defs/morphmorph.js and defs/rtxmorph.js (CDP8 dev/morph/morph.c).
 // Analysis and display are own DSP: pitch detectors from wavetable/dsp.js (WT.trackPitch, WT.trackPartial, WT.trackManual,
 // as in RTX Cycles+), STFT sonogram and the instant spectrum. The instant spectrum is drawn on one frequency axis for both
 // sounds, so that RTX MORPH WORKSPACE+ can later add range handles (stretch/compress a band) to the same plot.
 (() => {
   const $ = id => document.getElementById(id);
   const {el, parseWave, download, zipFiles} = CDP.util;
-  const COL = ['#0b7a8f', '#c2581b'], NAME = ['A', 'B'];
+  const COL = ['#0b7a8f', '#c2581b', '#5a4a9a'], NAME = ['A', 'B', 'R'];
   const status = t => { $('status').textContent = t; };
   const st = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
 
@@ -71,6 +75,30 @@
   }
   const tAt = (s, c, x) => Math.max(0, Math.min(s.w.d, x / c.clientWidth * s.w.d));
 
+  // ------------------------------------------------------------ standalone CDP engine (reverb): one run in a worker
+  function standalone(name, argv, inPath, bytes) {
+    const code = CDP_ENGINE.standalone[name] + `
+self.onmessage = async ({data}) => {
+  const said = [];
+  try {
+    const mod = await WebAssembly.compile(Uint8Array.from(atob(data.wasm), c => c.charCodeAt(0)));
+    const e = await createCDPModule({noInitialRun: true, instantiateWasm: (i, done) => { done(new WebAssembly.Instance(mod, i), mod); return {}; },
+      print: l => said.push(String(l)), printErr: l => said.push(String(l))});
+    e.FS.writeFile(data.inPath, data.bytes);
+    let code;
+    try { code = e.callMain(data.argv.slice()); } catch (err) { if (typeof err?.status !== 'number') throw err; code = err.status; }
+    if (code) throw Error(said.join('\\n') || 'CDP exit ' + code);
+    const out = e.FS.readFile('/out.wav'); self.postMessage({out}, [out.buffer]);
+  } catch (err) { self.postMessage({error: err.message}); }
+};`;
+    const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'})), worker = new Worker(url, {type: 'module'});
+    return new Promise((resolve, reject) => {
+      worker.onmessage = ({data}) => { worker.terminate(); URL.revokeObjectURL(url); data.error ? reject(Error(data.error)) : resolve(data.out); };
+      worker.onerror = e => { worker.terminate(); reject(Error(e.message)); };
+      worker.postMessage({wasm: CDP_ENGINE[name + '.wasm'], argv, inPath, bytes});
+    });
+  }
+
   // ------------------------------------------------------------ loading and CDP steps
   async function load(s, bytes, name) {
     let w;
@@ -101,8 +129,7 @@
       for (const [k, [engine, argv]] of runs.entries()) {
         const toAna = argv.includes('{ana}'), outName = toAna ? NAME[s.i] + '-tmp' + (k + 1) + '.ana' : names.out;
         const real = argv.map(a => a === '{in}' ? inPath : a === '{out}' || a === '{ana}' ? '/out.wav' : a);
-        const opts = engine === 'reverb' ? {standalone: 'reverb'} : undefined;
-        cur = (await CDP.batch([engine], [real], {[inPath]: cur}, null, opts).done)[0].bytes;
+        cur = engine === 'reverb' ? await standalone('reverb', real, inPath, cur) : (await CDP.batch([engine], [real], {[inPath]: cur}).done)[0].bytes;
         lines.push(engine + ' ' + argv.map(a => a === '{in}' ? inName : a === '{out}' || a === '{ana}' ? outName : a).join(' '));
         inPath = toAna ? '/in.ana' : '/in.wav'; inName = outName;
       }
@@ -120,8 +147,7 @@
     const k = NAME[s.i], list = $('hist' + k);
     list.replaceChildren(...(s.name ? [el('li', {text: 'Source: ' + s.name})] : []), ...s.steps.map(x => el('li', {text: x.label + ' · ' + x.lines.join(' · ')})));
     $('undo' + k).disabled = !s.steps.length;
-    const ready = S.every(x => x.bytes);
-    for (const id of ['open', 'zip', 'script']) $(id).disabled = !ready;
+    morphReady();
   }
   const val = (id, s) => +$(id + NAME[s.i]).value;
   const num = x => String(+(+x).toFixed(6));
@@ -305,27 +331,175 @@
   }
   function stop() { if (src) { try { src.stop(); } catch (_) {} } src = null; if (playing) { const s = playing.s; playing = null; drawSpec(); draw(s); } }
 
-  // ------------------------------------------------------------ hand over
+  // ------------------------------------------------------------ morph map (state M), CDP's rules for MORPH MORPH
+  const M = {mode: 1, as: 0, ae: 1, fs: 0, fe: 1, expa: 1, expf: 1, stagger: 0, set: false};   // set: the map was edited
+  const COS = Array.from({length: 513}, (_, n) => n === 512 ? 1 : Math.min(1, Math.max(0, 1 - (Math.cos(n * Math.PI / 512) + 1) / 2)));
+  const timeWarp = (r, e) => Math.pow(Math.min(r * 2, 1), e) / 2;
+  function warpedCos(r, e) {
+    if (r < .5) r = timeWarp(r, e); else if (r > .5) r = 1 - timeWarp(1 - r, e);
+    const di = r * 512, i = Math.floor(di);
+    return COS[i] + (COS[Math.min(i + 1, 512)] - COS[i]) * (di - i);
+  }
+  const shape = (mode, r, e) => mode === 1 ? Math.pow(r, e) : warpedCos(r, e);
+  const ratio = (t, s0, e0, exp) => t <= s0 ? 0 : t >= e0 ? 1 : shape(M.mode, (t - s0) / (e0 - s0), exp);
+  const lastEnd = () => Math.min(S[0].w.d, S[1].w.d + M.stagger);
+  const FIELDS = {as: 'mAs', ae: 'mAe', fs: 'mFs', fe: 'mFe', expa: 'mExpa', expf: 'mExpf', stagger: 'mStagger'};
+  function morphCheck() {
+    if (!S[0].w || !S[1].w) return 'Load both sounds.';
+    if (S[0].w.rate !== S[1].w.rate) return 'The sample rates differ: resample B first (Match section).';
+    if (M.stagger >= S[0].w.d) return 'Stagger must be shorter than sound A.';
+    if (M.as < M.stagger || M.fs < M.stagger) return 'CDP: “start of amp or frq interpolation is set before entry of 2nd soundfile.”';
+    if (M.ae > lastEnd() + 1e-9 || M.fe > lastEnd() + 1e-9) return 'CDP: “end of amp or frq interpolation is beyond end of one of soundfiles.”';
+    if (M.ae <= M.as) return 'CDP: “amp interpolation starttime is after (or equal to) its endtime.”';
+    if (M.fe <= M.fs) return 'CDP: “frq interpolation starttime is after (or equal to) its endtime.”';
+    if (!(M.expa >= .02 && M.expa <= 50 && M.expf >= .02 && M.expf <= 50)) return 'The exponents must be 0.02–50.';
+    return '';
+  }
+  function morphReady() {
+    const ready = S[0].w && S[1].w;
+    if (ready && !M.set) {   // until the map is edited, the morph covers the whole overlap of the two sounds
+      const e = lastEnd(); Object.assign(M, {as: M.stagger, fs: M.stagger, ae: e, fe: e});
+    }
+    if (ready) { const e = lastEnd(); for (const k of ['ae', 'fe']) if (M[k] > e) M[k] = e; }
+    syncFields(); drawMap();
+    if (R.bytes) { R.stale = true; showResult(); }
+  }
+  function syncFields() { for (const [k, id] of Object.entries(FIELDS)) $(id).value = +M[k].toFixed(4); $('mMode').value = String(M.mode); const p = morphCheck(); $('render').disabled = !!p; $('render').title = p; }
+  function setM(changes) {
+    if ($('mLink').checked) { if ('as' in changes) changes.fs = changes.as; if ('ae' in changes) changes.ae = changes.fe = changes.ae; if ('fs' in changes) changes.as = changes.fs; if ('fe' in changes) changes.ae = changes.fe; }
+    Object.assign(M, changes); M.set = true; syncFields(); drawMap();
+    const p = morphCheck(); if (p && S[0].w && S[1].w) status('Morph: ' + p);
+  }
+  // Map: sound A row, sound B row (drag to move = stagger), amplitude and frequency rows with start/end handles.
+  const ROWS = {a: [6, 30], b: [42, 30], amp: [88, 60], frq: [160, 60]};
+  let mapDrag = null;
+  function mapGeom() { const c = $('map'), w = c.clientWidth, T = Math.max(S[0].w.d, M.stagger + S[1].w.d) * 1.02, L = 90; return {w, T, L, X: t => L + t / T * (w - L - 8), Tof: x => (x - L) / (w - L - 8) * T}; }
+  function drawMap() {
+    const [g, w, h] = fit($('map')); g.fillStyle = '#fffef7'; g.fillRect(0, 0, w, h);
+    g.font = '11px ui-monospace,monospace';
+    if (!S[0].w || !S[1].w) { g.fillStyle = '#777'; g.fillText('Load both sounds to set the morph.', 10, 20); return; }
+    const {X} = mapGeom(), lab = (t, y) => { g.fillStyle = '#333'; g.fillText(t, 4, y); };
+    const bar = (s, t0, [y, hh]) => {
+      g.fillStyle = '#172e31'; g.fillRect(X(t0), y, X(t0 + s.w.d) - X(t0), hh); g.strokeStyle = COL[s.i]; g.beginPath();
+      for (let i = 0; i < s.w.low.length; i++) { const x = X(t0 + i / s.w.low.length * s.w.d); g.moveTo(x, y + hh / 2 - s.w.high[i] * hh / 2); g.lineTo(x, y + hh / 2 - s.w.low[i] * hh / 2 + .5); }
+      g.stroke();
+    };
+    lab('A (infile)', ROWS.a[0] + 18); bar(S[0], 0, ROWS.a);
+    lab('B (infile2)', ROWS.b[0] + 18); bar(S[1], M.stagger, ROWS.b);
+    for (const [row, s0, e0, exp, name] of [['amp', M.as, M.ae, M.expa, 'amplitude'], ['frq', M.fs, M.fe, M.expf, 'frequency']]) {
+      const [y, hh] = ROWS[row], Y = r => y + hh - r * hh, end = lastEnd();
+      lab(name, y + 12); g.fillStyle = '#999'; g.fillText('B', X(0) - 12, y + 9); g.fillText('A', X(0) - 12, y + hh);
+      g.strokeStyle = '#ddd'; g.strokeRect(X(0), y, X(end) - X(0), hh);
+      g.strokeStyle = row === 'amp' ? '#333' : '#5a4a9a'; g.lineWidth = 1.6; g.beginPath();
+      for (let k = 0; k <= 200; k++) { const t = M.stagger + (end - M.stagger) * k / 200, p = [X(t), Y(ratio(t, s0, e0, exp))]; k ? g.lineTo(...p) : g.moveTo(...p); }
+      g.stroke(); g.lineWidth = 1;
+      for (const [t, r] of [[s0, 0], [e0, 1]]) { g.fillStyle = row === 'amp' ? '#333' : '#5a4a9a'; g.fillRect(X(t) - 5, Y(r) - 5, 10, 10); }
+    }
+  }
+  function initMap() {
+    const c = $('map');
+    c.onpointerdown = e => {
+      if (!S[0].w || !S[1].w) return;
+      const {X, Tof} = mapGeom(), x = e.offsetX, y = e.offsetY;
+      for (const [row, a, b] of [['amp', 'as', 'ae'], ['frq', 'fs', 'fe']]) {
+        const [y0, hh] = ROWS[row];
+        if (y >= y0 - 8 && y <= y0 + hh + 8) for (const k of [a, b]) if (Math.abs(X(M[k]) - x) < 8) { mapDrag = {k}; break; }
+      }
+      if (!mapDrag && y >= ROWS.b[0] && y <= ROWS.b[0] + ROWS.b[1]) mapDrag = {k: 'stagger', grab: Tof(x) - M.stagger};
+      if (mapDrag) c.setPointerCapture(e.pointerId);
+    };
+    c.onpointermove = e => {
+      if (!mapDrag) return;
+      const {Tof} = mapGeom(), t = Math.max(0, Tof(e.offsetX)), k = mapDrag.k;
+      if (k === 'stagger') {
+        const st = Math.max(0, Math.min(S[0].w.d - .05, t - mapDrag.grab)), d = st - M.stagger;
+        setM({stagger: st, as: Math.max(st, M.as + d), fs: Math.max(st, M.fs + d), ae: M.ae + d, fe: M.fe + d}); morphReady();
+      } else {
+        const lo = k[1] === 's' ? M.stagger : M[k[0] + 's'] + .01, hi = k[1] === 's' ? M[k[0] + 'e'] - .01 : lastEnd();
+        setM({[k]: Math.max(lo, Math.min(hi, t))});
+      }
+    };
+    c.onpointerup = c.onpointercancel = () => { mapDrag = null; };
+    new ResizeObserver(drawMap).observe(c);
+    for (const [k, id] of Object.entries(FIELDS)) $(id).onchange = () => { setM({[k]: +$(id).value}); if (k === 'stagger') morphReady(); };
+    $('mMode').onchange = () => setM({mode: +$('mMode').value});
+    $('render').onclick = renderMorph;
+    syncFields(); drawMap();
+  }
+
+  // ------------------------------------------------------------ render and result (all CDP)
+  const R = {i: 2, name: 'morph.wav', bytes: null, w: null, track: null, f: 0, sel: null, cursor: 0, steps: [], sono: null, cmds: null, stale: false};
+  function resultPanel() {
+    const k = 'R', btn = (id, text, fn) => { const b = el('button', {type: 'button', id, text}); b.onclick = fn; return b; };
+    $('sndR').append(el('div', {class: 'head'}, el('h2', {text: 'Result'})),
+      el('div', {class: 'readout', id: 'infoR', text: 'Render the morph to hear it here.'}),
+      el('canvas', {id: 'waveR', class: 'canvas wave'}), el('canvas', {id: 'sonoR', class: 'canvas sono'}),
+      el('div', {class: 'mw-row'}, btn('playR', 'Play', () => play(R, false)), btn('stopR', 'Stop', stop),
+        btn('dlR', 'Download result WAV', () => R.bytes && download(resultName(), R.bytes, 'audio/wav'))),
+      el('ol', {class: 'hist', id: 'cmdR'}));
+    $('sonoR').onclick = e => { if (R.w) { R.cursor = tAt(R, $('sonoR'), e.offsetX); draw(R); } };
+    new ResizeObserver(() => draw(R)).observe($('sonoR'));
+    showResult();
+  }
+  const resultName = () => 'morph-' + stem(S[0]) + '-' + stem(S[1]) + '.wav';
+  function showResult() {
+    for (const id of ['playR', 'stopR', 'dlR', 'zip', 'script']) $(id).disabled = id === 'script' ? !(S[0].bytes || S[1].bytes) : !R.bytes;
+    $('infoR').textContent = R.w ? resultName() + ' · ' + R.w.rate + ' Hz · ' + R.w.d.toFixed(3) + ' s' + (R.stale ? ' · the sounds or the map changed after this render: render again' : '') : 'Render the morph to hear it here.';
+    $('cmdR').replaceChildren(...(R.cmds || []).map(t => el('li', {text: t})));
+    draw(R);
+  }
+  async function renderMorph() {
+    const p = morphCheck(); if (p) { status('Morph: ' + p); return; }
+    $('render').disabled = true;
+    const [A, B] = S, flags = ['-c' + $('mPoints').value, '-o' + $('mOverlap').value], n = x => num(x);
+    const src = [A, B].map(s => ({bytes: s.bytes, name: outName(s)})), cmds = [];
+    try {
+      // CDP refuses two analyses of different original sample types: integer sounds are then copied as float with
+      // modify loudness 1 at gain 1 and the -f output prefix (the samples stay the same).
+      const type = w => w.type + ':' + w.bits;
+      if (type(A.w) !== type(B.w)) for (const [i, s] of [A, B].entries()) if (s.w.type !== 3) {
+        status('Morph: float copy of sound ' + NAME[i] + ' (modify loudness 1)…');
+        src[i].bytes = (await CDP.batch(['modify'], [['loudness', '1', '/in.wav', '-f/out.wav', '1']], {'/in.wav': s.bytes}).done)[0].bytes;
+        const f = NAME[i] + '-float.wav'; cmds.push('modify loudness 1 ' + src[i].name + ' -f' + f + ' 1'); src[i].name = f;
+      }
+      status('Morph: pvoc anal 1 on both sounds…');
+      const anas = await CDP.batch(['pvoc'], [['anal', '1', '/s1.wav', '/out.wav', ...flags], ['anal', '1', '/s2.wav', '/out.wav', ...flags]],
+        {'/s1.wav': src[0].bytes, '/s2.wav': src[1].bytes}).done;
+      cmds.push('pvoc anal 1 ' + src[0].name + ' A.ana ' + flags.join(' '), 'pvoc anal 1 ' + src[1].name + ' B.ana ' + flags.join(' '));
+      status('Morph: morph morph…');
+      const args = [String(M.mode), '/a.ana', '/b.ana', '/out.wav', n(M.as), n(M.ae), n(M.fs), n(M.fe), n(M.expa), n(M.expf), '-s' + n(M.stagger)];
+      const ana = (await CDP.batch(['morph'], [['morph', ...args]], {'/a.ana': anas[0].bytes, '/b.ana': anas[1].bytes}).done)[0].bytes;
+      cmds.push('morph morph ' + args.map(a => a === '/a.ana' ? 'A.ana' : a === '/b.ana' ? 'B.ana' : a === '/out.wav' ? 'morph.ana' : a).join(' '));
+      status('Morph: pvoc synth…');
+      const wav = (await CDP.batch(['pvoc'], [['synth', '/a.ana', '/out.wav']], {'/a.ana': ana}).done)[0].bytes;
+      cmds.push('pvoc synth morph.ana ' + resultName());
+      Object.assign(R, {bytes: wav, w: parseWave(wav, true), sono: null, cursor: 0, cmds, stale: false});
+      showResult(); status('Morph rendered: ' + R.w.d.toFixed(3) + ' s.');
+    } catch (e) { status('Morph failed: ' + e.message); }
+    syncFields();
+  }
+
+  // ------------------------------------------------------------ script and downloads
   const outName = s => file(s, s.steps.length);
   function script() {
-    const lines = ['#!/bin/sh', '# RTX MORPH WORKSPACE · the CDP commands that prepared the two sounds', '# made ' + new Date().toISOString().slice(0, 10), ''];
+    const q = t => "'" + t.replace(/'/g, "'\\''") + "'";
+    const lines = ['#!/bin/sh', '# RTX MORPH WORKSPACE · the CDP commands of this page, in order.',
+      '# Run it in a folder that holds the source files, with the CDP programs on the PATH.', '# made ' + new Date().toISOString().slice(0, 10), 'set -e', ''];
     for (const s of S) {
-      lines.push('# Sound ' + NAME[s.i] + ': ' + s.name + ' (copy it as ' + file(s, 0) + ')');
-      for (const x of s.steps) lines.push('# ' + x.label, ...x.lines);
-      lines.push('# result: ' + outName(s), '');
+      if (!s.name) continue;
+      lines.push('# Sound ' + NAME[s.i], 'cp ' + q(s.name) + ' ' + file(s, 0));
+      for (const x of s.steps) lines.push(...x.lines);
+      lines.push('');
     }
-    lines.push('# Then open both results in RTX MORPH (sound A = sound 1, sound B = sound 2).');
+    if (R.cmds && !R.stale) lines.push('# Morph', ...R.cmds, '');
+    else lines.push('# Morph: render it on the page to add its commands here.');
     return lines.join('\n') + '\n';
   }
-  $('open').onclick = async () => {
-    const msg = await CDP.handoff.sendFiles('RTXMorph.html?from=workspace', 'morph-pair', {['1-' + outName(S[0])]: S[0].bytes, ['2-' + outName(S[1])]: S[1].bytes});
-    status(msg || 'Opened RTX MORPH with the two prepared sounds (sound A = sound 1, sound B = sound 2).');
-  };
-  $('zip').onclick = () => download('morph-pair.zip', zipFiles({[outName(S[0])]: S[0].bytes, [outName(S[1])]: S[1].bytes, 'prepare.sh': new TextEncoder().encode(script())}), 'application/zip');
-  $('script').onclick = () => download('morph-prepare.sh', script(), 'text/plain');
+  $('zip').onclick = () => download('morph-workspace.zip', zipFiles({[outName(S[0])]: S[0].bytes, [outName(S[1])]: S[1].bytes, [resultName()]: R.bytes, 'morph.sh': new TextEncoder().encode(script())}), 'application/zip');
+  $('script').onclick = () => download('morph.sh', script(), 'text/plain');
 
   // ------------------------------------------------------------ start
-  S.forEach(panel);
+  S.forEach(panel); resultPanel(); initMap();
   const semis = (from, to) => 12 * Math.log2(to / from);
   const need = (...xs) => xs.every(s => s.w && s.f) || (status('Load both sounds and get a measured frequency for each first.'), false);
   $('bToA').onclick = () => need(S[0], S[1]) && transpose(S[1], semis(S[1].f, S[0].f));
@@ -335,6 +509,6 @@
     for (const s of S) if (s.w && s.f) await transpose(s, semis(s.f, t));
   };
   for (const id of ['det', 'fmin', 'fmax']) $(id).onchange = () => S.forEach(analyse);
-  $('view').onchange = () => S.forEach(draw);
-  window.MorphWorkspace = {S, script};   // for tests
+  $('view').onchange = () => [...S, R].forEach(draw);
+  window.MorphWorkspace = {S, R, script, morph: () => M};   // for tests
 })();

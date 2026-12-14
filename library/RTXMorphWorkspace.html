@@ -23,12 +23,12 @@ fieldset.mw legend{font-weight:600;font-size:13px}
 </head>
 <body>
 <main>
-<header><h1>RTX MORPH WORKSPACE</h1><span>prepares two sounds for <a href="RTXMorph.html">RTX MORPH</a> · every change to a sound is a CDP process · analysis and display are own DSP</span></header>
+<header><h1>RTX MORPH WORKSPACE</h1><span>RTX tool · not a single CDP process · runs housekeep, modify, pvoc, repitch, sfedit, silend, reverb and morph morph · analysis and display are own DSP</span></header>
 
 <p class="help">Load sound A and sound B. The page measures the pitch (or the lowest strong partial) of each, shows a sonogram and the
 spectrum at the cursor, and transposes either sound so that both share the same fundamental or lowest partial. You can also cut,
-add silence and add reverb to each sound. Every change is a CDP command, listed under the sound and in the script; Undo goes back one step.
-Then open the pair in RTX MORPH or download it.</p>
+add silence and add reverb to each sound. Then set the morph on the map, render it with PVOC ANAL, MORPH MORPH and PVOC SYNTH,
+and listen to the result or download it. Every change is a CDP command, listed under the sound and in the script; Undo goes back one step.</p>
 
 <section class="section">
   <div class="head"><h2>Analysis</h2></div>
@@ -72,11 +72,41 @@ Then open the pair in RTX MORPH or download it.</p>
   <p class="subtle">Tape has fewer artefacts but moves the formants with the pitch and changes the length. Spectral keeps the length; PVOC adds a few milliseconds at the end.</p>
 </section>
 
-<section class="section bottom">
-  <div class="head"><h2>Hand over</h2></div>
+<section class="section">
+  <div class="head"><h2>Morph (morph morph)</h2></div>
+  <p class="subtle">Sound A is infile, sound B is infile2. Drag the B bar to set when B enters (stagger); drag the start and end handles of the
+  amplitude and frequency rows; the curve shows the interpolation from A (0) to B (1). Until you edit the map, the morph covers the whole overlap.
+  The output is A until the morph starts, then the morph, then B; CDP ends the output with B. Both sounds need the same sample rate.</p>
+  <canvas id="map" class="canvas spec" style="height:230px;cursor:default"></canvas>
   <div class="mw-row">
-    <button type="button" id="open" disabled>Open in RTX MORPH</button>
-    <button type="button" id="zip" disabled>Download A + B (ZIP)</button>
+    <label>Mode <select id="mMode"><option value="1" selected>1 · Linear or exponential curve</option><option value="2">2 · Cosinusoidal spline</option></select></label>
+    <label><input type="checkbox" id="mLink"> Same times for amplitude and frequency</label>
+  </div>
+  <div class="mw-row">
+    <label>Amplitude start (as, stagger to end) <input type="number" id="mAs" step="0.01"></label>
+    <label>Amplitude end (ae, after as, up to the shorter end) <input type="number" id="mAe" step="0.01"></label>
+    <label>Amplitude exponent (expa, 0.02–50) <input type="number" id="mExpa" value="1" min="0.02" max="50" step="0.1"></label>
+  </div>
+  <div class="mw-row">
+    <label>Frequency start (fs, stagger to end) <input type="number" id="mFs" step="0.01"></label>
+    <label>Frequency end (fe, after fs, up to the shorter end) <input type="number" id="mFe" step="0.01"></label>
+    <label>Frequency exponent (expf, 0.02–50) <input type="number" id="mExpf" value="1" min="0.02" max="50" step="0.1"></label>
+  </div>
+  <div class="mw-row">
+    <label>Stagger (-s stagger, 0 s or more) <input type="number" id="mStagger" value="0" min="0" step="0.01"></label>
+    <label>FFT points (pvoc anal -c, 2–8192) <select id="mPoints">
+      <option>256</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
+    <label>Overlap (pvoc anal -o, 1–4) <select id="mOverlap"><option>1</option><option>2</option><option selected>3</option><option>4</option></select></label>
+    <button type="button" id="render" disabled>Render morph</button>
+  </div>
+</section>
+
+<section class="section" id="sndR"></section>
+
+<section class="section bottom">
+  <div class="head"><h2>Output</h2></div>
+  <div class="mw-row">
+    <button type="button" id="zip" disabled>Download A + B + result + script (ZIP)</button>
     <button type="button" id="script" disabled>Download script (.sh)</button>
   </div>
   <div class="readout" id="status" role="status"></div>
@@ -90,6 +120,7 @@ Then open the pair in RTX MORPH or download it.</p>
 <script src="cdp-lib/engines/silend.js"></script>
 <script src="cdp-lib/engines/housekeep.js"></script>
 <script src="cdp-lib/engines/reverb.js"></script>
+<script src="cdp-lib/engines/morph.js"></script>
 <script src="cdp-lib/legal.js"></script>
 <script src="cdp-lib/cdp-lib.js"></script>
 <script src="../wavetable/dsp.js"></script>

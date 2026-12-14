@@ -236,9 +236,8 @@ self.onmessage = async ({data}) => {
 }
 // A batch of CDP runs outside the main render (e.g. preparing a set of input files).
 // Returns {done: Promise<outs>, cancel()}; onProgress(k) after each run.
-// opts.standalone: the name of a standalone engine (reverb …), which then runs instead of the core; engines must be [that name].
-function runBatch(engines, batch, inputs, onProgress, opts = {}) {
-  const worker = new Worker(blobURL([workerSource(undefined, false, opts.standalone)], 'text/javascript'), {type: 'module'});
+function runBatch(engines, batch, inputs, onProgress) {
+  const worker = new Worker(blobURL([workerSource()], 'text/javascript'), {type: 'module'});
   let settle;
   const done = new Promise((resolve, reject) => {
     settle = reject;
@@ -249,7 +248,7 @@ function runBatch(engines, batch, inputs, onProgress, opts = {}) {
     };
     worker.onerror = e => { worker.terminate(); reject(Error(e.message)); };
   });
-  worker.postMessage({batch, inputs, tables: {}, core: opts.standalone ? undefined : CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
+  worker.postMessage({batch, inputs, tables: {}, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
   return {done, cancel() { worker.terminate(); settle(Object.assign(Error('cancelled'), {cancelled: true})); }};
 };
 
@@ -3174,35 +3173,8 @@ CDP.handoff = {
       if (!d || d.key !== key) return null; localStorage.removeItem('cdp-handoff');
       return Date.now() - d.at < 600000 ? d : null;
     } catch (e) { return null; }
-  },
-  // Sound files (too large for localStorage) go through IndexedDB: sendFiles(page, key, {name: Uint8Array, …}) stores them and
-  // opens the page; takeFiles(key) returns them once (null when there are none or they are older than ten minutes).
-  async sendFiles(page, key, files) {
-    try { await handoffStore('readwrite', st => st.put({files, at: Date.now()}, key)); }
-    catch (e) { return 'The browser blocked storage, so the files cannot be handed over; download them and load them on the other page.'; }
-    window.open(page, '_blank'); return '';
-  },
-  async takeFiles(key) {
-    try {
-      const d = await handoffStore('readonly', st => st.get(key));
-      if (!d) return null;
-      await handoffStore('readwrite', st => st.delete(key));
-      return Date.now() - d.at < 600000 ? d.files : null;
-    } catch (e) { return null; }
   }
 };
-function handoffStore(mode, op) {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open('cdp-handoff', 1);
-    open.onupgradeneeded = () => open.result.createObjectStore('files');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const tx = open.result.transaction('files', mode), req = op(tx.objectStore('files'));
-      tx.oncomplete = () => { open.result.close(); resolve(req.result); };
-      tx.onerror = () => { open.result.close(); reject(tx.error); };
-    };
-  });
-}
 // ---------------------------------------------------------------- MODULE: Text result
 // opts: {label, name, summary(text), userbank, set, modes, openIn: [{label, page, key, file, mode}]}. The worker returns a text
 // file as its first output (all of them with set). openIn: buttons that hand the shown file to another page's editor.

@@ -1,7 +1,7 @@
 // Browser test of library/RTXMorphWorkspace.html (tool page, not in run.js: it has no scenario file).
 // Run from the repository root: node library/tests/rtxmorphworkspace-test.js   (starts its own server on port 8767)
 // Loads two test sounds, measures them, runs every CDP step once, checks lengths and the matched pitch, Undo,
-// the script, and the hand-over to RTX MORPH.
+// the script, and the morph render (pvoc anal, morph morph, pvoc synth) with playback.
 'use strict';
 const {spawn} = require('child_process'), path = require('path'), fs = require('fs');
 const {launch} = require('./browser.js');
@@ -39,7 +39,7 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
     assert(Math.abs(12 * Math.log2(fa2 / fbNow)) < 0.4, 'spectral (pvoc anal, repitch transpose 3, pvoc synth): A now ' + fa2.toFixed(2) + ' Hz');
     assert(Math.abs(await S(0, 'd') - dA) < 0.05, 'spectral transposition keeps the length (' + dA.toFixed(3) + ' → ' + (await S(0, 'd')).toFixed(3) + ' s)');
     // Selection by drag, then cut.
-    const box = await page.locator('#sonoA').boundingBox();
+    await page.locator('#sonoA').scrollIntoViewIfNeeded(); const box = await page.locator('#sonoA').boundingBox();
     await page.mouse.move(box.x + box.width * .2, box.y + 50); await page.mouse.down();
     await page.mouse.move(box.x + box.width * .6, box.y + 60, {steps: 5}); await page.mouse.up();
     const sel = await S(0, 'sel');
@@ -63,12 +63,18 @@ const assert = (ok, msg) => { if (!ok) { console.error('FAIL ' + msg); process.e
     for (const k of ['modify speed 2', 'pvoc anal 1', 'repitch transpose 3', 'pvoc synth', 'sfedit cut 1', 'sfedit insil 1', 'silend silend 1'])
       assert(script.includes(k), 'script has ' + k);
     assert(!(await page.textContent('#status')).includes('failed'), 'no failed step: ' + await page.textContent('#status'));
+    // Morph on the page: default map (whole overlap), render, play twice, script.
+    await page.waitForFunction(() => !document.getElementById('render').disabled);
+    await page.click('#render');
+    await page.waitForFunction(() => MorphWorkspace.R.bytes || /failed/.test(document.getElementById('status').textContent), null, {timeout: 180000});
+    const st2 = await page.textContent('#status');
+    assert(/Morph rendered/.test(st2), 'morph rendered: ' + st2);
+    await page.click('#playR'); await page.waitForTimeout(300); await page.click('#stopR'); await page.click('#playR'); await page.click('#stopR');
+    const full = await page.evaluate(() => MorphWorkspace.script());
+    for (const k of ['cp ', 'pvoc anal 1 ', 'morph morph 1 A.ana B.ana morph.ana', 'pvoc synth morph.ana', 'modify loudness 1'])
+      assert(full.includes(k), 'script has ' + k.trim());
+    fs.writeFileSync(path.join(OUT, 'rtxmorphworkspace.sh'), full);
     await page.screenshot({path: path.join(OUT, 'rtxmorphworkspace.png'), fullPage: true});
-    // Hand-over: RTX MORPH opens with both sounds and analyses them.
-    const [morph] = await Promise.all([ctx.waitForEvent('page'), page.click('#open')]);
-    await morph.waitForFunction(() => /Analysed/.test(document.getElementById('morphListenMsg')?.textContent || ''), null, {timeout: 120000});
-    const names = await morph.evaluate(() => [1, 2].map(i => document.getElementById('morphWavName' + i).textContent));
-    assert(/^1-A-/.test(names[0]) && /^2-B-/.test(names[1]), 'RTX MORPH received ' + names.join(' and '));
     assert(!errors.length, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   } finally { await browser.close(); srv.kill(); }
 })();
