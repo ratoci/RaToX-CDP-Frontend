@@ -30,6 +30,7 @@ library/                 the application
   tests/report-*.json    last test report per page
   tools/build-single.py  builds library/single/ (self-contained copies; not committed)
   tools/build-folder-edition.py  builds a file:// folder edition of chosen families (not committed)
+  tools/build-home-edition.py    builds the whole frontend as one file:// folder + ZIP (not committed)
   tools/doc-lint.js      checks labels and notes on every page, writes DOC-LINT.md
   tools/extract.py       one-off: extracted the shared assets from the original pages
   tools/manual-filter.py writes cdp-lib/manual/<key>.js for FILTER pages from the CDP manual (cgrofilt.htm)
@@ -104,6 +105,16 @@ python3 library/tools/build-folder-edition.py --families EXTEND,FILTER --zip ~/D
 ```
 
 It writes self-contained copies of every page in those families (grouped as `library/index.html` groups them, RTX pages included), a static `index.html`, and a `README.txt` for the recipient, into `library/folder-edition/<name>/` (not committed), and optionally a ZIP. Only the copies change, in two places: the engine runs as a classic Worker instead of a module Worker, and the engine glue's `import.meta.url` becomes `self.location.href`. The WASM stays embedded as base64, and the definitions and kernels (`defs/filter-kernel.js` …) are copied unchanged. The script checks each copy for anything left that would load from the network. Tested in Chromium from `file://`: every page loads with no network request and renders.
+
+### Home edition (the whole frontend, open from disk)
+
+To hand out every page at once, as one folder that works from disk:
+
+```
+python3 library/tools/build-home-edition.py --zip ~/Desktop/CDP-Toolbox.zip
+```
+
+It copies the pages, `index.html`, `cdp-lib/`, `defs/`, `test-sounds/` and `wavetable/` into `library/folder-edition/CDP-Toolbox/` (not committed) with the normal layout, so the shared engines are stored once (ZIP about 6 MB). It adds `Open CDP Toolbox.html` (forwards to the index) and a `README.txt` for the recipient. The copy gets the same two engine changes as the folder edition, plus: the index carries its page list inline (no `pages.json`), `wavetable/` moves inside `library/` (Safari does not let a `file://` page load from a parent folder), and RTX MORPH WORKSPACE's test sounds also come as `test-sounds/<name>.js`. The script stops if a patch no longer applies. Tested from a fresh unzip in Chromium (every page, compared with the served pages) and in Safari on macOS (index and 15 pages render).
 
 Pages do not work inside sandboxed file previews that block Workers (for example the Claude app's file preview).
 
