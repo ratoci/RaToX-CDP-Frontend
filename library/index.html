@@ -34,6 +34,7 @@
   ul.rtx{list-style:none;margin:3px 0 0;padding:0 0 0 14px;border-left:3px solid var(--orange)}
   ul.rtx li{font-size:13px}
   ul.rtx a{color:var(--orange)}
+  a.page.rtx{color:var(--orange)}   /* an RTX page with no CDP page to sit under (RTX Cycles, RTX Morph Workspace) */
   #status{font-size:13px;color:#53655d;margin:8px 0}
   #status.msg{color:var(--orange)}
 </style></head><body><main>
@@ -109,7 +110,7 @@ function readPage(entry) {
 
 function pageItem(p) {
   const li = el('li', {dataset: {text: `${p.name} ${p.title} ${p.cmd} ${p.desc}`.toLowerCase()}},
-    el('a', {className: 'page', href: p.file}, p.title),
+    el('a', {className: /^RTX/i.test(p.name) ? 'page rtx' : 'page', href: p.file}, p.title),
     p.cmd ? el('span', {className: 'cmd'}, p.cmd.toLowerCase()) : '',
     p.desc ? el('span', {className: 'desc'}, p.desc) : '');
   if (p.rtx.length) {
@@ -195,7 +196,7 @@ $('find').addEventListener('input', applyFilter);
   }
   const pages = files.map(readPage);
   render(pages);
-  $('status').textContent = 'RTX pages (extensions beyond CDP) are listed in orange under their CDP page.';
+  $('status').textContent = 'RTX pages (extensions beyond CDP) are in orange: under their CDP page, or on their own line when there is none.';
   applyFilter();
 })();
 </script>
