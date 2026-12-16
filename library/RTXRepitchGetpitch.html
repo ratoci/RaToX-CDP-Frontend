@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTX Getpitch · CDP Toolbox</title>
+<meta name="cdp-family" content="REPITCH">
+<link rel="stylesheet" href="cdp-lib/cdp-lib.css">
+<style>
+.gp-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.gp-row label{display:inline-flex;gap:5px;align-items:center}
+.gp-row input[type=number]{width:78px}
+.gp-main{height:420px;background:#172e31;cursor:crosshair;touch-action:none}
+.gp-main.draw{cursor:cell}
+.gp-over{height:46px;background:#172e31;cursor:ew-resize;touch-action:none}
+.readout{font:13px/1.5 ui-monospace,monospace;min-height:1.5em}
+.key{display:inline-block;width:18px;height:4px;vertical-align:middle;margin-right:4px}
+fieldset.gp{border:1px solid var(--line);border-radius:6px;padding:4px 10px;margin:6px 0}
+fieldset.gp legend{font-weight:600;font-size:13px}
+.gp-table{border-collapse:collapse;font:12px/1.5 ui-monospace,monospace;margin:6px 0}
+.gp-table th,.gp-table td{border-bottom:1px solid var(--line);padding:2px 10px 2px 0;text-align:left}
+#tool button[aria-pressed=true]{background:var(--ink);color:#fff}
+#script{white-space:pre-wrap;background:#e8ebe4;padding:6px;font:12px/1.5 ui-monospace,monospace}
+</style>
+</head>
+<body>
+<main>
+<header><h1>RTX REPITCH GETPITCH</h1><span>RTX tool · own pitch detectors (YIN, lowest strong partial) beside CDP's repitch getpitch · edit the trace · write a CDP pitch file (.frq)</span></header>
+
+<p class="help">Load a sound. The page finds its pitch three ways: YIN (periodicity, own DSP), the lowest strong partial
+(spectral peaks, own DSP) and CDP's own <code>repitch getpitch</code> (harmonic matching on a PVOC analysis). All three are
+drawn on one spectrogram, with Hz on the left and note names on the right. Copy the best trace into the edited trace,
+correct it where needed, listen to it with the sound, and download it as a CDP binary pitch file that the REPITCH pages
+accept. The pitch file has one value per analysis window of <code>pvoc anal 1</code> with the FFT points and overlap set below.</p>
+
+<section class="section">
+  <div class="head"><h2>Sound</h2></div>
+  <div class="gp-row">
+    <label class="button">Choose WAV<input type="file" id="file" accept=".wav,.wave,audio/wav" aria-label="Load a WAV"></label>
+    <select id="test" aria-label="Test sound"><option value="">Test sound…</option><option>vox01.wav</option><option>vox01-low.wav</option><option>bellae48.wav</option></select>
+    <span class="readout" id="info">no sound loaded</span>
+  </div>
+  <fieldset class="gp"><legend>Analysis</legend>
+    <div class="gp-row">
+      <label>Lowest pitch <input type="number" id="fmin" value="50" min="10" max="2000" step="1"> Hz</label>
+      <label>Highest pitch <input type="number" id="fmax" value="1200" min="20" max="5000" step="1"> Hz</label>
+      <label>Silence gate <input type="number" id="gate" value="50" min="10" max="120" step="1"> dB below the loudest moment</label>
+    </div>
+    <div class="gp-row">
+      <label>YIN periodicity threshold <input type="number" id="voicing" value="0.3" min="0.05" max="0.9" step="0.05"> (higher: more windows count as pitched)</label>
+      <label>Lowest partial: within <input type="number" id="range" value="20" min="3" max="60" step="1"> dB of the strongest peak</label>
+    </div>
+    <div class="gp-row">
+      <label>pvoc anal FFT points (-c) <select id="points"><option>256</option><option>512</option><option selected>1024</option><option>2048</option><option>4096</option><option>8192</option></select></label>
+      <label>overlap (-o) <select id="overlap"><option>1</option><option>2</option><option selected>3</option><option>4</option></select></label>
+      <label><input type="checkbox" id="alt"> CDP alternative algorithm (repitch getpitch -a)</label>
+      <button type="button" id="analyse" class="primary" disabled>Analyse again</button>
+      <span class="readout" id="status"></span>
+    </div>
+  </fieldset>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Pitch traces</h2></div>
+  <div class="gp-row" id="show">
+    <label><input type="checkbox" id="showCdp" checked><span class="key" style="background:#ffb347"></span>CDP repitch getpitch</label>
+    <label><input type="checkbox" id="showYin" checked><span class="key" style="background:#4fc3f7"></span>YIN</label>
+    <label><input type="checkbox" id="showPartial" checked><span class="key" style="background:#e57bd8"></span>Lowest strong partial</label>
+    <label><input type="checkbox" id="showEdit" checked><span class="key" style="background:#fff36b;height:6px"></span>Edited trace</label>
+    <label><input type="checkbox" id="showHarm"> Harmonics 2–8 of the edited trace</label>
+  </div>
+  <canvas id="main" class="canvas gp-main" tabindex="0" aria-label="Spectrogram with pitch traces"></canvas>
+  <canvas id="over" class="canvas gp-over" aria-label="Whole sound: drag to move the view"></canvas>
+  <div class="readout" id="hover">Wheel: zoom time · Shift+wheel: zoom pitch · two-finger sideways or the strip below: move.</div>
+  <div class="gp-row">
+    <button type="button" id="zin">Zoom in</button><button type="button" id="zout">Zoom out</button>
+    <button type="button" id="zsel">Zoom to selection</button><button type="button" id="zfit">Show all</button>
+    <button type="button" id="pin">Pitch zoom in</button><button type="button" id="pout">Pitch zoom out</button>
+    <label>Alignment of own traces to CDP windows <input type="number" id="offset" value="0" step="0.1" min="-50" max="50"> ms</label>
+    <button type="button" id="autoOffset">Align automatically</button>
+  </div>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Edit the trace</h2></div>
+  <div class="gp-row" id="tool" role="group" aria-label="Editing tool">
+    <button type="button" data-tool="select" aria-pressed="true">Select / move</button>
+    <button type="button" data-tool="draw" aria-pressed="false">Draw</button>
+    <button type="button" data-tool="erase" aria-pressed="false">Erase (no pitch)</button>
+    <label><input type="checkbox" id="snap"> Snap to semitones</label>
+    <button type="button" id="undo" disabled>Undo</button><button type="button" id="redo" disabled>Redo</button>
+  </div>
+  <p class="subtle">Select / move: drag across time to select; drag the yellow line inside a selection up or down to move it.
+  Draw: drag to draw the pitch freehand. Erase: drag across time to mark windows as no pitch. The buttons below act on the
+  selection, or on the whole trace when nothing is selected.</p>
+  <div class="gp-row">
+    <button type="button" id="octUp">Octave up</button><button type="button" id="octDown">Octave down</button>
+    <button type="button" id="stUp">Semitone up</button><button type="button" id="stDown">Semitone down</button>
+    <button type="button" id="smooth">Smooth</button><button type="button" id="lineSel">Straight glide</button>
+    <button type="button" id="fill">Fill gaps</button><button type="button" id="clear">No pitch</button>
+  </div>
+  <div class="gp-row">
+    <label>Take from <select id="from"><option value="yin">YIN</option><option value="partial">Lowest strong partial</option><option value="cdp">CDP repitch getpitch</option></select></label>
+    <button type="button" id="take">Copy into the selection (or the whole trace)</button>
+    <span class="readout" id="selInfo">no selection</span>
+  </div>
+  <table class="gp-table" id="compare" aria-label="Comparison of the traces"></table>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Listen</h2></div>
+  <div class="gp-row">
+    <label><input type="checkbox" id="origOn" checked> Original</label>
+    <input type="range" id="origVol" min="0" max="1" step="0.01" value="0.8" aria-label="Original level">
+    <label><input type="checkbox" id="pitchOn" checked> Pitch</label>
+    <select id="pitchSrc" aria-label="Pitch layer">
+      <option value="edit">Edited trace (sine)</option><option value="cdp">CDP trace (sine)</option><option value="yin">YIN (sine)</option><option value="partial">Lowest strong partial (sine)</option>
+      <option value="frq">Exported .frq through CDP (pitchinfo hear, pvoc synth)</option></select>
+    <input type="range" id="pitchVol" min="0" max="1" step="0.01" value="0.35" aria-label="Pitch level">
+    <button type="button" id="play" disabled>Play</button>
+    <span class="subtle">Plays the selection, or the visible part.</span>
+  </div>
+</section>
+
+<section class="section">
+  <div class="head"><h2>Pitch file</h2></div>
+  <div class="gp-row">
+    <label>Windows without pitch <select id="gaps"><option value="interp">interpolate between pitched windows (as repitch getpitch does by default)</option><option value="keep">keep as no pitch, −1 (as repitch getpitch -z)</option></select></label>
+  </div>
+  <div class="gp-row">
+    <button type="button" id="saveFrq" class="primary" disabled>Download pitch file (.frq)</button>
+    <button type="button" id="saveTxt" disabled>Download breakpoint file (time, Hz)</button>
+    <button type="button" id="saveScript" disabled>Download script (.sh)</button>
+  </div>
+  <p class="subtle" id="frqInfo"></p>
+  <pre id="script" hidden></pre>
+</section>
+</main>
+<script src="cdp-lib/engines/core.js"></script>
+<script src="cdp-lib/engines/housekeep.js"></script>
+<script src="cdp-lib/engines/pvoc.js"></script>
+<script src="cdp-lib/engines/repitch.js"></script>
+<script src="cdp-lib/engines/pitchinfo.js"></script>
+<script src="cdp-lib/legal.js"></script>
+<script src="cdp-lib/cdp-lib.js"></script>
+<script src="defs/pitch-data.js"></script>
+<script src="../wavetable/dsp.js"></script>
+<script src="defs/rtxrepitchgetpitch.js"></script>
+</body>
+</html>
