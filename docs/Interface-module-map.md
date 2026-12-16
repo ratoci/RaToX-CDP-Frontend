@@ -442,6 +442,19 @@ Shell modules are left out.
 | **FrameShift** | Choice (modes 3–8) · File or auxiliary table (reorient, chaninfo) · Fixed number (mirrorplane) · Integer (swapA, swapB) · Boolean (-b) · Type 1 curve (gain) · Data files panel · Multichannel monitor · Engine notes (FRAME-001, -002) |
 | **Panorama** | Choice (2 modes) · Labelled sources · File or auxiliary table (lspk_positions) · Integer (lspk_cnt, config) · Fixed number (width, offset, rand) · Boolean (-p, -q) · Data files panel · Text result (mixfile) · Engine notes (PANORAMA-001 to -003) |
 
+### M-C TOOLKIT
+
+| Transformation | Modules |
+|---|---|
+| **Channelx** | Boolean per channel · Output basename · Result file set · Engine notes (CHANNELX-001) |
+| **Chorder** | Channel order text · Multichannel monitor · Engine notes (CHORDER-001) |
+| **Chxformat** | Choice · Speaker mask text · Printed result · Text result · Multichannel monitor · Engine notes (CHXFORMAT-001) |
+| **Interlx** | Ordered source bank · Choice · Integer (silent entries after each source) · Multichannel monitor · Engine notes (INTERLX-001) |
+| **Njoin** | Ordered source bank · Choice · Fixed number · Booleans · Data files panel (`filelist.txt`) · Printed report · Cue sheet · Multichannel monitor · Engine notes (NJOIN-001 to -003) |
+| **Nmix** | Labelled sources · Booleans · Fixed number · Multichannel monitor · Engine notes (NMIX-001) |
+| **Rmsinfo** | Boolean · Fixed numbers · Printed result · Text result · Engine notes (RMSINFO-001) |
+| **Sfprops** | Choice · Printed result · Text result · Engine notes (SFPROPS-001) |
+
 ### HOUSEKEEP
 
 | Transformation | Modules |

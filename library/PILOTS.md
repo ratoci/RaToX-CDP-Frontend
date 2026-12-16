@@ -275,6 +275,9 @@ The tests compare each render with cdp-wasm 0.7.0 and check the WAV channel coun
 | FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 are disabled. |
 | Panorama | Native mixfiles for evenly spaced speakers and explicit positions. Checks the width and offset rules, group size, angle data and the two-input randomisation error. |
 
+## M-C TOOLKIT · Plain utilities
+
+Eight browser pages use the pinned cdp-wasm 0.7.0 engines and the CDP8 Multi-Channel Toolkit reference. The render scenarios compare native WAV chunks and printed reports against the direct engine. They also check individual CHANNELX results, CHORDER silence and duplication, CHXFORMAT mask and GUID changes on a staged copy, all ten INTERLX formats, NJOIN file-list editing and cue export, NMIX sample format and offset, RMSINFO time selection and the SFPROPS single-value flags.
 
 ## PVOC
 
