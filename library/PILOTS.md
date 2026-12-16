@@ -263,6 +263,18 @@ The render scenarios compare CDP's native WAV with a direct cdp-wasm 0.7.0 run a
 | Mchanrev | The default command and a four-channel render check native argument order and fractional centre and spread. Stereo input and invalid centre or spread are rejected. |
 | Flutter | A four-channel render reads a pasted chanseq and two curves at gain 2. A second render exercises -r with three sets. Validation covers empty and out-of-range sets, near-zero gain and the one-set -r fault. |
 
+## MULTICHANNEL · Reused modules (Batch 2)
+
+The tests compare each render with cdp-wasm 0.7.0 and check the WAV channel count or the native mixfile. The MCHSHRED checks use the format and length because CDP seeds its permutations from the clock.
+
+| Page | Scenarios |
+|---|---|
+| Mchiter | Target duration with a delay curve and repetition count with fixed seeds. Also checks the native varying fade error. |
+| Mchshred | Mono to five channels and four-channel to four-channel shredding. Rejects incompatible sources and scatter beyond the rounded chunk count. |
+| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 is disabled. |
+| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 are disabled. |
+| Panorama | Native mixfiles for evenly spaced speakers and explicit positions. Checks the width and offset rules, group size, angle data and the two-input randomisation error. |
+
 
 ## PVOC
 
