@@ -1,0 +1,47 @@
+(() => {
+  const file = '/timefile.txt';
+  CDP.process({
+    key: 'mchzig', program: 'mchzig', argv0: 'zag', engine: ['mchzig'], title: 'MCHZIG',
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHZIG', soundshaper: 'not yet verified', command: 'mchzig zag'},
+    manual: 'mchzig', dataPanel: true, firstMode: 2, onlyModes: [2], showUnavailableModes: true,
+    intro: 'Reads a mono sound forward and backward in the order you give and changes output channels between legs. Enter source timepoints in seconds. Consecutive legs in the same direction can be joined by CDP.',
+    modes: [{label: 'Random zigzags (later)'}, {label: 'Zigzag through a list of source times'}],
+    params: [
+      {id: 'outchans', native: 'outchans', type: 'integer', desc: 'Output channels', range: [2, 16], init: 8, common: 'channels', modes: [2]},
+      {id: 'splicelen', native: 'splicelen', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms',
+        range: [1, 5000], rangeText: '1–5000 ms', init: 15, common: 'splice', modes: [2]},
+      {id: 'avoid', flag: '-a', type: 'switch', desc: 'Avoid adjacent channels', note: 'at least 5 output channels', modes: [2]}
+    ],
+    argv: mode => mode === 2 ? ['@module:timefile', 'outchans', 'splicelen', 'avoid'] : [],
+    modules: [
+      {use: 'textFile', key: 'timefile', file, modes: [2], loadFromPanel: true,
+        label: 'Source timepoints (timefile, seconds from 0 to source duration, last timepoint can reach or pass the end)', init: ''},
+      {use: 'multichannelMonitor'}
+    ],
+    sourceCheck: (_state, ctx) => ctx.source.channels === 1 ? '' : 'CDP: “Mono files only”',
+    check(state, ctx) {
+      if (state.avoid && state.outchans < 5) return 'CDP: “Can\'t avoid adjacent chans + use all chans, with < 5 outchans.”';
+      const text = ctx.command().tables[file];
+      const times = MCHAN_REUSE.numbers(text);
+      if (times.some(t => t < 0)) return 'CDP: “Invalid zigzag time, less than zero”';
+      if (!times.length) return 'CDP: “No data in file ' + file + '”';
+      if (times.length < 2) return 'CDP: “Not enough zig information found in file ' + file + '”';
+      const {rate, d} = ctx.source;
+      const frame = t => Math.round(t * rate);
+      const end = frame(d);
+      if (end <= 2 * frame(state.splicelen / 1000)) return 'CDP: “Infile too short for splices.”';
+      const frames = times.map(frame);
+      const outside = frames.slice(0, -1).findIndex(t => t > end);
+      if (outside >= 0) return 'CDP: “Invalid ' + (outside === 0 ? '1st ' : '') + 'zigtime ' + (frames[outside] / rate).toFixed(6) + '”';
+      frames[frames.length - 1] = Math.min(end, frames.at(-1));
+      if (frames.some((t, i) => i > 0 && Math.abs(t - frames[i - 1]) <= 3 * state.splicelen * rate / 1000)) {
+        return 'Each zig must be longer than three splice lengths. CDP: “Some zigs too short to use with specified splicelen.”';
+      }
+      return '';
+    },
+    notes: [
+      {id: 'MCHZIG-001', text: 'The usage text lists a 25 ms splice default. standalone/mchzig.c uses MZIG_SPLICELEN = 15 ms. The page uses 15 ms.'},
+      {id: 'MCHZIG-002', text: 'The usage requires each step to exceed three splice lengths. sort_zigs() uses two splices plus 1 ms for interior steps and a shorter limit at the file end. This editor checks the documented three-splice minimum before running CDP.'}
+    ]
+  });
+})();

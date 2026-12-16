@@ -251,6 +251,19 @@ Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp
 5. **Mode 10.** Four groups write `out0.wav` … `out3.wav`, identical to the direct run.
 6. Every render scenario is byte-identical to the direct cdp-wasm run.
 
+## MULTICHANNEL · Reused modules (Batch 2)
+
+The tests compare each render with cdp-wasm 0.7.0 and check the WAV channel count or the native mixfile. The MCHSHRED checks use the format and length because CDP seeds its permutations from the clock.
+
+| Page | Scenarios |
+|---|---|
+| Mchiter | Target duration with a delay curve and repetition count with fixed seeds. Also checks the native varying fade error. |
+| Mchshred | Mono to five channels and four-channel to four-channel shredding. Rejects incompatible sources and scatter beyond the rounded chunk count. |
+| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 is disabled. |
+| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 are disabled. |
+| Panorama | Native mixfiles for evenly spaced speakers and explicit positions. Checks the width and offset rules, group size, angle data and the two-input randomisation error. |
+
+
 ## PVOC
 
 PVOC ANAL, EXTRACT and SYNTH use the pinned cdp-wasm 0.7.0 PVOC side module. FTURANAL ANAL and SYNTH use the stock FTURANAL side module from the same package. The browser reuses the native .ana or .pvx from PVOC ANAL as the source for resynthesis or feature extraction. It displays the format, FFT size, channel count, frame count, analysis window and hop from the file header.
