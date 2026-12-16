@@ -453,7 +453,7 @@
         });
       }
       remember(); verts = list.map(v => v.map(r3)); regions = regions.slice(0, verts.length); sel = 0; cursor = 0;
-      q('presetMsg').textContent = kind === 'Chord' ? 'Chord written to vdat. It is the starting state only: rotation changes the pitches. A pitch at plo or phi is placed 1% inside, because a vertex at Y = ±1 leaves no room for X.' : '';
+      q('presetMsg').textContent = kind === 'Chord' ? 'Chord applied to the vertices. It is the starting state only: rotation changes the pitches. A pitch at plo or phi is placed 1% inside, because a vertex at Y = ±1 leaves no room for X.' : '';
       changed(true);
     }
 
@@ -493,7 +493,7 @@
         '<div class="controls"><label>Preset <select id="' + P + 'preset">' + ['Tetrahedron', 'Cube', 'Octahedron', 'Icosahedron', 'Ring', 'Helix', 'Cloud', 'Chord'].map(t => '<option>' + t + '</option>').join('') + '</select></label>' +
         '<label id="' + P + 'sizeBox">Size <input type="number" id="' + P + 'size" value="0.8" min="0.05" max="1" step="0.05"></label><label id="' + P + 'countBox">Vertices <input type="number" id="' + P + 'count" value="8" min="1" max="64" step="1"></label>' +
         '<label id="' + P + 'seedBox">Seed <input type="number" id="' + P + 'seed" value="1" min="1" step="1"></label><label id="' + P + 'chordBox">Chord (MIDI or note names) <input type="text" id="' + P + 'chord" value="C4 E4 G4 B4" style="width:11em"></label>' +
-        '<button id="' + P + 'apply">Write preset</button><button id="' + P + 'add">Add vertex</button><button id="' + P + 'undo">Undo</button><span class="subtle" id="' + P + 'presetMsg" role="status"></span></div>' +
+        '<button id="' + P + 'apply" title="Replace the vertices with the chosen preset. Nothing is saved or rendered.">Apply preset</button><button id="' + P + 'add">Add vertex</button><button id="' + P + 'undo">Undo</button><span class="subtle" id="' + P + 'presetMsg" role="status"></span></div>' +
         '<div class="cry-grid"><div><div class="lanehead"><strong>3-D view</strong><small>drag a dot: moves it in the screen plane · drag elsewhere: turns the view</small></div>' +
         '<canvas id="' + P + '3d" class="canvas cry3d" aria-label="Crystal in the unit sphere"></canvas>' +
         '<div class="controls"><button id="' + P + 'vFront">Front (X–Y)</button><button id="' + P + 'vTop">Top (X–Z)</button><button id="' + P + 'vSide">Side (Z–Y)</button><button id="' + P + 'vTurn">Turned</button><button id="' + P + 'spin" class="primary">Spin</button></div></div>' +
