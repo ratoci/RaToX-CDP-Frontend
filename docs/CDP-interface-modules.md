@@ -1066,6 +1066,23 @@ This table records the initial branch audit. The REPETITIONS prototype below imp
 | Choice, Integer, File or auxiliary table | Select a channel treatment in the parent editor. Use explicit timed sets of speakers only where the processor accepts them. |
 | Result player, Render record | Retain all outputs of one invocation, including numbered audio and text sidecars. Resolve the filenames inside a generated mixfile when reusing a render. |
 
+### M-C TOOLKIT · Plain utilities
+
+These eight WAV pages use the stock cdp-wasm 0.7.0 standalone programs and the existing source, result, preset and manual controls. Process-specific fields live in their own definitions. `defs/mctoolkit-wave.js` reads the `fmt` header for CHXFORMAT and checks PORTSF channel formats for NJOIN and NMIX.
+
+| Engine note | Source | Browser behaviour |
+|---|---|---|
+| CHANNELX-001 | `channel.c` | The usage suggests the channel arguments may be omitted. CDP requires at least one, so all source channels start selected. CDP writes separate mono WAVs. |
+| CHORDER-001 | `chorder.c` | The WAV result uses generic WAVE_EX and discards the input speaker assignments. The editor accepts up to 26 output characters, including `0` for silence. |
+| CHXFORMAT-001 | `chxformat.c` | Header edits apply to a staged copy. The page downloads a WAV or AMB according to the resulting subformat. |
+| INTERLX-001 | `interlx.c` | The B-format count list in the usage omits two channels. The engine includes two and warns on unrecognised counts. Silent entries are written as `0` in the input list. |
+| NJOIN-001 | `njoin.c` | Scan mode prints its report to stderr. The Text result displays that stream. Join mode can download the native cue sheet with its audio. |
+| NJOIN-002 | `njoin.c` | Strict mode also checks for stereo, alongside 44.1 kHz and at least four seconds per source. |
+| NJOIN-003 | `njoin.c` | A second track at 62 s produces the malformed cue index `01:61:-4425` in cdp-wasm 0.7.0. The browser preserves CDP’s cue text. |
+| NMIX-001 | `nmix.c` | The source requires matching sample rates, channel counts and channel formats. The engine ignores dither when float output is forced. |
+| RMSINFO-001 | `rmsinfo.cpp` | An explicit end beyond the source causes an error. When both endpoints are supplied, they must resolve to distinct sample frames. |
+| SFPROPS-001 | `sfprops.c` | The source exposes `-c`, `-d` and `-r` alongside the full report documented in the manual. |
+
 ### REPETITIONS · first output-event editor
 
 CDP Time domain › EXTEND › REPETITIONS. Soundshaper 6.4.1 Soundfile › REVERB/DELAY › REPETITIONS.

@@ -251,6 +251,10 @@ Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp
 5. **Mode 10.** Four groups write `out0.wav` … `out3.wav`, identical to the direct run.
 6. Every render scenario is byte-identical to the direct cdp-wasm run.
 
+## M-C TOOLKIT · Plain utilities
+
+Eight browser pages use the pinned cdp-wasm 0.7.0 engines and the CDP8 Multi-Channel Toolkit reference. The render scenarios compare native WAV chunks and printed reports against the direct engine. They also check individual CHANNELX results, CHORDER silence and duplication, CHXFORMAT mask and GUID changes on a staged copy, all ten INTERLX formats, NJOIN file-list editing and cue export, NMIX sample format and offset, RMSINFO time selection and the SFPROPS single-value flags.
+
 ## PVOC
 
 PVOC ANAL, EXTRACT and SYNTH use the pinned cdp-wasm 0.7.0 PVOC side module. FTURANAL ANAL and SYNTH use the stock FTURANAL side module from the same package. The browser reuses the native .ana or .pvx from PVOC ANAL as the source for resynthesis or feature extraction. It displays the format, FFT size, channel count, frame count, analysis window and hop from the file header.
