@@ -69,7 +69,8 @@ The page shell supplies these to all 369 transformations.
 | **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
 | **Speaker layout view** *(new)*<br>Flat, Spiral or Rings, path drawing and linked Position curve | Mchanpan (mode 1) |
 | **Spatial timepoint editor** *(new)*<br>output timeline, exact table, insertion type and native file | Mchanpan (mode 1, panfile) |
-| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1) |
+| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1), Crystal (modes 1–10) |
+| **Crystal editor** *(new)*<br>3-D and front view, vertex table, presets, event score, envelope, source cycle | Crystal (vdat, process-specific) |
 | **Cycle phase editor** | Tesselate |
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
@@ -426,6 +427,7 @@ Shell modules are left out.
 | Transformation | Modules |
 |---|---|
 | **Mchanpan** | Choice (mode 1) · Integer (outchans) · Fixed number (-f focus) · Speaker layout view · Spatial timepoint editor (panfile) · Data files panel · Multichannel monitor · Engine notes (MCHANPAN-001 to -005) |
+| **Crystal** | Choice (10 modes) · Type 1 curve · numeric (rota, rotb, twidth, tstep, plo, phi) · Output timeline (dur) · Fixed number (-p, -s, -a, -P, -F, -S) · Crystal editor (vdat, source cycle, sfedit zcut) · Data files panel · Multichannel monitor · Result file set (mode 10) · Engine notes (CRYSTAL-001 to -005) |
 
 ### HOUSEKEEP
 
