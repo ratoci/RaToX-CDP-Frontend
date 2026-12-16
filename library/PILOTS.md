@@ -251,6 +251,19 @@ Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp
 5. **Mode 10.** Four groups write `out0.wav` … `out3.wav`, identical to the direct run.
 6. Every render scenario is byte-identical to the direct cdp-wasm run.
 
+## MULTICHANNEL · Plain pages (Batch 1)
+
+The render scenarios compare CDP's native WAV with a direct cdp-wasm 0.7.0 run and check that the monitor has one meter per output channel.
+
+| Page | Scenarios |
+|---|---|
+| Mton | Identical outputs at 8 and 16 channels. Stereo is rejected. |
+| Mchstereo | A half-channel shift wraps a stereo sound from channel 4 to channel 1. Two stereo inputs use a pasted ochandata file. Assignments follow reordered sounds. Mono inputs, zero pregain and invalid assignments are rejected. |
+| StransMulti | All four modes use a four-channel source. The tests exercise speed and semitone curves, output-time breakpoints, acceleration, vibrato rate and depth curves, and the same-frame breakpoint fault. |
+| Mchanrev | The default command and a four-channel render check native argument order and fractional centre and spread. Stereo input and invalid centre or spread are rejected. |
+| Flutter | A four-channel render reads a pasted chanseq and two curves at gain 2. A second render exercises -r with three sets. Validation covers empty and out-of-range sets, near-zero gain and the one-set -r fault. |
+
+
 ## PVOC
 
 PVOC ANAL, EXTRACT and SYNTH use the pinned cdp-wasm 0.7.0 PVOC side module. FTURANAL ANAL and SYNTH use the stock FTURANAL side module from the same package. The browser reuses the native .ana or .pvx from PVOC ANAL as the source for resynthesis or feature extraction. It displays the format, FFT size, channel count, frame count, analysis window and hop from the file header.
