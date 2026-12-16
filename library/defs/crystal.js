@@ -52,6 +52,7 @@
     let verts = [[.5, .5, 0], [-.5, .2, .4], [.1, -.5, -.4], [-.2, -.1, .7]];
     let env = [[0, 0], [.01, 1], [.25, .3], [.5, 0]];
     let src = 0, region = [0, .05], regions = [], files = [], filesNote = '';
+    let zoom = null, snapMode = 'rising';
     let sel = 0, cursor = 0, view = {yaw: -.5, pitch: .35}, drag = null, spin = null, undo = [], msg = '';
     const S = ctx.state, P = 'cry';
     const q = id => document.getElementById(P + id);
@@ -297,28 +298,108 @@
       };
     }
 
-    // ---- source region(s) for sfedit zcut
+    // ---- source region(s) for sfedit zcut: overview + zoomed sub-waveform with zero-crossing snap
+    // sfedit zcut (CDP8 dev/editsf/cut.c find_zero) moves each end to the nearest sample where the sign changes: the
+    // first sample of a new positive or negative run. Those samples are fixed points of find_zero, so a region snapped
+    // here is cut exactly as shown. Times are written a quarter sample after the crossing, which rounds or truncates
+    // to the same sample.
+    const SNAP = [['rising', 'Rising zero crossings (− to +)'], ['any', 'Any zero crossing'], ['off', 'No snap (zcut still moves the ends)']];
+    const samplesOf = () => ctx.source?.samples || new Float32Array(1);
+    const sign = v => v > 0 ? 1 : v < 0 ? -1 : 0;
+    // Crossing sample indexes in [a, b): i where sample i starts a new sign run (rising: from negative to ≥ 0).
+    function crossings(a, b, mode = snapMode) {
+      const x = samplesOf(), out = [], lo = Math.max(1, a | 0), hi = Math.min(x.length, Math.ceil(b));
+      let prev = 0; for (let k = lo - 1; k >= 0 && !prev; k--) prev = sign(x[k]);
+      for (let i = lo; i < hi; i++) {
+        const sg = sign(x[i]); if (!sg) continue;
+        if (prev && sg !== prev && (mode !== 'rising' || sg > 0)) out.push(i);
+        prev = sg;
+      }
+      return out;
+    }
+    const rate = () => ctx.source?.rate || 48000;
+    const toTime = i => (i + .25) / rate();
+    function snapTime(t, mode = snapMode) {
+      if (mode === 'off' || !ctx.source) return t;
+      const c = t * rate(), span = rate() * .05, list = crossings(c - span, c + span, mode);
+      if (!list.length) return t;
+      return toTime(list.reduce((b, i) => Math.abs(i - c) < Math.abs(b - c) ? i : b));
+    }
+    const target = () => src === 1 ? region : regionFor(sel);
+    function fitZoom() { const [a, b] = target(), d = ctx.source?.d || 1, m = Math.max((b - a) * .25, 128 / rate()); zoom = [Math.max(0, a - m), Math.min(d, b + m)]; }
     function drawRegion() {
       const box = q('regionBox'); box.hidden = !(src === 1 || src === 3); if (box.hidden || !ctx.source) return;
       const s = surface(q('region')); if (!s) return; const {ctx: c, w, h} = s, a = ctx.source, d = a.d;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); CDP.util.waveform(s, a);
-      const band = ([st, en], i, on) => { c.fillStyle = src === 3 ? ink(i, 0, on ? .45 : .22) : '#aacbbe55'; c.fillRect(st / d * w, 0, Math.max(1, (en - st) / d * w), h); if (src === 3) { c.fillStyle = '#ffffff'; c.font = '10px system-ui'; c.fillText(String(i + 1), st / d * w + 2, 11); } };
-      if (src === 1) band(region, 0, true); else verts.forEach((_, i) => band(regionFor(i), i, i === sel));
-      const [st, en] = src === 1 ? region : regionFor(sel);
-      q('regStart').value = fmt(st, 5); q('regEnd').value = fmt(en, 5);
-      q('regRead').textContent = (src === 3 ? 'Vertex ' + (sel + 1) + ': ' : '') + fmt((en - st) * 1000, 2) + ' ms · as a cycle at MIDI 60 it is read ' + fmt(261.63 * (en - st), 1) + '× faster than recorded';
+      const band = ([st, en], i, on, cc, W, H, t0, t1) => { const X = t => (t - t0) / (t1 - t0) * W; cc.fillStyle = src === 3 ? ink(i, 0, on ? .45 : .22) : '#aacbbe55'; cc.fillRect(X(st), 0, Math.max(1, X(en) - X(st)), H); if (src === 3) { cc.fillStyle = '#ffffff'; cc.font = '10px system-ui'; cc.fillText(String(i + 1), X(st) + 2, 11); } };
+      const all = (cc, W, H, t0, t1) => { if (src === 1) band(region, 0, true, cc, W, H, t0, t1); else verts.forEach((_, i) => band(regionFor(i), i, i === sel, cc, W, H, t0, t1)); };
+      all(c, w, h, 0, d);
+      if (!zoom) fitZoom();
+      c.strokeStyle = '#ffb178'; c.strokeRect(zoom[0] / d * w, 1, Math.max(2, (zoom[1] - zoom[0]) / d * w), h - 2);
+      drawZoom(all);
+      const [st, en] = target();
+      if (document.activeElement !== q('regStart')) q('regStart').value = fmt(st, 6);
+      if (document.activeElement !== q('regEnd')) q('regEnd').value = fmt(en, 6);
+      const ms = (en - st) * 1000, cyc = crossings(st * rate() + 1, en * rate(), 'rising').length;
+      q('regRead').textContent = (src === 3 ? 'Vertex ' + (sel + 1) + ': ' : '') + fmt(ms, 3) + ' ms · ' + Math.round((en - st) * rate()) + ' samples · ' +
+        (snapMode === 'rising' ? (cyc + 1) + ' cycle' + (cyc ? 's' : '') + ' (rising to rising) · ≈ ' + fmt((cyc + 1) / (en - st), 1) + ' Hz' : cyc + ' rising crossing' + (cyc === 1 ? '' : 's') + ' inside');
     }
-    function setRegion(st, en) {
-      const d = ctx.source?.d || 1; st = clamp(st, 0, d); en = clamp(en, 0, d); if (en < st) [st, en] = [en, st];
-      const r = [r3(st * 1000) / 1000, r3(en * 1000) / 1000];
+    function drawZoom(all) {
+      const s = surface(q('zoom')); if (!s) return; const {ctx: c, w, h} = s, x = samplesOf(), R = rate(), [t0, t1] = zoom;
+      const a = Math.floor(t0 * R), b = Math.min(x.length, Math.ceil(t1 * R)), X = i => (i / R - t0) / (t1 - t0) * w;
+      let peak = 1e-6; for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(x[i]));   // display gain: the window's peak fills the height
+      const gain = Math.min(1 / peak, 1000), Y = v => h / 2 - v * gain * (h / 2 - 16);
+      c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+      all(c, w, h, t0, t1);
+      line(c, [0, h / 2], [w, h / 2], '#4f6e70');
+      for (const i of crossings(a, b, 'any')) { const up = x[i] > 0; line(c, [X(i), up ? h / 2 - 14 : h / 2], [X(i), up ? h / 2 : h / 2 + 14], up ? '#9fe0a8' : '#5d7573'); }
+      c.strokeStyle = '#c1d4b5'; c.beginPath();
+      if (b - a <= w * 2) { for (let i = a; i < b; i++) i === a ? c.moveTo(X(i), Y(x[i])) : c.lineTo(X(i), Y(x[i])); c.stroke(); if (b - a <= w / 4) { c.fillStyle = '#c1d4b5'; for (let i = a; i < b; i++) c.fillRect(X(i) - 1.5, Y(x[i]) - 1.5, 3, 3); } }
+      else { for (let px = 0; px < w; px++) { const i0 = a + Math.floor(px / w * (b - a)), i1 = a + Math.floor((px + 1) / w * (b - a)); let lo = 1, hi = -1; for (let i = i0; i <= i1 && i < b; i++) { lo = Math.min(lo, x[i]); hi = Math.max(hi, x[i]); } c.moveTo(px, Y(hi)); c.lineTo(px, Y(lo) + .6); } c.stroke(); }
+      const [st, en] = target();
+      for (const [t, lab] of [[st, 'start'], [en, 'end']]) { const px = (t - t0) / (t1 - t0) * w; line(c, [px, 0], [px, h], '#ffb178'); c.fillStyle = '#ffb178'; c.font = '11px system-ui'; c.fillText(lab, Math.min(px + 3, w - 30), 12); }
+      c.fillStyle = '#9db5b0'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(t0, 4) + ' s · display ×' + fmt(gain, 1), 3, h - 4); const r = fmt(t1, 4) + ' s'; c.fillText(r, w - c.measureText(r).width - 3, h - 4);
+    }
+    function setRegion(st, en, snap = true) {
+      const d = ctx.source?.d || 1;
+      if (snap) { st = snapTime(st); en = snapTime(en); }
+      st = clamp(st, 0, d); en = clamp(en, 0, d); if (en < st) [st, en] = [en, st];
+      const r = [Math.round(st * 1e6) / 1e6, Math.round(en * 1e6) / 1e6];
       if (src === 1) region = r; else { while (regions.length < verts.length) regions.push(region.slice()); regions[sel] = r; }
       ctx.markChanged(); ctx.update();
+    }
+    function stepCycle(dir) {
+      const [st, en] = target(), R = rate(), c = en * R;
+      const list = dir > 0 ? crossings(c + 1, c + R * .2, 'rising') : crossings(Math.max(st * R + 1, c - R * .2), c - .5, 'rising');
+      const i = dir > 0 ? list[0] : list.at(-1); if (i === undefined) return;
+      setRegion(st, toTime(i), false); if (toTime(i) > zoom[1]) fitZoom();
     }
     function wireRegion(canvas) {
       const t = e => { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) / r.width * (ctx.source?.d || 1); };
       canvas.onpointerdown = e => { if (!ctx.source) return; drag = {region: t(e)}; canvas.setPointerCapture(e.pointerId); };
-      canvas.onpointermove = e => { if (drag?.region !== undefined) setRegion(drag.region, t(e)); };
+      canvas.onpointermove = e => { if (drag?.region !== undefined) { setRegion(drag.region, t(e)); fitZoom(); } };
       canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+    }
+    function wireZoom(canvas) {
+      const t = e => { const r = canvas.getBoundingClientRect(); return zoom[0] + (e.clientX - r.left) / r.width * (zoom[1] - zoom[0]); };
+      const px = (e, tt) => { const r = canvas.getBoundingClientRect(); return Math.abs((tt - zoom[0]) / (zoom[1] - zoom[0]) * r.width - (e.clientX - r.left)); };
+      canvas.onpointerdown = e => {
+        if (!ctx.source) return; const [st, en] = target(); canvas.setPointerCapture(e.pointerId);
+        drag = px(e, st) < 8 ? {zoomEnd: 'start'} : px(e, en) < 8 ? {zoomEnd: 'end'} : {zoomNew: snapTime(t(e))};
+      };
+      canvas.onpointermove = e => {
+        if (!drag || (!drag.zoomEnd && drag.zoomNew === undefined)) { const [st, en] = target(); canvas.style.cursor = px(e, st) < 8 || px(e, en) < 8 ? 'ew-resize' : 'crosshair'; return; }
+        const [st, en] = target(), now = t(e);
+        if (drag.zoomEnd === 'start') setRegion(snapTime(now), en, false);
+        else if (drag.zoomEnd === 'end') setRegion(st, snapTime(now), false);
+        else setRegion(drag.zoomNew, snapTime(now), false);
+      };
+      canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+      canvas.onwheel = e => {
+        e.preventDefault(); const d = ctx.source?.d || 1, at = t(e), k = e.deltaY > 0 ? 1.25 : 0.8, minW = 32 / rate();
+        let w = clamp((zoom[1] - zoom[0]) * k, minW, d), a = at - (at - zoom[0]) * w / (zoom[1] - zoom[0]);
+        a = clamp(a, 0, d - w); zoom = [a, a + w]; drawRegion();
+      };
     }
 
     // ---- vertex table
@@ -335,7 +416,7 @@
           el('td', {}, num(0)), el('td', {}, num(1)), el('td', {}, num(2)), el('td', {class: 'mono'}),
           ...(reg ? [el('td', {class: 'mono', text: fmt(regionFor(i)[0], 4)}), el('td', {class: 'mono', text: fmt(regionFor(i)[1], 4)})] : []),
           el('td', {}, el('button', {text: 'Remove', 'aria-label': 'Remove vertex ' + (i + 1), disabled: verts.length < 2, onclick: () => { remember(); verts.splice(i, 1); regions.splice(i, 1); sel = Math.min(sel, verts.length - 1); changed(true); }})));
-        tr.onclick = () => { if (sel !== i) { sel = i; redraw(); } };
+        tr.onclick = () => { if (sel !== i) { sel = i; if (src === 3) zoom = null; redraw(); } };
         body.append(tr);
       });
       syncTable();
@@ -396,20 +477,22 @@
     }
 
     function mount(holder) {
-      const css = el('style', {text: '.crystal canvas{background:#172e31}.crystal .cry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}.crystal table input[type=number]{width:6em}.crystal .cry3d,.crystal .cryfront{height:320px}.crystal .cryscore{height:220px}.crystal .cryenv{height:110px}.crystal .cryring{height:170px;max-width:220px}.crystal .cryregion{height:90px}'});
+      const css = el('style', {text: '.crystal canvas{background:#172e31}.crystal .cry-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}.crystal table input[type=number]{width:6em}.crystal .cry3d,.crystal .cryfront{height:320px}.crystal .cryscore{height:220px}.crystal .cryenv{height:110px}.crystal .cryring{height:170px;max-width:220px}.crystal .cryregion{height:70px}.crystal .cryzoom{height:170px;cursor:crosshair}'});
       holder.append(css, el('div', {class: 'filterbank crystal', html:
         '<h3>Source cycle</h3>' +
         '<div class="controls"><label>Source (infile, read as one wavetable cycle) <select id="' + P + 'src">' + SRC.map((t, i) => '<option value="' + i + '">' + t + '</option>').join('') + '</select></label></div>' +
         '<p class="subtle">CDP reads the whole source file as ONE cycle of a wavetable and repeats it at each event’s pitch. A short file (one or a few waveform cycles) gives a clear tone; a long file is scanned very fast and sounds noisy. CDP first fades 2 ms in and out at the ends of the file (CRYSTAL-001), so the file must be at least 4 ms long.</p>' +
         '<div id="' + P + 'regionBox"><div class="lanehead"><strong>Region used as the cycle</strong><small id="' + P + 'regHint">drag on the waveform</small></div><canvas id="' + P + 'region" class="canvas cryregion" aria-label="Source region used as the cycle"></canvas>' +
-        '<div class="controls"><label>Start <input type="number" id="' + P + 'regStart" step="0.0001" min="0"> s</label><label>End <input type="number" id="' + P + 'regEnd" step="0.0001" min="0"> s</label><span class="mono" id="' + P + 'regRead"></span></div>' +
-        '<p class="subtle">The page runs <code>sfedit zcut 1 in.wav cycle.wav start end</code> first: zcut moves both ends to the nearest zero crossings, so the loop point of the cycle does not click. The command panel shows both steps.</p></div>' +
+        '<div class="lanehead"><strong>Zoom</strong><small>drag the start or end line, or drag a new region · wheel zooms · green ticks: rising zero crossings</small></div><canvas id="' + P + 'zoom" class="canvas cryzoom" aria-label="Zoomed source around the cycle region"></canvas>' +
+        '<div class="controls"><label>Snap to <select id="' + P + 'snap">' + SNAP.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('') + '</select></label><button id="' + P + 'fit">Zoom to region</button><button id="' + P + 'less">− 1 cycle</button><button id="' + P + 'more">+ 1 cycle</button></div>' +
+        '<div class="controls"><label>Start <input type="number" id="' + P + 'regStart" step="0.0001" min="0" style="width:8em"> s</label><label>End <input type="number" id="' + P + 'regEnd" step="0.0001" min="0" style="width:8em"> s</label><span class="mono" id="' + P + 'regRead"></span></div>' +
+        '<p class="subtle">The page runs <code>sfedit zcut 1 in.wav cycle.wav start end</code> first: zcut moves both ends to the nearest zero crossing (sign change), so the loop point of the cycle does not click. With snap on, the ends shown here are exactly where zcut cuts. Rising-to-rising gives whole cycles of a periodic sound. The command panel shows both steps.</p></div>' +
         '<div id="' + P + 'filesBox"><div class="controls"><label class="button">Load one mono file per vertex<input type="file" id="' + P + 'files" accept=".wav,audio/wav" multiple></label><span class="subtle" id="' + P + 'filesRead"></span></div>' +
         '<p class="subtle">Files are given to vertices in name order (vertex 1 = first name). CDP needs exactly one file per vertex.</p></div>' +
         '<h3>Crystal (vdat vertices)</h3>' +
         '<div class="controls"><label>Preset <select id="' + P + 'preset">' + ['Tetrahedron', 'Cube', 'Octahedron', 'Icosahedron', 'Ring', 'Helix', 'Cloud', 'Chord'].map(t => '<option>' + t + '</option>').join('') + '</select></label>' +
-        '<label>Size <input type="number" id="' + P + 'size" value="0.8" min="0.05" max="1" step="0.05"></label><label>Points <input type="number" id="' + P + 'count" value="8" min="1" max="64" step="1"></label>' +
-        '<label>Seed <input type="number" id="' + P + 'seed" value="1" min="1" step="1"></label><label>Chord <input type="text" id="' + P + 'chord" value="C4 E4 G4 B4" style="width:11em"></label>' +
+        '<label id="' + P + 'sizeBox">Size <input type="number" id="' + P + 'size" value="0.8" min="0.05" max="1" step="0.05"></label><label id="' + P + 'countBox">Vertices <input type="number" id="' + P + 'count" value="8" min="1" max="64" step="1"></label>' +
+        '<label id="' + P + 'seedBox">Seed <input type="number" id="' + P + 'seed" value="1" min="1" step="1"></label><label id="' + P + 'chordBox">Chord (MIDI or note names) <input type="text" id="' + P + 'chord" value="C4 E4 G4 B4" style="width:11em"></label>' +
         '<button id="' + P + 'apply">Write preset</button><button id="' + P + 'add">Add vertex</button><button id="' + P + 'undo">Undo</button><span class="subtle" id="' + P + 'presetMsg" role="status"></span></div>' +
         '<div class="cry-grid"><div><div class="lanehead"><strong>3-D view</strong><small>drag a dot: moves it in the screen plane · drag elsewhere: turns the view</small></div>' +
         '<canvas id="' + P + '3d" class="canvas cry3d" aria-label="Crystal in the unit sphere"></canvas>' +
@@ -426,8 +509,17 @@
         '<h3>Event envelope (vdat time–value pairs)</h3><div class="controls"><label>Event length (last time) <input type="number" id="' + P + 'evLen" min="0.001" step="0.01"> s</label><span class="subtle">Drag points · double-click adds one · Delete removes the point before the end · first and last value stay 0</span></div>' +
         '<canvas id="' + P + 'env" class="canvas cryenv" tabindex="0" aria-label="Event envelope"></canvas>' +
         '<div class="controls"><button id="' + P + 'save">Save vdat</button><label class="button">Load vdat<input type="file" id="' + P + 'load" accept=".txt,text/plain"></label><span class="subtle" id="' + P + 'fileMsg" role="status"></span></div>'}));
-      q('src').onchange = e => { src = Number(e.target.value); showSrc(); table(); ctx.markChanged(); ctx.update(); };
+      q('src').onchange = e => { src = Number(e.target.value); zoom = null; showSrc(); table(); ctx.markChanged(); ctx.update(); };
       q('apply').onclick = applyPreset;
+      // show only the fields the chosen preset uses
+      const presetFields = () => {
+        const k = q('preset').value;
+        q('sizeBox').hidden = k === 'Chord';
+        q('countBox').hidden = !['Ring', 'Helix', 'Cloud'].includes(k);
+        q('seedBox').hidden = k !== 'Cloud';
+        q('chordBox').hidden = k !== 'Chord';
+      };
+      q('preset').onchange = presetFields; presetFields();
       q('add').onclick = () => { remember(); verts.push([0, 0, 0]); sel = verts.length - 1; changed(true); };
       q('undo').onclick = () => { const u = undo.pop(); if (!u) return; ({verts, env, regions} = JSON.parse(u)); sel = Math.min(sel, verts.length - 1); q('evLen').value = fmt(evLen(), 4); changed(true); };
       q('z').oninput = e => { if (!verts[sel]) return; if (!drag?.z) { remember(); drag = {z: true}; } setVertex(sel, [verts[sel][0], verts[sel][1], Number(e.target.value)]); };
@@ -446,7 +538,10 @@
       };
       q('save').onclick = () => download('vdat.txt', vdat(), 'text/plain');
       q('load').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { q('fileMsg').textContent = loadText('/vdat.txt', await f.text()); } catch (err) { q('fileMsg').textContent = err.message; } e.target.value = ''; };
-      wire3d(q('3d')); wireFront(q('front')); wireScore(q('score')); wireEnv(q('env')); wireRegion(q('region'));
+      wire3d(q('3d')); wireFront(q('front')); wireScore(q('score')); wireEnv(q('env')); wireRegion(q('region')); wireZoom(q('zoom'));
+      q('snap').onchange = e => { snapMode = e.target.value; drawRegion(); };
+      q('fit').onclick = () => { fitZoom(); drawRegion(); };
+      q('more').onclick = () => stepCycle(1); q('less').onclick = () => stepCycle(-1);
       q('evLen').value = fmt(evLen(), 4);
       showSrc(); table();
       new ResizeObserver(() => redraw()).observe(q('3d'));

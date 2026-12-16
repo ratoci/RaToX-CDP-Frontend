@@ -40,6 +40,7 @@ module.exports = {
   list: [
     {name: 'stereo: one vertex, onsets follow the computed score', mode: 2, duration: 4, preset: one([.5, .2, 0]), argv: argv(2), tables: {'/vdat.txt': VDAT1}, score: true, zcut: true},
     {name: 'mono, the default four-vertex crystal', mode: 1, duration: 4},
+    {name: 'zoomed region snaps to rising zero crossings; zcut cuts exactly there', mode: 2, duration: 4, preset: one([.5, .2, 0]), snap: true},
     {name: 'mode 4: the pair steps clockwise; with 4 groups it starts at 5–7 (CRYSTAL-005)', mode: 4, duration: 4, preset: one([.5, .2, 0]), argv: argv(4), pairs: [[5, 7], [6, 8], [7, 1]]},
     {name: 'mode 8: the adjacent pair steps anticlockwise; with 4 groups it starts at 5–6 (CRYSTAL-005)', mode: 8, duration: 4, preset: one([.5, .2, 0]), pairs: [[5, 6], [4, 5], [3, 4]]},
     {name: 'mode 10 writes one stereo file per group', mode: 10, duration: 4, preset: one([.5, .2, 0]), numberedWavs: true, collectPrefix: '/out', fileCount: 4},
@@ -70,6 +71,24 @@ module.exports = {
       // The page's predicted pairs (event score and ring) must match the channels CDP used.
       const shown = await page.evaluate(n => Array.from({length: n}, (_, k) => CDP.page.module('crystal').pair(k)), sc.pairs.length);
       sc.pairs.forEach((p, k) => assert.deepEqual([shown[k].a, shown[k].b], p, 'predicted pair, group ' + (k + 1)));
+    }
+    if (sc.snap) {
+      await page.evaluate(() => { const p = CDP.page.preset(); p.crystal.src = 1; p.crystal.region = [0.2, 0.23]; CDP.page.restore(p); });
+      // Type rough times; the page snaps them to rising zero crossings. sfedit zcut must then keep exactly that span,
+      // starting on a non-negative sample after a negative one.
+      await page.fill('#cryregEnd', '0.2304'); await page.press('#cryregEnd', 'Tab');
+      await page.fill('#cryregStart', '0.2011'); await page.press('#cryregStart', 'Tab');
+      await page.click('#crymore');
+      const r = await page.evaluate(() => CDP.page.preset().crystal.region);
+      const wav = fs.readFileSync(path.join(__dirname, '../wav/mono-a.wav'));
+      const {CDP} = await import(path.join(__dirname, '../../../node_modules/cdp-wasm/src/index.js'));
+      const cut = await new CDP().run('sfedit', ['zcut', '1', '/in.wav', '/cycle.wav', String(r[0]), String(r[1])], {inputs: {'/in.wav': wav}, collect: [{prefix: '/cycle', ext: 'wav'}]});
+      const data = dataOf(cut.outputs['/cycle.wav']), src = dataOf(wav), rate = 44100;
+      const i0 = Math.floor(r[0] * rate), i1 = Math.floor(r[1] * rate);
+      assert.equal(data.length / 2, i1 - i0, 'zcut kept ' + data.length / 2 + ' samples, page shows ' + (i1 - i0));
+      assert.ok(src.readInt16LE(2 * i0) >= 0 && src.readInt16LE(2 * i0 - 2) < 0, 'start is not a rising crossing');
+      assert.ok(src.readInt16LE(2 * i1) >= 0 && src.readInt16LE(2 * i1 - 2) < 0, 'end is not a rising crossing');
+      assert.ok(data.equals(src.subarray(2 * i0, 2 * i1)), 'zcut output is not the shown span');
     }
     if (sc.zcut) {
       // The same vertex with a region of the source as the cycle: sfedit zcut, then crystal rotate.
