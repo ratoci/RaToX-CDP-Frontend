@@ -251,6 +251,16 @@ Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp
 5. **Mode 10.** Four groups write `out0.wav` … `out3.wav`, identical to the direct run.
 6. Every render scenario is byte-identical to the direct cdp-wasm run.
 
+## MULTICHANNEL · TRANSIT (December 2026)
+
+Six pages, one editor: `TransitSimple.html`, `TransitFiltered.html`, `TransitDoppler.html`, `TransitDoplfilt.html`, `TransitSequence.html`, `TransitList.html`. Definition `defs/transit.js` (shared) plus `defs/transit<command>.js`; engines `transit.js` and `newmix.js` (npm cdp-wasm 0.7.0, unchanged), with `modify.js` and/or `filter.js` where the page makes sounds. Design: `docs/proposals/transit-design.md`. Checks (scenarios in `tests/render/transit*.js`):
+
+1. **Mixfile preview against CDP.** The page's port of transit.c (`TRANSIT_MODEL`) gives CDP's mixfile in 1,494 random settings run in Node (all commands and modes), and after every scenario render the page confirms that CDP's mixfile matches its preview.
+2. **Chain against a direct run.** Each scenario lists its preparation steps by hand (`modify speed 2`, `filter lohi 1`); the direct Node run does those steps, `transit`, the TRANSIT-002 repair and `newmix multichan`. Every scenario is byte-identical to it, and the page's command lists the same steps.
+3. **Faults.** Mode 5 leaving the ring: 14 lines without a channel count are repaired (TRANSIT-002), and the status line names TRANSIT-001. SEQUENCE mode 2 with three sounds shows TRANSIT-006.
+4. **Editor.** A press on the top view near the mode-3 closest point at speaker 3 sets mode 3, focus 3; the mode-4 drawing turns focus 3 into 3.5. Dragging the last source card onto the first changes the command order. LIST writes `/list.txt` from the cards.
+5. **Checks.** Mode-dependent max, half-value focus, tail rules (lim > dec, tlim < thresh, maxdur > dur), dur at least twice the first sound, odd card count, stop-band above pass-band.
+
 ## MULTICHANNEL · Plain pages (Batch 1)
 
 The render scenarios compare CDP's native WAV with a direct cdp-wasm 0.7.0 run and check that the monitor has one meter per output channel.

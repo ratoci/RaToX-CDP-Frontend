@@ -336,6 +336,13 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
         for (const run of sc.referenceRuns || [{argv, tables}]) {
           const inputs = sourceInputs();
           for (const [k, v] of Object.entries(run.tables)) inputs[k] = new TextEncoder().encode(v);
+          // `direct(cdp, inputs, argv, sc)`: a page that runs a chain of programs (TRANSIT: preparation steps, transit,
+          // newmix) makes the reference WAV itself from the same inputs and argument list.
+          if (scenarios.direct) {
+            const bytes = await scenarios.direct(cdp, inputs, run.argv, sc);
+            if (!bytes) { fail('direct chain wrote no output'); break; }
+            reference.push(chunks(bytes)); continue;
+          }
           const outName = run.argv.find(a => /out\.wav$/.test(a)), outPath = outName.replace(/^-f/, '');
           // Declared WAV outputs are automatically promoted to float by cdp-wasm.
           const output = outName === outPath ? {collect: [{prefix: outPath.slice(0, -4), ext: 'wav'}]} : {outputs: [outPath]};
