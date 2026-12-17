@@ -261,6 +261,34 @@ Six pages, one editor: `TransitSimple.html`, `TransitFiltered.html`, `TransitDop
 4. **Editor.** A press on the top view near the mode-3 closest point at speaker 3 sets mode 3, focus 3; the mode-4 drawing turns focus 3 into 3.5. Dragging the last source card onto the first changes the command order. LIST writes `/list.txt` from the cards.
 5. **Checks.** Mode-dependent max, half-value focus, tail rules (lim > dec, tlim < thresh, maxdur > dur), dur at least twice the first sound, odd card count, stop-band above pass-band.
 
+## MULTICHANNEL · Plain pages (Batch 1)
+
+The render scenarios compare CDP's native WAV with a direct cdp-wasm 0.7.0 run and check that the monitor has one meter per output channel.
+
+| Page | Scenarios |
+|---|---|
+| Mton | Identical outputs at 8 and 16 channels. Stereo is rejected. |
+| Mchstereo | A half-channel shift wraps a stereo sound from channel 4 to channel 1. Two stereo inputs use a pasted ochandata file. Assignments follow reordered sounds. Mono inputs, zero pregain and invalid assignments are rejected. |
+| StransMulti | All four modes use a four-channel source. The tests exercise speed and semitone curves, output-time breakpoints, acceleration, vibrato rate and depth curves, and the same-frame breakpoint fault. |
+| Mchanrev | The default command and a four-channel render check native argument order and fractional centre and spread. Stereo input and invalid centre or spread are rejected. |
+| Flutter | A four-channel render reads a pasted chanseq and two curves at gain 2. A second render exercises -r with three sets. Validation covers empty and out-of-range sets, near-zero gain and the one-set -r fault. |
+
+## MULTICHANNEL · Reused modules (Batch 2)
+
+The tests compare each render with cdp-wasm 0.7.0 and check the WAV channel count or the native mixfile. The MCHSHRED checks use the format and length because CDP seeds its permutations from the clock.
+
+| Page | Scenarios |
+|---|---|
+| Mchiter | Target duration with a delay curve and repetition count with fixed seeds. Also checks the native varying fade error. |
+| Mchshred | Mono to five channels and four-channel to four-channel shredding. Rejects incompatible sources and scatter beyond the rounded chunk count. |
+| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 is disabled. |
+| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 are disabled. |
+| Panorama | Native mixfiles for evenly spaced speakers and explicit positions. Checks the width and offset rules, group size, angle data and the two-input randomisation error. |
+
+## M-C TOOLKIT · Plain utilities
+
+Eight browser pages use the pinned cdp-wasm 0.7.0 engines and the CDP8 Multi-Channel Toolkit reference. The render scenarios compare native WAV chunks and printed reports against the direct engine. They also check individual CHANNELX results, CHORDER silence and duplication, CHXFORMAT mask and GUID changes on a staged copy, all ten INTERLX formats, NJOIN file-list editing and cue export, NMIX sample format and offset, RMSINFO time selection and the SFPROPS single-value flags.
+
 ## PVOC
 
 PVOC ANAL, EXTRACT and SYNTH use the pinned cdp-wasm 0.7.0 PVOC side module. FTURANAL ANAL and SYNTH use the stock FTURANAL side module from the same package. The browser reuses the native .ana or .pvx from PVOC ANAL as the source for resynthesis or feature extraction. It displays the format, FFT size, channel count, frame count, analysis window and hop from the file header.
