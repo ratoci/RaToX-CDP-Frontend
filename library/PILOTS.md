@@ -251,6 +251,15 @@ Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp
 5. **Mode 10.** Four groups write `out0.wav` … `out3.wav`, identical to the direct run.
 6. Every render scenario is byte-identical to the direct cdp-wasm run.
 
+## MULTICHANNEL · BROWNIAN (December 2026)
+
+One page, both modes: `Brownian.html`. Definition `defs/brownian.js` (process-specific module `brownian`); engines `brownian.js` (npm cdp-wasm 0.7.0, unchanged) and `sfedit.js` (zcut for a region used as the cycle). New shared sub-editor `CDP.cyclePicker` in `cdp-lib.js` (additive; no existing page uses it yet). Design: `docs/proposals/brownian-design.md`. Checks (scenarios in `tests/render/brownian.js`):
+
+1. **Walk against CDP.** After every render the page's computed walk must give CDP's output length exactly (start frame of the last event + its length, after the BROWNIAN-003 trim); this checks every gap of the walk and, in mode 2, the last pitch. With isolated events, each event's two loudest channels must be its computed speaker pair.
+2. **Chain against a direct run.** The direct Node run does the optional `sfedit zcut`, `brownian motion` and the trim; every scenario is byte-identical.
+3. **Faults.** Line mode with sstep 1 leaves the line (BROWNIAN-006); the −96 dB stop; refusals for BROWNIAN-001 (range narrower than step) and BROWNIAN-004 (mode 2 plo curve below its start).
+4. **Editor.** The seed gallery builds 12 thumbnails and a click sets the seed; the zcut step appears in the command.
+
 ## MULTICHANNEL · TRANSIT (December 2026)
 
 Six pages, one editor: `TransitSimple.html`, `TransitFiltered.html`, `TransitDoppler.html`, `TransitDoplfilt.html`, `TransitSequence.html`, `TransitList.html`. Definition `defs/transit.js` (shared) plus `defs/transit<command>.js`; engines `transit.js` and `newmix.js` (npm cdp-wasm 0.7.0, unchanged), with `modify.js` and/or `filter.js` where the page makes sounds. Design: `docs/proposals/transit-design.md`. Checks (scenarios in `tests/render/transit*.js`):

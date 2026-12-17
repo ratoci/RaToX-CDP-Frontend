@@ -7115,6 +7115,136 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     get cuts() { return cuts; }, get chunks() { return chunks(); }, stretchChunks};
 };
 
+// ---------------------------------------------------------------- Source cycle picker (sub-editor of a process module)
+// Shared by process pages that read a whole file as ONE waveform cycle and offer a region of a
+// longer file as that cycle, cut by CDP's own `sfedit zcut 1` before the main program (BROWNIAN mode 1).
+// Same behaviour as the cycle picker in defs/crystal.js (single region): overview waveform with the region, zoomed
+// sub-waveform with zero-crossing ticks, snap rising / any / off, ±1 cycle, start and end fields.
+// sfedit zcut (CDP8 dev/editsf/cut.c find_zero) moves each end to the nearest sample where the sign changes: the first
+// sample of a new positive or negative run. Those samples are fixed points of find_zero, so a region snapped here is
+// cut exactly as shown. Times are written a quarter sample after the crossing, which rounds or truncates to the same
+// sample. CRYSTAL keeps its own copy for now (it also handles one region per vertex).
+// Usage: const pick = CDP.cyclePicker(ctx, {prefix}); holder.innerHTML += pick.html(); pick.wire(); pick.draw();
+//        pick.region → [start, end] s (settable, for presets); pick.zcut(out) → argv for sfedit; pick.problem() → text.
+const CYCLE_SNAP = [['rising', 'Rising zero crossings (− to +)'], ['any', 'Any zero crossing'], ['off', 'No snap (zcut still moves the ends)']];
+const cycLine = (c, a, b, col) => { c.strokeStyle = col; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); };
+const cycSign = v => v > 0 ? 1 : v < 0 ? -1 : 0;
+
+CDP.cyclePicker = (ctx, opts = {}) => {
+  const P = opts.prefix || 'cyc', q = id => document.getElementById(P + id);
+  let region = opts.region || [0, .05], zoom = null, snapMode = 'rising', drag = null;
+  const samplesOf = () => ctx.source?.samples || new Float32Array(1);
+  const rate = () => ctx.source?.rate || 48000;
+  const toTime = i => (i + .25) / rate();
+  // Crossing sample indexes in [a, b): i where sample i starts a new sign run (rising: from negative to ≥ 0).
+  function crossings(a, b, mode = snapMode) {
+    const x = samplesOf(), out = [], lo = Math.max(1, a | 0), hi = Math.min(x.length, Math.ceil(b));
+    let prev = 0; for (let k = lo - 1; k >= 0 && !prev; k--) prev = cycSign(x[k]);
+    for (let i = lo; i < hi; i++) {
+      const sg = cycSign(x[i]); if (!sg) continue;
+      if (prev && sg !== prev && (mode !== 'rising' || sg > 0)) out.push(i);
+      prev = sg;
+    }
+    return out;
+  }
+  function snapTime(t, mode = snapMode) {
+    if (mode === 'off' || !ctx.source) return t;
+    const c = t * rate(), span = rate() * .05, list = crossings(c - span, c + span, mode);
+    if (!list.length) return t;
+    return toTime(list.reduce((b, i) => Math.abs(i - c) < Math.abs(b - c) ? i : b));
+  }
+  function fitZoom() { const [a, b] = region, d = ctx.source?.d || 1, m = Math.max((b - a) * .25, 128 / rate()); zoom = [Math.max(0, a - m), Math.min(d, b + m)]; }
+  const band = (c, W, H, t0, t1) => { const X = t => (t - t0) / (t1 - t0) * W; c.fillStyle = '#aacbbe55'; c.fillRect(X(region[0]), 0, Math.max(1, X(region[1]) - X(region[0])), H); };
+  function draw() {
+    if (!q('region') || !ctx.source || q('box').hidden) return;
+    const s = surface(q('region')); if (!s) return; const {ctx: c, w, h} = s, d = ctx.source.d;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); CDP.util.waveform(s, ctx.source);
+    band(c, w, h, 0, d);
+    if (!zoom) fitZoom();
+    c.strokeStyle = '#ffb178'; c.strokeRect(zoom[0] / d * w, 1, Math.max(2, (zoom[1] - zoom[0]) / d * w), h - 2);
+    drawZoom();
+    const [st, en] = region;
+    if (document.activeElement !== q('regStart')) q('regStart').value = fmt(st, 6);
+    if (document.activeElement !== q('regEnd')) q('regEnd').value = fmt(en, 6);
+    const cyc = crossings(st * rate() + 1, en * rate(), 'rising').length;
+    q('regRead').textContent = fmt((en - st) * 1000, 3) + ' ms · ' + Math.round((en - st) * rate()) + ' samples · ' +
+      (snapMode === 'rising' ? (cyc + 1) + ' cycle' + (cyc ? 's' : '') + ' (rising to rising) · ≈ ' + fmt((cyc + 1) / (en - st), 1) + ' Hz' : cyc + ' rising crossing' + (cyc === 1 ? '' : 's') + ' inside');
+  }
+  function drawZoom() {
+    const s = surface(q('zoom')); if (!s) return; const {ctx: c, w, h} = s, x = samplesOf(), R = rate(), [t0, t1] = zoom;
+    const a = Math.floor(t0 * R), b = Math.min(x.length, Math.ceil(t1 * R)), X = i => (i / R - t0) / (t1 - t0) * w;
+    let peak = 1e-6; for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(x[i]));   // display gain: the window's peak fills the height
+    const gain = Math.min(1 / peak, 1000), Y = v => h / 2 - v * gain * (h / 2 - 16);
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    band(c, w, h, t0, t1);
+    cycLine(c, [0, h / 2], [w, h / 2], '#4f6e70');
+    for (const i of crossings(a, b, 'any')) { const up = x[i] > 0; cycLine(c, [X(i), up ? h / 2 - 14 : h / 2], [X(i), up ? h / 2 : h / 2 + 14], up ? '#9fe0a8' : '#5d7573'); }
+    c.strokeStyle = '#c1d4b5'; c.beginPath();
+    if (b - a <= w * 2) { for (let i = a; i < b; i++) i === a ? c.moveTo(X(i), Y(x[i])) : c.lineTo(X(i), Y(x[i])); c.stroke(); if (b - a <= w / 4) { c.fillStyle = '#c1d4b5'; for (let i = a; i < b; i++) c.fillRect(X(i) - 1.5, Y(x[i]) - 1.5, 3, 3); } }
+    else { for (let px = 0; px < w; px++) { const i0 = a + Math.floor(px / w * (b - a)), i1 = a + Math.floor((px + 1) / w * (b - a)); let lo = 1, hi = -1; for (let i = i0; i <= i1 && i < b; i++) { lo = Math.min(lo, x[i]); hi = Math.max(hi, x[i]); } c.moveTo(px, Y(hi)); c.lineTo(px, Y(lo) + .6); } c.stroke(); }
+    for (const [t, lab] of [[region[0], 'start'], [region[1], 'end']]) { const px = (t - t0) / (t1 - t0) * w; cycLine(c, [px, 0], [px, h], '#ffb178'); c.fillStyle = '#ffb178'; c.font = '11px system-ui'; c.fillText(lab, Math.min(px + 3, w - 30), 12); }
+    c.fillStyle = '#9db5b0'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(t0, 4) + ' s · display ×' + fmt(gain, 1), 3, h - 4); const r = fmt(t1, 4) + ' s'; c.fillText(r, w - c.measureText(r).width - 3, h - 4);
+  }
+  function setRegion(st, en, snap = true) {
+    const d = ctx.source?.d || 1;
+    if (snap) { st = snapTime(st); en = snapTime(en); }
+    st = clamp(st, 0, d); en = clamp(en, 0, d); if (en < st) [st, en] = [en, st];
+    region = [Math.round(st * 1e6) / 1e6, Math.round(en * 1e6) / 1e6];
+    ctx.markChanged(); ctx.update();
+  }
+  function stepCycle(dir) {
+    const [st, en] = region, R = rate(), c = en * R;
+    const list = dir > 0 ? crossings(c + 1, c + R * .2, 'rising') : crossings(Math.max(st * R + 1, c - R * .2), c - .5, 'rising');
+    const i = dir > 0 ? list[0] : list.at(-1); if (i === undefined) return;
+    setRegion(st, toTime(i), false); if (toTime(i) > zoom[1]) fitZoom();
+  }
+  function wireRegion(canvas) {
+    const t = e => { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) / r.width * (ctx.source?.d || 1); };
+    canvas.onpointerdown = e => { if (!ctx.source) return; drag = {region: t(e)}; canvas.setPointerCapture(e.pointerId); };
+    canvas.onpointermove = e => { if (drag?.region !== undefined) { setRegion(drag.region, t(e)); fitZoom(); } };
+    canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+  }
+  function wireZoom(canvas) {
+    const t = e => { const r = canvas.getBoundingClientRect(); return zoom[0] + (e.clientX - r.left) / r.width * (zoom[1] - zoom[0]); };
+    const px = (e, tt) => { const r = canvas.getBoundingClientRect(); return Math.abs((tt - zoom[0]) / (zoom[1] - zoom[0]) * r.width - (e.clientX - r.left)); };
+    canvas.onpointerdown = e => {
+      if (!ctx.source) return; const [st, en] = region; canvas.setPointerCapture(e.pointerId);
+      drag = px(e, st) < 8 ? {zoomEnd: 'start'} : px(e, en) < 8 ? {zoomEnd: 'end'} : {zoomNew: snapTime(t(e))};
+    };
+    canvas.onpointermove = e => {
+      if (!zoom) return;
+      if (!drag || (!drag.zoomEnd && drag.zoomNew === undefined)) { canvas.style.cursor = px(e, region[0]) < 8 || px(e, region[1]) < 8 ? 'ew-resize' : 'crosshair'; return; }
+      const [st, en] = region, now = t(e);
+      if (drag.zoomEnd === 'start') setRegion(snapTime(now), en, false);
+      else if (drag.zoomEnd === 'end') setRegion(st, snapTime(now), false);
+      else setRegion(drag.zoomNew, snapTime(now), false);
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+    canvas.onwheel = e => {
+      e.preventDefault(); const d = ctx.source?.d || 1, at = t(e), k = e.deltaY > 0 ? 1.25 : 0.8, minW = 32 / rate();
+      let w = clamp((zoom[1] - zoom[0]) * k, minW, d), a = at - (at - zoom[0]) * w / (zoom[1] - zoom[0]);
+      a = clamp(a, 0, d - w); zoom = [a, a + w]; draw();
+    };
+  }
+  const html = () =>
+    '<div id="' + P + 'box"><div class="lanehead"><strong>Region used as the cycle</strong><small>drag on the waveform</small></div><canvas id="' + P + 'region" class="canvas" style="height:70px" aria-label="Source region used as the cycle"></canvas>' +
+    '<div class="lanehead"><strong>Zoom</strong><small>drag the start or end line, or drag a new region · wheel zooms · green ticks: rising zero crossings</small></div><canvas id="' + P + 'zoom" class="canvas" style="height:170px;cursor:crosshair" aria-label="Zoomed source around the cycle region"></canvas>' +
+    '<div class="controls"><label>Snap to <select id="' + P + 'snap">' + CYCLE_SNAP.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('') + '</select></label><button id="' + P + 'fit">Zoom to region</button><button id="' + P + 'less">− 1 cycle</button><button id="' + P + 'more">+ 1 cycle</button></div>' +
+    '<div class="controls"><label>Start <input type="number" id="' + P + 'regStart" step="0.0001" min="0" style="width:8em"> s</label><label>End <input type="number" id="' + P + 'regEnd" step="0.0001" min="0" style="width:8em"> s</label><span class="mono" id="' + P + 'regRead"></span></div>' +
+    '<p class="subtle">The page runs <code>sfedit zcut 1 in.wav cycle.wav start end</code> first: zcut moves both ends to the nearest zero crossing (sign change), so the loop point of the cycle does not click. With snap on, the ends shown here are exactly where zcut cuts. Rising-to-rising gives whole cycles of a periodic sound. The command panel shows both steps.</p></div>';
+  function wire() {
+    wireRegion(q('region')); wireZoom(q('zoom'));
+    q('snap').onchange = e => { snapMode = e.target.value; draw(); };
+    q('fit').onclick = () => { fitZoom(); draw(); };
+    q('more').onclick = () => stepCycle(1); q('less').onclick = () => stepCycle(-1);
+    q('regStart').onchange = q('regEnd').onchange = () => setRegion(Number(q('regStart').value), Number(q('regEnd').value));
+  }
+  return {html, wire, draw, setRegion, fitZoom, crossings,
+    get region() { return region; }, set region(r) { region = r.map(Number); zoom = null; },
+    zcut: out => ['zcut', '1', '/in.wav', out, cdpNumber(region[0]), cdpNumber(region[1])],
+    problem: () => { const d = ctx.source?.d ?? Infinity; return region[1] - region[0] < .002 || region[1] > d + 1e-9 ? 'The cycle region must be at least 2 ms long and inside the source.' : ''; }};
+};
+
 // ---------------------------------------------------------------- MODULE: score editor (Ordered source bank + Output events)
 // Event-score processes (SEQUENCE2) do not use parameter fields or curves. The editor places events
 // on an output-time × MIDI-pitch plane; each event names a bank slot, a gain and an optional length limit.

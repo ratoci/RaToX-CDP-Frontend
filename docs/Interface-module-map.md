@@ -70,10 +70,12 @@ The page shell supplies these to all 369 transformations.
 | **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
 | **Speaker layout view** *(new)*<br>Flat, Spiral or Rings, path drawing and linked Position curve | Mchanpan (mode 1) |
 | **Spatial timepoint editor** *(new)*<br>output timeline, exact table, insertion type and native file | Mchanpan (mode 1, panfile) |
-| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1), Crystal (modes 1–10), Mton, Mchstereo, StransMulti (modes 1–4), Mchanrev, Flutter, Mchiter (modes 1–2), Mchshred (modes 1–2), Mchzig (mode 2), FrameShift (modes 3–8), the six TRANSIT pages |
+| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1), Brownian, Crystal (modes 1–10), Mton, Mchstereo, StransMulti (modes 1–4), Mchanrev, Flutter, Mchiter (modes 1–2), Mchshred (modes 1–2), Mchzig (mode 2), FrameShift (modes 3–8), the six TRANSIT pages |
 | **Stereo routing rows**<br>one integer channel per loaded sound | Mchstereo (ochandata) |
 | **Crystal editor** *(new)*<br>3-D and front view, vertex table, presets, event score, envelope, source cycle | Crystal (vdat, process-specific) |
 | **Transit editor** *(new)*<br>top view with path and beads, mode drawings, level and time view, sources by role, mixfile preview | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList (process-specific) |
+| **Brownian walk editor** *(new)*<br>exact walk before rendering: speaker ring, pitch corridor, level lane, seed gallery | Brownian (process-specific) |
+| **Source cycle picker** *(new)*<br>region of a file as one waveform cycle, zero-crossing zoom, cut by sfedit zcut | Brownian (mode 1); Crystal has its own copy |
 | **Cycle phase editor** | Tesselate |
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
@@ -438,6 +440,7 @@ Shell modules are left out.
 | **TransitDoplfilt** | Choice (5 modes) · Integer / half-value focus · numeric (dur, steps, max, dec, fdec)· Fixed number (-t, -d, -e, -m)  · Switch (-l) · Transit editor (path, levels, four role sounds and in-between sounds, made or loaded) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
 | **TransitSequence** | Choice (5 modes) · Integer / half-value focus · numeric (dur, max, dec) · Switch (-l) · Transit editor (path, levels, source cards) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
 | **TransitList** | Choice (5 modes) · Integer / half-value focus · numeric (dur, max, dec) · Switch (-l) · Transit editor (path, levels, source cards, list file in the Data files panel) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
+| **Brownian** | Choice (2 modes) · Type 1 curve · numeric (att, dec, plo, phi, step, sstep, tick, -a, -m, -s, -d) · Fixed number (pstart, sstart) · Output timeline (dur) · Common settings (chans, Random seed) · Switch (-l) · Brownian walk editor · Source cycle picker (mode 1) · Multichannel monitor · Engine notes (BROWNIAN-001 to -006) |
 | **Mton** | Integer (outchans) · Multichannel monitor |
 | **Mchstereo** | Integer (ochans) · Fixed number (pregain) · Boolean (-s) · Labelled sources · Stereo routing rows (ochandata) · Data files panel · Multichannel monitor · Engine notes (MCHSTEREO-001 to -002) |
 | **StransMulti** | Choice (4 modes) · Transposition curve (modes 1–2) · Monophonic roll (modes 1–2) · Boolean (-o, modes 1–2) · Fixed number (accel, goaltime, -s starttime) · Type 1 curve (vibfrq, vibdepth) · Data files panel · Multichannel monitor · Engine notes (STRANSMULTI-001) |
