@@ -69,8 +69,9 @@ The page shell supplies these to all 369 transformations.
 | **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
 | **Speaker layout view** *(new)*<br>Flat, Spiral or Rings, path drawing and linked Position curve | Mchanpan (mode 1) |
 | **Spatial timepoint editor** *(new)*<br>output timeline, exact table, insertion type and native file | Mchanpan (mode 1, panfile) |
-| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1), Crystal (modes 1–10) |
+| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (mode 1), Crystal (modes 1–10), the six TRANSIT pages |
 | **Crystal editor** *(new)*<br>3-D and front view, vertex table, presets, event score, envelope, source cycle | Crystal (vdat, process-specific) |
+| **Transit editor** *(new)*<br>top view with path and beads, mode drawings, level and time view, sources by role, mixfile preview | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList (process-specific) |
 | **Cycle phase editor** | Tesselate |
 | **Click onset table** | Clicknew |
 | **Filter-bank table** *(new)*<br>pitch and level per band | Userbank (datafile), Iterated (datafile) |
@@ -429,6 +430,12 @@ Shell modules are left out.
 |---|---|
 | **Mchanpan** | Choice (mode 1) · Integer (outchans) · Fixed number (-f focus) · Speaker layout view · Spatial timepoint editor (panfile) · Data files panel · Multichannel monitor · Engine notes (MCHANPAN-001 to -005) |
 | **Crystal** | Choice (10 modes) · Type 1 curve · numeric (rota, rotb, twidth, tstep, plo, phi) · Output timeline (dur) · Fixed number (-p, -s, -a, -P, -F, -S) · Crystal editor (vdat, source cycle, sfedit zcut) · Data files panel · Multichannel monitor · Result file set (mode 10) · Engine notes (CRYSTAL-001 to -005) |
+| **TransitSimple** | Choice (5 modes) · Integer / half-value focus · numeric (dur, steps, max, dec)· Fixed number (-t, -d, -e, -m)  · Switch (-l) · Transit editor (path, levels, sources) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
+| **TransitFiltered** | Choice (5 modes) · Integer / half-value focus · numeric (dur, steps, max, dec, fdec)· Fixed number (-t, -d, -e, -m)  · Switch (-l) · Transit editor (path, levels, filtered copy made by filter lohi or loaded) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
+| **TransitDoppler** | Choice (5 modes) · Integer / half-value focus · numeric (dur, steps, max, dec)· Fixed number (-t, -d, -e, -m)  · Switch (-l) · Transit editor (path, levels, departure and in-between sounds made by modify speed or loaded) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
+| **TransitDoplfilt** | Choice (5 modes) · Integer / half-value focus · numeric (dur, steps, max, dec, fdec)· Fixed number (-t, -d, -e, -m)  · Switch (-l) · Transit editor (path, levels, four role sounds and in-between sounds, made or loaded) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
+| **TransitSequence** | Choice (5 modes) · Integer / half-value focus · numeric (dur, max, dec) · Switch (-l) · Transit editor (path, levels, source cards) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
+| **TransitList** | Choice (5 modes) · Integer / half-value focus · numeric (dur, max, dec) · Switch (-l) · Transit editor (path, levels, source cards, list file in the Data files panel) · Multichannel monitor · Engine notes (TRANSIT-001 to -006) |
 
 ### HOUSEKEEP
 
