@@ -407,7 +407,7 @@ These may be intended (the parameter means different things in different process
 - `bal`: "Mix with original analysis" (Specenv); "Second source contribution" (TangentTwofiles)
 - `balance`: "Level of the transposed grains relative to the subharmonic" (PsowSplit); "Level of the piece against the sine" (Waveform)
 - `boost`: "Focus level boost" (Shifter); "Front-edge level factor" (SpinQuad, SpinStereo)
-- `centre`: "Spread centre" (Mchanpan); "Centre position" (Mchanrev); "Centre formant" (Specfnu); "Centre given as" (Wrappage); "Centre of the image" (Wrappage)
+- `centre`: "Spread centre" (Mchanpan); "Centre position" (Mchanrev); "Centre formant" (Specfnu, SpecfnuPlus); "Centre given as" (Wrappage); "Centre of the image" (Wrappage)
 - `channel`: "Work on one channel of a stereo source" (Brassage, Sausage); "Channel to invert" (Chanphase)
 - `channels`: "Output channel count" (Repair); "Set header channel count" (Respec); "Output channels" (Reverb, Roomverb)
 - `chans`: "Output channels" (Brownian, Ceracu, Chord, Impulse, Newsynth, Newtex, Noise, RTXChord, RTXSynfilt, Silence, Synfilt, Wave); "Significant channels" (CombineMean)
