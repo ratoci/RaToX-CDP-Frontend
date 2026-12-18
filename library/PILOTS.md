@@ -290,8 +290,9 @@ The tests compare each render with cdp-wasm 0.7.0 and check the WAV channel coun
 |---|---|
 | Mchiter | Target duration with a delay curve and repetition count with fixed seeds. Also checks the native varying fade error. |
 | Mchshred | Mono to five channels and four-channel to four-channel shredding. Rejects incompatible sources and scatter beyond the rounded chunk count. |
-| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 is disabled. |
-| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 are disabled. |
+| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 tests native random zigzags, duration and splice compatibility. |
+| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 test rotations and timed permutations. |
+| Mchanpan | Existing timed path tests plus modes 2–7, 9–10: switching, spreading, antiphony, remapping, rotation and random switching. Mode 8 is Sound Loom-only. |
 | Panorama | Native mixfiles for evenly spaced speakers and explicit positions. Checks the width and offset rules, group size, angle data and the two-input randomisation error. |
 
 ## M-C TOOLKIT · Plain utilities

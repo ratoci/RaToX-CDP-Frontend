@@ -3,6 +3,11 @@ const route = '0\n0.8\n0.25\n1.6\n';
 module.exports = {
   program: 'mchzig', wav: 'mono-a.wav', dataPanel: true,
   list: [
+    {name: 'mode 1 seeded random zigzags', mode: 1, channels: 5, random: true, randomLength: true, parameters: {outchans: 5, minzig: .15, maxzig: .5, seed: 1}},
+    {name: 'mode 1 maximum must exceed minimum', mode: 1, parameters: {minzig: .2, maxzig: .2}, problem: /maximum zig duration/},
+    {name: 'mode 1 minimum must fit splices', mode: 1, parameters: {splicelen: 50, minzig: .08}, problem: /two splices/},
+    {name: 'mode 1 end after start', mode: 1, parameters: {start: 1, end: .5}, problem: /Zig start and end/},
+    {name: 'mode 1 sector must fit zig', mode: 1, parameters: {start: 1, end: 1.05, minzig: .2}, problem: /sector too short/},
     {name: 'mode 2 reads pasted ordered visits', mode: 2, channels: 5, parameters: {outchans: 5, avoid: true},
       paste: {path, text: route, edit: true}, tables: {[path]: route},
       argv: ['zag', '2', '/in.wav', '/out.wav', path, '5', '-s15', '-a']},
@@ -25,7 +30,7 @@ module.exports = {
   async afterRender(page, scenario) {
     await page.evaluate(channels => {
       if (CDP.page.result.channels !== channels || document.querySelectorAll('.spatial-meters meter').length !== channels) throw Error('Wrong native channel or meter count.');
-      if (!document.querySelector('#mode option[value="1"]').disabled) throw Error('Mode 1 must be disabled.');
+      if (document.querySelector('#mode option[value="1"]').disabled) throw Error('Mode 1 must be available.');
     }, scenario.channels);
   }
 };
