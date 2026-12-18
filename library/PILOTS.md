@@ -320,3 +320,7 @@ GETPITCH, SMOOTH, QUANTISE, GENERATE and TRANSPOSEF, built from the approved des
 - REPITCH-001 (GENERATE writes srate seconds of windows): the fault layer cuts the file with `repitch cut 2`; its scenario checks the window count (`expectWindows`).
 - REPITCH-002 (SMOOTH time-frame curve always fails): the scenario expects the render error.
 - Not covered by an automated test: TRANSPOSEF mode 4 (a transposition file loaded through the page's own file input). Hand test: SMOOTH or QUANTISE mode 2 → download `.trn` → TRANSPOSEF mode 4.
+
+## SPECFNU · Plain 23-mode page
+
+The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exercise each native mode, a narrowing breakpoint file, the five pitch-field markers, interval data and invalid parameter combinations. Analysis outputs are compared with the direct cdp-wasm run. Modes 7, 21 and 22 trap in the pinned text writer; mode 20 can write zero audio frames. The page reports those native errors. See SPECFNU-001 to SPECFNU-006 in the module register.
