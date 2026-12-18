@@ -342,3 +342,7 @@ ANALENV writes the binary window-loudness envelope, and PCHTOTEXT writes native 
 ## SPECNU · Plain transformations
 
 FRACTAL SPECTRUM renders a held fractal shape. CLEAN and SUBTRACT stage matching analysis pairs. RAND, REMOVE and SQUEEZE use the existing breakpoint controls. SLICE and SPECGRIDS offer analysis results individually and in a ZIP. SPECULATE gives a numbered WAV set. MATRIX supports the four native modes and displays the generated text matrix in mode 1.
+
+## SUBMIX · Plain transformations
+
+FADERS takes a balance table plus a fixed or time-varying overall gain. INBETWEEN and INBETWEEN2 return numbered WAVs. MERGEMANY mixes matching input formats from their starts and retains CDP's normalisation.

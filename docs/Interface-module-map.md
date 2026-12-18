@@ -542,3 +542,12 @@ Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cd
 | SpecnuRand, SpecnuRemove, SpecnuSqueeze | Analysis source, Type 1 curve, Data files, Analysis result (Choice in REMOVE) |
 | SpecnuSlice, Specgrids | Analysis source, Result file set, Analysis result (SLICE also uses Choice, Type 1 curve and File or auxiliary table) |
 | Speculate | Analysis source, Fixed number, Boolean, Result file set |
+
+### SUBMIX · Plain transformations
+
+| CDP transformations | Interface modules |
+|---|---|
+| SubmixFaders | Labelled sources, File or auxiliary table, Type 1 curve, Data files, Result player, Multichannel monitor |
+| SubmixInbetween | Labelled sources, Choice, Integer, File or auxiliary table, Data files, Result file set, Multichannel monitor |
+| SubmixInbetween2 | Labelled sources, Integer, Fixed number, Result file set, Multichannel monitor |
+| SubmixMergemany | Labelled sources, Result player, Multichannel monitor |
