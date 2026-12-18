@@ -18,7 +18,7 @@ async function checkEditors(page) {
   const mode = await page.locator('#mode option').evaluateAll(options => options.map(o => [o.label, o.disabled]));
   assert.equal(mode.length, 10);
   assert.deepEqual(mode[0], ['1 · Timed path', false]);
-  assert.ok(mode.slice(1).every(([label, disabled], i) => disabled && label.includes(i === 6 ? 'Reference only' : 'later')));
+  assert.ok(mode.slice(1).every(([label, disabled], i) => i === 6 ? disabled && label.includes('Reference only') : !disabled));
   assert.equal(await page.locator('.spatial-timepoints details').getAttribute('open'), '');
   assert.equal(await page.getByLabel('Speaker snap').isChecked(), false);
   await page.getByLabel('Import panfile.txt').setInputFiles({name: 'panfile.txt', mimeType: 'text/plain', buffer: Buffer.from(wrap)});
@@ -244,6 +244,30 @@ async function checkMonitor(page) {
 module.exports = {
   program: 'mchanpan', wav: 'mono-a.wav', dataPanel: true,
   list: [
+    {name: 'mode 2 event switching', mode: 2, wav: 'gaps.wav', preset: {sequence: '1 3 2 4'}, channels: 8},
+    {name: 'mode 3 stepwise spread with rolloff curve', mode: 3, wav: 'gaps.wav', automation: {rolloff: {curve: true, points: [[0, 0], [1, .5]]}}, channels: 8},
+    {name: 'mode 4 continuous spread from stereo', mode: 4, wav: 'stereo.wav', channels: 8},
+    {name: 'mode 5 antiphonal events', mode: 5, wav: 'gaps.wav', channels: 8},
+    {name: 'mode 6 antiphonal source', mode: 6, channels: 8},
+    {name: 'mode 6 ordered second source', mode: 6, channels: 8, auxWav: {selector: '#lsAdd', file: 'mono-b.wav', path: '/in2.wav'}},
+    {name: 'mode 6 mismatched source channels', mode: 6, auxWav: {selector: '#lsAdd', file: 'stereo.wav', path: '/in2.wav'}, problem: /equal channel counts/},
+    {name: 'mode 2 stereo rejected', mode: 2, wav: 'stereo.wav', problem: /requires a mono source/},
+    {name: 'mode 7 mono rejected', mode: 7, problem: /requires a multichannel source/},
+    {name: 'mode 7 channel remapping', mode: 7, wav: 'stereo.wav', channels: 2},
+    {name: 'mode 9 rotation', mode: 9, channels: 8},
+    {name: 'mode 10 random event switching', mode: 10, wav: 'gaps.wav', channels: 8, random: true},
+    {name: 'sequence channel too large', mode: 2, preset: {sequence: '1 9'}, problem: /Sequence must contain/},
+    {name: 'step prohibits centre curve', mode: 3, parameters: {step: true}, automation: {centre: {curve: true, points: [[0, 1], [1, 2]]}}, problem: /cannot be used with -s/},
+    {name: 'spread centre too large', mode: 4, parameters: {outchans: 3, centreFixed: 4}, problem: /Spread centre exceeds/},
+    {name: 'antiphon missing separator', mode: 5, preset: {antiphon: 'abcd'}, problem: /two groups/},
+    {name: 'antiphon repeats channel', mode: 5, preset: {antiphon: 'aa-bc'}, problem: /Repeated channel/},
+    {name: 'antiphon channel too large', mode: 5, preset: {antiphon: 'a-p'}, problem: /exceeds output channel/},
+    {name: 'antiphon group does not fit stereo', mode: 5, wav: 'stereo.wav', preset: {antiphon: 'a-bc'}, problem: /integral multiple/},
+    {name: 'antiphonal duration too short', mode: 6, automation: {eventdur: {value: .02}}, problem: /steps too small/},
+    {name: 'mapping missing value', mode: 7, wav: 'stereo.wav', preset: {crosspan: '0 1'}, problem: /one channel per input/},
+    {name: 'mapping times reverse', mode: 7, wav: 'stereo.wav', preset: {crosspan: '1 1 2\n0 2 1'}, problem: /strictly increasing/},
+    {name: 'mapping repeats channel', mode: 7, wav: 'stereo.wav', preset: {crosspan: '0 1 1'}, problem: /permutation/},
+    {name: 'rotation start too large', mode: 9, parameters: {outchans: 3, startchan: 4}, problem: /Start channel exceeds/},
     {name: 'clockwise path moves through speakers 1, 2, 3 and 4', preset: panfile(clockwise), argv: argv(), tables: table(clockwise),
       dominant: [[.025, 1], [.25, 2], [.65, 3], [.95, 4], [1.1, 4]], active: [1, 2, 3, 4], editors: true},
     {name: 'Direct reaches only the two endpoints', preset: panfile('0 1 0\n1 4 0\n'),
@@ -264,6 +288,11 @@ module.exports = {
     {name: 'a fractional Direct endpoint is flagged', preset: panfile('0 1 0\n1 4.5 1\n'), problem: /whole speaker numbers/}
   ],
   async afterRender(page, scenario) {
+    if (scenario.mode > 1) {
+      assert.equal(await page.evaluate(() => CDP.page.result.channels), scenario.channels);
+      assert.equal(await page.locator('.spatial-timepoints').isVisible(), false);
+      return;
+    }
     const source = (await fs.readFile(require('node:path').join(__dirname, '../wav/mono-a.wav'))).toString('base64');
     const result = await page.evaluate(({source, dominant = [], wrap}) => {
       const w = CDP.util.parseWave(CDP.page.result.bytes, true, true);
