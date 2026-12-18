@@ -13,6 +13,7 @@ Checked against `main` at c6baf53 (434 pages).
 - The mixfile editor and every process waiting for it: the 16 mixfile SUBMIX processes, MULTIMIX CREATE, NEWMIX MULTICHAN.
 - TEXTURE (8 processes) and TEXMCHAN.
 - SYSUTILS: no more pages planned.
+- Processes with their own interface, designed by Claude: CASCADE, CRUMBLE, FRACTURE, SPIN, TANGENT, SPECFNU, MCHZIG mode 1, FRAME SHIFT modes 1–2.
 - Anything already on `main`. Before each batch, check `library/*.html` (`<meta name="cdp-family">`) and skip a process that already has a page.
 
 ## Rules that apply to every batch
@@ -42,22 +43,13 @@ Build these in order. Each line is one PR.
 | 4 | `chatgpt/submix-plain` | SUBMIX | FADERS, INBETWEEN, INBETWEEN2, MERGEMANY | Model: `SubmixMerge`, `SubmixCrossfade`, family file `defs/submix-common.js`. If a process reads or writes a mixfile, stop on it (it waits for the mixfile editor). |
 | 5 | `chatgpt/mctoolkit-abf` | M-C TOOLKIT | ABFPAN, ABFPAN2, FMDCODE | Plain number fields, curves and choices; no speaker view (that needs shared-code options and comes later). FMDCODE: its decoder layouts as a Choice with each layout's channel count and order in the label or help text. Usage text: `docs/briefs/spatial-usage-reference.md`. |
 
-## Part 2: processes that were planned as own designs
+## Part 2: missing MCHANPAN modes
 
-The owner decided earlier that these get their own interface, designed one process at a time. For this phase the owner may instead choose a **plain faithful page now** and the designed interface later, added on top of the same page. **Build Part 2 only if the owner's prompt says so**, and only the items the prompt names.
-
-If you build them:
-
-- Plain controls only: Fixed number, Integer, Choice, Boolean, Type 1 curve, File or auxiliary table. No new drawing module, no ring or spiral editor.
-- Keep each native parameter as its own named state key, so the later designed interface can sit on top without a preset change.
-- Add one line to the page intro: "Plain faithful page. A dedicated interface for this process is planned."
-- Usage text and arguments: `docs/briefs/spatial-usage-reference.md`; design notes for later (do not build them): `/mnt/project-files/multichannel/remaining-design-overview.md` (the owner can give you a copy).
+The owner decided on 2026-12-18 that the processes planned with their own interface get it: Claude designs them, one at a time. So CASCADE, CRUMBLE, FRACTURE, SPIN, TANGENT, SPECFNU, MCHZIG mode 1 and FRAME SHIFT modes 1–2 are **not** in this brief. Do not build them, not even as plain pages.
 
 | # | Branch | Family | Processes | Notes |
 |---|---|---|---|---|
-| 6 | `chatgpt/mchan-plain-own` | MULTICHANNEL | CASCADE, CRUMBLE, FRACTURE, SPIN QUAD, SPIN STEREO, TANGENT ONEFILE, TANGENT TWOFILES, TANGENT LIST (and TANGENT SEQUENCE if the source has it) | Shared helpers in a family file. TANGENT LIST/SEQUENCE: ordered sources with Labelled sources. |
-| 7 | `chatgpt/mchan-modes` | MULTICHANNEL | MCHANPAN modes 2–10, MCHZIG mode 1, FRAME SHIFT modes 1–2 | These extend existing pages: `defs/mchanpan.js`, `defs/mchzig.js`, `defs/frameshift.js`. Additive only: enable the modes that are shown as "later"; the existing modes, their controls and their test reports must stay identical. MCHANPAN modes 2–10 use plain controls and the existing Spatial timepoint editor only where a mode reads the same time/position data as mode 1. MCHANPAN mode 8 writes no file (Sound Loom-only step): leave it disabled with that note. |
-| 8 | `chatgpt/spectral-specfnu` | SPECFNU | SPECFNU, all 23 modes, one page with a mode chooser | Modes and flags from `dev/science/specfnu.c`. Show only the flags each mode accepts. Mode 21 prints data: printed result. Pitch-field arguments (#HS, #HF, #THF, #SCALE, #ELACS): text data file with a `check` that mirrors CDP's reader. The formant view in `docs/proposals/spectral-interface-evaluation.md` is the later design; do not build it. |
+| 6 | `chatgpt/mchanpan-modes` | MULTICHANNEL | MCHANPAN modes 2–10 | Extends `defs/mchanpan.js`. Additive only: enable the modes shown as "later"; mode 1, its controls and its test report must stay identical. Use plain controls, and the existing Spatial timepoint editor only where a mode reads the same time/position data as mode 1. Mode 8 writes no file (Sound Loom-only step): leave it disabled with that note. Usage text: `docs/briefs/spatial-usage-reference.md`. If a mode cannot be built without a shared-code change, leave it disabled and say why in the PR. |
 
 ## After the last batch
 
