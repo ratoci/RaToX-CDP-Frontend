@@ -1,4 +1,18 @@
+const path = require('path');
+// SPECFNU-001: the text modes trap after CDP has written the file (double fclose), so cdp.run() cannot return it. The direct
+// reference run loads cdp-wasm 0.7.0 itself, runs the same argv, and reads the file after the trap.
+async function directText(_cdp, inputs, argv) {
+  const dir = path.join(__dirname, '..', '..', '..', 'node_modules', 'cdp-wasm', 'wasm') + '/';
+  const {default: createCDPCore} = await import(dir + 'cdp-core.js');
+  const out = [];
+  const M = await createCDPCore({noInitialRun: true, dynamicLibraries: ['specfnu.wasm'], locateFile: n => dir + n.split('/').pop(), print: l => out.push(l), printErr: l => out.push(l)});
+  for (const [name, bytes] of Object.entries(inputs)) M.FS.writeFile(name, bytes);
+  try { M.callMain(argv.slice()); } catch (e) { if (!/INFO: (Writing output|Extracting loudness contour)/.test(out.join('\n'))) throw e; }
+  return new TextDecoder().decode(M.FS.readFile(argv.find(a => a.endsWith('/out.txt'))));
+}
+
 module.exports = {
+  directText,
   program: 'specfnu', wav: 'vox01.wav', analysisSource: {flags: ['-c512']}, dataPanel: true,
   binaryModes: [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 23], textModes: [7, 21, 22],
   list: [
@@ -8,7 +22,7 @@ module.exports = {
     {name: 'mode 4 rotate', mode: 4},
     {name: 'mode 5 negative', mode: 5},
     {name: 'mode 6 suppress first formant', mode: 6},
-    {name: 'mode 7 native filter text output trap', mode: 7, renderError: 'null function'},
+    {name: 'mode 7 filter text through the SPECFNU-001 fault layer', mode: 7},
     {name: 'mode 8 relative formant movement', mode: 8, automation: {mov1: {value: 100}}},
     {name: 'mode 9 absolute formant frequencies', mode: 9},
     {name: 'mode 10 arpeggiate', mode: 10},
@@ -22,8 +36,8 @@ module.exports = {
     {name: 'mode 18 randomise pitch', mode: 18, random: true},
     {name: 'mode 19 randomise partials', mode: 19, random: true},
     {name: 'mode 20 native pseudowave has no audio frames', mode: 20, renderError: 'zero audio frames'},
-    {name: 'mode 21 native peak and trough text output trap', mode: 21, renderError: 'null function'},
-    {name: 'mode 22 native syllable trough text output trap', mode: 22, renderError: 'null function'},
+    {name: 'mode 21 peaks and troughs through the SPECFNU-001 fault layer', mode: 21},
+    {name: 'mode 22 syllable troughs through the SPECFNU-001 fault layer', mode: 22},
     {name: 'mode 23 sinusoidal formants', mode: 23},
     {name: 'harmonic set data pasted into editor', mode: 17, paste: {path: '/pitchfield.txt', text: '#HS\n57 60 64 67\n', edit: true}, tables: {'/pitchfield.txt': '#HS\n57 60 64 67\n'}},
     {name: 'timed harmonic field', mode: 17, preset: {pitchfield: '#THF\n0 60 64 67\n0.5 61 65 68\n'}},

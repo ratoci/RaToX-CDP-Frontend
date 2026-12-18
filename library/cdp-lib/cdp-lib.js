@@ -203,7 +203,12 @@ async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)
   for (const [path,table] of Object.entries(tables||{})) engine.FS.writeFile(path, table);
   let code;
   try { code=engine.callMain(argv.slice()); }
-  catch(error) { if(!programWasm || typeof error?.status!=='number')throw error; code=error.status; }
+  catch(error) {
+    // data.trapAfter: a fault layer for a CDP program that traps after it has finished its output (SPECFNU-001: the text
+    // file is closed twice). When CDP has already printed the given text, the run counts as complete and its files are read.
+    if(data.trapAfter && typeof error?.status!=='number' && new RegExp(data.trapAfter).test(stdout.join('\\n'))) { stderr.push('Fault layer: CDP trapped after writing its output ('+error.message+').'); code=data.successCode ?? 0; }
+    else { if(!programWasm || typeof error?.status!=='number')throw error; code=error.status; }
+  }
   if ((code ?? 0) !== (data.successCode ?? 0)) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
   const names=engine.FS.readdir('/').filter(n=>pattern.test(n)).sort();
   if(!names.length)throw Error('CDP wrote no output file.');
@@ -228,7 +233,7 @@ self.onmessage = async ({data}) => {
     if (data.custom) { const r=await CUSTOM[data.custom](data,run,stdout); if(r instanceof Uint8Array)outs=[{name:'out.wav',bytes:r}]; else ({outs,...extra}=r); }
     else if (data.batch) {
       outs=[];
-      for (const argv of data.batch) { outs.push((await run(argv))[0]); self.postMessage({progress:outs.length}); }
+      for (const argv of data.batch) { outs.push((await run(argv, data.inputs, data.tables, data.outPattern ? new RegExp(data.outPattern) : undefined))[0]); self.postMessage({progress:outs.length}); }
     } else outs=await run(data.argv, data.inputs, data.tables, data.outPattern ? new RegExp(data.outPattern) : undefined);
     self.postMessage({out:outs[0].bytes,outs,...extra,...streams()},outs.map(o=>o.bytes.buffer));
   } catch (error) { self.postMessage({error:error.message,...streams()}); }
@@ -236,7 +241,7 @@ self.onmessage = async ({data}) => {
 }
 // A batch of CDP runs outside the main render (e.g. preparing a set of input files).
 // Returns {done: Promise<outs>, cancel()}; onProgress(k) after each run.
-function runBatch(engines, batch, inputs, onProgress) {
+function runBatch(engines, batch, inputs, onProgress, extra = {}) {   // extra: more fields for the worker message (trapAfter)
   const worker = new Worker(blobURL([workerSource()], 'text/javascript'), {type: 'module'});
   let settle;
   const done = new Promise((resolve, reject) => {
@@ -248,7 +253,7 @@ function runBatch(engines, batch, inputs, onProgress) {
     };
     worker.onerror = e => { worker.terminate(); reject(Error(e.message)); };
   });
-  worker.postMessage({batch, inputs, tables: {}, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
+  worker.postMessage({...extra, batch, inputs, tables: {}, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
   return {done, cancel() { worker.terminate(); settle(Object.assign(Error('cancelled'), {cancelled: true})); }};
 };
 
@@ -603,7 +608,12 @@ CDP.process = function (def) {
   }
   $('file').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return; const request = ++sourceRequest;
-    try { const bytes = new Uint8Array(await f.arrayBuffer()); if (request === sourceRequest) { const had = !!source; setSource(bytes, f.name); for (const m of modules) m.sourceLoaded?.(had); } }
+    try {
+      let bytes = new Uint8Array(await f.arrayBuffer()), name = f.name;
+      // sourceFile.convert: a source that is made from the chosen file first (a WAV analysed with pvoc anal: CDP.analysisSource.wav).
+      if (def.sourceFile?.convert) { $('filemsg').textContent = def.sourceFile.converting?.(name) || ''; ({bytes, name} = await def.sourceFile.convert(bytes, name)); $('filemsg').textContent = ''; }
+      if (request === sourceRequest) { const had = !!source; setSource(bytes, name); for (const m of modules) m.sourceLoaded?.(had); }
+    }
     catch (err) { if (request === sourceRequest) $('filemsg').textContent = err.message; }
   };
   function clearSource(text) {
@@ -811,7 +821,7 @@ CDP.process = function (def) {
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
-      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode}), core: def.standaloneEngine ? undefined : CDP_ENGINE['cdp-core.wasm'],
+      worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode, trapAfter: typeof def.trapAfter === 'function' ? def.trapAfter(mode, state) : def.trapAfter}), core: def.standaloneEngine ? undefined : CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
@@ -3040,6 +3050,22 @@ CDP.analysisSource = {
     return analysis;
   },
   summary: analysisSummary, path: file => '/in.' + file.ext
+};
+// The same source, which also accepts a mono WAV: the page analyses it with pvoc anal 1 (-c points, set by the page in
+// CDP.analysisSource.wav.points) and continues with the .ana file. source.wav keeps the WAV, source.analysedFrom its name.
+CDP.analysisSource.wav = {
+  ...CDP.analysisSource, label: 'Load WAV or analysis file', prompt: 'Load a mono WAV (analysed with pvoc anal 1) or a .ana or .pvx file',
+  accept: '.wav,.wave,.ana,.pvx', points: 1024,
+  converting: name => /\.wave?$/i.test(name) ? 'Analysing ' + name + ' with pvoc anal 1 -c' + CDP.analysisSource.wav.points + '…' : '',
+  async convert(bytes, name) {
+    if (!/\.wave?$/i.test(name)) return {bytes, name};
+    const wave = parseWave(bytes);
+    if (wave.channels !== 1) throw Error('Load a mono WAV: pvoc anal analyses one channel.');
+    const points = CDP.analysisSource.wav.points;
+    const out = (await CDP.batch(['pvoc'], [['anal', '1', '/in.wav', '/out.ana', '-c' + points]], {'/in.wav': bytes}, null, {outPattern: '^out\\.ana$'}).done)[0].bytes;
+    CDP.analysisSource.wav.last = {bytes, name, points};
+    return {bytes: out, name: name.replace(/\.wave?$/i, '') + '.ana'};
+  }
 };
 
 // ---------------------------------------------------------------- MODULE: Binary pitch file
