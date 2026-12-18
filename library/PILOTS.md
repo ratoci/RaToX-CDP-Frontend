@@ -320,3 +320,7 @@ GETPITCH, SMOOTH, QUANTISE, GENERATE and TRANSPOSEF, built from the approved des
 - REPITCH-001 (GENERATE writes srate seconds of windows): the fault layer cuts the file with `repitch cut 2`; its scenario checks the window count (`expectWindows`).
 - REPITCH-002 (SMOOTH time-frame curve always fails): the scenario expects the render error.
 - Not covered by an automated test: TRANSPOSEF mode 4 (a transposition file loaded through the page's own file input). Hand test: SMOOTH or QUANTISE mode 2 → download `.trn` → TRANSPOSEF mode 4.
+
+## MULTICHANNEL · Plain own-design processes (Batch 6)
+
+Nine pages cover CASCADE modes 1–10, CRUMBLE and FRACTURE modes 1–2, SPIN STEREO modes 1–3, SPIN QUAD modes 1–2, and all four TANGENT processes in modes 1–2. TANGENT generates text mixfiles. The native output and the existing multichannel monitor are used by the audio processes.

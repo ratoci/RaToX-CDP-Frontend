@@ -1274,3 +1274,16 @@ The stylesheet has a partial palette in :root and forces a light colour scheme. 
 ### TESSELATE · Cycle phase editor
 
 Add mono WAVs to the Ordered source bank. Select an even output count from 2 to 16 and a routing type from 0 to the channel count minus one. Type 0 uses odd base channels and even drifting channels. Positive types assign the source's bank position to its base channel and wrap the drifting channel by the selected offset. Bank positions beyond the channel count have only a drifting channel in positive types. The selected source's channel assignments appear beneath the phase diagram. Drag a source entry within the cycle and set its reunion after N drifting periods (approximately N + 1 base periods). Presets store channels and type. Earlier presets reopen in stereo at type 0.
+
+### MULTICHANNEL · Plain pages for later dedicated interfaces (Batch 6)
+
+| Engine note | Source | Observation |
+|---|---|---|
+| CASCADE-001 | `science/cascade.c` | Shred number and count ranges are 0–64 rather than 0–16. |
+| CASCADE-002 | `science/cascade.c` | The varying shred-count check reads the shred-number slot. |
+| CRUMBLE-001 | `science/crumble.c` | The parser accepts termination time `-d` (0–3600 s), absent from the usage. |
+| FRACTURE-001 | `new/fracture.c` | The option letters differ by mode. Mode 1 uses `-S`, `-m`, `-M`; mode 2 uses `-h`, `-m`, `-i`. Mode 2 has gain `-g` and 0–1 distances for contraction and filter mix. |
+| SPIN-001 | `science/spin.c` | `-c` is available only in the wide-centre mode (quad 1 or stereo 2); stereo mode 1 does not parse `-e`. |
+| TANGENT-001 | `new/tangent.c` | All four processes write mixfiles with staged soundfile names. The page shows the exact file and source aliases. |
+
+The nine pages share small definition helpers and use the existing named controls. Tangent LIST generates the staged file list, which can be edited in the Data files panel.

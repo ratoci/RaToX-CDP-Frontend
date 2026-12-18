@@ -452,6 +452,16 @@ Shell modules are left out.
 | **FrameShift** | Choice (modes 3–8) · File or auxiliary table (reorient, chaninfo) · Fixed number (mirrorplane) · Integer (swapA, swapB) · Boolean (-b) · Type 1 curve (gain) · Data files panel · Multichannel monitor · Engine notes (FRAME-001, -002) |
 | **Panorama** | Choice (2 modes) · Labelled sources · File or auxiliary table (lspk_positions) · Integer (lspk_cnt, config) · Fixed number (width, offset, rand) · Boolean (-p, -q) · Data files panel · Text result (mixfile) · Engine notes (PANORAMA-001 to -003) |
 
+| **Cascade** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor · File or auxiliary table |
+| **Crumble** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor |
+| **Fracture** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor · File or auxiliary table |
+| **SpinQuad** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor · Labelled sources |
+| **SpinStereo** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor |
+| **TangentList** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
+| **TangentOnefile** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
+| **TangentSequence** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
+| **TangentTwofiles** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
+
 ### M-C TOOLKIT
 
 | Transformation | Modules |
