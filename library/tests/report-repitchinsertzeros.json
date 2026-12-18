@@ -1,0 +1,66 @@
+{
+ "page": "RepitchInsertzeros",
+ "date": "2026-12-18T23:25:46.543Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "Region in seconds",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "insertzeros",
+    "1",
+    "/in.frq",
+    "/out.frq",
+    "/regions.txt"
+   ],
+   "tables": {
+    "/regions.txt": "0 0.1\n"
+   },
+   "status": "Rendered · 456 windows, 421 pitched",
+   "identical": true
+  },
+  {
+   "name": "Region in sample frames",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "insertzeros",
+    "2",
+    "/in.frq",
+    "/out.frq",
+    "/regions.txt"
+   ],
+   "tables": {
+    "/regions.txt": "1000 3000\n"
+   },
+   "status": "Rendered · 456 windows, 439 pitched",
+   "identical": true
+  },
+  {
+   "name": "Reject an empty file",
+   "problem": "No data in textdata file /regions.txt",
+   "errors": []
+  },
+  {
+   "name": "Reject unpaired boundaries",
+   "problem": "Data in textdata file /regions.txt not paired correctly.",
+   "errors": []
+  },
+  {
+   "name": "Reject out-of-range boundaries",
+   "problem": "Time in datafile out of range.",
+   "errors": []
+  },
+  {
+   "name": "Reject identical boundaries",
+   "problem": "Times in datafile equivalent.",
+   "errors": []
+  },
+  {
+   "name": "Reject reversed boundaries",
+   "problem": "Times in datafile reversed.",
+   "errors": []
+  }
+ ]
+}

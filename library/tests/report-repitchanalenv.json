@@ -1,0 +1,20 @@
+{
+ "page": "RepitchAnalenv",
+ "date": "2026-12-18T23:25:38.383Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "Window-aligned loudness envelope",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "analenv",
+    "/in.ana",
+    "/out.evl"
+   ],
+   "tables": {},
+   "status": "Rendered · 4143 windows · 0.3628118 ms per window",
+   "identical": true
+  }
+ ]
+}

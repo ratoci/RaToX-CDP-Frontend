@@ -1,0 +1,37 @@
+{
+ "page": "Brktopi",
+ "date": "2026-12-18T23:25:39.911Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "Convert a breakpoint track to binary pitch",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "brktopi",
+    "/pitch.txt",
+    "/out.frq"
+   ],
+   "tables": {
+    "/pitch.txt": "0 220\n1 330\n"
+   },
+   "status": "Rendered · 345 windows, 345 pitched",
+   "identical": true
+  },
+  {
+   "name": "Reject an incomplete track",
+   "problem": "Supply at least two time and pitch pairs.",
+   "errors": []
+  },
+  {
+   "name": "Reject missing time zero",
+   "problem": "Times must start at zero and increase (REPITCH-013).",
+   "errors": []
+  },
+  {
+   "name": "Reject a non-pitch value",
+   "problem": "Use positive frequencies or the native −1 and −2 markers.",
+   "errors": []
+  }
+ ]
+}

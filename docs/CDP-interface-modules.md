@@ -976,6 +976,16 @@ Pilot pages (design note `docs/proposals/repitch-design.md`): GETPITCH, SMOOTH, 
 
 [Native REPITCH source](https://github.com/ratoci/CDP8/tree/main/dev/repitch).
 
+### REPITCH pitch-file utilities
+
+| ID | Source | Engine behaviour |
+|---|---|---|
+| REPITCH-009 | `dev/cdp2k/parstruct.c`, `dev/repitch/repitch.c` | CUT accepts breakpoint files for its cut times. Processing performs one cut and does not evaluate the curves over time. |
+| REPITCH-012 | `dev/repitch/ap_repitch.c` | FIX with `-s1 -w` reports that `-s` is missing in cdp-wasm 0.7.0. Two smoothing passes with `-w` work. |
+| REPITCH-013 | `dev/standalone/brktopi.c` | The branch that inserts an initial zero time uses an unset word counter. A file starting at 0 s takes the normal read path. |
+
+REPITCH FIX accepts a command with every option omitted despite the usage text asking for one. The editor sends omitted flags unchanged.
+
 ### HILITE engine observations
 
 | ID | Engine behaviour and page handling |

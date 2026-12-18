@@ -518,3 +518,16 @@ Shell modules are left out.
 - **Type 1 curve** entries are on output time unless marked *source clock*. Repeater accepts a value or time/value pairs typed into a field, with no graph.
 
 Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cdp-lib/cdp-lib.js`. Reference: `/mnt/project-files/CDP-interface-modules.md`, Named modules.
+
+
+### REPITCH pitch-file utilities
+
+| CDP transformations | Interface modules |
+|---|---|
+| RepitchAnalenv | Analysis source, Binary envelope result |
+| Brktopi | File or auxiliary table, Pitch view, Pitch data result |
+| RepitchCut | Pitch file source, Pitch view, Type 1 curve on both cut times, Data files, Pitch data result |
+| RepitchFix | Pitch file source, Pitch view, Fixed number, Integer, Boolean, Pitch data result |
+| RepitchInsertsil, RepitchInsertzeros | Pitch file source, Pitch view, Choice, File or auxiliary table, Data files, Pitch data result |
+| RepitchInterp, RepitchNoisetosil, RepitchPitchtosil | Pitch file source, Pitch view, Pitch data result (Choice in INTERP) |
+| RepitchPchtotext | Pitch file source, Pitch view, Text result |
