@@ -43,3 +43,4 @@ main:has(.pitch-workspace){max-width:1440px}
 .spatial-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .3rem 1rem; padding: 0; }
 .spatial-meters li { display: grid; grid-template-columns: 5.5rem minmax(4rem, 1fr) 6.5rem; gap: .5rem; align-items: center; }
 .spatial-meters meter { width: 100%; }
+.lane-sized .lane:not(.pitch-workspace){height:var(--lane-h)}.lanegrip{height:9px;margin:1px 0 2px;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}.lanegrip:hover,.lanegrip.on,.lanegrip:focus-visible{background-color:#dbe2d5;outline:none}

@@ -399,6 +399,7 @@
       {id: 'dslope', native: 'dslope', flag: '-d', type: 'curve', desc: 'Decay slope (1 linear, above 1 falls fast then slower)', range: [.1, 10], rangeText: '0.1–10', init: 1, view: [.1, 4], modes: [1]},
       {id: 'linear', flag: '-l', type: 'switch', desc: 'Speakers in a line (default: in a circle; forced below 3 channels)'}
     ],
+    groups: {musical: {'Pitch corridor': ['plo', 'phi', 'step'], 'Space': ['sstep'], 'Time': ['tick'], 'Event shape': ['att', 'dec', 'aslope', 'dslope'], 'Level': ['arange', 'minamp']}},
     modules: [{use: 'brownian'}, {use: 'multichannelMonitor'}],
     argv: ['chans', '@duration', 'att', 'dec', 'plo', 'phi', 'pstart', 'sstart', 'step', 'sstep', 'tick', 'seed', 'arange', 'minamp', 'aslope', 'dslope', 'linear'],
     workerCode: function (CUSTOM) {

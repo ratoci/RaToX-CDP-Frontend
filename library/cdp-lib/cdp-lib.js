@@ -1466,6 +1466,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         btn.onclick = () => { editFocus[g.join()] = id; selected = null; regroup(); sync(); };
         btn.hidden = !laneActive(id); tabs.append(btn); section.append(tracks[id]); tracks[id].hidden = id !== act;
       }
+      section.append(grip());
       sections.push(section);
     }
     root.replaceChildren(...sections); redraw();
@@ -1655,6 +1656,29 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     selected = null; selectedSegment = null; $(P + 'curveDialog').close(); changed();
   };
   $(P + 'layout').onchange = () => { selected = null; regroup(); sync(); };
+  // Graph height: one height for every curve lane of this timeline, set by dragging the grip under each graph
+  // (double-click: back to the stylesheet height; arrow keys: 10 px). Saved in the automation snapshot as graphHeight
+  // only when it has been set, so presets and reports made before it stay identical.
+  let graphHeight = null;
+  function setGraphHeight(h) {
+    graphHeight = Number.isFinite(h) ? Math.round(clamp(h, 50, 900)) : null;
+    const root = $(P + 'mainlanes'); root.classList.toggle('lane-sized', graphHeight !== null);
+    if (graphHeight !== null) root.style.setProperty('--lane-h', graphHeight + 'px'); else root.style.removeProperty('--lane-h');
+    redraw();
+  }
+  function laneHeightNow() { const c = $(P + 'mainlanes').querySelector('canvas.lane:not(.pitch-workspace)'); return c?.clientHeight || 138; }
+  function grip() {
+    const g = el('div', {class: 'lanegrip', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Height of the curve graphs: drag, or use the arrow keys',
+      title: 'Drag to change the height of the curve graphs (saved with the preset). Double-click: default height.'});
+    g.onpointerdown = e => {
+      const y0 = e.clientY, h0 = laneHeightNow(); g.setPointerCapture(e.pointerId); g.classList.add('on');
+      g.onpointermove = m => setGraphHeight(h0 + m.clientY - y0);
+      g.onpointerup = g.onpointercancel = () => { g.onpointermove = null; g.classList.remove('on'); markChanged(); };
+    };
+    g.ondblclick = () => { setGraphHeight(null); markChanged(); };
+    g.onkeydown = e => { const d = {ArrowUp: -10, ArrowDown: 10}[e.key]; if (!d) return; e.preventDefault(); setGraphHeight(laneHeightNow() + d); markChanged(); };
+    return g;
+  }
   // MODULE: Y view and scale. Graph-space scale and physical values have distinct contracts.
   function setupAxis(id, track) {
     const row = el('div', {class: 'axes', html:
@@ -1876,7 +1900,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   };
   function snapshot() {
     const more = PITCHES.slice(1), extra = more.length ? {rolls: Object.fromEntries(more.map(id => [id, !!rolls[id]])), pitchSnaps: Object.fromEntries(more.map(id => [id, !!pitchStep(id)]))} : {};
-    return {duration, bpm, unit, pitchRoll: !!rolls[PITCH], pitchSnap: PITCH ? !!pitchStep(PITCH) : true, ...extra, grid: tgOn() ? TG.value : Number($(P + 'grid').value), snap: $(P + 'snap').checked, sampling: $(P + 'sampling').value, layout: $(P + 'layout').value,
+    return {duration, bpm, unit, pitchRoll: !!rolls[PITCH], pitchSnap: PITCH ? !!pitchStep(PITCH) : true, ...extra, grid: tgOn() ? TG.value : Number($(P + 'grid').value), snap: $(P + 'snap').checked, sampling: $(P + 'sampling').value, layout: $(P + 'layout').value, ...(graphHeight !== null ? {graphHeight} : {}),
       parameters: Object.fromEntries(ids.map(id => {
         const p = params[id], data = {value: p.value, curve: p.curve, points: p.points.map(n => [n.t, n.v]), axis: p.axis || null, distribution: p.distribution || null};
         if (p.def.glissando) {
@@ -1920,7 +1944,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     duration = doc.duration; bpm = doc.bpm; unit = doc.unit; cursor = 0; selected = null; selectedSegment = null; drag = null;
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'unit').value = unit; $(P + 'bpm').value = bpm; setGrid(); $(P + 'grid').value = String(doc.grid);
-    $(P + 'sampling').value = doc.sampling; $(P + 'snap').checked = doc.snap; $(P + 'layout').value = doc.layout; regroup(); refreshAxes(); sync();
+    $(P + 'sampling').value = doc.sampling; $(P + 'snap').checked = doc.snap; $(P + 'layout').value = doc.layout; setGraphHeight(Number.isFinite(doc.graphHeight) ? doc.graphHeight : null); regroup(); refreshAxes(); sync();
   }
   function problem() {
     const values = id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p).map(n => n.v) : [p.value]; };
