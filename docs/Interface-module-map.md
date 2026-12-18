@@ -70,10 +70,11 @@ The page shell supplies these to all 369 transformations.
 | **Speaker sets** *(new)*<br>spacedata | Pulser (mode 3), PulserMulti (mode 3) |
 | **Speaker layout view** *(new)*<br>Flat, Spiral or Rings, path drawing and linked Position curve | Mchanpan (mode 1) |
 | **Spatial timepoint editor** *(new)*<br>output timeline, exact table, insertion type and native file | Mchanpan (mode 1, panfile) |
-| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (modes 1–7, 9–10), Brownian, Crystal (modes 1–10), Mton, Mchstereo, StransMulti (modes 1–4), Mchanrev, Flutter, Mchiter (modes 1–2), Mchshred (modes 1–2), Mchzig (modes 1–2), FrameShift (modes 1–8), the six TRANSIT pages |
+| **Multichannel monitor** *(new)*<br>per-channel meters, solo and stereo fold-down | Mchanpan (modes 1–7, 9–10), Brownian, Crystal (modes 1–10), Mton, Mchstereo, StransMulti (modes 1–4), Mchanrev, Flutter, Mchiter (modes 1–2), Mchshred (modes 1–2), Mchzig (modes 1–2), FrameShift (modes 1–8), the six TRANSIT pages, the four TANGENT pages |
 | **Stereo routing rows**<br>one integer channel per loaded sound | Mchstereo (ochandata) |
 | **Crystal editor** *(new)*<br>3-D and front view, vertex table, presets, event score, envelope, source cycle | Crystal (vdat, process-specific) |
 | **Transit editor** *(new)*<br>top view with path and beads, mode drawings, level and time view, sources by role, mixfile preview | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList (process-specific) |
+| **Tangent mixfile result** *(new)*<br>CDP's mixfile played with newmix multichan; save unchanged or as ZIP with the sounds under their own names | TangentOnefile, TangentTwofiles, TangentSequence, TangentList (process-specific) |
 | **Brownian walk editor** *(new)*<br>exact walk before rendering: speaker ring, pitch corridor, level lane, seed gallery | Brownian (process-specific) |
 | **Source cycle picker** *(new)*<br>region of a file as one waveform cycle, zero-crossing zoom, cut by sfedit zcut | Brownian (mode 1); Crystal has its own copy |
 | **Cycle phase editor** | Tesselate |
@@ -467,10 +468,10 @@ Shell modules are left out.
 | **Fracture** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor · File or auxiliary table |
 | **SpinQuad** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor · Labelled sources |
 | **SpinStereo** | Choice · Fixed number · Integer · Type 1 curve · Data files panel · Multichannel monitor |
-| **TangentList** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
-| **TangentOnefile** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
-| **TangentSequence** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
-| **TangentTwofiles** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Text result (mixfile) · Data files panel |
+| **TangentList** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Tangent mixfile result (newmix multichan, ZIP with sounds) · Multichannel monitor · Data files panel |
+| **TangentOnefile** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Tangent mixfile result (newmix multichan, ZIP with sounds) · Multichannel monitor · Data files panel |
+| **TangentSequence** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Tangent mixfile result (newmix multichan, ZIP with sounds) · Multichannel monitor · Data files panel |
+| **TangentTwofiles** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Tangent mixfile result (newmix multichan, ZIP with sounds) · Multichannel monitor · Data files panel |
 
 ### M-C TOOLKIT
 
