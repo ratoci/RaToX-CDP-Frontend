@@ -338,3 +338,7 @@ The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exerc
 ## REPITCH pitch-file utilities
 
 ANALENV writes the binary window-loudness envelope, and PCHTOTEXT writes native pitch breakpoint text. BRKTOPI sets a fixed 44.1 kHz source clock with 1024 analysis points and a 128-sample hop. CUT (three modes), FIX, INSERTSIL and INSERTZEROS (two modes each), INTERP (two modes), NOISETOSIL and PITCHTOSIL use the existing Pitch file source and Pitch view. Each writes the native binary pitch result. The render scenarios exercise all modes and compare the results with direct cdp-wasm runs.
+
+## SPECNU · Plain transformations
+
+FRACTAL SPECTRUM renders a held fractal shape. CLEAN and SUBTRACT stage matching analysis pairs. RAND, REMOVE and SQUEEZE use the existing breakpoint controls. SLICE and SPECGRIDS offer analysis results individually and in a ZIP. SPECULATE gives a numbered WAV set. MATRIX supports the four native modes and displays the generated text matrix in mode 1.

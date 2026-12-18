@@ -531,3 +531,14 @@ Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cd
 | RepitchInsertsil, RepitchInsertzeros | Pitch file source, Pitch view, Choice, File or auxiliary table, Data files, Pitch data result |
 | RepitchInterp, RepitchNoisetosil, RepitchPitchtosil | Pitch file source, Pitch view, Pitch data result (Choice in INTERP) |
 | RepitchPchtotext | Pitch file source, Pitch view, Text result |
+
+### SPECNU · Plain transformations
+
+| CDP transformations | Interface modules |
+|---|---|
+| FractalSpectrum | Analysis source, Second timeline, Monophonic roll, Type 1 curve, Data files, Analysis result |
+| SpecnuClean, SpecnuSubtract | Labelled sources (analysis), Fixed number, Analysis result |
+| Matrix | Source player, Choice, Integer, Boolean, File or auxiliary table, Data files, Result player, Text result |
+| SpecnuRand, SpecnuRemove, SpecnuSqueeze | Analysis source, Type 1 curve, Data files, Analysis result (Choice in REMOVE) |
+| SpecnuSlice, Specgrids | Analysis source, Result file set, Analysis result (SLICE also uses Choice, Type 1 curve and File or auxiliary table) |
+| Speculate | Analysis source, Fixed number, Boolean, Result file set |
