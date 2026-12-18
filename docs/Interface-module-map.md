@@ -349,7 +349,7 @@ Shell modules are left out.
 | Transformation | Modules |
 |---|---|
 | **Specfnu** | Analysis file source · Choice (23 modes) · Fixed number · Integer · Boolean · Type 1 curve · File or auxiliary table (filter data, interval map, pitch field) · Analysis file result with Listen · Text result (7, 21, 22) · WAV result (20) · Data files panel · Engine notes (SPECFNU-001 to -006) |
-| **SpecfnuPlus** | Analysis file source with WAV · Formant map · Choice (pilot modes 6, 9, 12, 17) · the controls of Specfnu (shared definition `specfnu-common.js`) · SPECFNU mode result |
+| **SpecfnuPlus** | Analysis file source with WAV · Formant map · Choice (all modes except 20) · the controls of Specfnu (shared definition `specfnu-common.js`) · SPECFNU mode result |
 
 ### BLUR
 

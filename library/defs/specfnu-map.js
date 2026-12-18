@@ -4,9 +4,11 @@
 // with the SPECFNU-001 fault layer (CDP closes the text file twice after writing it; trapAfter reads the finished file).
 // The pitch line is REPITCH GETPITCH mode 2 (time/Hz breakpoints). After a render the same two analyses run on the
 // result, so Source / Result / Both compare CDP's analysis before and after.
-// Mode layers (pilot): 6 click a formant to switch it off (formantlist); 9 draw the new path of a formant (frq1–frq4);
-// 12 drag the transposed pitch line (transpos) and the locut / hicut lines; 17 pitch field grid with the nearest
-// field pitch under the pitch line (a guide: CDP also smooths transitions unless -n).
+// Mode layers: 1 click formants for -o; 2 click a peak (or the trough above it: -t) as centre; 6 click a formant to switch
+// it off (formantlist); 8 drag a formant (movN at the cursor); 9 draw the new path of a formant (frq1–frq4); 11, 12 drag
+// the shifted pitch line (octshift, transpos); 13 drag the shifted lowest partial (frqshift); 14 drag the spacing line
+// (respace); 11–19 drag locut / hicut; 15–18 drag lopch / hipch; 16 shows about; 7, 17, 18, 23 draw the pitch field,
+// 17, 18 with the nearest field pitch under the pitch line (a guide: CDP also smooths transitions unless -n).
 // Options: none. Reads ctx.module('pitchfield') for mode 17.
 (() => {
   const {el, surface, line, clamp, fmt, seconds} = CDP.util;
@@ -68,7 +70,7 @@
   // Pitch field text (#HS #HF #THF #SCALE #ELACS, specfnu.c handle_the_pquantise_special_data) → pitches (MIDI) at time t.
   function fieldAt(text, t) {
     const lines = (text || '').split(/\r?\n/).map(r => r.trim()).filter(r => r && !r.startsWith(';'));
-    const marker = lines[0], nums = lines.slice(1).join(' ').split(/\s+/).filter(Boolean).map(Number);
+    const at = Math.max(0, lines.findIndex(r => r.startsWith('#'))), marker = lines[at], nums = lines.slice(at + 1).join(' ').split(/\s+/).filter(Boolean).map(Number);
     const octaves = list => { const out = []; for (const p of list) for (let o = -10; o <= 10; o++) { const q = p + 12 * o; if (q >= 0 && q <= 127) out.push(q); } return out; };
     const scale = (size, div, ref) => { const out = []; if (!(size > 0 && div > 0)) return out; const step = size / div; for (let q = ref % step; q <= 127; q += step) if (q >= 0) out.push(q); return out; };
     if (marker === '#HS') return nums;
@@ -76,13 +78,15 @@
     if (marker === '#SCALE') return scale(12, Math.round(nums[0] ?? 12), nums[1] ?? 60);
     if (marker === '#ELACS') return scale(Math.round(nums[0] ?? 12), Math.round(nums[1] ?? 12), nums[2] ?? 60);
     if (marker === '#THF') {
-      const rows = lines.slice(1).map(r => r.split(/\s+/).map(Number));
+      const rows = lines.slice(at + 1).map(r => r.split(/\s+/).map(Number));
       let row = rows[0];
       for (const r of rows) if (r[0] <= t) row = r;
       return row ? row.slice(1) : [];
     }
     return [];
   }
+  const RECOLOUR = [11, 12, 13, 14, 15, 16, 17, 18, 19], PITCHED = [15, 16, 17, 18];
+  const FIELD = {7: 'filterdata', 17: 'pitchfield', 18: 'hffile', 23: 'hffile'};   // the text module holding each mode's pitch field
   const nearest = (list, m) => list.reduce((best, p) => Math.abs(p - m) < Math.abs(best - m) ? p : best, list[0]);
 
   CDP.modules.formantMap = ctx => {
@@ -172,11 +176,17 @@
       const m = ctx.mode, cursor = clamp(ctx.curves?.cursor ?? 0, 0, ctx.d), pitchAt = t => brkAt(src?.pitch, t);
       if (m === 9 && ctx.curves) for (let k = 0; k < 4; k++) polyline(c, curve('frq' + (k + 1)), INK[k], active === k ? 3 : 2, [7, 4]);
       if (m === 12 && ctx.curves && src?.pitch) polyline(c, t => { const p = pitchAt(t); return p > 0 ? p * 2 ** (curve('transpos')(t) / 12) : 0; }, '#ff80ff', 2.2, [7, 4]);
-      if (m === 12) for (const id of ['locut', 'hicut']) { const y = yFor(ctx.state[id]); line(c, left, y, w - right, y, '#ffb4b4', 1.5); c.fillStyle = '#ffb4b4'; c.textAlign = 'left'; c.fillText(id + ' ' + fmt(ctx.state[id], 0) + ' Hz', left + 4, y - 4); }
-      if (m === 17) {
-        const text = ctx.module('pitchfield')?.text() || '';
+      if (m === 8 && ctx.curves && src?.peaks) for (let k = 0; k < 4; k++) polyline(c, t => { const r = rowAt(src.peaks, t); return r ? r.f[k] + curve('mov' + (k + 1))(t) : 0; }, INK[k], 2, [7, 4]);
+      if (m === 11 && ctx.curves && src?.pitch) polyline(c, t => { const p = pitchAt(t); return p > 0 ? p * 2 ** Math.round(curve('octshift')(t)) : 0; }, '#ff80ff', 2.2, [7, 4]);
+      if (m === 13 && ctx.curves && src?.pitch) polyline(c, t => { const p = pitchAt(t); return p > 0 ? p + curve('frqshift')(t) : 0; }, '#ff80ff', 2.2, [7, 4]);
+      if (m === 14 && ctx.curves) polyline(c, curve('respace'), '#ff80ff', 2.2, [7, 4]);
+      if (m === 16 && ctx.curves) polyline(c, t => { const a = curve('about')(t); return a > 0 ? hzOf(a) : 0; }, '#9fe3ff', 1.6, [3, 3]);
+      if (PITCHED.includes(m)) for (const id of ['lopch', 'hipch']) { const y = yFor(hzOf(ctx.state[id])); line(c, left, y, w - right, y, '#9fe3ff88', 1); c.fillStyle = '#9fe3ff'; c.textAlign = 'right'; c.fillText(id + ' ' + fmt(ctx.state[id], 1), w - right - 4, y - 4); }
+      if (RECOLOUR.includes(m)) for (const id of ['locut', 'hicut']) { const y = yFor(ctx.state[id]); line(c, left, y, w - right, y, '#ffb4b4', 1.5); c.fillStyle = '#ffb4b4'; c.textAlign = 'left'; c.fillText(id + ' ' + fmt(ctx.state[id], 0) + ' Hz', left + 4, y - 4); }
+      if (FIELD[m] && ctx.module(FIELD[m])?.text) {
+        const text = ctx.module(FIELD[m]).text() || '';
         for (const p of fieldAt(text, cursor)) { const y = yFor(hzOf(p)); if (y > top && y < end) line(c, left, y, w - right, y, '#c9a2ff55'); }
-        if (src?.pitch) polyline(c, t => { const p = pitchAt(t), list = fieldAt(text, t); return p > 0 && list.length ? hzOf(nearest(list, midiOf(p))) : 0; }, '#c9a2ff', 2.2, [7, 4]);
+        if ((m === 17 || m === 18) && src?.pitch) polyline(c, t => { const p = pitchAt(t), list = fieldAt(text, t); return p > 0 && list.length ? hzOf(nearest(list, midiOf(p))) : 0; }, '#c9a2ff', 2.2, [7, 4]);
       }
       line(c, xFor(cursor), top, xFor(cursor), end, '#eff4e9aa');
       const r = rowAt(src?.peaks, cursor), p = pitchAt(cursor);
@@ -201,7 +211,23 @@
       const t = timeFor(px), m = ctx.mode;
       ctx.curves.fromSource(t);
       const r = rowAt(data.source?.peaks, t);
-      if (m === 6 && r) {
+      if ((m === 1 || m === 2) && r) {
+        const peak = r.f.map((f, i) => ({i, d: Math.abs(yFor(f) - py)})).sort((a, b) => a.d - b.d)[0];
+        const trough = r.tr.slice(1).map((f, i) => ({i, d: Math.abs(yFor(f) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (m === 2 && (peak.d <= 12 || trough.d <= 12)) {
+          const onTrough = trough.d < peak.d - 4 && trough.i < 4,   // a trough must be clearly nearer: CDP troughs can lie a few px from peaks
+                k = onTrough ? trough.i : peak.i;
+          ctx.state.centre = k + 1; ctx.state.aroundTrough = onTrough; ctx.touch('centre'); ctx.touch('aroundTrough'); ctx.sync(); changed();
+        } else if (m === 1 && peak.d <= 12) {
+          const set = new Set(String(ctx.state.off || '').replace('0', '').split('').filter(Boolean)), n = String(peak.i + 1);
+          set.has(n) ? set.delete(n) : set.add(n);
+          if (set.size === 4) { status.textContent = 'CDP accepts one to three formants for -o.'; return; }
+          ctx.state.off = Number([...set].sort().join('') || 0); ctx.touch('off'); ctx.sync(); changed();
+        }
+      } else if (m === 8 && r) {
+        const k = r.f.map((f, i) => ({i, d: Math.abs(yFor(f + curve('mov' + (i + 1))(t)) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (k.d <= 12) drag = {kind: 'move', k: k.i};
+      } else if (m === 6 && r) {
         const k = r.f.map((f, i) => ({i, d: Math.abs(yFor(f) - py)})).sort((a, b) => a.d - b.d)[0];
         if (k.d <= 12) {
           const set = new Set(off().split('').filter(Boolean)), n = String(k.i + 1);
@@ -216,10 +242,14 @@
         const lane = ctx.curves.lane(drag.id);
         if (!lane.curve) { lane.curve = true; lane.points = [{t: 0, v: lane.value}, {t: ctx.d, v: lane.value}]; }
         paint(t, t, clamp(hzFor(py), 10, 8000));
-      } else if (m === 12) {
-        const p = brkAt(data.source?.pitch, t), lines = ['locut', 'hicut'].map(id => ({id, d: Math.abs(yFor(ctx.state[id]) - py)})).sort((a, b) => a.d - b.d)[0];
-        if (lines.d <= 8) drag = {kind: 'cut', id: lines.id};
-        else if (p > 0) drag = {kind: 'transpose', pitch: p};
+      } else if (RECOLOUR.includes(m) || PITCHED.includes(m)) {
+        const p = brkAt(data.source?.pitch, t);
+        const ids = [...(RECOLOUR.includes(m) ? ['locut', 'hicut'] : []), ...(PITCHED.includes(m) ? ['lopch', 'hipch'] : [])];
+        const lines = ids.map(id => ({id, d: Math.abs(yFor(/pch$/.test(id) ? hzOf(ctx.state[id]) : ctx.state[id]) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (lines && lines.d <= 8) drag = {kind: 'cut', id: lines.id};
+        else if (m === 14) drag = {kind: 'value', id: 'respace', hz: true};
+        else if (m === 13 && p > 0) drag = {kind: 'value', id: 'frqshift', base: p};
+        else if ((m === 11 || m === 12) && p > 0) drag = {kind: 'transpose', pitch: p, id: m === 11 ? 'octshift' : 'transpos'};
       }
       if (drag) plot.setPointerCapture(e.pointerId);
       redraw();
@@ -239,10 +269,18 @@
         if (Math.abs(timeFor(px) - timeFor(drag.last)) < 0.02) return;
         paint(timeFor(drag.last), t, clamp(hzFor(py), 10, 8000)); drag.last = px; ctx.curves.sync(); changed();
       } else if (drag.kind === 'cut') {
-        ctx.state[drag.id] = Math.round(clamp(hzFor(py), drag.id === 'locut' ? 0 : 50, 10000)); ctx.touch(drag.id); ctx.sync(); changed();
+        const pitchLine = /pch$/.test(drag.id);
+        ctx.state[drag.id] = pitchLine ? Math.round(clamp(midiOf(hzFor(py)), 4, 127) * 10) / 10 : Math.round(clamp(hzFor(py), drag.id === 'locut' ? 0 : 50, 10000));
+        ctx.touch(drag.id); ctx.sync(); changed();
       } else if (drag.kind === 'transpose') {
-        const semis = Math.round(clamp(12 * Math.log2(hzFor(py) / drag.pitch), -48, 48) * (e.shiftKey ? 10 : 1)) / (e.shiftKey ? 10 : 1);
-        ctx.curves.setAtCursor('transpos', semis); redraw();
+        const semis = clamp(12 * Math.log2(hzFor(py) / drag.pitch), -48, 48);
+        ctx.curves.setAtCursor(drag.id, drag.id === 'octshift' ? clamp(Math.round(semis / 12), -4, 4) : Math.round(semis * (e.shiftKey ? 10 : 1)) / (e.shiftKey ? 10 : 1)); redraw();
+      } else if (drag.kind === 'value') {
+        const hz = hzFor(py);
+        ctx.curves.setAtCursor(drag.id, drag.id === 'respace' ? Math.round(clamp(hz, 1, 1000)) : Math.round(clamp(hz - drag.base, -1000, 1000))); redraw();
+      } else if (drag.kind === 'move') {
+        const r = rowAt(data.source?.peaks, ctx.curves.cursor);
+        if (r) ctx.curves.setAtCursor('mov' + (drag.k + 1), Math.round(clamp(hzFor(py) - r.f[drag.k], -8000, 8000))); redraw();
       }
     }
 
@@ -261,7 +299,8 @@
         holder.append(el('h3', {text: 'Formant map'}), plot,
           el('div', {class: 'controls'}, el('label', {}, 'Show ', viewSel), el('label', {}, 'WAV analysis (pvoc anal -c) ', points), readout), tools, status,
           el('p', {class: 'subtle', text: 'Coloured lines: formant peaks F1 (orange) to F4 (blue), from CDP (specfnu specfnu 21). Thin lines: the troughs between them. White: pitch (repitch getpitch 2). ' +
-            'Mode 6: click a formant to switch it off. Mode 9: drag to draw the new path of the nearest formant (dashed). Mode 12: drag the violet line to transpose at the cursor (Shift: 0.1 semitone steps), drag the red lines for locut / hicut. Mode 17: violet lines are the pitch field; the dashed line is the nearest field pitch, a guide only (CDP smooths transitions unless -n).'}));
+            'Click a formant: mode 1 -o, mode 2 centre (a trough sets -t), mode 6 formantlist. Drag: mode 8 a formant (movN), mode 9 draws the nearest formant\'s new path, modes 11–14 the violet line (octshift, transpos with Shift for 0.1 semitone, frqshift, respace), red lines locut / hicut, blue lines lopch / hipch. ' +
+            'Modes 7, 17, 18, 23: violet lines are the pitch field; in 17 and 18 the dashed line is the nearest field pitch, a guide only (CDP smooths transitions unless -n).'}));
         new ResizeObserver(redraw).observe(plot);
         plot.onpointerdown = pointerDown; plot.onpointermove = pointerMove;
         plot.onpointerup = plot.onpointercancel = () => { drag = null; };
