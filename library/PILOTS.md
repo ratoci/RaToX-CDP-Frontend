@@ -328,4 +328,4 @@ Nine pages cover CASCADE modes 1–10, CRUMBLE and FRACTURE modes 1–2, SPIN ST
 
 ## SPECFNU · Plain 23-mode page
 
-The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exercise each native mode, a narrowing breakpoint file, the five pitch-field markers, interval data and invalid parameter combinations. Analysis outputs are compared with the direct cdp-wasm run. Modes 7, 21 and 22 trap in the pinned text writer; mode 20 can write zero audio frames. The page reports those native errors. See SPECFNU-001 to SPECFNU-006 in the module register.
+The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exercise each native mode, a narrowing breakpoint file, the five pitch-field markers, interval data and invalid parameter combinations. Analysis outputs are compared with the direct cdp-wasm run. Modes 7, 21 and 22 trap when CDP8 closes the finished text file a second time (SPECFNU-001); mode 20 can write zero audio frames. The page reports those native errors. See SPECFNU-001 to SPECFNU-006 in the module register.

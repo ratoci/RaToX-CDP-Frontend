@@ -1107,7 +1107,7 @@ Checked in CDP8 `dev/standalone/` and in cdp-wasm 0.7.0. All five pages download
 
 | Fault ID | Native behaviour and page handling |
 |---|---|
-| SPECFNU-001 | `dev/science/specfnu.c` assigns `TEXTFILE_OUT` to modes 7, 21 and 22. In cdp-wasm 0.7.0 the browser reports null function and Node reports function signature mismatch. Mode 21 requires an output filename. |
+| SPECFNU-001 | CDP8 double close, not a cdp-wasm fault: `complete_output()` (`dev/cdp2k/writedata.c`) fcloses `dz->fp`, then `main()` calls `superfree(dz)` (CDP8 2e9185a), which fcloses it again (`dev/cdp2k/dzsetup.c`); the trap comes after the text is written. `dev/science/specfnu.c` assigns `TEXTFILE_OUT` to modes 7, 21 and 22. In cdp-wasm 0.7.0 the browser reports null function and Node reports function signature mismatch. Mode 21 requires an output filename. |
 | SPECFNU-002 | `set_the_specenv_frqs()` rejects 128- and 256-point analysis of the test voice with Formant array too small. The 512-point test works for analysis outputs, which may report a failed PEAK-data write. |
 | SPECFNU-003 | Mode 20 selects `PSEUDOSNDFILE` in `dev/science/specfnu.c` and can return a WAV with zero audio frames after the close/truncate warning. With short windows, 512- and 1024-point analyses hit the buffer-overrun check in `formants_see()`. |
 | SPECFNU-004 | Source bounds in `setup_the_param_ranges_and_defaults()` differ from usage, including mode 6 gain 0.01–10, mode 16 rang 0–128 and mode 23 formant gains 0–10. Suppress values are bounded by 234 and 1234 for modes 1 and 6. |
