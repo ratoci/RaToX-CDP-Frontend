@@ -111,7 +111,9 @@ The page shell supplies these to all 369 transformations.
 | **Morph analysis set**<br>numbered analysis outputs | Newmorph |
 | **Peak morph result**<br>text or analysis by mode | Newmorph2 |
 | **SPECTUNE mode result**<br>analysis or pitch report | Spectune |
-| **SPECFNU mode result**<br>analysis, text or pseudo-WAV by mode | Specfnu |
+| **SPECFNU mode result**<br>analysis, text or pseudo-WAV by mode | Specfnu, SpecfnuPlus |
+| **Formant map** *(new)*<br>CDP formant tracks and pitch over the spectrogram, edited on the map | SpecfnuPlus |
+| **Analysis file source with WAV** *(new)*<br>mono WAV analysed with pvoc anal 1, or .ana / .pvx | SpecfnuPlus |
 | **File or auxiliary table**<br>data file written or imported as text | Ceracu (counts), Doublets (segdur from markers), EnvSpeak (cut list), Madrid (seqfile), Motor (cuts), Pulser (spacedata), PulserMulti (spacedata), Repeater (datafile), Repetitions (timesfile), Rotor (env), RTX EnvSpeak (cut list), Sequence (score), Sequence2 (score), Shifter (cycles), Shrink (peaktimes), Stutter (cuts), Tesselate (datafile), ZigZag (timefile), Userbank (datafile), Clicknew (onsets), Clicks (plain-text clickfile), Chord, Multisynth, Newscales, PulserSynth, Synfilt, RTX Synfilt, Tsconvert, TsOscil, TsTrace, Vfilters (pitch list), Logistic (R and timestep range files), Extspeak (pattern, targets, cut file), Fastconv (FIR coefficients), Peakchop (breakpoints), Reverb (reflections and delays), Roomverb (reflections), RTX Chord, DistortEnvel (envfile), DistortPulsed (env, transp), DistortShuffle (domain-image, on the command line), Batchexpand (template, values), HousekeepExtract (retired mode 5), Sort (list), Brktoenv, Create, Cyclic, Dbtoenv, Dbtogain, Gaintodb, Impose, Replace, Replot, Reshape, Scaled, Spike, Timegrid, Tremolo, Warp, SqueezedTremolo, PsowChop (time-grain pairs), PsowReinforce (harmonic-level pairs), PsowSynth (oscillator data, per mode), FofexConstruct (fofinf; opened from FOFEX EXTRACT with the fofbank), Mchstereo (ochandata), Flutter (chanseq), Mchzig (timefile), FrameShift (snake, reorient, chaninfo), Mchanpan (speaker sequence, maps), Panorama (lspk_positions), Specfnu (filter, mapping, pitch-field data) |
 | **Envelope asset input** | Envtobrk, Envtodb, Impose, Replace, Reshape (read-only contour and loaded duration), CombineMake, CombineMake2 |
 | **CREATE envelope graph** | Create (synchronised time/level graph and native text) |
@@ -347,6 +349,7 @@ Shell modules are left out.
 | Transformation | Modules |
 |---|---|
 | **Specfnu** | Analysis file source · Choice (23 modes) · Fixed number · Integer · Boolean · Type 1 curve · File or auxiliary table (filter data, interval map, pitch field) · Analysis file result with Listen · Text result (7, 21, 22) · WAV result (20) · Data files panel · Engine notes (SPECFNU-001 to -006) |
+| **SpecfnuPlus** | Analysis file source with WAV · Formant map · Choice (pilot modes 6, 9, 12, 17) · the controls of Specfnu (shared definition `specfnu-common.js`) · SPECFNU mode result |
 
 ### BLUR
 

@@ -154,6 +154,7 @@
       if (!plot) return;
       const box = surface(plot); if (!box) return;
       const {ctx: c, w, h} = box, end = h - bottom;
+      plot.dataset.nyquist = nyquist();
       c.fillStyle = '#142629'; c.fillRect(0, 0, w, h);
       if (!ctx.source) { readout.textContent = 'Load a mono WAV, .ana or .pvx to see its formants.'; return; }
       if (rasterOf !== ctx.source) { rasterOf = ctx.source; raster = spectrogram(ctx.source); }
