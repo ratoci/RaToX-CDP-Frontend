@@ -551,3 +551,10 @@ Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cd
 | SubmixInbetween | Labelled sources, Choice, Integer, File or auxiliary table, Data files, Result file set, Multichannel monitor |
 | SubmixInbetween2 | Labelled sources, Integer, Fixed number, Result file set, Multichannel monitor |
 | SubmixMergemany | Labelled sources, Result player, Multichannel monitor |
+
+### M-C TOOLKIT · Ambisonic encoding and decoding
+
+| CDP transformations | Interface modules |
+|---|---|
+| Abfpan, Abfpan2 | Source player, Fixed number, Choice, Result player, Multichannel monitor |
+| Fmdcode | Ambisonic WAV or AMB source, Choice, Result player, Multichannel monitor |

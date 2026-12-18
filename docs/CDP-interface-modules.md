@@ -1334,6 +1334,7 @@ The Analysis result file set is an adapter scoped to SPECNU. Add `...SPECNU_PLAI
 | SPECNU-003 | `dev/standnew/speculation.c` | SPECULATE accepts from 0 Hz to Nyquist, with limits separated by three rounded frequency channels. The result is a series of WAVs. |
 | SPECNU-004 | `dev/standnew/fractal.c` | SPECTRUM takes no duration argument. The -t range is 1–2 and 1 is neutral. |
 | SPECNU-005 | `dev/standnew/unitary_matrix.c` | The FFT size may be 2, despite the usage text specifying 4. Mode 1 writes a sound and the native text matrix. |
+
 ### SUBMIX · Plain transformations
 
 The new pages use Labelled sources, the Multichannel monitor and the existing text, curve and Result file set interface modules. FADERS takes one nonnegative gain per loaded sound at each balance timepoint. INBETWEEN accepts a list of native ratios in mode 2.
@@ -1343,3 +1344,13 @@ The new pages use Labelled sources, the Multichannel monitor and the existing te
 | SUBMIX-008 | `dev/submix/ap_mix.c` | FADERS takes a relative-level table and a fixed or time-varying overall gain. The source checks each later time against the first only. The page requires increasing timepoints. |
 | SUBMIX-009 | `dev/submix/ap_mix.c` | INBETWEEN mode 2 reads ratios from a text file and accepts an odd count and custom order. |
 | SUBMIX-010 | `dev/submix/ap_mix.c` | INBETWEEN2 requires a mono first sound. A multichannel second sound can pass the parser and is treated as one interleaved waveform. |
+
+### M-C TOOLKIT · Ambisonic encoding and decoding
+
+The M-C TOOLKIT definitions reuse the existing Multichannel monitor for output. ABFPAN and ABFPAN2 save the native B-format result with the .amb extension. FMDCODE accepts .amb and .wav sources and exposes the 12 decoder layouts.
+
+| ID | Source | Engine behaviour |
+|---|---|---|
+| MCTOOLKIT-ABF-001 | `dev/externals/mctools/abfpan.cpp` | The -o count affects the B-format route only. Native .amb output carries the Ambisonic header. |
+| MCTOOLKIT-ABF-002 | `dev/externals/mctools/fmdcode.c` | The -w flag retains the source format field. An AMB input may still give a generic WAVEX header. |
+| MCTOOLKIT-ABF-003 | `dev/externals/mctools/abfpan.cpp`, `abfpan2.cpp` | Orbit direction depends on endpos minus startpos. The usage text describes direction using the sign of endpos alone. |

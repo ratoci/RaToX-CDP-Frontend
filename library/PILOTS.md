@@ -346,3 +346,7 @@ FRACTAL SPECTRUM renders a held fractal shape. CLEAN and SUBTRACT stage matching
 ## SUBMIX · Plain transformations
 
 FADERS takes a balance table plus a fixed or time-varying overall gain. INBETWEEN and INBETWEEN2 return numbered WAVs. MERGEMANY mixes matching input formats from their starts and retains CDP's normalisation.
+
+## M-C TOOLKIT · Ambisonic encoding and decoding
+
+ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFPAN2 offers horizontal or periphonic B-format with a fixed elevation. FMDCODE takes that output and writes one of 12 speaker layouts, with channel count and order in each choice.
