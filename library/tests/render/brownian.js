@@ -61,6 +61,12 @@ async function afterRender(page, sc) {
     assert.deepEqual(bad.out, [], 'speaker pairs differ from the computed walk');
   }
   if (sc.zcut) assert.match(r.command, new RegExp('^sfedit zcut 1 /in\\.wav /cycle\\.wav ' + sc.zcut.join(' ') + '$', 'm'), 'zcut step in the command');
+  if (sc.graphSize) {
+    const r2 = await page.evaluate(() => ({size: document.getElementById('graphSize').value, saved: CDP.page.preset().automation.graphSize,
+      heights: [...document.querySelectorAll('#mainlanes canvas.lane')].map(c => c.clientHeight).filter(Boolean)}));
+    assert.equal(r2.size, sc.graphSize, 'Size menu after preset load'); assert.equal(r2.saved, sc.graphSize, 'graphSize saved again');
+    assert.ok(r2.heights.length && r2.heights.every(h => h === 260), 'lane heights ' + r2.heights);
+  }
   if (sc.gallery) {
     await page.locator('#brgallery > summary').click();
     await page.waitForFunction(() => document.querySelectorAll('#brthumbs button').length === 12, null, {timeout: 10000});
@@ -87,6 +93,7 @@ module.exports = {
     {name: 'mode 1, a region of a longer file as the cycle (sfedit zcut)', mode: 1, duration: 3, wav: 'mono-a.wav', automation: {tick: {value: .1}}, parameters: P({chans: 4}),
       preset: {brownian: {src: 1, region: [0.5, 0.51], display: 'Time'}}, zcut: [0.5, 0.51]},
     {name: 'mode 2, the whole source transposed, stereo (line forced)', mode: 2, duration: 3, wav: 'mono-b.wav', automation: {tick: {value: .3}}, parameters: P({chans: 2}), channels: 2},
+    {name: 'curve lanes at Big size, loaded from the preset', mode: 1, duration: 2, automation: {tick: {value: .1}}, parameters: P({chans: 4}), timeline: {graphSize: 'big'}, graphSize: 'big'},
     {name: 'seed gallery: a thumbnail sets the seed', mode: 1, duration: 2, automation: {tick: {value: .1}}, parameters: P({seed: 20, chans: 4}), gallery: 17},
     {name: 'a pitch range narrower than step is refused (BROWNIAN-001)', mode: 1, duration: 3, parameters: P({pstart: 60}), automation: {plo: {value: 60}, phi: {value: 61}, step: {value: 2}}, problem: /BROWNIAN-001/},
     {name: 'pstart outside plo–phi is refused', mode: 1, duration: 3, parameters: P({pstart: 80}), problem: /pstart/},
