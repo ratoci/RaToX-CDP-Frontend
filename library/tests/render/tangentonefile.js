@@ -1,3 +1,6 @@
-module.exports={program:'tangent',wav:'mono-a.wav',dataPanel:true,textOutput:'/out.mmx',list:[
-    {name:'angular tangent with jitter curve',mode:1,automation:{jitter:{curve:true,points:[[0,0],[8,.1]]}}},
-    {name:'skewed tangent',mode:2,parameters:{skew:.25}}],async afterRender(page){if(!await page.locator('#textOut').innerText())throw Error('Missing mixfile');}};
+// TANGENT ONEFILE render scenarios (shared helpers: tangent-common.js).
+const {scenarios} = require('./tangent-common');
+module.exports = scenarios([
+  {name: 'angular tangent with jitter curve', mode: 1, zipWavs: ['render-src.wav'], automation: {jitter: {curve: true, points: [[0, 0], [3, .1]]}}},
+  {name: 'skewed tangent, receding leftwards', mode: 2, zipWavs: ['render-src.wav'], parameters: {skew: .25, recede: true, left: true}}
+]);
