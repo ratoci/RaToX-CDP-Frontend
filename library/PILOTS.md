@@ -290,8 +290,9 @@ The tests compare each render with cdp-wasm 0.7.0 and check the WAV channel coun
 |---|---|
 | Mchiter | Target duration with a delay curve and repetition count with fixed seeds. Also checks the native varying fade error. |
 | Mchshred | Mono to five channels and four-channel to four-channel shredding. Rejects incompatible sources and scatter beyond the rounded chunk count. |
-| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 is disabled. |
-| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 are disabled. |
+| Mchzig | Mode 2 stages a pasted route, checks a route that reaches the file end, and validates splice distance and the neighbour rule. Mode 1 tests native random zigzags, duration and splice compatibility. |
+| FrameShift | Modes 3–8 check permutation, reflection, bilateral and BEAST conversions, a swap and channel gain. The gain accepts a scalar channel or a list. Modes 1–2 test rotations and timed permutations. |
+| Mchanpan | Existing timed path tests plus modes 2–7, 9–10: switching, spreading, antiphony, remapping, rotation and random switching. Mode 8 is Sound Loom-only. |
 | Panorama | Native mixfiles for evenly spaced speakers and explicit positions. Checks the width and offset rules, group size, angle data and the two-input randomisation error. |
 
 ## M-C TOOLKIT · Plain utilities
@@ -321,6 +322,10 @@ GETPITCH, SMOOTH, QUANTISE, GENERATE and TRANSPOSEF, built from the approved des
 - REPITCH-002 (SMOOTH time-frame curve always fails): the scenario expects the render error.
 - Not covered by an automated test: TRANSPOSEF mode 4 (a transposition file loaded through the page's own file input). Hand test: SMOOTH or QUANTISE mode 2 → download `.trn` → TRANSPOSEF mode 4.
 
+## MULTICHANNEL · Plain own-design processes (Batch 6)
+
+Nine pages cover CASCADE modes 1–10, CRUMBLE and FRACTURE modes 1–2, SPIN STEREO modes 1–3, SPIN QUAD modes 1–2, and all four TANGENT processes in modes 1–2. TANGENT generates text mixfiles. The native output and the existing multichannel monitor are used by the audio processes.
+
 ## SPECFNU · Plain 23-mode page
 
-The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exercise each native mode, a narrowing breakpoint file, the five pitch-field markers, interval data and invalid parameter combinations. Analysis outputs are compared with the direct cdp-wasm run. Modes 7, 21 and 22 trap in the pinned text writer; mode 20 can write zero audio frames. The page reports those native errors. See SPECFNU-001 to SPECFNU-006 in the module register.
+The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exercise each native mode, a narrowing breakpoint file, the five pitch-field markers, interval data and invalid parameter combinations. Analysis outputs are compared with the direct cdp-wasm run. Modes 7, 21 and 22 trap when CDP8 closes the finished text file a second time (SPECFNU-001); mode 20 can write zero audio frames. The page reports those native errors. See SPECFNU-001 to SPECFNU-006 in the module register.

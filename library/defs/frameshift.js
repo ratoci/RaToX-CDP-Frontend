@@ -23,15 +23,24 @@
   CDP.process({
     key: 'frameshift', program: 'frame', argv0: 'shift', engine: ['frame'], title: 'FRAME SHIFT',
     paths: {cdp: 'Time domain › MULTICHANNEL › FRAME SHIFT', soundshaper: 'not yet verified', command: 'frame shift'},
-    manual: 'frameshift', dataPanel: true, firstMode: 3, onlyModes: [3, 4, 5, 6, 7, 8], showUnavailableModes: true,
-    intro: 'Reassign or mirror channels, convert between numbering conventions, swap a pair or change the gain of selected channels. The output keeps the source channel count.',
+    manual: 'frameshift', dataPanel: true, firstMode: 3, showUnavailableModes: true,
+    intro: mode => mode <= 2 ? 'Rotate the multichannel frame, optionally with timed channel permutations. Plain faithful page. A dedicated interface for this process is planned.' : 'Reassign or mirror channels, convert between numbering conventions, swap a pair or change the gain of selected channels. The output keeps the source channel count.',
     modes: [
-      {label: 'Rotate the frame (later)'}, {label: 'Rotate odd and even channels independently (later)'},
+      {label: 'Rotate the frame'}, {label: 'Rotate odd and even channels independently'},
       {label: 'Reassign channels'}, {label: 'Mirror the frame'}, {label: 'Convert ring and bilateral numbering'},
       {label: 'Swap two channels'}, {label: 'Apply gain to selected channels'}, {label: 'Convert ring and BEAST numbering'}
     ],
     timeline: {sourceClock: true},
+    importPreset(p, _ctx, preset) {
+      const current = preset();
+      if (p?.version !== 1 || p.process !== current.process) return p;
+      return {...current, ...p, parameters: {...current.parameters, ...p.parameters},
+        automation: {...current.automation, ...p.automation, parameters: {...current.automation.parameters, ...p.automation?.parameters}}};
+    },
     params: [
+      {id: 'rotation', native: 'rotation', type: 'curve', desc: 'Rotation speed', unit: 'cycles/s', range: [-500, 500], init: 1, modes: [1, 2]},
+      {id: 'rotation2', native: 'rotation2', type: 'curve', desc: 'Even channel rotation speed', unit: 'cycles/s', range: [-500, 500], init: -1, modes: [2]},
+      {id: 'smear', native: 'smear', flag: '-s', type: 'number', desc: 'Smear', range: [0, .5], init: 0, modes: [1, 2]},
       {id: 'mirrorplane', native: 'mirrorplane', type: 'number', desc: 'Mirror position', range: [0, 16.5], init: 1,
         rangeText: 'integers or half-integers, 0 to input channel count + 0.5, maximum 16.5', modes: [4]},
       {id: 'reverse', flag: '-b', type: 'switch', desc: 'Numbering conversion', states: ['ring to bilateral', 'bilateral to ring'], modes: [5]},
@@ -40,8 +49,11 @@
       {id: 'gain', native: 'gain', type: 'curve', desc: 'Gain on selected channels', range: [0, 1], init: 0, modes: [7]},
       {id: 'reverseBeast', flag: '-b', type: 'switch', desc: 'BEAST numbering conversion', states: ['ring to BEAST', 'BEAST to ring'], modes: [8]}
     ],
-    argv: ['@module:reorient', 'mirrorplane', 'reverse', 'swapA', 'swapB', '@module:chaninfo', 'gain', 'reverseBeast'],
+    argv: ['@module:snake', 'rotation', 'rotation2', 'smear', '@module:reorient', 'mirrorplane', 'reverse', 'swapA', 'swapB', '@module:chaninfo', 'gain', 'reverseBeast'],
     modules: [
+      {use: 'textFile', key: 'snake', file: '/snake.txt', modes: [1, 2], loadFromPanel: true,
+        inline: text => text.trim() === '0' ? '0' : null, init: '0',
+        label: 'Channel permutations (snake, 0 for none, or time in seconds followed by each channel 1 to input count once)'},
       {use: 'textFile', key: 'reorient', file: reorient, modes: [3], loadFromPanel: true,
         label: 'New position for each input channel (reorient, 1 to input channel count, each once)', init: ''},
       {use: 'textFile', key: 'chaninfo', file: chaninfo, modes: [7], loadFromPanel: true, inline: channel,
@@ -51,6 +63,21 @@
     sourceCheck: (_state, ctx) => ctx.source.channels < 2 ? 'CDP: “File /in.wav is not of correct type (must be multichannel)”' : '',
     check(state, ctx) {
       const count = ctx.source.channels;
+      if (ctx.mode <= 2) {
+        if (ctx.mode === 2 && count % 2) return 'CDP: File must have even number of channels.';
+        const text = ctx.command().tables['/snake.txt'];
+        if (text === undefined) return '';
+        const tokens = words(text);
+        if (!tokens.length || tokens.length % (count + 1)) return 'Snake data must contain a time and one permutation per timepoint.';
+        let last = -1;
+        for (let i = 0; i < tokens.length; i += count + 1) {
+          const time = Number(tokens[i]);
+          if (!Number.isFinite(time) || (i === 0 ? time !== 0 : time <= last)) return 'Snake times must start at zero and strictly increase.';
+          last = time;
+          const issue = checkChannels(tokens.slice(i + 1, i + count + 1).join(' '), '/snake.txt', count, true);
+          if (issue) return issue;
+        }
+      }
       if (ctx.mode === 3) return checkChannels(ctx.command().tables[reorient], reorient, count, true);
       if (ctx.mode === 4) {
         const whole = Math.floor(state.mirrorplane), fraction = state.mirrorplane - whole;
