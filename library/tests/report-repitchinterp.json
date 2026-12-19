@@ -1,0 +1,35 @@
+{
+ "page": "RepitchInterp",
+ "date": "2026-12-18T23:25:39.694Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "Glide across non-pitch windows",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "interp",
+    "1",
+    "/in.frq",
+    "/out.frq"
+   ],
+   "tables": {},
+   "status": "Rendered · 456 windows, 456 pitched",
+   "identical": true
+  },
+  {
+   "name": "Hold the previous pitch",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "interp",
+    "2",
+    "/in.frq",
+    "/out.frq"
+   ],
+   "tables": {},
+   "status": "Rendered · 456 windows, 456 pitched",
+   "identical": true
+  }
+ ]
+}

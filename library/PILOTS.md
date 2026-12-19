@@ -333,3 +333,20 @@ The SPECFNU scenarios build an analysis from `vox01.wav` at 512 points and exerc
 ## SPECFNU+ · Formant map (all modes except 20)
 
 `SpecfnuPlus.html` shares its definition with the plain page (`defs/specfnu-common.js`) and adds the Formant map (`defs/specfnu-map.js`) and a WAV source (pvoc anal 1). The scenarios render the four pilot modes and compare with the direct engine, then check the map: clicking F3 in mode 6 changes `formantlist`, copying the measured F1 track writes a `frq1` breakpoint lane in mode 9, a mode 12 render is analysed again (Source / Result / Both), and a WAV source is analysed and its formants found. The second round adds all other modes except 20 (SPECFNU-003): every binary mode renders and compares with the direct engine, the text modes 7, 21 and 22 return CDP's text, clicking F3 in mode 2 sets `centre` 3 on a peak, and dragging F2 up in mode 8 raises `mov2`. The plain page's modes 7, 21 and 22 now return CDP's text through the SPECFNU-001 fault layer; their direct reference run reads the file after the same trap.
+
+
+## REPITCH pitch-file utilities
+
+ANALENV writes the binary window-loudness envelope, and PCHTOTEXT writes native pitch breakpoint text. BRKTOPI sets a fixed 44.1 kHz source clock with 1024 analysis points and a 128-sample hop. CUT (three modes), FIX, INSERTSIL and INSERTZEROS (two modes each), INTERP (two modes), NOISETOSIL and PITCHTOSIL use the existing Pitch file source and Pitch view. Each writes the native binary pitch result. The render scenarios exercise all modes and compare the results with direct cdp-wasm runs.
+
+## SPECNU · Plain transformations
+
+FRACTAL SPECTRUM renders a held fractal shape. CLEAN and SUBTRACT stage matching analysis pairs. RAND, REMOVE and SQUEEZE use the existing breakpoint controls. SLICE and SPECGRIDS offer analysis results individually and in a ZIP. SPECULATE gives a numbered WAV set. MATRIX supports the four native modes and displays the generated text matrix in mode 1.
+
+## SUBMIX · Plain transformations
+
+FADERS takes a balance table plus a fixed or time-varying overall gain. INBETWEEN and INBETWEEN2 return numbered WAVs. MERGEMANY mixes matching input formats from their starts and retains CDP's normalisation.
+
+## M-C TOOLKIT · Ambisonic encoding and decoding
+
+ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFPAN2 offers horizontal or periphonic B-format with a fixed elevation. FMDCODE takes that output and writes one of 12 speaker layouts, with channel count and order in each choice.

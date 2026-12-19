@@ -38,6 +38,8 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **Analysis file source** | Loads a standard mono CDP .ana or PVOC-EX .pvx and displays the actual FFT size, analysis channels, frame count, duration, window and hop. Stages the native bytes under the matching suffix. |
 | **Analysis file source with WAV** | `cdp-lib.js` (`CDP.analysisSource.wav`) | `sourceFile: CDP.analysisSource.wav` also accepts a mono WAV: the shell calls `sourceFile.convert`, which runs `pvoc anal 1 -c<points>` (`CDP.analysisSource.wav.points`, 1024 by default; the Formant map has a menu) and continues with the .ana. | SpecfnuPlus |
 | **Pitch file source** | Loads a CDP binary pitch file (`.frq`, “is a pitch file” in the header) as the page's source: one value per analysis window, Hz or −1 (no pitch) / −2 (no sound). The summary gives windows, windows per second (`arate`) and the counts of pitched, unpitched and silent windows. Used by the REPITCH pages that read pitch data. |
+| **Analysis result file set** | *SPECNU* (`defs/specnu-plain.js`). Select a native analysis file from the output set, listen with PVOC SYNTH and download a single analysis or the whole set as ZIP. |
+| **Matrix result** | *MATRIX mode 1* (`defs/specnu-plain.js`). The transform's Result player plays the WAV. The Text result shows the native matrix. Both files can be downloaded together as a ZIP. |
 | **Pitch view** | One note-named pitch axis for REPITCH: the input pitch trace in grey, the rendered result in colour (a transposition result is drawn applied to the input), dashed lines for a pitch set (QUANTISE q-set, clipped to the trace's range), a mean-pitch curve (SMOOTH `-p`), and a transposition lane applied to a reference trace (TRANSPOSEF modes 1–3). Bottom strip: orange = no pitch, dark = no sound. Hover reads time, note, cents and Hz; “Play … as tone” is a sine listening aid, not a CDP render. APPROX and RANDOMISE show the prior render as a faint line. INVERT adds editable pitch-limit lines, and PCHSHIFT edits its shift by dragging the input trace. |
 | **Interval map** | INVERT plots and edits native input/output interval pairs in semitones. The plot follows CDP’s nearest-pair rule. Click adds a pair, drag edits it, and Option-click deletes it. |
 | **Variation bias** | RANDOMISE links a signed slider and an exact field. Equal omits the flag. The shaded centre covers the values CDP rejects. |
@@ -205,6 +207,8 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **Speaker layout view** | `cdp-lib.js` (`speakerLayoutView`) | `{use: 'speakerLayoutView', count: 'outchans', editor: 'spatialTimepointEditor', turns: {'-1': -1, 0: 0, 1: 1}}`. Supply `whole(point, previous)` when a gesture must stop at a numbered speaker. Set `drawPath: true`, `displayModes: true` or `positionCurve: true` for circular drawing, alternate layouts or the linked curve. `displayModes: 'Spiral'` starts in Spiral (MCHANPAN does). | Mchanpan (mode 1) |
 | **Spatial timepoint editor** | `cdp-lib.js` (`spatialTimepointEditor`) | `{use: 'spatialTimepointEditor', file: '/panfile.txt', types: [[0, 'Direct'], [1, 'Clockwise'], [-1, 'Anticlockwise']], decode, encode, validate, …}`. The definition supplies the labels, initial text and new-point defaults. Set `chooseInsertType: true` to choose the path type at insertion. Add `'@module:spatialTimepointEditor'` to `argv` and `dataPanel: 'editor'` to stage the exact text and load pasted data into the editor. | Mchanpan (mode 1) |
 | **Multichannel monitor** | `cdp-lib.js` (`multichannelMonitor`) | `modules: [{use: 'multichannelMonitor'}]` attaches to the Result player and uses the channel count of the actual rendered WAV. The pan law assumes a clockwise ring starting at front. | Mchanpan (modes 1–7, 9–10), Crystal, Mton, Mchstereo, StransMulti, Mchanrev, Flutter, Mchiter, Mchshred, Mchzig (modes 1–2), FrameShift (modes 1–8) |
+| **Analysis result file set** | `defs/specnu-plain.js` (`specnuAnalysisSet`) | Spread `SPECNU_PLAIN.analysisSet('Spectral slice', outputPattern)` into a definition. It passes the selected result to `analysisResult`. | SpecnuSlice, Specgrids |
+| **Matrix result** | `defs/specnu-plain.js` (`specnuMatrixResult`) | Add `{use: 'specnuMatrixResult'}` to the MATRIX definition. Its render job returns the sound first for the existing player and leaves the text matrix available in mode 1. | Matrix |
 | **Stereo routing rows** | `defs/mchstereo.js` (`CDP.modules.mchstereoRouting`) | Mount after `labelledSources` with `{use: 'mchstereoRouting'}` and place `'@module:mchstereoRouting'` in `argv`. Process-specific to MCHSTEREO. | Mchstereo (ochandata) |
 | **Crystal editor** | `defs/crystal.js` (`crystal`, process-specific) | `modules: [{use: 'crystal'}]` with `'@module:crystal'` in `argv` (writes `/vdat.txt`). The module supplies `inputFiles`, a `renderJob` for the custom worker job `crystal` (optional `sfedit zcut` steps, then `crystal rotate`), `loadText` for the Data files panel, and `schedule`/`pair(k)` for tests. | Crystal |
 | **Transit editor** | `defs/transit.js` (`transit`, process-specific; each page's `defs/transit<command>.js` calls `TRANSIT_PAGE('<command>')`) | `modules: [{use: 'transit', cmd: 'doppler'}, {use: 'multichannelMonitor'}]`. The module supplies `inputFiles` (names in CDP order; made sounds have no bytes), `renderJob` for the custom worker job `transit` (preparation steps, `transit`, TRANSIT-002 repair, `newmix multichan`), `rendered` (CDP's mixfile), `transform` (LIST: `/list.txt`), and `model`/`names`/`prep` for tests. `window.TRANSIT_MODEL(cmd, mode, params, names)` returns the events and the mixfile text. | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList |
@@ -976,6 +980,16 @@ Pilot pages (design note `docs/proposals/repitch-design.md`): GETPITCH, SMOOTH, 
 
 [Native REPITCH source](https://github.com/ratoci/CDP8/tree/main/dev/repitch).
 
+### REPITCH pitch-file utilities
+
+| ID | Source | Engine behaviour |
+|---|---|---|
+| REPITCH-009 | `dev/cdp2k/parstruct.c`, `dev/repitch/repitch.c` | CUT accepts breakpoint files for its cut times. Processing performs one cut and does not evaluate the curves over time. |
+| REPITCH-012 | `dev/repitch/ap_repitch.c` | FIX with `-s1 -w` reports that `-s` is missing in cdp-wasm 0.7.0. Two smoothing passes with `-w` work. |
+| REPITCH-013 | `dev/standalone/brktopi.c` | The branch that inserts an initial zero time uses an unset word counter. A file starting at 0 s takes the normal read path. |
+
+REPITCH FIX accepts a command with every option omitted despite the usage text asking for one. The editor sends omitted flags unchanged.
+
 ### HILITE engine observations
 
 | ID | Engine behaviour and page handling |
@@ -1307,3 +1321,36 @@ Add mono WAVs to the Ordered source bank. Select an even output count from 2 to 
 | TANGENT-002 | `new/tangent.c`, `newmix` | Behaviour. The output is a multichannel mixfile (first line `8`). The page plays it with `newmix multichan`. SUBMIX processes read only standard (stereo) mixfiles and refuse it (“Unknown filetype”). The ZIP download renames the staged sounds after the loaded files, in the mixfile too. |
 
 The nine pages share small definition helpers and use the existing named controls. Tangent LIST generates the staged file list, which can be edited in the Data files panel.
+
+
+### SPECNU · Plain transformations
+
+The Analysis result file set is an adapter scoped to SPECNU. Add `...SPECNU_PLAIN.analysisSet('Spectral slice', outputPattern)` to a definition. SLICE and SPECGRIDS reuse the Analysis result interface module for the selected file. MATRIX uses the existing Result player for its sound and the Text result for the matrix written in mode 1. FRACTAL SPECTRUM uses the existing second timeline and Monophonic roll for its held pattern.
+
+| ID | Source | Engine behaviour |
+|---|---|---|
+| SPECNU-001 | `dev/standalone/specnu.c` | REMOVE takes fixed MIDI bounds and no pitch file. Its attenuation may vary. |
+| SPECNU-002 | `dev/standalone/specnu.c` | SLICE mode 4 takes time and Hz text breakpoints. Modes 2 and 3 need at least two bands. Mode 5 produces one inverted analysis. |
+| SPECNU-003 | `dev/standnew/speculation.c` | SPECULATE accepts from 0 Hz to Nyquist, with limits separated by three rounded frequency channels. The result is a series of WAVs. |
+| SPECNU-004 | `dev/standnew/fractal.c` | SPECTRUM takes no duration argument. The -t range is 1–2 and 1 is neutral. |
+| SPECNU-005 | `dev/standnew/unitary_matrix.c` | The FFT size may be 2, despite the usage text specifying 4. Mode 1 writes a sound and the native text matrix. |
+
+### SUBMIX · Plain transformations
+
+The new pages use Labelled sources, the Multichannel monitor and the existing text, curve and Result file set interface modules. FADERS takes one nonnegative gain per loaded sound at each balance timepoint. INBETWEEN accepts a list of native ratios in mode 2.
+
+| ID | Source | Engine behaviour |
+|---|---|---|
+| SUBMIX-008 | `dev/submix/ap_mix.c` | FADERS takes a relative-level table and a fixed or time-varying overall gain. The source checks each later time against the first only. The page requires increasing timepoints. |
+| SUBMIX-009 | `dev/submix/ap_mix.c` | INBETWEEN mode 2 reads ratios from a text file and accepts an odd count and custom order. |
+| SUBMIX-010 | `dev/submix/ap_mix.c` | INBETWEEN2 requires a mono first sound. A multichannel second sound can pass the parser and is treated as one interleaved waveform. |
+
+### M-C TOOLKIT · Ambisonic encoding and decoding
+
+The M-C TOOLKIT definitions reuse the existing Multichannel monitor for output. ABFPAN and ABFPAN2 save the native B-format result with the .amb extension. FMDCODE accepts .amb and .wav sources and exposes the 12 decoder layouts.
+
+| ID | Source | Engine behaviour |
+|---|---|---|
+| MCTOOLKIT-ABF-001 | `dev/externals/mctools/abfpan.cpp` | The -o count affects the B-format route only. Native .amb output carries the Ambisonic header. |
+| MCTOOLKIT-ABF-002 | `dev/externals/mctools/fmdcode.c` | The -w flag retains the source format field. An AMB input may still give a generic WAVEX header. |
+| MCTOOLKIT-ABF-003 | `dev/externals/mctools/abfpan.cpp`, `abfpan2.cpp` | Orbit direction depends on endpos minus startpos. The usage text describes direction using the sign of endpos alone. |

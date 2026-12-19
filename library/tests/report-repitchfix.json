@@ -1,0 +1,65 @@
+{
+ "page": "RepitchFix",
+ "date": "2026-12-18T23:25:43.371Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "Interpolate and smooth two-window glitches",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "fix",
+    "/in.frq",
+    "/out.frq",
+    "-s2",
+    "-w",
+    "-i"
+   ],
+   "tables": {},
+   "status": "Rendered · 456 windows, 455 pitched",
+   "identical": true
+  },
+  {
+   "name": "CDP rejects its two-window flag with one pass",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "fix",
+    "/in.frq",
+    "/out.frq",
+    "-s1",
+    "-w",
+    "-i"
+   ],
+   "tables": {},
+   "status": "Render failed · ERROR: INCORRECT USE\nERROR: -w flag cannot be used without -s flag.\n\n"
+  },
+  {
+   "name": "Remove a range and force endpoint frequencies",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "fix",
+    "/in.frq",
+    "/out.frq",
+    "-r0.1",
+    "-x0.4",
+    "-b220",
+    "-e220"
+   ],
+   "tables": {},
+   "status": "Rendered · 456 windows, 352 pitched",
+   "identical": true
+  },
+  {
+   "name": "Reject the two-window flag without smoothing",
+   "problem": "-w flag cannot be used without -s flag.",
+   "errors": []
+  },
+  {
+   "name": "Reject reversed removal boundaries",
+   "problem": "Remove-pitch times incompatible.",
+   "errors": []
+  }
+ ]
+}

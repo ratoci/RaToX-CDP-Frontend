@@ -518,3 +518,43 @@ Shell modules are left out.
 - **Type 1 curve** entries are on output time unless marked *source clock*. Repeater accepts a value or time/value pairs typed into a field, with no graph.
 
 Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cdp-lib/cdp-lib.js`. Reference: `/mnt/project-files/CDP-interface-modules.md`, Named modules.
+
+
+### REPITCH pitch-file utilities
+
+| CDP transformations | Interface modules |
+|---|---|
+| RepitchAnalenv | Analysis source, Binary envelope result |
+| Brktopi | File or auxiliary table, Pitch view, Pitch data result |
+| RepitchCut | Pitch file source, Pitch view, Type 1 curve on both cut times, Data files, Pitch data result |
+| RepitchFix | Pitch file source, Pitch view, Fixed number, Integer, Boolean, Pitch data result |
+| RepitchInsertsil, RepitchInsertzeros | Pitch file source, Pitch view, Choice, File or auxiliary table, Data files, Pitch data result |
+| RepitchInterp, RepitchNoisetosil, RepitchPitchtosil | Pitch file source, Pitch view, Pitch data result (Choice in INTERP) |
+| RepitchPchtotext | Pitch file source, Pitch view, Text result |
+
+### SPECNU · Plain transformations
+
+| CDP transformations | Interface modules |
+|---|---|
+| FractalSpectrum | Analysis source, Second timeline, Monophonic roll, Type 1 curve, Data files, Analysis result |
+| SpecnuClean, SpecnuSubtract | Labelled sources (analysis), Fixed number, Analysis result |
+| Matrix | Source player, Choice, Integer, Boolean, File or auxiliary table, Data files, Result player, Text result |
+| SpecnuRand, SpecnuRemove, SpecnuSqueeze | Analysis source, Type 1 curve, Data files, Analysis result (Choice in REMOVE) |
+| SpecnuSlice, Specgrids | Analysis source, Result file set, Analysis result (SLICE also uses Choice, Type 1 curve and File or auxiliary table) |
+| Speculate | Analysis source, Fixed number, Boolean, Result file set |
+
+### SUBMIX · Plain transformations
+
+| CDP transformations | Interface modules |
+|---|---|
+| SubmixFaders | Labelled sources, File or auxiliary table, Type 1 curve, Data files, Result player, Multichannel monitor |
+| SubmixInbetween | Labelled sources, Choice, Integer, File or auxiliary table, Data files, Result file set, Multichannel monitor |
+| SubmixInbetween2 | Labelled sources, Integer, Fixed number, Result file set, Multichannel monitor |
+| SubmixMergemany | Labelled sources, Result player, Multichannel monitor |
+
+### M-C TOOLKIT · Ambisonic encoding and decoding
+
+| CDP transformations | Interface modules |
+|---|---|
+| Abfpan, Abfpan2 | Source player, Fixed number, Choice, Result player, Multichannel monitor |
+| Fmdcode | Ambisonic WAV or AMB source, Choice, Result player, Multichannel monitor |

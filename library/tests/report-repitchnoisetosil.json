@@ -1,0 +1,32 @@
+{
+ "page": "RepitchNoisetosil",
+ "date": "2026-12-18T23:25:39.669Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "Change an unpitched region to silence",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "noisetosil",
+    "/in.frq",
+    "/out.frq"
+   ],
+   "tables": {},
+   "status": "Rendered · 345 windows, 259 pitched",
+   "identical": true
+  },
+  {
+   "name": "No unpitched windows",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "noisetosil",
+    "/in.frq",
+    "/out.frq"
+   ],
+   "tables": {},
+   "status": "Render failed · \r0 min  0.00 secERROR: CANNOT ACHIEVE TASK:\nERROR: No silence inserted.\n\n"
+  }
+ ]
+}
