@@ -184,6 +184,9 @@
 .mq-canvas{display:block;width:100%;height:var(--mq-h,320px);background:#172e31;touch-action:none;cursor:default;border-radius:3px}
 .mq-canvas:focus-visible{outline:2px solid var(--blue)}
 #mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:#dbe2d5;outline:none}
+.mq-sel{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px;align-items:start}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
+.mq-speakers{display:block;width:100%;height:280px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
+@media (max-width:760px){.mq-sel{grid-template-columns:1fr}}
 .mq-status{font:12px ui-monospace,monospace;min-height:1.4em;margin:2px 0}
 .mq-inspector{font-size:13px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}.mq-inspector input[type=text]{width:7em;font:12px ui-monospace,monospace}
 .mq-inspector .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0}
@@ -202,7 +205,8 @@
     const undo = [], redo = [];
     const raised = new Map();   // item id -> rank: a block brought forward stays in front (display only)
     let view = VIEWS[0][0], content = 'wave', height = 320, zoom = null, yzoom = null, raiseN = 0, dragEnd = null, playOffset = 0, playing = 0, drag = null, hits = [], lastCheck = '';
-    let canvas, wrap, lineList, soundList, status, inspector, textArea, errors, checkBox, mixName, viewBox, contentSel, gridSel, edgeSnap, panSnap, expandBtn, player;
+    let routeIn = 0, speakerHits = [], speakerDrag = null, speakerCanvas, speakerBox, inBox;
+    let outsInput, canvas, wrap, lineList, soundList, status, inspector, textArea, errors, checkBox, mixName, viewBox, contentSel, gridSel, edgeSnap, panSnap, expandBtn, player;
 
     // ---------------- model
     const entries = () => doc.items.filter(i => i.kind === 'entry' || i.kind === 'muted');
@@ -244,6 +248,7 @@
     }
     function refresh(fromTextArea = false) {
       if (textArea && !fromTextArea) textArea.value = text();
+      if (outsInput && document.activeElement !== outsInput) outsInput.value = doc.outChans ? String(doc.outChans) : '';
       if (errors) errors.textContent = doc.items.map((it, k) => it.kind === 'bad' ? 'Line ' + (k + 1) + ': ' + it.error + '.' : '').filter(Boolean).join('\n');
       renderPool(); renderInspector(); draw(); ctx.markChanged(); ctx.update();
     }
@@ -319,6 +324,28 @@
       const s = item.entry.strips[k];
       setWords(item, [[s.routeW, (s.ch + 1) + ':' + clamp(out, 1, doc.outChans)]]); reparse(item);
     }
+    // Remove words (indices into the item's words) with the space in front of each, keeping every other separator.
+    function removeWords(item, ks) {
+      const parts = tokens(item.body), idx = [];
+      parts.forEach((p, i) => { if (p && !/^\s+$/.test(p)) idx.push(i); });
+      for (const k of [...ks].sort((a, b) => b - a)) {
+        const i = idx[k]; if (i === undefined) continue;
+        const from = i > 0 && /^\s+$/.test(parts[i - 1]) ? i - 1 : i; parts.splice(from, i - from + 1);
+      }
+      item.body = parts.join(''); item.raw = item.prefix + item.body; reparse(item);
+    }
+    function addRoute(item, ch, out, level = '1.0') { const n = item.entry.words.length; setWords(item, [[n, (ch + 1) + ':' + out], [n + 1, level]]); reparse(item); }
+    function removeRoute(item, k) {
+      const s = item.entry.strips[k];
+      if (item.entry.strips.length < 2) { if (status) status.textContent = 'A line needs at least one route (newmix multichan).'; return false; }
+      removeWords(item, [s.routeW, s.levelW]); return true;
+    }
+    function setOutChans(n) {   // the first line of a multichannel mixfile; lines are read again against the new count
+      n = clamp(Math.round(n), 1, 64);
+      const t = text(), lines = t.split(/\r?\n/), at = doc.items.findIndex(i => i.kind === 'header');
+      if (at >= 0) lines[at] = String(n); else lines.unshift(String(n));
+      setText(lines.join(doc.eol));
+    }
     function mute(items, on) {
       const before = text();
       for (const it of items) {
@@ -378,7 +405,7 @@
         return [{k: -1, y: Y(f, free.get(it.id)), label: ''}];
       }
       return e.strips.map((s, k) => ({k, y: Y(f, view === 'pan' ? s.pan : view === 'level' ? s.level : s.out),
-        label: MULTI ? (s.ch + 1) + '→' + s.out : e.strips.length > 1 ? (s.ch ? ' R' : ' L') : ''}));
+        label: MULTI ? ' ' + (s.ch + 1) + '→' + s.out : e.strips.length > 1 ? (s.ch ? ' R' : ' L') : ''}));
     }
     function defaultFree(it) { const n = entries().indexOf(it); return clamp(.08 + (n % 8) * .11, 0, 1); }
 
@@ -676,6 +703,7 @@
       if (!inspector) return;
       const items = entries().filter(i => sel.has(i.id));
       if (items.length !== 1) {
+        renderSpeakers();
         inspector.replaceChildren(el('div', {class: 'subtle', text: items.length ? items.length + ' lines selected · M mutes or unmutes them, Backspace deletes them, ← → move them by the grid step.' :
           'Select a block to edit its line. Option-drag duplicates, Shift-drag keeps one direction, M mutes, Backspace deletes, ⌘Z undoes. Option-click the time ruler renders from that time (-s).'}));
         return;
@@ -705,7 +733,13 @@
         el('button', {text: 'Duplicate', onclick: () => { const before = text(); duplicateSelected(); commit(before); }}), el('button', {text: 'Delete', onclick: removeSelected}))];
       if (MULTI) e.strips.forEach((s, k) => rows.push(el('div', {class: 'row'}, el('span', {class: 'mono', text: 'Route ' + (k + 1)}),
         field('in:out', e.words[s.routeW], s.routeW, v => /^\d+:\d+$/.test(v) && +v.split(':')[0] <= e.chans && +v.split(':')[1] <= doc.outChans && +v.split(':')[0] >= 1 && +v.split(':')[1] >= 1 ? '' : 'in:out with in 1–' + e.chans + ', out 1–' + doc.outChans + '.'),
-        field('Level (gain or dB, 0 or more)', e.words[s.levelW], s.levelW, levelCheck))));
+        field('Level (gain or dB, 0 or more)', e.words[s.levelW], s.levelW, levelCheck),
+        el('button', {text: 'Remove', title: 'Remove this route', disabled: e.strips.length < 2, onclick: () => { const before = text(); if (removeRoute(it, k)) commit(before); }}))));
+      if (MULTI) rows.push(el('div', {class: 'row'}, el('button', {text: 'Add route', title: 'Route input ' + (routeIn + 1) + ' to the first output it does not reach yet',
+        onclick: () => { const used = new Set(e.strips.filter(x => x.ch === Math.min(routeIn, e.chans - 1)).map(x => x.out)), out = Array.from({length: doc.outChans}, (_, i) => i + 1).find(o => !used.has(o));
+          if (!out) { status.textContent = 'Input ' + (routeIn + 1) + ' already reaches every output.'; return; }
+          const before = text(); addRoute(it, Math.min(routeIn, e.chans - 1), out); commit(before); }}),
+        el('span', {class: 'subtle', text: 'Speakers: click one to add or remove a route from the chosen input; drag up or down on a routed speaker to change its level.'})));
       else if (e.words.length === 4) rows.push(el('div', {class: 'row'}, field('Level (gain or dB, 0 or more' + (e.chans === 2 ? ', both channels' : '') + ')', e.words[3], 3, levelCheck),
         el('span', {class: 'subtle', text: e.chans === 1 ? 'No pan: CDP centres this mono sound (in a stereo mix).' : 'No pans: left to left, right to right.'}),
         el('button', {text: 'Add pan' + (e.chans === 2 ? 's' : ''), onclick: () => { const before = text(); explicitPans(it); commit(before); }})));
@@ -714,6 +748,73 @@
         field('Pan (−1 left … 1 right, beyond ±1 quieter; L C R)', e.words[s.panW], s.panW, panCheck),
         s.right && /^C/.test(e.words[s.panW]) ? el('span', {class: 'msg', text: 'SUBMIX-011: CDP reads C here as 0.5, not centre.'}) : null)));
       inspector.replaceChildren(...rows);
+      renderSpeakers();
+    }
+
+    // ---------------- speakers (multichannel): the routes of the selected line on the speaker ring
+    const INK = ['#2f7f8a', '#c0602a', '#6a5acd', '#3f8f3f', '#b03a6a', '#8a7a20', '#20708f', '#8f4f20'];
+    const inkOf = ch => INK[ch % INK.length];
+    function speakerGeom() {
+      const w = speakerCanvas.clientWidth, h = speakerCanvas.clientHeight, n = doc.outChans || 0, r = Math.max(0, Math.min(w, h) / 2 - 30);
+      const xy = (o, rr = r) => { const a = (o - 1) / n * 2 * Math.PI - Math.PI / 2; return {x: w / 2 + rr * Math.cos(a), y: h / 2 + rr * Math.sin(a)}; };
+      return {w, h, n, r, xy};
+    }
+    const selectedLine = () => { const items = entries().filter(i => sel.has(i.id)); return items.length === 1 ? items[0] : null; };
+    function renderSpeakers() {
+      if (!speakerBox) return;
+      const it = selectedLine(), chans = it ? it.entry.chans : 0;
+      if (routeIn >= chans) routeIn = 0;
+      inBox.replaceChildren(...(it ? ['Input ', ...Array.from({length: chans}, (_, c) => el('label', {style: 'color:' + inkOf(c)},
+        el('input', {type: 'radio', name: 'mqIn', value: String(c), checked: c === routeIn, onchange: () => { routeIn = c; renderInspector(); }}), ' ' + (c + 1)))] : []));
+      drawSpeakers();
+    }
+    function drawSpeakers() {
+      if (!speakerCanvas) return;
+      const box = surface(speakerCanvas); if (!box) return;
+      const c = box.ctx, g = speakerGeom(), it = selectedLine(); speakerHits = [];
+      c.font = '11px ui-monospace,monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      if (!g.n) { c.fillStyle = '#5b6b66'; c.fillText('Set the output channel count', g.w / 2, g.h / 2); return; }
+      c.strokeStyle = '#cfd5c8'; c.beginPath(); c.arc(g.w / 2, g.h / 2, g.r, 0, 2 * Math.PI); c.stroke();
+      const routes = it ? it.entry.strips.map((s, k) => ({...s, k})) : [];
+      for (const s of routes) {   // a line from the centre to each routed speaker, thicker for louder routes
+        const p = g.xy(s.out), db = s.level > 0 ? dbOf(s.level) : -96;
+        c.globalAlpha = s.ch === routeIn ? 1 : .35; c.strokeStyle = inkOf(s.ch); c.lineWidth = clamp(1 + (db + 40) / 8, 1, 7);
+        c.beginPath(); c.moveTo(g.w / 2, g.h / 2); c.lineTo(p.x, p.y); c.stroke();
+      }
+      c.globalAlpha = 1; c.lineWidth = 1;
+      for (let o = 1; o <= g.n; o++) {
+        const p = g.xy(o), mine = routes.filter(s => s.out === o), on = mine.some(s => s.ch === routeIn);
+        c.fillStyle = on ? inkOf(routeIn) : '#f4f3eb'; c.strokeStyle = '#33494b';
+        c.beginPath(); c.arc(p.x, p.y, 11, 0, 2 * Math.PI); c.fill(); c.stroke();
+        c.fillStyle = on ? '#fff' : '#20393c'; c.fillText(String(o), p.x, p.y);
+        const q = g.xy(o, g.r + 22), lv = mine.find(s => s.ch === routeIn);
+        if (lv) { c.fillStyle = '#20393c'; c.fillText(lv.level > 0 ? fmt(dbOf(lv.level), 1) + ' dB' : '−∞', q.x, q.y); }
+        mine.filter(s => s.ch !== routeIn).forEach((s, j) => { const d = g.xy(o, g.r - 18 - j * 7); c.fillStyle = inkOf(s.ch); c.beginPath(); c.arc(d.x, d.y, 3, 0, 2 * Math.PI); c.fill(); });
+        speakerHits.push({out: o, x: p.x, y: p.y});
+      }
+      c.fillStyle = '#5b6b66'; c.textAlign = 'left'; c.fillText(it ? 'Line ' + (doc.items.indexOf(it) + 1) + ', input ' + (routeIn + 1) : 'Select one block', 4, g.h - 8);
+      speakerCanvas.dataset.geom = JSON.stringify(speakerHits);
+    }
+    function onSpeakerDown(e) {
+      const it = selectedLine(); if (!it) return;
+      const r = speakerCanvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      const h = speakerHits.find(p => Math.hypot(p.x - x, p.y - y) <= 14); if (!h) return;
+      const k = it.entry.strips.findIndex(s => s.ch === routeIn && s.out === h.out);
+      speakerDrag = {it, out: h.out, k, y0: e.clientY, moved: false, before: text(), raw: it.raw, db0: k >= 0 && it.entry.strips[k].level > 0 ? dbOf(it.entry.strips[k].level) : -96};
+      speakerCanvas.setPointerCapture(e.pointerId);
+    }
+    function onSpeakerMove(e) {
+      const d = speakerDrag; if (!d || d.k < 0) return;
+      const dy = e.clientY - d.y0; if (!d.moved && Math.abs(dy) < 3) return;
+      d.moved = true; d.it.raw = d.raw; reparse(d.it);
+      const db = clamp(Math.max(d.db0, -60) - dy * .25, -61, 12);
+      setLevel(d.it, d.k, db < -60 ? 0 : 10 ** (db / 20));
+      if (textArea) textArea.value = text(); drawSpeakers(); draw(); showSelection();
+    }
+    function onSpeakerUp() {
+      const d = speakerDrag; speakerDrag = null; if (!d) return;
+      if (!d.moved) { if (d.k >= 0) removeRoute(d.it, d.k); else addRoute(d.it, routeIn, d.out); }
+      commit(d.before);
     }
 
     // ---------------- Test, Get level, downloads
@@ -740,7 +841,7 @@
         checkBox.replaceChildren(...children);
       } catch (err) { checkBox.textContent = 'CDP: ' + String(err.message).replace(/(\d+ min\s+[\d.]+ sec)+/g, '').trim(); }
     }
-    const basename = () => (mixName.value.trim() || 'mixfile.mix').replace(/[^A-Za-z0-9_.()+-]+/g, '_');
+    const basename = () => (mixName.value.trim() || PATH.slice(1)).replace(/[^A-Za-z0-9_.()+-]+/g, '_');
     function zip() {
       const name = basename(), stem = name.replace(/\.[^.]*$/, ''), files = {[name]: enc(mixText())};
       for (const s of sounds.values()) if (entries().some(i => i.entry.name === s.name)) files[s.name] = s.bytes;
@@ -809,16 +910,25 @@
       lineList = el('div', {class: 'mq-list', id: 'mqLines'}); soundList = el('div', {class: 'mq-list', id: 'mqPool'});
       status = el('div', {class: 'mq-status', role: 'status', id: 'mqStatus'});
       inspector = el('div', {class: 'mq-inspector', id: 'mqInspector'});
+      if (MULTI) {
+        speakerCanvas = el('canvas', {class: 'mq-speakers', id: 'mqSpeakers', role: 'application', 'aria-label': 'Speakers: routes of the selected line'});
+        speakerCanvas.onpointerdown = onSpeakerDown; speakerCanvas.onpointermove = onSpeakerMove; speakerCanvas.onpointerup = onSpeakerUp; speakerCanvas.onlostpointercapture = onSpeakerUp;
+        inBox = el('div', {class: 'mq-in', role: 'radiogroup', 'aria-label': 'Input channel to route'});
+        speakerBox = el('div', {class: 'mq-speakerbox'}, inBox, speakerCanvas);
+        new ResizeObserver(() => drawSpeakers()).observe(speakerCanvas);
+        outsInput = el('input', {type: 'number', id: 'mqOuts', min: '1', max: '64', step: '1', value: String(doc.outChans || 8), 'aria-label': 'Output channels (first line of the mixfile)'});
+        outsInput.onchange = () => { const n = Number(outsInput.value); if (Number.isInteger(n) && n >= 1 && n <= 64) setOutChans(n); else outsInput.value = String(doc.outChans || ''); };
+      }
       textArea = el('textarea', {id: 'mqText', rows: 10, spellcheck: 'false', 'aria-label': 'Mixfile text'});
       let pending = null, burst = null;
       textArea.oninput = () => { if (burst === null) burst = text(); clearTimeout(pending); pending = setTimeout(() => { const before = burst; burst = null; setText(textArea.value, {keepUndo: true, fromTextArea: true}); if (before !== text()) { undo.push(before); redo.length = 0; } }, 250); };
       errors = el('div', {class: 'mq-errors', role: 'alert'});
       checkBox = el('div', {class: 'mq-check', id: 'mqCheck', hidden: true});
-      mixName = el('input', {id: 'mqName', value: 'mixfile.mix', size: 16, 'aria-label': 'Mixfile name'});
+      mixName = el('input', {id: 'mqName', value: PATH.slice(1), size: 16, 'aria-label': 'Mixfile name'});
       const zoomBtn = (t, f) => el('button', {text: t, onclick: f});
       wrap = el('div', {class: 'maquette'},
         el('h3', {text: 'Mixfile editor (maquette)'}),
-        el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load sounds', soundsInput), el('label', {class: 'button'}, 'Load mixfile', mixInput),
+        el('div', {class: 'controls'}, ...(MULTI ? [el('label', {}, 'Output channels ', outsInput)] : []), el('label', {class: 'button'}, 'Load sounds', soundsInput), el('label', {class: 'button'}, 'Load mixfile', mixInput),
           el('button', {text: 'New mixfile', onclick: () => { sel.clear(); free.clear(); setText(MULTI ? (doc.outChans || 8) + '\n' : ''); }}),
           viewBox, el('label', {}, 'Blocks ', contentSel), el('label', {}, 'Time grid ', gridSel), el('label', {}, edgeSnap, ' Snap to block edges'),
           ...(MULTI ? [] : [el('label', {}, panSnap, ' Snap pan to L C R')]),
@@ -829,13 +939,13 @@
             zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
             zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
             el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
-        canvas, grip, status, inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
+        canvas, grip, status, MULTI ? el('div', {class: 'mq-sel'}, inspector, speakerBox) : inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
         el('div', {class: 'mq-text'}, el('h3', {text: 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
             el('button', {id: 'mqZip', text: 'Download mixfile + sounds (ZIP)', onclick: () => { const z = zip(); download(z.name, z.blob, 'application/zip'); }}),
-            el('button', {id: 'mqTest', text: 'Test (submix test)', onclick: () => check('test')}),
-            el('button', {id: 'mqLevel', text: 'Get level (submix getlevel 1)', onclick: () => check('getlevel')})),
+            ...(MULTI ? [] : [el('button', {id: 'mqTest', text: 'Test (submix test)', onclick: () => check('test')}),
+              el('button', {id: 'mqLevel', text: 'Get level (submix getlevel 1)', onclick: () => check('getlevel')})])),
           textArea, errors, checkBox));
       wrap.style.setProperty('--mq-h', height + 'px');
       holder.append(wrap);

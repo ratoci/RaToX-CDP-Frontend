@@ -196,3 +196,11 @@ Yes to all four recommendations:
 - Pan words are read by their first letter only (`Left` = `L`). dB levels are clamped to ±96 dB.
 - File names: leading digits, `(`, `)`, `-` work; a name without an extension or with a non-ASCII letter refuses the whole mixfile. The page's CDP names keep letters, digits and `_ . ( ) + -`.
 - The pilot's Get level runs mode 1 only; clipping marks (modes 2–3) come with the GETLEVEL page.
+
+## 13. NEWMIX MULTICHAN (built 2026-12-20)
+
+- Page `NewmixMultichan.html` (family MULTICHANNEL), the same module with `format: 'multichannel'` and the mixfile staged as `/mixfile.mmx`.
+- Space view by default: one strip per route at its output channel; a vertical drag of a strip changes that route's output. An **Output channels** field rewrites the first line; lines that then route beyond the count are marked as errors (undo restores).
+- The speaker layout is a small ring of its own beside the line inspector, not MCHANPAN's path editor (which edits pan paths, not routes): choose an input channel, click a speaker to add or remove that route, drag up or down on a routed speaker to change its level (0.25 dB per pixel). Other inputs' routes show as small dots. The inspector has Add route and Remove (a line keeps at least one route).
+- No Test or Get level: both are SUBMIX programs, which refuse multichannel mixfiles. newmix has none.
+- Verified with cdp-wasm 0.7.0: unrouted input channels are left out; routes to one output add up; `-g0` gives silence; output 32-bit float; leading silence skipped; a route without a level (the manual's own example line) refuses the mixfile.
