@@ -179,14 +179,15 @@
 .mq-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}
 .mq-list table{width:100%;border-collapse:collapse;font:12px ui-monospace,monospace}.mq-list caption{text-align:left;font:600 13px system-ui,sans-serif;padding:4px 6px}
 .mq-list th{text-align:left;font-weight:600;color:#5b6b66;padding:2px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fbfcf8}
-.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;word-break:break-all}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:#e8ebe4}
+.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;overflow-wrap:anywhere;min-width:8em}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:#e8ebe4}
 .mq-list tr.on{background:#ffe3cc}.mq-list tr.muted td{color:#8a958f}.mq-list tr.missing td{color:var(--orange)}.mq-list button{font-size:11px;padding:0 5px}.mq-list .empty{padding:6px;color:#5b6b66}
 .mq-canvas{display:block;width:100%;height:var(--mq-h,320px);background:#172e31;touch-action:none;cursor:default;border-radius:3px}
 .mq-canvas:focus-visible{outline:2px solid var(--blue)}
 #mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:#dbe2d5;outline:none}
-.mq-sel{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px;align-items:start}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
+.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 300px;align-items:stretch}.mq-lists3 .mq-list{max-height:none;height:318px}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
 .mq-speakers{display:block;width:100%;height:280px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
-@media (max-width:760px){.mq-sel{grid-template-columns:1fr}}
+@media (max-width:1000px){.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) 300px}.mq-lists3 .mq-list:nth-child(2){grid-column:1/-1;height:auto;max-height:260px}}
+@media (max-width:640px){.mq-lists.mq-lists3{grid-template-columns:1fr}.mq-lists3 .mq-list{height:auto;max-height:260px}}
 .mq-status{font:12px ui-monospace,monospace;min-height:1.4em;margin:2px 0}
 .mq-inspector{font-size:13px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}.mq-inspector input[type=text]{width:7em;font:12px ui-monospace,monospace}
 .mq-inspector .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0}
@@ -684,7 +685,7 @@
         rows.push(tr);
       }
       for (const n of named.filter(n => !sounds.has(n))) rows.push(clickable(el('tr', {class: 'missing', title: 'Load this file (Load sounds): its name must match'}, el('td', {class: 'name', text: n}), el('td', {colspan: '6', text: 'missing'})), () => entries().filter(i => i.entry.name === n)));
-      soundList.replaceChildren(table('Sounds', ['Sound (name in the mixfile)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
+      soundList.replaceChildren(table('Sounds', ['Sound', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
       markRows();
     }
     function markRows() { lineList?.querySelectorAll('tr[data-id]').forEach(tr => tr.classList.toggle('on', sel.has(Number(tr.dataset.id)))); }
@@ -939,7 +940,7 @@
             zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
             zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
             el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
-        canvas, grip, status, MULTI ? el('div', {class: 'mq-sel'}, inspector, speakerBox) : inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
+        canvas, grip, status, inspector, el('div', {class: 'mq-lists' + (MULTI ? ' mq-lists3' : '')}, lineList, soundList, ...(MULTI ? [speakerBox] : [])),
         el('div', {class: 'mq-text'}, el('h3', {text: 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
