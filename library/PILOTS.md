@@ -363,3 +363,19 @@ ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFP
 ## CRUMBLE+ · Breaking plate view
 
 `CrumblePlus.html` uses the CRUMBLE definition (now `defs/crumble-common.js`, `CRUMBLE_PAGE(plus)`; the plain page is unchanged) with the Breaking plate view (`defs/crumble-plate.js`). The plate shows the channel groups of `science/crumble.c` at the shown output time (group k starts at ORIENT + k × group size; stages change when the output write time reaches STT, STT+DUR1, …). The group order is seeded random and is not predicted; after the render the view measures every output channel. The scenarios require that, in every time column away from a stage boundary, the sounding channels form whole groups as the plate draws them (the check fails when ORIENT is shifted by one), and drag the first crack (ORIENT 3 to 6) and the DUR1 boundary on the ruler.
+
+## FRACTURE+ · Envelope cards and streams
+
+`FracturePlus.html` uses the FRACTURE definition (now `defs/fracture-common.js`, `FRACTURE_PAGE(plus)`; the plain page is unchanged) with `defs/fracture-shards.js`: the ETAB file as envelope cards with a drag editor that keeps CDP's rules, the stream positions of `new/fracture.c` as spokes, measured speaker levels after the render, and a mode 2 view of the front (FRNT at the shown time), DEPTH, ZPOINT and LOPNT. The scenarios add a card by double-click, drag its only peak (it must stay at level 1 and move in time), check the ETAB panel, render again with the edited file, check linear stream positions and the measured levels.
+
+## CASCADE+ · Echo staircase
+
+`CascadePlus.html` uses the CASCADE definition (now `defs/cascade-common.js`, `CASCADE_PAGE(plus)`) with `defs/cascade-stairs.js`. The mode names now say which modes give stereo and 8-channel output (on the plain page too; there is no separate channel-count parameter in CDP). The scenarios check the output channel count against the plan in modes 1–5 and 9, require the channels that sound in the render at each echo slot to be exactly those of the staircase (modes 4 and 5), add a cut by clicking the waveform (mode 9) and check the approximate-plan note with RAND.
+
+## MCHZIG+ · Zigzag ribbon
+
+`MchzigPlus.html` uses the MCHZIG definition (now `defs/mchzig-common.js`, `MCHZIG_PAGE(plus)`) with `defs/mchzig-ribbon.js`. MCHZIG-003 now states its cause (the seed is read only with `-a`). The scenarios check the warning (seed without `-a`) and its absence (with `-a`), draw a zigzag and use it in mode 2 (CDP must render the resulting time file), and drag a mode 2 corner (the time file must change and render).
+
+## FRAME SHIFT+ · Snake ring
+
+`FrameShiftPlus.html` uses the FRAME SHIFT definition (now `defs/frameshift-common.js`, `FRAMESHIFT_PAGE(plus)`) with `defs/frameshift-snake.js`, modes 1–2 only (3–8 stay on the plain page). The scenarios use a four-channel source with sound on channel 1 only and require the computed share of every speaker to match the render within 0.03 in each 20 ms window (clockwise curve, anticlockwise with a timed snake and SMEAR, mode 2 with two rates), check the FRAME-003 note and the start speaker, and draw a route by clicking speakers, then render it.
