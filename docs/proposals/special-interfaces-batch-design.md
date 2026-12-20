@@ -110,3 +110,14 @@ TANGENT, SPIN, CRUMBLE, FRACTURE, CASCADE, MCHZIG mode 1, FRAME SHIFT modes 1-2.
 2. **Measured views after the render** for CRUMBLE, FRACTURE streams and MCHZIG, instead of porting their random generators in the first version? Recommended: yes. Exact views where there is no randomness (TANGENT, SPIN, FRAME SHIFT, CASCADE without random options).
 3. **MCHZIG "Draw a zigzag, then render it with CDP mode 2"** on the Mchzig+ page? Recommended: yes. It is a real CDP route and makes the zigzag visible and repeatable.
 4. **Faults**: add MCHZIG-003's cause (seed works only with `-a`) and a page warning; check SPIN-002 by render while building and flag it only if confirmed? Recommended: yes.
+
+## 10. Owner decision (2026-12-20)
+
+All seven designs approved as written, with the four recommended answers. Building one page at a time, TANGENT first.
+
+## 11. Found while building Tangent+
+
+- The port of `new/tangent.c` (`library/defs/tangent-model.js`) matches the engine's mixfile in 400 of 400 random cases, once it uses CDP's PI (3.141592654, `globcon.h`) and C's saturating int cast. The view is therefore exact, jitter included.
+- **TANGENT-003** (verified): TWOFILES approaching, `bal` does not lower sound 1; only sound 2 follows it. Receding, both follow it.
+- **TANGENT-004** (verified): mode 2 with steps × (1 − skew) < 1 writes `-nan` levels; newmix multichan refuses the mixfile. All TANGENT pages now refuse this combination before the render, and LIST/SEQUENCE start with skew 0.5 so that two sounds work.
+- **TANGENT-005** (behaviour): mode 1 maxangle 90 and 135 act as 91 and 134.

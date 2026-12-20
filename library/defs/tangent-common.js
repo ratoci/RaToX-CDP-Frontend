@@ -65,30 +65,41 @@
       zip: () => zipped(), get text() { return mmx; }, hasData: () => mmx !== null
     };
   };
-  window.TANGENT_PAGE = process => {
+  // plus (Tangent+): same processId and controls as the plain page, plus the Fly-by view (defs/tangent-flyby.js).
+  window.TANGENT_PAGE = (process, plus) => {
     const one=process==='onefile', two=process==='twofiles', list=process==='list', multi=!one&&!two;
     const file='/sources.txt';
     const staged=ctx=>ctx.module('labelledSources')?.list().filter(Boolean).map((_,i)=>'/in'+(i?i+1:'')+'.wav')||['/in.wav'];
     if (list) CDP.modules.tangentListFile = ctx => ({argument(tables) { tables[file] = staged(ctx).join('\n')+'\n'; return file; }});
-    define('tangent'+process,'tangent',process,'TANGENT '+process.toUpperCase(),{
+    // The order of the sounds in the mixfile: the soundfile list (LIST) or the staged inputs.
+    const order=ctx=>list?(ctx.command().tables[file]||'').split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith(';')):staged(ctx);
+    const tangent004=(s,ctx)=>{const n=process==='list'||process==='sequence'?order(ctx).length:Math.round(s.steps);
+      return ctx.mode===2&&Math.floor(n*(1-s.skew))<1?'TANGENT-004: with skew '+s.skew+' no step lies between the first two speakers (steps × (1 − skew) < 1). CDP would write “-nan” levels, which newmix multichan refuses.':'';};
+    define((plus?'tangentplus-':'tangent')+process,'tangent',process,(plus?'TANGENT+ ':'TANGENT ')+process.toUpperCase(),{
+      ...(plus?{processId:'cdp.tangent.tangent'+process,manual:'tangent'+process,
+        paths:{cdp:'Time domain › MULTICHANNEL › TANGENT '+process.toUpperCase(),commandHTML:'<code>tangent</code> <select id="tanProgram" aria-label="TANGENT program">'+
+          ['onefile','twofiles','list','sequence'].map(p=>'<option value="'+p+'"'+(p===process?' selected':'')+'>'+p+'</option>').join('')+'</select>'},introSuffix:' Tangent+ page: the same command and render as the plain TANGENT '+process.toUpperCase()+' page, with the fly-by view.'}:{}),
       intro:'Generate a CDP multichannel mixfile for motion tangential to an eight-channel array. The page plays the mixfile with CDP’s newmix multichan (8-channel WAV). The mixfile can be saved as CDP writes it, or as a ZIP with the sounds it names.',
       engine:['tangent','newmix'],downloadSuffix:'tangent-'+process,
       modes:modes('Angular path','Skewed path'),timeline:{init:d=>Math.max(8,2*d),sectionTitle:'Output automation timeline'},
       outputPath:()=>'/out.mmx',
       params:[number('dur','Output duration',[d=>2*d,32767],d=>Math.max(8,2*d),{unit:'s',rangeText:'twice source duration to 32767 s',common:'duration'}),
         ...(!multi?[integer('steps','Events in path',[2,32767],24)]:[]),number('maxangle','Maximum angle',[90,135],130,{unit:'degrees',modes:[1]}),
-        number('skew','Skew',[0,1],.75,{modes:[2]}),number('dec','Event level decay',[0,1],.9),...(two?[number('bal','Second source contribution',[0,1],.9)]:[]),
+        number('skew','Skew',[0,1],multi?.5:.75,{modes:[2]}),number('dec','Event level decay',[0,1],.9),...(two?[number('bal','Second source contribution',[0,1],.9)]:[]),
         integer('foc','Focus channel',[1,8],1,{flag:'-f'}),curve('jitter','Onset scatter',[0,1],0,{flag:'-j'}),number('slow','Acceleration shape',[0,1],.5,{flag:'-s',modes:[1]}),
         toggle('recede','-r','Direction',{states:['approach','recede']}),toggle('left','-l','Side',{states:['right','left']})],
       argv:[...(list?['@module:tangentListFile']:[]),'dur','steps','maxangle','skew','dec','bal','foc','jitter','slow','recede','left'].filter(id=>id!=='steps'||!multi).filter(id=>id!=='bal'||two),
-      modules:[...(list?[{use:'tangentListFile'}]:[]),...(two?[sourceSlots(2,1)]:multi?[{...sourceSlots(2,1),more:n=>'Sound '+n+' (infile'+n+', mono)',min:2}]:[]),{use:'tangentMix',process,staged},{use:'multichannelMonitor'}],
+      modules:[...(list?[{use:'tangentListFile'}]:[]),...(two?[sourceSlots(2,1)]:multi?[{...sourceSlots(2,1),more:n=>'Sound '+n+' (infile'+n+', mono)',min:2}]:[]),{use:'tangentMix',process,staged},...(plus?[{use:'tangentFlyby',process,staged:order}]:[]),{use:'multichannelMonitor'}],
       workerCode:TANGENT_JOB,
       sourceCheck:checkMono,
       ...(list?{transformCommand:(cmd,ctx)=>{const index=cmd.argv.indexOf('/out.mmx');if(index<0)return cmd;return {...cmd,argv:[...cmd.argv.slice(0,2),file,...cmd.argv.slice(index).filter(arg=>arg!==file)]};},
-        check:(_s,ctx)=>{const paths=ctx.command().tables[file]?.trim().split(/\r?\n/).filter(s=>!s.trim().startsWith(';'))||[];return paths.length<2||paths.some(p=>!staged(ctx).includes(p))?'The soundfile list must contain at least two staged mono WAV paths.':'';}}:{}),
+        check:(s,ctx)=>{const paths=ctx.command().tables[file]?.trim().split(/\r?\n/).filter(s=>!s.trim().startsWith(';'))||[];return paths.length<2||paths.some(p=>!staged(ctx).includes(p))?'The soundfile list must contain at least two staged mono WAV paths.':tangent004(s,ctx);}}:{check:tangent004}),
       readout:(_s,ctx)=>'Mixfile aliases: '+(ctx.module('labelledSources')?.list().filter(Boolean)||[ctx.source]).filter(Boolean).map((f,i)=>staged(ctx)[i]+' = '+f.name).join(' · '),
       notes:[{id:'TANGENT-001',text:'new/tangent.c writes a mixfile, as stated in the manual. The usage’s output-file argument refers to that text result. The staged names in the mixfile identify the loaded sounds.'},
-        {id:'TANGENT-002',text:'Behaviour. TANGENT writes a multichannel mixfile (first line 8, then “name time 1 1:speaker level 1:speaker level”). CDP plays it with newmix multichan, which the page runs after tangent; the 8-channel WAV is the Result. SUBMIX processes read only standard (stereo) mixfiles and refuse it (CDP: “Unknown filetype”). “Save CDP mixfile” keeps CDP’s file unchanged (names /in.wav …, the page’s staged names). “Download mixfile + sounds (ZIP)” renames each staged sound after the loaded file and writes the same names into the mixfile, so that newmix multichan can run on it in the unzipped folder.'}]
+        {id:'TANGENT-002',text:'Behaviour. TANGENT writes a multichannel mixfile (first line 8, then “name time 1 1:speaker level 1:speaker level”). CDP plays it with newmix multichan, which the page runs after tangent; the 8-channel WAV is the Result. SUBMIX processes read only standard (stereo) mixfiles and refuse it (CDP: “Unknown filetype”). “Save CDP mixfile” keeps CDP’s file unchanged (names /in.wav …, the page’s staged names). “Download mixfile + sounds (ZIP)” renames each staged sound after the loaded file and writes the same names into the mixfile, so that newmix multichan can run on it in the unzipped folder.'},
+        {id:'TANGENT-003',text:'new/tangent.c, TWOFILES approaching (no -r): the first sound’s level is gain alone; bal is applied only to the second sound (1 − bal share). Receding (-r), the first sound is gain × bal share. So bal lowers sound 1 only when receding. Verified: the Tangent+ model of tangent.c matches the engine’s mixfile line for line in 400 random cases.'},
+        {id:'TANGENT-005',text:'Behaviour (new/tangent.c). Mode 1 uses maxangle − 45, clamped to 46–89: the usable range is 91–134 degrees; 90 and 135 give the same path as 91 and 134.'},
+        {id:'TANGENT-004',text:'Mode 2: when steps × (1 − skew) < 1 (for example 2 steps with skew 0.92), no step lies between the first two speakers; tangent divides by zero and writes “-nan” levels, and newmix multichan refuses the mixfile (“not of correct type”). The page refuses this combination before the render.'}]
     });
   };
 })();
