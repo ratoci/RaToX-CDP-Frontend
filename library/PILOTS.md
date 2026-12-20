@@ -371,3 +371,7 @@ ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFP
 ## CASCADE+ · Echo staircase
 
 `CascadePlus.html` uses the CASCADE definition (now `defs/cascade-common.js`, `CASCADE_PAGE(plus)`) with `defs/cascade-stairs.js`. The mode names now say which modes give stereo and 8-channel output (on the plain page too; there is no separate channel-count parameter in CDP). The scenarios check the output channel count against the plan in modes 1–5 and 9, require the channels that sound in the render at each echo slot to be exactly those of the staircase (modes 4 and 5), add a cut by clicking the waveform (mode 9) and check the approximate-plan note with RAND.
+
+## MCHZIG+ · Zigzag ribbon
+
+`MchzigPlus.html` uses the MCHZIG definition (now `defs/mchzig-common.js`, `MCHZIG_PAGE(plus)`) with `defs/mchzig-ribbon.js`. MCHZIG-003 now states its cause (the seed is read only with `-a`). The scenarios check the warning (seed without `-a`) and its absence (with `-a`), draw a zigzag and use it in mode 2 (CDP must render the resulting time file), and drag a mode 2 corner (the time file must change and render).
