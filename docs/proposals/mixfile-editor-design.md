@@ -1,4 +1,4 @@
-# Mixfile editor (maquette): design (draft for approval, 2026-12-20)
+# Mixfile editor (maquette): design (approved 2026-12-20)
 
 A shared editor for CDP mixfiles, used by every page that reads or writes one: the 16 SUBMIX mixfile processes, MULTIMIX CREATE and NEWMIX MULTICHAN. Pilot page: SUBMIX MIX.
 
@@ -180,3 +180,12 @@ Each page uses the same editor; only its parameters and its role differ.
 2. **Mute**: write a muted line with `;` in front, as Sound Loom does, so it stays in the saved mixfile and CDP ignores it? *Recommended: yes.*
 3. **Where the code lives**: a separate file `maquette.js`, loaded only by the mixfile pages, instead of adding it to `cdp-lib.js`? *Recommended: yes.* It keeps the other pages untouched and the tests short. This is a small exception to the rule that shared modules go in `cdp-lib.js`; AGENTS.md would say so.
 4. **Who builds what**: Claude builds SUBMIX MIX and NEWMIX MULTICHAN, then writes the ChatGPT brief for the other 16? *Recommended: yes.*
+
+## 11. Owner decisions (2026-12-20)
+
+Yes to all four recommendations:
+
+1. Free view positions are kept in the page state (preset), not in the mixfile.
+2. A muted line is written with `;` in front.
+3. The editor code lives in `library/cdp-lib/maquette.js`, loaded only by the mixfile pages.
+4. Claude builds SUBMIX MIX and NEWMIX MULTICHAN, then writes the ChatGPT brief for the other 16 pages.
