@@ -76,6 +76,29 @@ async function afterRender(page, s) {
     await page.evaluate(() => CDP.page.module('maquette').setView('free'));
     assert.ok((await geom(page)).g.blocks.every(b => b.k === -1), 'Free view: one block per line');
     await page.evaluate(() => { const m = CDP.page.module('maquette'); m.setView('pan'); const sel = document.querySelector('.maquette select'); sel.value = 'wave'; sel.onchange(); });
+    // Sounds table: channels, sample rate and format of each loaded sound.
+    const pool = await page.locator('#mqPool').innerText();
+    assert.ok(/stereo\.wav/.test(pool) && /44100|48000/.test(pool) && /\d+-bit/.test(pool), 'sound table shows rate and format: ' + pool);
+    // Lines table: a click selects the block and brings it forward; it stays in front after the selection is cleared.
+    const ids = await page.evaluate(() => CDP.page.module('maquette').doc.items.filter(i => i.entry).map(i => i.id));
+    await page.click(`#mqLines tr[data-id="${ids[0]}"]`); await page.click(`#mqLines tr[data-id="${ids[1]}"]`);
+    assert.equal(await page.locator('#mqLines tr.on').count(), 1, 'one row selected');
+    assert.equal(await page.locator('#mqLines tr.on').getAttribute('data-id'), String(ids[1]), 'clicked row selected');
+    await page.evaluate(() => CDP.page.module('maquette').select([]));
+    let order = [...new Set((await geom(page)).g.blocks.map(b => b.id))];
+    assert.deepEqual(order.slice(-2), [ids[0], ids[1]], 'rows clicked last are drawn in front: ' + order);
+    // Vertical zoom: Height + doubles the blocks' height, Fit puts every block in view, the left margin scrolls.
+    const h0 = (await geom(page)).g.blocks.find(b => b.k >= 0).h;
+    await page.locator('.mq-vzoom button', {hasText: '+'}).click();
+    let g = (await geom(page)).g;
+    assert.ok(Math.abs(g.u1 - g.u0 - .5) < 1e-9 && g.blocks.find(b => b.k >= 0).h > h0 * 1.5, 'Height + zooms in: ' + JSON.stringify([g.u0, g.u1]));
+    await page.click('#mqFitHeight'); g = (await geom(page)).g;
+    assert.ok(g.u1 - g.u0 < 1 && g.blocks.every(b => b.y >= g.t - 1 && b.y + b.h <= g.t + g.ph + 1), 'Fit shows every block');
+    const r0 = await geom(page), u0 = r0.g.u0;
+    await page.mouse.move(r0.x + 20, r0.y + r0.g.t + r0.g.ph / 2); await page.mouse.down(); await page.mouse.move(r0.x + 20, r0.y + r0.g.t + r0.g.ph / 2 - 40, {steps: 3}); await page.mouse.up();
+    assert.ok((await geom(page)).g.u0 !== u0 || u0 === 0, 'left margin drag scrolls');
+    await page.evaluate(() => CDP.page.module('maquette').setYZoom(0, 1));
+    assert.equal(await page.evaluate(() => CDP.page.module('maquette').yzoom()), null, 'full height');
   }
   if (s.check === 'silence') assert.ok(Math.abs(result.d - (await M()).duration + 1.25) < .01, 'output starts at the first entry: ' + result.d);
   if (s.check === 'submix011') {

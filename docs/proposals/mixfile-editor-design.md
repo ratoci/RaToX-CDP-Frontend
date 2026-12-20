@@ -76,7 +76,7 @@ Sound Loom's QikEdit is the historical precedent: a list of mixfile lines, with 
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Three parts, one model: the **sound pool** (left), the **maquette** (centre), the **mixfile text** (below). Every edit in one part shows at once in the other two.
+Three parts, one model: the **maquette** (full width), the **tables of lines and sounds** (below it), the **mixfile text** (below). Every edit in one part shows at once in the other two. (Built: the pool first sat left of the maquette; after the owner's hand test, 2026-12-20, it moved below so names have room and the maquette gets the full width.)
 
 ## 4. The maquette
 

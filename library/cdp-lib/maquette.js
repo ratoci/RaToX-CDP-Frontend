@@ -11,8 +11,9 @@
 //   output channel count (1–64), then name time chans in:out level … A line starting with ';' is a comment; a comment
 //   that reads as an entry is a muted line (Sound Loom QikEdit mutes a line this way).
 //
-// CDP.modules.maquette (interface module): sound pool, maquette (blocks placed in time; y views Pan / Level / Free for
-//   standard mixfiles, Space / Level / Free for multichannel ones), line inspector, editable mixfile text, Test and
+// CDP.modules.maquette (interface module): maquette (blocks placed in time; y views Pan / Level / Free for
+//   standard mixfiles, Space / Level / Free for multichannel ones; time and height zoom), tables of the mixfile lines and
+//   the sounds below it (a click selects and brings blocks forward), line inspector, editable mixfile text, Test and
 //   Get level. opts: {format: 'standard' | 'multichannel', path: staged mixfile path (default '/mixfile.mix'),
 //   gainField: id of the page's attenuation field (Get level writes its suggestion there), program: CDP program for
 //   Test and Get level ('submix')}. The module supplies inputFiles() (each sound under its CDP name), argument(tables)
@@ -174,11 +175,12 @@
   }
   const CSS = `main:has(.maquette){max-width:1440px}
 .maquette h3{font:600 14px system-ui,sans-serif;margin:10px 0 4px}.maquette .controls{flex-wrap:wrap}
-.mq-body{display:grid;grid-template-columns:minmax(190px,240px) minmax(0,1fr);gap:10px;align-items:start}
-.mq-pool{font-size:12px;max-height:var(--mq-h,320px);overflow:auto;border:1px solid var(--line);border-radius:4px;padding:4px;background:#fbfcf8}
-.mq-pool .snd{display:flex;align-items:center;gap:4px;padding:3px 4px;border-radius:3px;cursor:grab}.mq-pool .snd:hover{background:#e8ebe4}
-.mq-pool .snd b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px ui-monospace,monospace}.mq-pool .snd.missing{cursor:default;color:var(--orange)}
-.mq-pool .snd span{font:11px ui-monospace,monospace;color:#5b6b66;white-space:nowrap}.mq-pool button{font-size:11px;padding:0 5px}
+.mq-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:10px;align-items:start;margin:6px 0}
+.mq-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}
+.mq-list table{width:100%;border-collapse:collapse;font:12px ui-monospace,monospace}.mq-list caption{text-align:left;font:600 13px system-ui,sans-serif;padding:4px 6px}
+.mq-list th{text-align:left;font-weight:600;color:#5b6b66;padding:2px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fbfcf8}
+.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;word-break:break-all}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:#e8ebe4}
+.mq-list tr.on{background:#ffe3cc}.mq-list tr.muted td{color:#8a958f}.mq-list tr.missing td{color:var(--orange)}.mq-list button{font-size:11px;padding:0 5px}.mq-list .empty{padding:6px;color:#5b6b66}
 .mq-canvas{display:block;width:100%;height:var(--mq-h,320px);background:#172e31;touch-action:none;cursor:default;border-radius:3px}
 .mq-canvas:focus-visible{outline:2px solid var(--blue)}
 #mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:#dbe2d5;outline:none}
@@ -187,7 +189,7 @@
 .mq-inspector .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0}
 .mq-text textarea{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,monospace;background:#fffef7;border:1px solid #cfd5c8;padding:6px;resize:vertical}
 .mq-errors{font-size:12px;color:var(--orange);white-space:pre-wrap}.mq-check{white-space:pre-wrap;font:12px ui-monospace,monospace;background:#e8ebe4;padding:4px 8px;margin:4px 0}
-.maquette.mq-full{position:fixed;inset:0;z-index:50;background:var(--paper);padding:10px 16px;overflow:auto}.maquette.mq-full .mq-canvas,.maquette.mq-full .mq-pool{height:calc(100vh - 210px);max-height:none}`;
+.maquette.mq-full{position:fixed;inset:0;z-index:50;background:var(--paper);padding:10px 16px;overflow:auto}.maquette.mq-full .mq-canvas{height:calc(100vh - 160px)}`;
 
   // ------------------------------------------------------------ MODULE: maquette
   CDP.modules.maquette = function (ctx, opts = {}) {
@@ -198,8 +200,9 @@
     const sel = new Set();      // selected item ids
     const free = new Map();     // item id -> y (0–1) in the Free view
     const undo = [], redo = [];
-    let view = VIEWS[0][0], content = 'wave', height = 320, zoom = null, playOffset = 0, playing = 0, drag = null, hits = [], lastCheck = '';
-    let canvas, wrap, pool, status, inspector, textArea, errors, checkBox, mixName, viewBox, contentSel, gridSel, edgeSnap, panSnap, expandBtn, player;
+    const raised = new Map();   // item id -> rank: a block brought forward stays in front (display only)
+    let view = VIEWS[0][0], content = 'wave', height = 320, zoom = null, yzoom = null, raiseN = 0, dragEnd = null, playOffset = 0, playing = 0, drag = null, hits = [], lastCheck = '';
+    let canvas, wrap, lineList, soundList, status, inspector, textArea, errors, checkBox, mixName, viewBox, contentSel, gridSel, edgeSnap, panSnap, expandBtn, player;
 
     // ---------------- model
     const entries = () => doc.items.filter(i => i.kind === 'entry' || i.kind === 'muted');
@@ -340,27 +343,33 @@
     // ---------------- geometry
     const M = {l: 50, r: 8, t: 6, b: 24};
     function frame() {
-      const w = canvas.clientWidth, h = canvas.clientHeight, end = Math.max(duration() * 1.08, 2);
+      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max(duration() * 1.08, 2);   // the scale holds still while a block is dragged
       const [t0, t1] = zoom || [0, end];
       return {w, h, t0, t1, pw: w - M.l - M.r, ph: h - M.t - M.b};
     }
     const X = (f, t) => M.l + (t - f.t0) / (f.t1 - f.t0) * f.pw;
     const T = (f, x) => f.t0 + (x - M.l) / f.pw * (f.t1 - f.t0);
     const PAN_RANGE = 1.5, DB_TOP = 12, DB_BOTTOM = -60;
-    function Y(f, v) {
-      if (view === 'pan') return M.t + (clamp(v, -PAN_RANGE, PAN_RANGE) + PAN_RANGE) / (2 * PAN_RANGE) * f.ph;
-      if (view === 'level') return M.t + (DB_TOP - clamp(dbOf(v), DB_BOTTOM, DB_TOP)) / (DB_TOP - DB_BOTTOM) * f.ph;
-      if (view === 'space') return M.t + (v - .5) / Math.max(1, doc.outChans) * f.ph;
-      return M.t + v * f.ph;   // free
+    // u = place in the full height (0 top, 1 bottom); the vertical zoom shows the part [u0, u1].
+    function U(v) {
+      if (view === 'pan') return (clamp(v, -PAN_RANGE, PAN_RANGE) + PAN_RANGE) / (2 * PAN_RANGE);
+      if (view === 'level') return (DB_TOP - clamp(dbOf(v), DB_BOTTOM, DB_TOP)) / (DB_TOP - DB_BOTTOM);
+      if (view === 'space') return (v - .5) / Math.max(1, doc.outChans);
+      return v;   // free
     }
+    const yz = () => yzoom || [0, 1];
+    const Y = (f, v) => { const [u0, u1] = yz(); return M.t + (U(v) - u0) / (u1 - u0) * f.ph; };
     function V(f, y) {   // the value at height y
-      const u = clamp((y - M.t) / f.ph, 0, 1);
+      const [u0, u1] = yz(), u = clamp(u0 + (y - M.t) / f.ph * (u1 - u0), 0, 1);
       if (view === 'pan') return u * 2 * PAN_RANGE - PAN_RANGE;
       if (view === 'level') { const db = DB_TOP - u * (DB_TOP - DB_BOTTOM); return db <= DB_BOTTOM ? 0 : 10 ** (db / 20); }
       if (view === 'space') return u * Math.max(1, doc.outChans) + .5;
       return u;
     }
-    const stripH = f => view === 'space' ? clamp(f.ph / Math.max(1, doc.outChans) * .78, 8, 26) : view === 'free' ? clamp(f.ph / 8, 16, 40) : clamp(f.ph / 12, 12, 26);
+    function stripH(f) {   // block height grows with the vertical zoom
+      const [u0, u1] = yz(), k = 1 / (u1 - u0), h = f.ph * k;
+      return view === 'space' ? clamp(h / Math.max(1, doc.outChans) * .78, 8, 26 * Math.min(k, 3)) : view === 'free' ? clamp(h / 8, 16, 40 * Math.min(k, 3)) : clamp(h / 12, 12, 26 * Math.min(k, 3));
+    }
     // Strips of one line in the current view: [{k, y, label}] (k = strip index, −1 = whole line in the Free view).
     function stripsOf(f, it) {
       const e = it.entry;
@@ -379,17 +388,22 @@
       const box = surface(canvas); if (!box) return;
       const {ctx: c} = box, f = frame(), sh = stripH(f);
       c.font = '11px ui-monospace,monospace'; c.textBaseline = 'middle';
-      // axes
+      // axes (clipped to the plot's height: with a vertical zoom part of them is out of view)
+      c.save(); c.beginPath(); c.rect(0, M.t - 6, f.w, f.ph + 12); c.clip();
       c.fillStyle = '#c8d6cf';
       if (view === 'pan') {
         c.fillStyle = '#20393c'; c.fillRect(M.l, M.t, f.pw, Y(f, -1) - M.t); c.fillRect(M.l, Y(f, 1), f.pw, M.t + f.ph - Y(f, 1));
         for (const [v, l] of [[-1, 'L −1'], [0, 'C 0'], [1, 'R 1']]) { hline(c, f, Y(f, v), v ? '#3f5f62' : '#4f7174'); label(c, l, M.l - 4, Y(f, v)); }
-        c.fillStyle = '#7f9a95'; c.textAlign = 'left'; c.fillText('beyond hard left: quieter', M.l + 4, M.t + 8); c.fillText('beyond hard right: quieter', M.l + 4, M.t + f.ph - 8);
+        c.fillStyle = '#7f9a95'; c.textAlign = 'left'; c.fillText('beyond hard left: quieter', M.l + 4, Y(f, -PAN_RANGE) + 8); c.fillText('beyond hard right: quieter', M.l + 4, Y(f, PAN_RANGE) - 8);
       } else if (view === 'level') {
         for (const db of [12, 6, 0, -6, -12, -24, -36, -48]) { hline(c, f, Y(f, 10 ** (db / 20)), db ? '#2f4a4d' : '#5d8084'); label(c, (db > 0 ? '+' : '') + db + ' dB', M.l - 4, Y(f, 10 ** (db / 20))); }
         label(c, '−∞', M.l - 4, M.t + f.ph);
       } else if (view === 'space') {
         for (let o = 1; o <= doc.outChans; o++) { hline(c, f, Y(f, o), '#2f4a4d'); label(c, 'out ' + o, M.l - 4, Y(f, o)); }
+      }
+      c.restore();
+      if (yzoom) {   // where the visible part sits in the full height; drag in this margin to scroll
+        c.fillStyle = '#26403f'; c.fillRect(2, M.t, 4, f.ph); c.fillStyle = '#ffb178'; c.fillRect(2, M.t + yzoom[0] * f.ph, 4, Math.max(4, (yzoom[1] - yzoom[0]) * f.ph));
       }
       // time ruler
       const span = f.t1 - f.t0, step = [.01, .05, .1, .25, .5, 1, 2, 5, 10, 30, 60, 120, 300].find(s => span / s <= 12) || 600;
@@ -411,15 +425,16 @@
         c.setLineDash([4, 3]); c.strokeStyle = colour; c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, M.t + f.ph); c.stroke(); c.setLineDash([]);
         c.fillStyle = colour; c.textAlign = 'left'; c.fillText(id === 'start' ? '-s' : '-e', x + 3, M.t + 8);
       }
-      // blocks: muted first, then lines, selected last
+      // blocks: muted first, then lines (those brought forward later in front), selected last
       hits = [];
-      const order = [...entries()].sort((p, q) => (p.kind === 'muted' ? 0 : sel.has(p.id) ? 2 : 1) - (q.kind === 'muted' ? 0 : sel.has(q.id) ? 2 : 1));
+      const rank = it => (it.kind === 'muted' ? 0 : sel.has(it.id) ? 2e9 : 1e9) + (raised.get(it.id) || 0);
+      const order = [...entries()].sort((p, q) => rank(p) - rank(q));
       c.save(); c.beginPath(); c.rect(M.l, M.t - 2, f.pw, f.ph + 4); c.clip();
       for (const it of order) drawBlock(c, f, sh, it);
       if (drag?.marquee) { const r = drag.marquee; c.strokeStyle = '#ffb178'; c.setLineDash([3, 3]); c.strokeRect(r.x, r.y, r.w, r.h); c.setLineDash([]); }
       if (playing) { const x = X(f, playOffset + (player?.currentTime || 0)); c.strokeStyle = '#ffe3a3'; c.lineWidth = 2; c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, M.t + f.ph); c.stroke(); c.lineWidth = 1; }
       c.restore();
-      canvas.dataset.geom = JSON.stringify({l: M.l, t: M.t, pw: f.pw, ph: f.ph, t0: f.t0, t1: f.t1, view, blocks: hits.map(h => ({id: h.id, k: h.k, x: h.x, y: h.y, w: h.w, h: h.h}))});
+      canvas.dataset.geom = JSON.stringify({l: M.l, t: M.t, pw: f.pw, ph: f.ph, t0: f.t0, t1: f.t1, u0: yz()[0], u1: yz()[1], view, blocks: hits.map(h => ({id: h.id, k: h.k, x: h.x, y: h.y, w: h.w, h: h.h}))});
     }
     function hline(c, f, y, ink) { c.strokeStyle = ink; c.beginPath(); c.moveTo(M.l, y); c.lineTo(M.l + f.pw, y); c.stroke(); }
     function label(c, s, x, y) { c.fillStyle = '#c8d6cf'; c.textAlign = 'right'; c.fillText(s, x, y); }
@@ -483,6 +498,7 @@
       if (e.button !== 0) return;
       canvas.focus(); const p = pos(e), f = frame();
       if (p.y > M.t + f.ph && e.altKey) { playFrom(snapTime(T(f, p.x), new Set())); return; }   // Option-click on the time ruler
+      if (p.x < M.l && yzoom) { drag = {scroll: yzoom.slice(), y0: p.y}; canvas.setPointerCapture(e.pointerId); return; }   // left margin: scroll up and down
       const h = hitAt(p.x, p.y);
       if (!h) {
         if (!e.shiftKey) sel.clear();
@@ -490,6 +506,7 @@
       }
       if (e.shiftKey && !e.altKey) { if (sel.has(h.id)) sel.delete(h.id); else sel.add(h.id); renderInspector(); draw(); return; }
       if (!sel.has(h.id)) { sel.clear(); sel.add(h.id); }
+      raise([h.id]); dragEnd = f.t1;
       const before = text();
       if (e.altKey) duplicateSelected();   // Option-drag duplicates the selection
       const items = entries().filter(i => sel.has(i.id));
@@ -499,8 +516,9 @@
       canvas.setPointerCapture(e.pointerId); renderInspector(); draw();
     }
     function onMove(e) {
-      if (!drag) { const h = hitAt(pos(e).x, pos(e).y); canvas.style.cursor = h ? (h.k < 0 && view !== 'free' ? 'move' : 'grab') : 'default'; return; }
+      if (!drag) { const q = pos(e), h = hitAt(q.x, q.y); canvas.style.cursor = h ? (h.k < 0 && view !== 'free' ? 'move' : 'grab') : q.x < M.l && yzoom ? 'ns-resize' : 'default'; return; }
       const p = pos(e), f = frame();
+      if (drag.scroll) { const [u0, u1] = drag.scroll, du = (p.y - drag.y0) / f.ph; setYZoom(u0 + du, u1 + du); return; }
       if (drag.marquee) {
         const r = drag.marquee; r.x = Math.min(drag.x0, p.x); r.y = Math.min(drag.y0, p.y); r.w = Math.abs(p.x - drag.x0); r.h = Math.abs(p.y - drag.y0);
         sel.clear(); drag.base.forEach(id => sel.add(id));
@@ -521,7 +539,7 @@
         it.raw = s.raw; reparse(it);
         if (dx) setTime(it, Math.max(0, s.time + shift));
         if (!dy) continue;
-        if (view === 'free') { free.set(it.id, clamp(s.free + dy / f.ph, 0, 1)); continue; }
+        if (view === 'free') { free.set(it.id, clamp(s.free + dy / f.ph * (yz()[1] - yz()[0]), 0, 1)); continue; }
         const ks = drag.one ? [drag.k] : s.strips.map((_, k) => k);
         for (const k of ks) {
           const st = s.strips[k];
@@ -540,8 +558,8 @@
     }
     function onUp() {
       if (!drag) return;
-      const d = drag; drag = null;
-      if (d.marquee) { renderInspector(); draw(); return; }
+      const d = drag; drag = null; dragEnd = null;
+      if (d.marquee || d.scroll) { renderInspector(); draw(); return; }
       if (d.moved || d.before !== text()) commit(d.before); else { renderInspector(); draw(); }
     }
     function onKey(e) {
@@ -560,6 +578,10 @@
     }
     function onWheel(e) {
       const f = frame();
+      if (e.altKey) {   // Option + wheel: vertical zoom around the pointer
+        e.preventDefault(); const [u0, u1] = yz(), u = u0 + clamp((pos(e).y - M.t) / f.ph, 0, 1) * (u1 - u0), k = Math.exp((e.deltaY || e.deltaX) * .01);
+        setYZoom(u - (u - u0) * k, u + (u1 - u) * k); return;
+      }
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault(); const t = T(f, pos(e).x), k = Math.exp(e.deltaY * .01);
         setZoom(t - (t - f.t0) * k, t + (f.t1 - t) * k);
@@ -572,6 +594,29 @@
       if (t0 < 0) { t1 -= t0; t0 = 0; }
       zoom = [t0, t1]; draw();
     }
+    function setYZoom(u0, u1) {   // keep the span, slide it back inside 0–1; the whole height means no zoom
+      const span = Math.min(1, Math.max(.04, u1 - u0));
+      if (span >= 1) { yzoom = null; draw(); return; }
+      u0 = clamp(u0, 0, 1 - span); yzoom = [u0, u0 + span]; draw();
+    }
+    function fitHeight() {   // the height of every block, plus a little room
+      const f = frame(), items = entries(); if (!items.length) { setYZoom(0, 1); return; }
+      const us = items.flatMap(it => stripsOf(f, it).map(p => clamp(U(p.k < 0 ? free.get(it.id) : view === 'pan' ? it.entry.strips[p.k].pan : view === 'level' ? it.entry.strips[p.k].level : it.entry.strips[p.k].out), 0, 1)));
+      const pad = .06, lo = Math.min(...us) - pad, hi = Math.max(...us) + pad;
+      setYZoom(lo, hi);
+    }
+    function raise(ids) { for (const id of ids) raised.set(id, ++raiseN); }
+    function reveal(items) {   // scroll the maquette (time and height) so these lines are in view
+      if (!items.length || !canvas) return;
+      const f = frame(), t0 = Math.min(...items.map(i => i.entry.time)), t1 = Math.max(...items.map(i => i.entry.time + (lengthOf(i) ?? 0)));
+      if (zoom && (t0 < f.t0 || t0 > f.t1)) { const span = f.t1 - f.t0; setZoom(Math.max(0, t0 - span * .1), Math.max(0, t0 - span * .1) + span); }
+      else if (zoom && t1 > f.t1 && t1 - t0 < f.t1 - f.t0) setZoom(t1 - (f.t1 - f.t0) * .95, t1 + (f.t1 - f.t0) * .05);
+      if (yzoom) {
+        const us = items.flatMap(it => stripsOf(f, it).map(p => clamp(U(p.k < 0 ? free.get(it.id) : view === 'pan' ? it.entry.strips[p.k].pan : view === 'level' ? it.entry.strips[p.k].level : it.entry.strips[p.k].out), 0, 1)));
+        const lo = Math.min(...us), hi = Math.max(...us), [u0, u1] = yzoom;
+        if (lo < u0 || hi > u1) setYZoom((lo + hi) / 2 - (u1 - u0) / 2, (lo + hi) / 2 + (u1 - u0) / 2);
+      }
+    }
     function playFrom(t) {
       if (!('start' in ctx.state)) return;
       ctx.state.start = Number(num(t, 4)); ctx.touch('start'); ctx.markChanged(); ctx.sync();
@@ -579,32 +624,55 @@
     }
 
     // ---------------- pool, inspector, status
+    const formatOf = s => s.wav.type === 3 ? '32-bit float' : s.wav.bits + '-bit';
+    const infoOf = s => s.chans + ' ch · ' + s.rate + ' Hz · ' + formatOf(s);
+    // Below the maquette: the mixfile's lines and the loaded sounds. A click on a row selects its block(s) and brings them forward.
+    function pick(items, ev) {
+      if (!items.length) return;
+      if (ev?.shiftKey) items.forEach(i => sel.has(i.id) ? sel.delete(i.id) : sel.add(i.id)); else { sel.clear(); items.forEach(i => sel.add(i.id)); }
+      raise(items.map(i => i.id)); reveal(items); renderInspector(); draw();
+    }
+    const clickable = (tr, items) => { tr.tabIndex = 0; tr.onclick = ev => pick(items(), ev); tr.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(items(), ev); } }; return tr; };
+    const table = (caption, heads, rows, empty) => el('table', {}, el('caption', {text: caption}), el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {text: h})))),
+      el('tbody', {}, ...(rows.length ? rows : [el('tr', {}, el('td', {class: 'empty', colspan: String(heads.length), text: empty}))])));
     function renderPool() {
-      if (!pool) return;
+      if (!lineList) return;
+      const lines = entries().map(it => {
+        const e = it.entry, s = soundOf(it), line = doc.items.indexOf(it) + 1;
+        const vals = e.strips.map(x => MULTI ? (x.ch + 1) + ':' + x.out + ' ' + fmt(x.level, 3) : fmt(x.level, 3) + (x.pan === undefined ? '' : ' ' + fmt(x.pan, 3))).join(' | ');
+        return clickable(el('tr', {class: (it.kind === 'muted' ? 'muted' : '') + (s ? '' : ' missing'), 'data-id': String(it.id), title: 'Select this block and bring it forward'},
+          el('td', {text: String(line)}), el('td', {class: 'name', text: (it.kind === 'muted' ? '; ' : '') + e.name}), el('td', {text: fmt(e.time, 4)}), el('td', {text: String(e.chans)}),
+          el('td', {text: vals}), el('td', {text: s ? fmt(e.time + s.d, 4) : 'missing'})), () => [it]);
+      });
+      lineList.replaceChildren(table('Mixfile lines', ['Line', 'Sound', 'Time (s)', 'Ch', MULTI ? 'Routes, levels' : 'Level, pan', 'Ends (s)'], lines, 'No lines yet.'));
       const named = [...new Set(entries().map(i => i.entry.name))], rows = [];
       for (const s of sounds.values()) {
-        const row = el('div', {class: 'snd', draggable: 'true', title: s.file === s.name ? s.name : s.file + ' → ' + s.name + ' (name in the mixfile)'},
-          el('b', {text: s.name}), el('span', {text: s.chans + ' ch · ' + fmt(s.d, 3) + ' s'}),
-          el('button', {text: '▶', title: 'Play this sound alone (not a mix)', onclick: ev => { ev.stopPropagation(); play(s); }}),
-          el('button', {text: 'Add', title: 'Add a line for this sound at the end of the mix', onclick: () => addSound(s.name, duration())}));
-        row.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-sound', s.name);
-        rows.push(row);
+        const tr = clickable(el('tr', {draggable: 'true', title: (s.file === s.name ? s.name : s.file + ' → ' + s.name + ' (name in the mixfile)') + '. Click: select its blocks. Drag onto the maquette to add a line.'},
+          el('td', {class: 'name', text: s.name + (s.file === s.name ? '' : '  (' + s.file + ')')}), el('td', {text: String(s.chans)}), el('td', {text: String(s.rate)}), el('td', {text: formatOf(s)}),
+          el('td', {text: fmt(s.d, 4)}), el('td', {text: String(entries().filter(i => i.entry.name === s.name).length)}),
+          el('td', {}, el('button', {text: '▶', title: 'Play this sound alone (not a mix)', onclick: ev => { ev.stopPropagation(); play(s); }}), ' ',
+            el('button', {text: 'Add', title: 'Add a line for this sound at the end of the mix', onclick: ev => { ev.stopPropagation(); addSound(s.name, duration()); }}))),
+          () => entries().filter(i => i.entry.name === s.name));
+        tr.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-sound', s.name);
+        rows.push(tr);
       }
-      for (const n of named.filter(n => !sounds.has(n))) rows.push(el('div', {class: 'snd missing', title: 'Load this file (Load sounds): its name must match'}, el('b', {text: n}), el('span', {text: 'missing'})));
-      if (!rows.length) rows.push(el('p', {class: 'subtle', text: 'Load sounds, or drop WAV files on the maquette.'}));
-      pool.replaceChildren(...rows);
+      for (const n of named.filter(n => !sounds.has(n))) rows.push(clickable(el('tr', {class: 'missing', title: 'Load this file (Load sounds): its name must match'}, el('td', {class: 'name', text: n}), el('td', {colspan: '6', text: 'missing'})), () => entries().filter(i => i.entry.name === n)));
+      soundList.replaceChildren(table('Sounds', ['Sound (name in the mixfile)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
+      markRows();
     }
+    function markRows() { lineList?.querySelectorAll('tr[data-id]').forEach(tr => tr.classList.toggle('on', sel.has(Number(tr.dataset.id)))); }
     function showSelection() {
       if (!status) return;
       const items = entries().filter(i => sel.has(i.id)), oc = outputChannels();
       const head = (active().length ? 'Output: ' + (oc === 1 ? 'mono' : oc === 2 ? 'stereo' : oc + ' channels') + ' · mix ' + fmt(duration(), 4) + ' s' : 'No lines yet') + ' · ';
       if (items.length === 1) {
         const e = items[0].entry;
-        status.textContent = head + e.name + ' at ' + fmt(e.time, 5) + ' s · ' + e.strips.map(s => MULTI ? (s.ch + 1) + ':' + s.out + ' ' + fmt(s.level, 4) : (e.strips.length > 1 ? (s.ch ? 'R ' : 'L ') : '') + 'level ' + fmt(s.level, 4) + ' (' + (s.level > 0 ? fmt(dbOf(s.level), 2) : '−∞') + ' dB) pan ' + fmt(s.pan, 4)).join(' · ') + (items[0].kind === 'muted' ? ' · muted' : '');
+        const s = soundOf(items[0]);
+        status.textContent = head + e.name + (s ? ' (' + infoOf(s) + ')' : '') + ' at ' + fmt(e.time, 5) + ' s · ' + e.strips.map(s => MULTI ? (s.ch + 1) + ':' + s.out + ' ' + fmt(s.level, 4) : (e.strips.length > 1 ? (s.ch ? 'R ' : 'L ') : '') + 'level ' + fmt(s.level, 4) + ' (' + (s.level > 0 ? fmt(dbOf(s.level), 2) : '−∞') + ' dB) pan ' + fmt(s.pan, 4)).join(' · ') + (items[0].kind === 'muted' ? ' · muted' : '');
       } else status.textContent = head + (items.length ? items.length + ' lines selected' : 'Drag blocks to move them; double-click a block for its values.');
     }
     function renderInspector() {
-      showSelection();
+      showSelection(); markRows();
       if (!inspector) return;
       const items = entries().filter(i => sel.has(i.id));
       if (items.length !== 1) {
@@ -714,7 +782,7 @@
       const mixInput = el('input', {type: 'file', id: 'mqMixfile', accept: '.mix,.mmx,.txt,text/plain', 'aria-label': 'Load mixfile'});
       mixInput.onchange = async ev => { const f = ev.target.files[0]; ev.target.value = ''; if (!f) return; mixName.value = f.name; sel.clear(); free.clear(); zoom = null; setText(await f.text()); };
       viewBox = el('span', {class: 'mq-views', role: 'radiogroup', 'aria-label': 'Maquette view'}, 'View ',
-        ...VIEWS.map(([v, l]) => el('label', {}, el('input', {type: 'radio', name: 'mqView', value: v, checked: v === view, onchange: () => { view = v; draw(); }}), ' ' + l)));
+        ...VIEWS.map(([v, l]) => el('label', {}, el('input', {type: 'radio', name: 'mqView', value: v, checked: v === view, onchange: () => { view = v; yzoom = null; draw(); }}), ' ' + l)));
       contentSel = el('select', {'aria-label': 'Block content'}, new Option('Waveform', 'wave'), new Option('Spectrum', 'spectrum'), new Option('None', 'none'));
       contentSel.onchange = () => { content = contentSel.value; draw(); };
       gridSel = el('select', {'aria-label': 'Time grid'}, new Option('off', '0'), ...['0.01', '0.05', '0.1', '0.25', '0.5', '1'].map(g => new Option(g + ' s', g)));
@@ -726,7 +794,7 @@
       canvas.ondblclick = () => inspector.querySelector('input,select')?.focus();
       canvas.ondragover = ev => ev.preventDefault();
       canvas.ondrop = async ev => {
-        ev.preventDefault(); const p = pos(ev), f = frame(), t = snapTime(T(f, p.x), new Set()), y = view === 'free' ? (p.y - M.t) / f.ph : V(f, p.y);
+        ev.preventDefault(); const p = pos(ev), f = frame(), t = snapTime(T(f, p.x), new Set()), y = V(f, p.y);
         const name = ev.dataTransfer.getData('text/x-cdp-sound');
         if (name) { addSound(name, t, y); return; }
         const files = [...ev.dataTransfer.files].filter(x => /\.wave?$/i.test(x.name)); if (!files.length) return;
@@ -738,7 +806,7 @@
       grip.onpointerdown = ev => { grip.setPointerCapture(ev.pointerId); const y0 = ev.clientY, h0 = height; grip.onpointermove = m => setHeight(h0 + m.clientY - y0); };
       grip.onpointerup = grip.onlostpointercapture = () => { grip.onpointermove = null; };
       grip.onkeydown = ev => { if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); setHeight(height + (ev.key === 'ArrowDown' ? 20 : -20)); } };
-      pool = el('div', {class: 'mq-pool', 'aria-label': 'Sounds'});
+      lineList = el('div', {class: 'mq-list', id: 'mqLines'}); soundList = el('div', {class: 'mq-list', id: 'mqPool'});
       status = el('div', {class: 'mq-status', role: 'status', id: 'mqStatus'});
       inspector = el('div', {class: 'mq-inspector', id: 'mqInspector'});
       textArea = el('textarea', {id: 'mqText', rows: 10, spellcheck: 'false', 'aria-label': 'Mixfile text'});
@@ -756,8 +824,12 @@
           ...(MULTI ? [] : [el('label', {}, panSnap, ' Snap pan to L C R')]),
           zoomBtn('−', () => { const f = frame(), m = (f.t0 + f.t1) / 2, s = (f.t1 - f.t0); setZoom(m - s, m + s); }),
           zoomBtn('+', () => { const f = frame(), m = (f.t0 + f.t1) / 2, s = (f.t1 - f.t0) / 4; setZoom(m - s, m + s); }),
-          zoomBtn('Fit', () => { zoom = null; draw(); }), expandBtn),
-        el('div', {class: 'mq-body'}, pool, el('div', {}, canvas, grip)), status, inspector,
+          zoomBtn('Fit', () => { zoom = null; draw(); }),
+          el('span', {class: 'mq-vzoom', title: 'Vertical zoom (also Option + scroll wheel; drag the left margin to scroll up and down)'}, 'Height ',
+            zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
+            zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
+            el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
+        canvas, grip, status, inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
         el('div', {class: 'mq-text'}, el('h3', {text: 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
@@ -785,7 +857,7 @@
       stagedPaths: () => new Set(Object.keys(staged())),
       argument(tables) { tables[PATH] = mixText(); return PATH; },
       rendered() { playOffset = Math.max(Number(ctx.state.start) || 0, firstEntry()); },
-      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null)}}),
+      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null)}}),
       restore(p) {
         const m = p.maquette; if (!m || typeof m.text !== 'string') return;
         sel.clear(); free.clear(); doc = parse(m.text, FORMAT);
@@ -793,6 +865,7 @@
         if (VIEWS.some(v => v[0] === m.view)) view = m.view;
         if (['wave', 'spectrum', 'none'].includes(m.content)) content = m.content;
         if (Number.isFinite(m.height)) height = clamp(m.height, 160, 1400);
+        yzoom = Array.isArray(m.yzoom) && m.yzoom.length === 2 && m.yzoom.every(Number.isFinite) && m.yzoom[1] > m.yzoom[0] ? m.yzoom : null;
         if (wrap) {
           wrap.style.setProperty('--mq-h', height + 'px'); viewBox.querySelectorAll('input').forEach(r => { r.checked = r.value === view; });
           contentSel.value = content; if (m.grid !== undefined) gridSel.value = m.grid; if (m.name) mixName.value = m.name;
@@ -803,7 +876,8 @@
       setText: t => setText(t), get text() { return text(); }, get doc() { return doc; }, duration, outputChannels, loadFiles, zip,
       sounds: () => [...sounds.values()].map(s => ({name: s.name, file: s.file, chans: s.chans, d: s.d, rate: s.rate})),
       select(ids) { sel.clear(); ids.forEach(i => sel.add(i)); renderInspector(); draw(); },
-      setView(v) { view = v; viewBox.querySelectorAll('input').forEach(r => { r.checked = r.value === v; }); draw(); },
+      yzoom: () => yzoom, setYZoom, fitHeight,
+      setView(v) { view = v; yzoom = null; viewBox.querySelectorAll('input').forEach(r => { r.checked = r.value === v; }); draw(); },
       get check() { return lastCheck; }, undo: () => doUndo(true), redo: () => doUndo(false)
     };
   };
