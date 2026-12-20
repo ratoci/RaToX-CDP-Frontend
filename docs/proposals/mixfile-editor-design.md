@@ -205,4 +205,12 @@ Yes to all four recommendations:
 - **Between speakers** (owner's hand test): CDP routes whole input channels to whole output channels (`newmix.c` stores integer in:out pairs), so a place between speakers is not a CDP value. Clicking or dragging on the ring between two speakers replaces the chosen input's routes with two routes at an equal-power split (cos / sin of the fraction × 90°; within 3 % of a speaker, one route at 1.0). Undo restores the old routes.
 - Layout (owner's hand test): the speaker ring (380 px column, a little larger than before, dB labels kept inside) sits in one row with the lines and sounds tables, under the line inspector.
 - No Test or Get level: both are SUBMIX programs, which refuse multichannel mixfiles. newmix has none.
+- See §14 for MULTIMIX CREATE.
 - Verified with cdp-wasm 0.7.0: unrouted input channels are left out; routes to one output add up; `-g0` gives silence; output 32-bit float; leading silence skipped; a route without a level (the manual's own example line) refuses the mixfile.
+
+## 14. MULTIMIX CREATE (built 2026-12-20)
+
+- Page `MultimixCreate.html` (MULTICHANNEL), the module with `role: 'create'`. The sounds table is the ordered list CDP receives: ↑ ↓ reorder, + uses a sound once more (modes 6 and 7 may repeat a file), ✕ removes it.
+- Render runs CDP's two commands, as the TANGENT pages do: `multimix create <mode> <sounds…> /out.mmx [params]`, then `newmix multichan /out.mmx /out.wav`. The sounds go to CDP by their CDP names, so the mixfile names them as the ZIP does.
+- The maquette shows the mixfile CDP wrote, read-only (select and look; no drag, keys, speaker edits or text edits). **Open in NEWMIX MULTICHAN** hands the mixfile and its sounds to that page in a new tab (IndexedDB; sounds are too large for localStorage), ready to edit and render.
+- Engine `engines/multimix.js` added: `multimix.wasm` from npm cdp-wasm 0.7.0, unchanged.
