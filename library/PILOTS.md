@@ -367,3 +367,7 @@ ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFP
 ## FRACTURE+ · Envelope cards and streams
 
 `FracturePlus.html` uses the FRACTURE definition (now `defs/fracture-common.js`, `FRACTURE_PAGE(plus)`; the plain page is unchanged) with `defs/fracture-shards.js`: the ETAB file as envelope cards with a drag editor that keeps CDP's rules, the stream positions of `new/fracture.c` as spokes, measured speaker levels after the render, and a mode 2 view of the front (FRNT at the shown time), DEPTH, ZPOINT and LOPNT. The scenarios add a card by double-click, drag its only peak (it must stay at level 1 and move in time), check the ETAB panel, render again with the edited file, check linear stream positions and the measured levels.
+
+## CASCADE+ · Echo staircase
+
+`CascadePlus.html` uses the CASCADE definition (now `defs/cascade-common.js`, `CASCADE_PAGE(plus)`) with `defs/cascade-stairs.js`. The mode names now say which modes give stereo and 8-channel output (on the plain page too; there is no separate channel-count parameter in CDP). The scenarios check the output channel count against the plan in modes 1–5 and 9, require the channels that sound in the render at each echo slot to be exactly those of the staircase (modes 4 and 5), add a cut by clicking the waveform (mode 9) and check the approximate-plan note with RAND.
