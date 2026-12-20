@@ -132,7 +132,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     if (only && !only.test(sc.name)) continue;
     const ctx = await browser.newContext(); await serve(ctx);
     const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
-    await pg.goto('http://localhost:8765/' + page + '.html'); await pg.waitForTimeout(300);
+    await pg.goto('http://localhost:8765/' + page + '.html' + (sc.query || '')); await pg.waitForTimeout(300);   // `query`: a page option such as ?program=list (Tangent+)
     const wavList = sc.wavs || scenarios.wavs;
     const wavBytes = scenarios.generator || wavList ? null : sc.noise ? noiseWav(sc.noise) : fs.readFileSync(path.join(__dirname, 'wav', sc.wav || scenarios.wav));
     const multi = wavList ? wavList.map(w => fs.readFileSync(path.join(__dirname, 'wav', w))) : null;

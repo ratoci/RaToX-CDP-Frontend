@@ -350,3 +350,8 @@ FADERS takes a balance table plus a fixed or time-varying overall gain. INBETWEE
 ## M-C TOOLKIT · Ambisonic encoding and decoding
 
 ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFPAN2 offers horizontal or periphonic B-format with a fixed elevation. FMDCODE takes that output and writes one of 12 speaker layouts, with channel count and order in each choice.
+
+## TANGENT+ · Fly-by view (four programs on one page)
+
+`TangentPlus.html?program=onefile|twofiles|list|sequence` uses the plain TANGENT definition (`defs/tangent-common.js`, `TANGENT_PAGE(process, true)`) with the Fly-by view (`defs/tangent-flyby.js`) and a port of `new/tangent.c` (`defs/tangent-model.js`). Before writing the page, the port was compared with the engine's mixfile in 400 random cases (all programs, both modes, jitter curves, -r, -l): all lines matched within the printed 6 decimals. The scenarios render each program with the plain pages' checks (command, CDP's mixfile, ZIP), then require the page's model to give CDP's mixfile, and check the view: clicking speaker 3 sets `-f 3`, the skew divider, the far-end drag for `maxangle`, the arrow for `-r`, the TANGENT-003 note, and the TANGENT-004 refusal. `render.js` scenarios accept `query` (appended to the page URL).
+

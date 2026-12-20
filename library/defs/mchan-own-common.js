@@ -26,7 +26,7 @@
       paths: {cdp: 'Time domain › MULTICHANNEL › ' + title, command: program + ' ' + argv0},
       timeline: {sourceClock: true}, groups: {musical: groups}, refreshInitials: true,
       modules: [{use: 'multichannelMonitor'}], ...def,
-      intro: def.intro + ' Plain faithful page. A dedicated interface for this process is planned.'});
+      intro: def.intro + (def.introSuffix ?? ' Plain faithful page. A dedicated interface for this process is planned.')});   // introSuffix: the + pages' own note
   }
   window.MCHAN_OWN = {number, integer, curve, toggle, modes, text, rows, checkMono, sourceSlots, define};
 })();
