@@ -75,6 +75,7 @@ The page shell supplies these to all 369 transformations.
 | **Crystal editor** *(new)*<br>3-D and front view, vertex table, presets, event score, envelope, source cycle | Crystal (vdat, process-specific) |
 | **Transit editor** *(new)*<br>top view with path and beads, mode drawings, level and time view, sources by role, mixfile preview | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList (process-specific) |
 | **Tangent mixfile result** *(new)*<br>CDP's mixfile played with newmix multichan; save unchanged or as ZIP with the sounds under their own names | TangentOnefile, TangentTwofiles, TangentSequence, TangentList, TangentPlus (process-specific) |
+| **Mixfile editor (maquette)** *(new)*<br>sound blocks of a mixfile in time; Pan, Level or Free view; mixfile text kept exact; Test, Get level, ZIP | SubmixMix (`cdp-lib/maquette.js`) |
 | **Brownian walk editor** *(new)*<br>exact walk before rendering: speaker ring, pitch corridor, level lane, seed gallery | Brownian (process-specific) |
 | **Source cycle picker** *(new)*<br>region of a file as one waveform cycle, zero-crossing zoom, cut by sfedit zcut | Brownian (mode 1); Crystal has its own copy |
 | **Cycle phase editor** | Tesselate |
@@ -326,6 +327,7 @@ Shell modules are left out.
 | **SubmixCrossfade** | Labelled sources (sndfile1, sndfile2, Swap) · Choice (two modes) · Fixed number (-s stagger, -b begin, -e end, -p powfac in mode 2) · Engine notes (SUBMIX-003) |
 | **SubmixBalance** | Labelled sources (sndfile1, sndfile2, Swap) · Fixed number (-b start, -e end) · Type 1 curve · numeric (-k balance, source clock) · Data files panel · Engine notes (SUBMIX-004, -005) |
 | **SubmixInterleave** | Labelled sources (ordered mono list) · Derived readout (output channel count) · Engine notes (SUBMIX-006, -007) |
+| **SubmixMix** | Mixfile editor (maquette: sound pool, Pan / Level / Free views, line inspector, mixfile text, Test, Get level, ZIP) · Fixed number (-s START, -e END) · Common settings (-g attenuation) · Boolean (-a) · Engine notes (SUBMIX-011) |
 
 ### PVOC
 
@@ -565,6 +567,7 @@ Source files: `/mnt/project-files/library/defs/`, `/mnt/project-files/library/cd
 | SubmixInbetween | Labelled sources, Choice, Integer, File or auxiliary table, Data files, Result file set, Multichannel monitor |
 | SubmixInbetween2 | Labelled sources, Integer, Fixed number, Result file set, Multichannel monitor |
 | SubmixMergemany | Labelled sources, Result player, Multichannel monitor |
+| SubmixMix | Mixfile editor (maquette), Fixed number, Boolean, Result player |
 
 ### M-C TOOLKIT · Ambisonic encoding and decoding
 
