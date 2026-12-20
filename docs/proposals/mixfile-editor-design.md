@@ -189,3 +189,10 @@ Yes to all four recommendations:
 2. A muted line is written with `;` in front.
 3. The editor code lives in `library/cdp-lib/maquette.js`, loaded only by the mixfile pages.
 4. Claude builds SUBMIX MIX and NEWMIX MULTICHAN, then writes the ChatGPT brief for the other 16 pages.
+
+## 12. Found while building the pilot (SUBMIX MIX)
+
+- **SUBMIX-011** (verified, engine fault, `setupmix.c` `check_right_pan`): in a stereo line, the right channel's pan word `C` is read as 0.5, not centre. `1 L 1 C` renders the same as `1 L 1 0.5`. The maquette draws it at 0.5 and the inspector flags it.
+- Pan words are read by their first letter only (`Left` = `L`). dB levels are clamped to ±96 dB.
+- File names: leading digits, `(`, `)`, `-` work; a name without an extension or with a non-ASCII letter refuses the whole mixfile. The page's CDP names keep letters, digits and `_ . ( ) + -`.
+- The pilot's Get level runs mode 1 only; clipping marks (modes 2–3) come with the GETLEVEL page.
