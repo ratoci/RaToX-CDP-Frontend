@@ -363,3 +363,7 @@ ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFP
 ## CRUMBLE+ · Breaking plate view
 
 `CrumblePlus.html` uses the CRUMBLE definition (now `defs/crumble-common.js`, `CRUMBLE_PAGE(plus)`; the plain page is unchanged) with the Breaking plate view (`defs/crumble-plate.js`). The plate shows the channel groups of `science/crumble.c` at the shown output time (group k starts at ORIENT + k × group size; stages change when the output write time reaches STT, STT+DUR1, …). The group order is seeded random and is not predicted; after the render the view measures every output channel. The scenarios require that, in every time column away from a stage boundary, the sounding channels form whole groups as the plate draws them (the check fails when ORIENT is shifted by one), and drag the first crack (ORIENT 3 to 6) and the DUR1 boundary on the ruler.
+
+## FRACTURE+ · Envelope cards and streams
+
+`FracturePlus.html` uses the FRACTURE definition (now `defs/fracture-common.js`, `FRACTURE_PAGE(plus)`; the plain page is unchanged) with `defs/fracture-shards.js`: the ETAB file as envelope cards with a drag editor that keeps CDP's rules, the stream positions of `new/fracture.c` as spokes, measured speaker levels after the render, and a mode 2 view of the front (FRNT at the shown time), DEPTH, ZPOINT and LOPNT. The scenarios add a card by double-click, drag its only peak (it must stay at level 1 and move in time), check the ETAB panel, render again with the edited file, check linear stream positions and the measured levels.
