@@ -375,3 +375,7 @@ ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFP
 ## MCHZIG+ · Zigzag ribbon
 
 `MchzigPlus.html` uses the MCHZIG definition (now `defs/mchzig-common.js`, `MCHZIG_PAGE(plus)`) with `defs/mchzig-ribbon.js`. MCHZIG-003 now states its cause (the seed is read only with `-a`). The scenarios check the warning (seed without `-a`) and its absence (with `-a`), draw a zigzag and use it in mode 2 (CDP must render the resulting time file), and drag a mode 2 corner (the time file must change and render).
+
+## FRAME SHIFT+ · Snake ring
+
+`FrameShiftPlus.html` uses the FRAME SHIFT definition (now `defs/frameshift-common.js`, `FRAMESHIFT_PAGE(plus)`) with `defs/frameshift-snake.js`, modes 1–2 only (3–8 stay on the plain page). The scenarios use a four-channel source with sound on channel 1 only and require the computed share of every speaker to match the render within 0.03 in each 20 ms window (clockwise curve, anticlockwise with a timed snake and SMEAR, mode 2 with two rates), check the FRAME-003 note and the start speaker, and draw a route by clicking speakers, then render it.
