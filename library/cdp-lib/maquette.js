@@ -740,7 +740,7 @@
         onclick: () => { const used = new Set(e.strips.filter(x => x.ch === Math.min(routeIn, e.chans - 1)).map(x => x.out)), out = Array.from({length: doc.outChans}, (_, i) => i + 1).find(o => !used.has(o));
           if (!out) { status.textContent = 'Input ' + (routeIn + 1) + ' already reaches every output.'; return; }
           const before = text(); addRoute(it, Math.min(routeIn, e.chans - 1), out); commit(before); }}),
-        el('span', {class: 'subtle', text: 'Speakers: click one to add or remove a route from the chosen input; drag up or down on a routed speaker to change its level.'})));
+        el('span', {class: 'subtle', text: 'Speakers: click one to add or remove a route from the chosen input; drag up or down on a routed speaker to change its level. Click or drag on the circle between speakers to place the input there: CDP routes whole channels only, so the page writes two routes with an equal-power split.'})));
       else if (e.words.length === 4) rows.push(el('div', {class: 'row'}, field('Level (gain or dB, 0 or more' + (e.chans === 2 ? ', both channels' : '') + ')', e.words[3], 3, levelCheck),
         el('span', {class: 'subtle', text: e.chans === 1 ? 'No pan: CDP centres this mono sound (in a stereo mix).' : 'No pans: left to left, right to right.'}),
         el('button', {text: 'Add pan' + (e.chans === 2 ? 's' : ''), onclick: () => { const before = text(); explicitPans(it); commit(before); }})));
@@ -799,13 +799,34 @@
     function onSpeakerDown(e) {
       const it = selectedLine(); if (!it) return;
       const r = speakerCanvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      const h = speakerHits.find(p => Math.hypot(p.x - x, p.y - y) <= 14); if (!h) return;
+      const h = speakerHits.find(p => Math.hypot(p.x - x, p.y - y) <= 14);
+      if (!h) {   // near the ring between speakers: place the input there (two routes, equal-power split)
+        const g = speakerGeom(); if (!g.n || Math.abs(Math.hypot(x - g.w / 2, y - g.h / 2) - g.r) > 24) return;
+        speakerDrag = {it, place: true, before: text(), raw: it.raw}; speakerCanvas.setPointerCapture(e.pointerId); placeAt(x, y); return;
+      }
       const k = it.entry.strips.findIndex(s => s.ch === routeIn && s.out === h.out);
       speakerDrag = {it, out: h.out, k, y0: e.clientY, moved: false, before: text(), raw: it.raw, db0: k >= 0 && it.entry.strips[k].level > 0 ? dbOf(it.entry.strips[k].level) : -96};
       speakerCanvas.setPointerCapture(e.pointerId);
     }
+    // CDP routes whole channels to whole outputs (newmix.c: in:out pairs). A place between speakers a and b becomes
+    // routes in:a and in:b with levels cos and sin of the fraction × 90° (equal power); near a speaker, one route.
+    function placeAt(x, y) {
+      const d = speakerDrag, g = speakerGeom(), it = d.it;
+      const pos = ((Math.atan2(x - g.w / 2, g.h / 2 - y) / (2 * Math.PI) * g.n) % g.n + g.n) % g.n;   // 0 = speaker 1, clockwise
+      const a = Math.floor(pos), f = pos - a, outA = a + 1, outB = (a + 1) % g.n + 1;
+      it.raw = d.raw; reparse(it);
+      const old = it.entry.strips.filter(s => s.ch === routeIn).flatMap(s => [s.routeW, s.levelW]);
+      const lv = v => num(v, 4);
+      if (f < .03) addRoute(it, routeIn, outA, '1.0');
+      else if (f > .97) addRoute(it, routeIn, outB, '1.0');
+      else { addRoute(it, routeIn, outA, lv(Math.cos(f * Math.PI / 2))); addRoute(it, routeIn, outB, lv(Math.sin(f * Math.PI / 2))); }
+      if (old.length) removeWords(it, old);
+      d.moved = true; if (textArea) textArea.value = text(); drawSpeakers(); draw(); showSelection();
+    }
     function onSpeakerMove(e) {
-      const d = speakerDrag; if (!d || d.k < 0) return;
+      const d = speakerDrag;
+      if (d?.place) { const r = speakerCanvas.getBoundingClientRect(); placeAt(e.clientX - r.left, e.clientY - r.top); return; }
+      if (!d || d.k < 0) return;
       const dy = e.clientY - d.y0; if (!d.moved && Math.abs(dy) < 3) return;
       d.moved = true; d.it.raw = d.raw; reparse(d.it);
       const db = clamp(Math.max(d.db0, -60) - dy * .25, -61, 12);
@@ -814,7 +835,7 @@
     }
     function onSpeakerUp() {
       const d = speakerDrag; speakerDrag = null; if (!d) return;
-      if (!d.moved) { if (d.k >= 0) removeRoute(d.it, d.k); else addRoute(d.it, routeIn, d.out); }
+      if (!d.moved && !d.place) { if (d.k >= 0) removeRoute(d.it, d.k); else addRoute(d.it, routeIn, d.out); }
       commit(d.before);
     }
 

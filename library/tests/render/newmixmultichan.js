@@ -82,6 +82,11 @@ async function afterRender(page, s) {
     assert.match((await lines(page))[2], / 2:1 1\.0$/, 'Add route');
     await page.locator('#mqInspector button', {hasText: 'Remove'}).last().click();
     assert.doesNotMatch((await lines(page))[2], / 2:1 /, 'Remove route');
+    // Click on the circle halfway between speakers 3 and 4: input 2's routes become 2:3 and 2:4 at equal power.
+    sp = await geom(page, 'mqSpeakers');
+    const cx = sp.g.reduce((t, p) => t + p.x, 0) / sp.g.length, cy = sp.g.reduce((t, p) => t + p.y, 0) / sp.g.length, rad = Math.hypot(at(1).x - cx, at(1).y - cy), ang = 2.5 / 4 * 2 * Math.PI - Math.PI / 2;
+    await page.mouse.click(sp.x + cx + rad * Math.cos(ang), sp.y + cy + rad * Math.sin(ang));
+    assert.equal((await lines(page))[2], 'stereo.wav 0.5 2 1:2 1.0 2:3 0.7071 2:4 0.7071', 'place between speakers');
     // The last route of a line cannot be removed.
     await page.evaluate(id => CDP.page.module('maquette').select([id]), ids[0]);
     assert.ok(await page.locator('#mqInspector button', {hasText: 'Remove'}).first().isDisabled(), 'last route stays');
