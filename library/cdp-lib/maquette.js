@@ -179,14 +179,15 @@
 .mq-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}
 .mq-list table{width:100%;border-collapse:collapse;font:12px ui-monospace,monospace}.mq-list caption{text-align:left;font:600 13px system-ui,sans-serif;padding:4px 6px}
 .mq-list th{text-align:left;font-weight:600;color:#5b6b66;padding:2px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fbfcf8}
-.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;word-break:break-all}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:#e8ebe4}
+.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;overflow-wrap:anywhere;min-width:8em}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:#e8ebe4}
 .mq-list tr.on{background:#ffe3cc}.mq-list tr.muted td{color:#8a958f}.mq-list tr.missing td{color:var(--orange)}.mq-list button{font-size:11px;padding:0 5px}.mq-list .empty{padding:6px;color:#5b6b66}
 .mq-canvas{display:block;width:100%;height:var(--mq-h,320px);background:#172e31;touch-action:none;cursor:default;border-radius:3px}
 .mq-canvas:focus-visible{outline:2px solid var(--blue)}
 #mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:#dbe2d5;outline:none}
-.mq-sel{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px;align-items:start}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
-.mq-speakers{display:block;width:100%;height:280px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
-@media (max-width:760px){.mq-sel{grid-template-columns:1fr}}
+.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 380px;align-items:stretch}.mq-lists3 .mq-list{max-height:none;height:338px}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
+.mq-speakers{display:block;width:100%;height:300px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
+@media (max-width:1000px){.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) 380px}.mq-lists3 .mq-list:nth-child(2){grid-column:1/-1;height:auto;max-height:260px}}
+@media (max-width:640px){.mq-lists.mq-lists3{grid-template-columns:1fr}.mq-lists3 .mq-list{height:auto;max-height:260px}}
 .mq-status{font:12px ui-monospace,monospace;min-height:1.4em;margin:2px 0}
 .mq-inspector{font-size:13px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}.mq-inspector input[type=text]{width:7em;font:12px ui-monospace,monospace}
 .mq-inspector .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0}
@@ -684,7 +685,7 @@
         rows.push(tr);
       }
       for (const n of named.filter(n => !sounds.has(n))) rows.push(clickable(el('tr', {class: 'missing', title: 'Load this file (Load sounds): its name must match'}, el('td', {class: 'name', text: n}), el('td', {colspan: '6', text: 'missing'})), () => entries().filter(i => i.entry.name === n)));
-      soundList.replaceChildren(table('Sounds', ['Sound (name in the mixfile)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
+      soundList.replaceChildren(table('Sounds', ['Sound', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
       markRows();
     }
     function markRows() { lineList?.querySelectorAll('tr[data-id]').forEach(tr => tr.classList.toggle('on', sel.has(Number(tr.dataset.id)))); }
@@ -739,7 +740,7 @@
         onclick: () => { const used = new Set(e.strips.filter(x => x.ch === Math.min(routeIn, e.chans - 1)).map(x => x.out)), out = Array.from({length: doc.outChans}, (_, i) => i + 1).find(o => !used.has(o));
           if (!out) { status.textContent = 'Input ' + (routeIn + 1) + ' already reaches every output.'; return; }
           const before = text(); addRoute(it, Math.min(routeIn, e.chans - 1), out); commit(before); }}),
-        el('span', {class: 'subtle', text: 'Speakers: click one to add or remove a route from the chosen input; drag up or down on a routed speaker to change its level.'})));
+        el('span', {class: 'subtle', text: 'Speakers: click one to add or remove a route from the chosen input; drag up or down on a routed speaker to change its level. Click or drag on the circle between speakers to place the input there: CDP routes whole channels only, so the page writes two routes with an equal-power split.'})));
       else if (e.words.length === 4) rows.push(el('div', {class: 'row'}, field('Level (gain or dB, 0 or more' + (e.chans === 2 ? ', both channels' : '') + ')', e.words[3], 3, levelCheck),
         el('span', {class: 'subtle', text: e.chans === 1 ? 'No pan: CDP centres this mono sound (in a stereo mix).' : 'No pans: left to left, right to right.'}),
         el('button', {text: 'Add pan' + (e.chans === 2 ? 's' : ''), onclick: () => { const before = text(); explicitPans(it); commit(before); }})));
@@ -755,7 +756,7 @@
     const INK = ['#2f7f8a', '#c0602a', '#6a5acd', '#3f8f3f', '#b03a6a', '#8a7a20', '#20708f', '#8f4f20'];
     const inkOf = ch => INK[ch % INK.length];
     function speakerGeom() {
-      const w = speakerCanvas.clientWidth, h = speakerCanvas.clientHeight, n = doc.outChans || 0, r = Math.max(0, Math.min(w, h) / 2 - 30);
+      const w = speakerCanvas.clientWidth, h = speakerCanvas.clientHeight, n = doc.outChans || 0, r = Math.max(0, Math.min(h / 2 - 30, w / 2 - 74));   // room for the dB labels left and right
       const xy = (o, rr = r) => { const a = (o - 1) / n * 2 * Math.PI - Math.PI / 2; return {x: w / 2 + rr * Math.cos(a), y: h / 2 + rr * Math.sin(a)}; };
       return {w, h, n, r, xy};
     }
@@ -787,8 +788,9 @@
         c.fillStyle = on ? inkOf(routeIn) : '#f4f3eb'; c.strokeStyle = '#33494b';
         c.beginPath(); c.arc(p.x, p.y, 11, 0, 2 * Math.PI); c.fill(); c.stroke();
         c.fillStyle = on ? '#fff' : '#20393c'; c.fillText(String(o), p.x, p.y);
-        const q = g.xy(o, g.r + 22), lv = mine.find(s => s.ch === routeIn);
-        if (lv) { c.fillStyle = '#20393c'; c.fillText(lv.level > 0 ? fmt(dbOf(lv.level), 1) + ' dB' : '−∞', q.x, q.y); }
+        const q = g.xy(o, g.r + 17), lv = mine.find(s => s.ch === routeIn);
+        if (lv) { c.fillStyle = '#20393c'; c.textAlign = q.x < g.w / 2 - 6 ? 'right' : q.x > g.w / 2 + 6 ? 'left' : 'center'; c.fillText(lv.level > 0 ? fmt(dbOf(lv.level), 1) + ' dB' : '−∞', q.x, q.y); }
+        c.textAlign = 'center';
         mine.filter(s => s.ch !== routeIn).forEach((s, j) => { const d = g.xy(o, g.r - 18 - j * 7); c.fillStyle = inkOf(s.ch); c.beginPath(); c.arc(d.x, d.y, 3, 0, 2 * Math.PI); c.fill(); });
         speakerHits.push({out: o, x: p.x, y: p.y});
       }
@@ -798,13 +800,34 @@
     function onSpeakerDown(e) {
       const it = selectedLine(); if (!it) return;
       const r = speakerCanvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      const h = speakerHits.find(p => Math.hypot(p.x - x, p.y - y) <= 14); if (!h) return;
+      const h = speakerHits.find(p => Math.hypot(p.x - x, p.y - y) <= 14);
+      if (!h) {   // near the ring between speakers: place the input there (two routes, equal-power split)
+        const g = speakerGeom(); if (!g.n || Math.abs(Math.hypot(x - g.w / 2, y - g.h / 2) - g.r) > 24) return;
+        speakerDrag = {it, place: true, before: text(), raw: it.raw}; speakerCanvas.setPointerCapture(e.pointerId); placeAt(x, y); return;
+      }
       const k = it.entry.strips.findIndex(s => s.ch === routeIn && s.out === h.out);
       speakerDrag = {it, out: h.out, k, y0: e.clientY, moved: false, before: text(), raw: it.raw, db0: k >= 0 && it.entry.strips[k].level > 0 ? dbOf(it.entry.strips[k].level) : -96};
       speakerCanvas.setPointerCapture(e.pointerId);
     }
+    // CDP routes whole channels to whole outputs (newmix.c: in:out pairs). A place between speakers a and b becomes
+    // routes in:a and in:b with levels cos and sin of the fraction × 90° (equal power); near a speaker, one route.
+    function placeAt(x, y) {
+      const d = speakerDrag, g = speakerGeom(), it = d.it;
+      const pos = ((Math.atan2(x - g.w / 2, g.h / 2 - y) / (2 * Math.PI) * g.n) % g.n + g.n) % g.n;   // 0 = speaker 1, clockwise
+      const a = Math.floor(pos), f = pos - a, outA = a + 1, outB = (a + 1) % g.n + 1;
+      it.raw = d.raw; reparse(it);
+      const old = it.entry.strips.filter(s => s.ch === routeIn).flatMap(s => [s.routeW, s.levelW]);
+      const lv = v => num(v, 4);
+      if (f < .03) addRoute(it, routeIn, outA, '1.0');
+      else if (f > .97) addRoute(it, routeIn, outB, '1.0');
+      else { addRoute(it, routeIn, outA, lv(Math.cos(f * Math.PI / 2))); addRoute(it, routeIn, outB, lv(Math.sin(f * Math.PI / 2))); }
+      if (old.length) removeWords(it, old);
+      d.moved = true; if (textArea) textArea.value = text(); drawSpeakers(); draw(); showSelection();
+    }
     function onSpeakerMove(e) {
-      const d = speakerDrag; if (!d || d.k < 0) return;
+      const d = speakerDrag;
+      if (d?.place) { const r = speakerCanvas.getBoundingClientRect(); placeAt(e.clientX - r.left, e.clientY - r.top); return; }
+      if (!d || d.k < 0) return;
       const dy = e.clientY - d.y0; if (!d.moved && Math.abs(dy) < 3) return;
       d.moved = true; d.it.raw = d.raw; reparse(d.it);
       const db = clamp(Math.max(d.db0, -60) - dy * .25, -61, 12);
@@ -813,7 +836,7 @@
     }
     function onSpeakerUp() {
       const d = speakerDrag; speakerDrag = null; if (!d) return;
-      if (!d.moved) { if (d.k >= 0) removeRoute(d.it, d.k); else addRoute(d.it, routeIn, d.out); }
+      if (!d.moved && !d.place) { if (d.k >= 0) removeRoute(d.it, d.k); else addRoute(d.it, routeIn, d.out); }
       commit(d.before);
     }
 
@@ -939,7 +962,7 @@
             zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
             zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
             el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
-        canvas, grip, status, MULTI ? el('div', {class: 'mq-sel'}, inspector, speakerBox) : inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
+        canvas, grip, status, inspector, el('div', {class: 'mq-lists' + (MULTI ? ' mq-lists3' : '')}, lineList, soundList, ...(MULTI ? [speakerBox] : [])),
         el('div', {class: 'mq-text'}, el('h3', {text: 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
