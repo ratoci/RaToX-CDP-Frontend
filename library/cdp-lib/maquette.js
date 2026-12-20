@@ -184,9 +184,9 @@
 .mq-canvas{display:block;width:100%;height:var(--mq-h,320px);background:#172e31;touch-action:none;cursor:default;border-radius:3px}
 .mq-canvas:focus-visible{outline:2px solid var(--blue)}
 #mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:#dbe2d5;outline:none}
-.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 300px;align-items:stretch}.mq-lists3 .mq-list{max-height:none;height:318px}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
-.mq-speakers{display:block;width:100%;height:280px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
-@media (max-width:1000px){.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) 300px}.mq-lists3 .mq-list:nth-child(2){grid-column:1/-1;height:auto;max-height:260px}}
+.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 380px;align-items:stretch}.mq-lists3 .mq-list{max-height:none;height:338px}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
+.mq-speakers{display:block;width:100%;height:300px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
+@media (max-width:1000px){.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) 380px}.mq-lists3 .mq-list:nth-child(2){grid-column:1/-1;height:auto;max-height:260px}}
 @media (max-width:640px){.mq-lists.mq-lists3{grid-template-columns:1fr}.mq-lists3 .mq-list{height:auto;max-height:260px}}
 .mq-status{font:12px ui-monospace,monospace;min-height:1.4em;margin:2px 0}
 .mq-inspector{font-size:13px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}.mq-inspector input[type=text]{width:7em;font:12px ui-monospace,monospace}
@@ -756,7 +756,7 @@
     const INK = ['#2f7f8a', '#c0602a', '#6a5acd', '#3f8f3f', '#b03a6a', '#8a7a20', '#20708f', '#8f4f20'];
     const inkOf = ch => INK[ch % INK.length];
     function speakerGeom() {
-      const w = speakerCanvas.clientWidth, h = speakerCanvas.clientHeight, n = doc.outChans || 0, r = Math.max(0, Math.min(w, h) / 2 - 30);
+      const w = speakerCanvas.clientWidth, h = speakerCanvas.clientHeight, n = doc.outChans || 0, r = Math.max(0, Math.min(h / 2 - 30, w / 2 - 74));   // room for the dB labels left and right
       const xy = (o, rr = r) => { const a = (o - 1) / n * 2 * Math.PI - Math.PI / 2; return {x: w / 2 + rr * Math.cos(a), y: h / 2 + rr * Math.sin(a)}; };
       return {w, h, n, r, xy};
     }
@@ -788,8 +788,9 @@
         c.fillStyle = on ? inkOf(routeIn) : '#f4f3eb'; c.strokeStyle = '#33494b';
         c.beginPath(); c.arc(p.x, p.y, 11, 0, 2 * Math.PI); c.fill(); c.stroke();
         c.fillStyle = on ? '#fff' : '#20393c'; c.fillText(String(o), p.x, p.y);
-        const q = g.xy(o, g.r + 22), lv = mine.find(s => s.ch === routeIn);
-        if (lv) { c.fillStyle = '#20393c'; c.fillText(lv.level > 0 ? fmt(dbOf(lv.level), 1) + ' dB' : '−∞', q.x, q.y); }
+        const q = g.xy(o, g.r + 17), lv = mine.find(s => s.ch === routeIn);
+        if (lv) { c.fillStyle = '#20393c'; c.textAlign = q.x < g.w / 2 - 6 ? 'right' : q.x > g.w / 2 + 6 ? 'left' : 'center'; c.fillText(lv.level > 0 ? fmt(dbOf(lv.level), 1) + ' dB' : '−∞', q.x, q.y); }
+        c.textAlign = 'center';
         mine.filter(s => s.ch !== routeIn).forEach((s, j) => { const d = g.xy(o, g.r - 18 - j * 7); c.fillStyle = inkOf(s.ch); c.beginPath(); c.arc(d.x, d.y, 3, 0, 2 * Math.PI); c.fill(); });
         speakerHits.push({out: o, x: p.x, y: p.y});
       }
