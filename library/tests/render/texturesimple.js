@@ -16,7 +16,7 @@ module.exports = {
     {name: 'mode 4: changing sets with quarter tones', mode: 4, duration: 6,
       preset: {texture: {refs: [60, 60], harmony: [{t: 0, notes: [60, 64.5, 67]}, {t: 3, notes: [62, 65, 69.5]}]}},
       tables: {[N]: '60 60\n#6\n0 1 60 0 0\n0 1 64.5 0 0\n0 1 67 0 0\n3 1 62 0 0\n3 1 65 0 0\n3 1 69.5 0 0\n'}},
-    {name: 'mode 2: changing fields, assumed pitches per sound, whole sounds', mode: 2, duration: 5, parameters: {whole: true},
+    {name: 'mode 2: changing fields, assumed pitches per sound, whole sounds', mode: 2, duration: 5, parameters: {whole: true}, chordGestures: true,
       automation: {sndlast: {curve: false, value: 2}, minpich: {curve: true, points: [[0, 40], [5, 70]]}},
       preset: {texture: {refs: [57, 64], harmony: [{t: 0, notes: [60, 64, 67]}, {t: 2.5, notes: [62, 65, 69]}]}},
       tables: {[N]: '57 64\n#6\n0 1 60 0 0\n0 1 64 0 0\n0 1 67 0 0\n2.5 1 62 0 0\n2.5 1 65 0 0\n2.5 1 69 0 0\n'}},
@@ -30,6 +30,21 @@ module.exports = {
       tables: {[N]: '62 65\n#3\n0 1 55 0 0\n0 1 59 0 0\n0 1 62 0 0\n'}}
   ],
   async afterRender(page, sc) {
+    if (sc.chordGestures) {
+      // Chord strip: drag the chord at 2.5 s to about 3.5 s, double-click at 1 s to add a chord, clear its notes.
+      await page.click('#txbtnharmony');
+      await page.locator('#txchords').scrollIntoViewIfNeeded();
+      const b = await page.locator('#txchords').boundingBox(), X = t => b.x + 8 + t / 5 * (b.width - 16), Y = b.y + b.height / 2;
+      const chords = () => page.evaluate(() => CDP.page.module('texture').harmony.map(c => c.t + ':' + c.notes.length).sort().join(' '));
+      await page.mouse.move(X(2.5), Y); await page.mouse.down(); await page.mouse.move(X(3), Y, {steps: 3}); await page.mouse.move(X(3.5), Y, {steps: 3}); await page.mouse.up();
+      assert.equal(await chords(), '0:3 3.5:3', 'chord dragged to 3.5 s');
+      await page.mouse.dblclick(X(1), Y);
+      assert.equal(await chords(), '0:3 1:3 3.5:3', 'double-click adds a copy of the chord in force at 1 s');
+      await page.click('#txchordClear');
+      assert.equal(await chords(), '0:3 1:0 3.5:3', 'Clear chord empties the new chord');
+      assert.equal(await page.inputValue('#txchordT'), '1');
+      return;
+    }
     if (!sc.gestures) return;
     // Drag the top edge of the pitch band (maxpich) in the geometry diagram up by about 6 semitones.
     await page.locator('#txdiagram').scrollIntoViewIfNeeded();
