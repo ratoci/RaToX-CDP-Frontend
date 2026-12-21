@@ -15,7 +15,7 @@
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
     params: [
       {id: 'variant', type: 'choice', label: 'Where the decorations go (program: decorated, predecor, postdecor)', options: ['Before or after each note, at random (decorated)', 'Before each note, ending on it (predecor)', 'After each note, starting on it (postdecor)'], args: ['', '', ''], init: 0},
-      {id: 'skip', native: 'skiptime', type: 'number', desc: 'Time between repeats of the line', unit: 's', range: [.0001, 100], rangeText: 'above 0 to 100 s, fixed (manual)', init: 2},
+      P.skip,
       P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur,
       curve('phgrid', 'phgrid', 'Time grid within the decorations', [0, 1000], 0, {unit: 'ms', rangeText: '0–1000 ms, 0 = none', view: [0, 200]}),
       {id: 'gpspace', native: 'gpspace', type: 'choice', label: 'Spatialisation of the decorations (gpspace, 0–5, default 1)', options: ['0 · still', '1 · scattered', '2 · towards the texture centre', '3 · away from the centre', '4 · follow the texture motion', '5 · contrary to the motion'], args: ['0', '1', '2', '3', '4', '5'], init: 1},
@@ -44,7 +44,7 @@
       {id: 'TEXTURE-002', text: 'Documentation difference (from the source, texture4.c get_dec_or_orn_pos and set_group_params). The manual says DECORATED centres each decoration on its line note. In the engine, plain decorated places each decoration either before the note (ending on it) or after it (starting on it), chosen by a random permutation of the two; predecor is always before and postdecor always after. Before a note the steps are limited to two thirds of the time left. The geometry diagram shows both possible boxes for decorated.'},
       {id: 'Line fields', text: 'Verified by render: CDP reads only the time and pitch of each line note. Changing the sound number, level or duration of the line notes gives a byte-identical output; level, length and sound come from the parameter ranges. Chords (several notes at one time) are accepted; -h and -e choose which chord note is decorated.'},
       {id: 'TEXTURE-003', text: 'Documentation fault (verified by render). The manual lists centring 0–7; the engine accepts 0–6 (DEC_C_A_B) and refuses 7. The page offers 0–6.'},
-      {id: 'Skiptime', text: 'The parameter table accepts a breakpoint file for skiptime (verified: it renders), but the manual says skiptime cannot vary in time. The page keeps it fixed; the geometry diagram and the line roll show the repeats.'},
+      NOTES.skip,
       {id: 'Decoration range', text: 'gpranglo and gpranghi count semitones in mode 5 and harmony notes in modes 1–4 (texprepro.c adjust_some_input_params rounds them to whole notes). The diagram converts the count into a pitch span around the first note.'},
       NOTES.position, NOTES.flags, NOTES.seed]
   });
