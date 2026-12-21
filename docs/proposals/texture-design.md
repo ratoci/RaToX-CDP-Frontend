@@ -1,6 +1,6 @@
 # TEXTURE (and TEXMCHAN): design draft
 
-Status: draft for discussion, nothing built. Thread "Design the TEXTURE interface".
+Status: APPROVED by the owner 2026-12-21 (yes to all 4 questions in section 7). Nothing built yet. Thread "Design the TEXTURE interface".
 Sources read: CDP8 `dev/texture/*.c` (usage texts in `ap_texture.c`, data reading in `texprepro.c`, scheduling in `texture2-5.c`), `dev/standalone/texmchan.c`, `newsfsys/osbind.c`. Engines `texture.wasm` and `texmchan.wasm` are in npm cdp-wasm 0.7.0.
 
 ## 0. Decisions so far (owner, 2026-12-21)
@@ -127,3 +127,7 @@ Because the random generator is known and already ported (BROWNIAN), a JS copy o
 2. Edit ranges directly in the diagram (drag band edges, glyph handles) as well as in the Curves tab?
 3. Motifs, ornaments, lines and harmony as named items that can be saved and loaded across texture pages (a motif written on Motifs reused on Ornate)?
 4. Build order: pilot **Simple + Decorated** (covers cloud, line roll, group glyph, harmony), then the other 6 and TEXMCHAN?
+
+## 8. Owner decisions (2026-12-21)
+
+Yes to all four: diagram on top with editor tabs below; ranges draggable in the diagram as well as in Curves; named motifs, ornaments, lines and harmony reusable across texture pages; pilot Simple + Decorated, then the other 6 and TEXMCHAN.
