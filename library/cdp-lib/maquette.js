@@ -36,6 +36,10 @@
 //   panCurve: lane id overlays the existing Type 1 curve in Pan view; panBand(state, mode) returns [lo, hi].
 //   replacement(state, mode) enables selection of a loaded sound for SHUFFLE 7; argument(tables, 'replacement')
 //   supplies its bare name and staged() includes its bytes. The selected name is saved in the preset.
+//   extraSounds: 'append' (ADDTOMIX) or 'model' (MODEL) enables an independent ordered sound list. Load
+//   files into that list or queue loaded sounds; repeated names are allowed. MODEL shows assignments in the
+//   active line table and validates count/channels. argument(tables, 'extras') returns bare names in order.
+//   extraNames(), queueExtra(name), moveExtra(from, to), removeExtra(index) expose the list; presets store names.
 (() => {
   const {el, clamp, fmt, download, zipFiles, parseWave, surface, cdpNumber} = CDP.util;
 
@@ -221,6 +225,9 @@
     const targetField = () => opts.lineTarget?.(ctx.state, ctx.mode);
     const replacementOn = () => !!opts.replacement?.(ctx.state, ctx.mode);
     let replacementName = '', lastReplacementOn;
+    const extrasOn = !MULTI && ['append', 'model'].includes(opts.extraSounds);
+    const modelExtras = extrasOn && opts.extraSounds === 'model';
+    let extras = [], extrasList;
     const VIEWS = MULTI ? [['space', 'Space'], ['level', 'Level'], ['free', 'Free']] : [['pan', 'Pan'], ['level', 'Level'], ['free', 'Free']];
     let doc = parse(MULTI ? '8\n' : '', FORMAT);
     const searchTimes = new Map();   // optional search bounds by CDP name, independent of list order
@@ -283,17 +290,19 @@
     }
 
     // ---------------- sounds
-    async function loadFiles(files) {
+    async function loadFiles(files, {extra = false} = {}) {
       const added = [];
       for (const f of files) {
         const bytes = new Uint8Array(await f.arrayBuffer());
         let wav; try { wav = parseWave(bytes, false, true); } catch (e) { status.textContent = f.name + ': ' + e.message; continue; }
         let name = cdpName(f.name);
-        if (isList()) { const stem = name.slice(0, -4); let n = 2; while (sounds.has(name)) name = stem + '-' + n++ + '.wav'; }
+        if (isList() || (extrasOn && extra)) { const stem = name.slice(0, -4); let n = 2; while (sounds.has(name)) name = stem + '-' + n++ + '.wav'; }
+        const restoresExtra = extrasOn && extra && extras.includes(name) && !sounds.has(name);
         sounds.set(name, {name, file: f.name, bytes, wav, rate: wav.rate, chans: wav.channels, d: wav.d, peaks: null, spec: []});
         added.push(name);
+        if (extrasOn && extra && !restoresExtra) extras.push(name);
       }
-      if (added.length && (isList() || opts.clipReport)) clearOutput();
+      if (added.length && (isList() || opts.clipReport || extrasOn)) clearOutput();
       refresh();
       return added;
     }
@@ -334,6 +343,22 @@
     function setReplacement(name) {
       if (!opts.replacement || !sounds.has(name)) return;
       replacementName = name; clearOutput(); refresh();
+    }
+    // Independent positional list, not the sound pool: removing a queued sound never deletes its bytes
+    // or a mixfile entry. Index-based movement preserves repeated names and MODEL's assignment order.
+    const extraNames = () => extras.slice();
+    function queueExtra(name) {
+      if (!extrasOn || !sounds.has(name)) return;
+      extras.push(name); clearOutput(); refresh();
+    }
+    function moveExtra(from, to) {
+      if (!extrasOn || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= extras.length) return;
+      const [name] = extras.splice(from, 1); extras.splice(clamp(to, 0, extras.length), 0, name);
+      clearOutput(); refresh();
+    }
+    function removeExtra(index) {
+      if (!extrasOn || !Number.isInteger(index) || index < 0 || index >= extras.length) return;
+      extras.splice(index, 1); clearOutput(); refresh();
     }
     function peaksOf(s, ch, columns) {
       s.peaks = s.peaks || [];
@@ -818,17 +843,45 @@
       });
       soundList.replaceChildren(table('Sounds in command order', ['#', 'Sound (name)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', ...(opts.searchTimes ? ['Search start (s)', 'Search end (s)'] : []), ''], rows, 'Load sounds, then drag or use the arrows to set their order.'));
     }
+    function renderExtras() {
+      if (!extrasList) return;
+      const activeLines = active();
+      const rows = extras.map((name, i) => {
+        const s = sounds.get(name), e = activeLines[i]?.entry;
+        const mismatch = modelExtras && (!e || (s && s.chans !== e.chans));
+        const button = (text, title, action, disabled = false) => el('button', {text, title, disabled, onclick: action});
+        const tr = el('tr', {draggable: 'true', 'data-extra-index': String(i), class: !s || mismatch ? 'missing' : '', title: 'Drag to change command order'},
+          el('td', {text: String(i + 1)}), el('td', {class: 'name', text: name}),
+          ...(modelExtras ? [el('td', {class: 'name', text: e ? e.name + ' (' + e.chans + ' ch)' : 'No corresponding sound line'})] : []),
+          el('td', {text: s ? String(s.chans) : 'missing'}), el('td', {text: s ? String(s.rate) : ''}), el('td', {text: s ? fmt(s.d, 4) : ''}),
+          el('td', {}, s ? button('▶', 'Play this sound alone', () => play(s)) : null, ' ',
+            button('↑', 'Move up', () => moveExtra(i, i - 1), i === 0), ' ',
+            button('↓', 'Move down', () => moveExtra(i, i + 1), i === extras.length - 1), ' ',
+            button('Remove', 'Remove from this list only', () => removeExtra(i))));
+        tr.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-extra-order', String(i));
+        tr.ondragover = ev => { if (!ev.dataTransfer.types.includes('text/x-cdp-extra-order')) return; ev.preventDefault(); tr.classList.add('mq-drop'); };
+        tr.ondragleave = () => tr.classList.remove('mq-drop');
+        tr.ondrop = ev => { ev.preventDefault(); tr.classList.remove('mq-drop'); const from = ev.dataTransfer.getData('text/x-cdp-extra-order'); if (from !== '') moveExtra(Number(from), i); };
+        return tr;
+      });
+      extrasList.replaceChildren(table(modelExtras ? 'Replacement sounds (' + extras.length + ' of ' + activeLines.length + ' required)' : 'Sounds to append (' + extras.length + ')',
+        ['#', 'Sound (name)', ...(modelExtras ? ['Replaces'] : []), 'Ch', 'Rate (Hz)', 'Length (s)', ''], rows,
+        'Load files here, or queue sounds from the sound table. Drag or use the arrows to change order.'));
+    }
     function renderPool() {
       if (!lineList) return;
       if (isList()) { renderOrderedSounds(); return; }
       const lines = entries().map(it => {
-        const e = it.entry, s = soundOf(it), line = (opts.lines || opts.lineTarget) ? lineNumber(it) || '—' : doc.items.indexOf(it) + 1;
+        const e = it.entry, s = soundOf(it), line = (opts.lines || opts.lineTarget || modelExtras) ? lineNumber(it) || '—' : doc.items.indexOf(it) + 1;
         const vals = e.strips.map(x => MULTI ? (x.ch + 1) + ':' + x.out + ' ' + fmt(x.level, 3) : fmt(x.level, 3) + (x.pan === undefined ? '' : ' ' + fmt(x.pan, 3))).join(' | ');
+        const extraName = modelExtras && it.kind === 'entry' ? extras[lineNumber(it) - 1] : null, extraSound = sounds.get(extraName);
         return clickable(el('tr', {class: (it.kind === 'muted' ? 'muted' : '') + (s ? '' : ' missing'), 'data-id': String(it.id), title: 'Select this block and bring it forward'},
           el('td', {text: String(line)}), el('td', {class: 'name', text: (it.kind === 'muted' ? '; ' : '') + e.name}), el('td', {text: fmt(e.time, 4)}), el('td', {text: String(e.chans)}),
-          el('td', {text: vals}), el('td', {text: s ? fmt(e.time + s.d, 4) : 'missing'})), () => [it]);
+          el('td', {text: vals}), el('td', {text: s ? fmt(e.time + s.d, 4) : 'missing'}),
+          ...(modelExtras ? [el('td', {class: 'name', 'data-model-line': String(line), style: it.kind === 'entry' && (!extraSound || extraSound.chans !== e.chans) ? 'color:var(--orange)' : '',
+            text: it.kind !== 'entry' ? '—' : !extraName ? 'Choose replacement' : extraName + (extraSound ? ' (' + extraSound.chans + ' ch)' : ' (missing)')})] : [])), () => [it]);
       });
-      lineList.replaceChildren(table('Mixfile lines', ['Line', 'Sound', 'Time (s)', 'Ch', MULTI ? 'Routes, levels' : 'Level, pan', 'Ends (s)'], lines, 'No lines yet.'));
+      lineList.replaceChildren(table('Mixfile lines', ['Line', 'Sound', 'Time (s)', 'Ch', MULTI ? 'Routes, levels' : 'Level, pan', 'Ends (s)', ...(modelExtras ? ['Replacement'] : [])], lines, 'No lines yet.'));
       const named = [...new Set(entries().map(i => i.entry.name))], rows = [];
       for (const s of sounds.values()) {
         const tr = clickable(el('tr', {draggable: 'true', title: (s.file === s.name ? s.name : s.file + ' → ' + s.name + ' (name in the mixfile)') + '. Click: select its blocks. Drag onto the maquette to add a line.'},
@@ -836,6 +889,8 @@
           el('td', {text: fmt(s.d, 4)}), el('td', {text: String(entries().filter(i => i.entry.name === s.name).length)}),
           el('td', {}, el('button', {text: '▶', title: 'Play this sound alone (not a mix)', onclick: ev => { ev.stopPropagation(); play(s); }}), ' ',
             el('button', {text: 'Add', title: 'Add a line for this sound at the end of the mix', onclick: ev => { ev.stopPropagation(); addSound(s.name, duration()); }}),
+            extrasOn ? el('button', {text: modelExtras ? 'Queue replacement' : 'Queue addition', 'data-queue-extra': s.name,
+              title: 'Add this sound to the separate command list, not the input mixfile', onclick: ev => { ev.stopPropagation(); queueExtra(s.name); }}) : null,
             replacementOn() ? el('button', {text: replacementName === s.name ? 'New name ✓' : 'Use as new name', 'aria-pressed': String(replacementName === s.name),
               'data-replacement': s.name, title: 'Duplicate selected lines using this sound (newname)', onclick: ev => { ev.stopPropagation(); setReplacement(s.name); }}) : null)),
           () => entries().filter(i => i.entry.name === s.name));
@@ -844,6 +899,7 @@
       }
       for (const n of named.filter(n => !sounds.has(n))) rows.push(clickable(el('tr', {class: 'missing', title: 'Load this file (Load sounds): its name must match'}, el('td', {class: 'name', text: n}), el('td', {colspan: '6', text: 'missing'})), () => entries().filter(i => i.entry.name === n)));
       soundList.replaceChildren(table('Sounds', ['Sound (name in the mixfile)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
+      if (extrasOn) renderExtras();
       markRows();
     }
     function markRows() { lineList?.querySelectorAll('tr[data-id]').forEach(tr => { const id = Number(tr.dataset.id); tr.classList.toggle('on', sel.has(id)); if ((opts.lines || opts.lineTarget) && byId(id)) tr.classList.toggle('in-range', lineInRange(byId(id))); }); }
@@ -912,6 +968,7 @@
       if (!isEdit()) return out;
       for (const it of active()) { const s = soundOf(it); if (s) out['/' + s.name] = s.bytes; }
       if (replacementOn() && sounds.has(replacementName)) out['/' + replacementName] = sounds.get(replacementName).bytes;
+      if (extrasOn) for (const name of extras) if (sounds.has(name)) out['/' + name] = sounds.get(name).bytes;
       return out;
     }
     const mixText = () => { const t = text(); return t.endsWith('\n') ? t : t + '\n'; };
@@ -1035,6 +1092,20 @@
     }
 
     // ---------------- problems
+    function extraProblem() {
+      if (!extrasOn) return '';
+      const a = active();
+      if (modelExtras && extras.length !== a.length) return 'MODEL needs exactly ' + a.length + ' replacement sound(s), one per active sound line; ' + extras.length + ' queued.';
+      if (!extras.length) return 'Queue at least one sound to append (sndfile1).';
+      for (let i = 0; i < extras.length; i++) {
+        const n = extras[i], s = sounds.get(n);
+        if (!s) return 'Load the queued sound ' + n + '.';
+        if (RESERVED.test(n)) return 'Rename ' + n + ' (reserved output name).';
+        if (modelExtras && a[i].entry.chans !== s.chans) return 'MODEL sound line ' + (i + 1) + ': ' + n + ' has ' + s.chans + ' channel(s); the line requires ' + a[i].entry.chans + ' (SUBMIX-012).';
+        if (!modelExtras && s.chans !== 1 && s.chans !== 2) return n + ' has ' + s.chans + ' channels: ADDTOMIX accepts mono and stereo sounds only.';
+      }
+      return '';
+    }
     function problem() {
       if (isList()) {
         if (!sounds.size) return 'Load sounds for the ordered list.';
@@ -1069,7 +1140,7 @@
       }
       const rates = new Set(a.map(i => soundOf(i).rate));
       if (rates.size > 1) return 'All sounds in a mix must have the same sample rate (CDP): ' + [...rates].join(', ') + ' Hz.';
-      return '';
+      return extraProblem();
     }
 
     // ---------------- mount
@@ -1106,6 +1177,16 @@
       grip.onpointerup = grip.onlostpointercapture = () => { grip.onpointermove = null; };
       grip.onkeydown = ev => { if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); setHeight(height + (ev.key === 'ArrowDown' ? 20 : -20)); } };
       lineList = el('div', {class: 'mq-list', id: 'mqLines'}); soundList = el('div', {class: 'mq-list', id: 'mqPool'});
+      let extraPanel = null;
+      if (extrasOn) {
+        const extraInput = el('input', {type: 'file', id: 'mqExtraSounds', multiple: true, accept: '.wav,.wave,audio/wav', 'aria-label': modelExtras ? 'Load replacement sounds' : 'Load sounds to append'});
+        extraInput.onchange = async ev => { const files = [...ev.target.files]; ev.target.value = ''; const added = await loadFiles(files, {extra: true}); status.textContent = 'Loaded ' + added.join(', ') + '.'; };
+        extrasList = el('div', {class: 'mq-list', id: 'mqExtras'});
+        extraPanel = el('div', {class: 'mq-edit-only'}, el('div', {class: 'controls'},
+          el('label', {class: 'button'}, modelExtras ? 'Load replacement sounds' : 'Load sounds to append', extraInput),
+          el('button', {text: 'Clear list', title: 'Clear the command list without removing loaded sounds', onclick: () => { extras = []; clearOutput(); refresh(); }})),
+          extrasList);
+      }
       status = el('div', {class: 'mq-status', role: 'status', id: 'mqStatus'});
       if (opts.clipReport) clipSummary = el('div', {id: 'mqClipSummary', class: 'mq-status', role: 'status', hidden: true, style: 'color:#a12727'});
       inspector = el('div', {class: 'mq-inspector', id: 'mqInspector'});
@@ -1129,7 +1210,7 @@
             zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
             zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
             el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
-        canvas, grip, status, clipSummary, inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
+        canvas, grip, status, clipSummary, inspector, el('div', {class: 'mq-lists'}, lineList, soundList), extraPanel,
         el('div', {class: 'mq-text mq-edit-only'}, el('h3', {text: 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
@@ -1169,6 +1250,7 @@
       stagedPaths: () => new Set(Object.keys(staged())),
       argument(tables, part) {
         if (part === 'replacement') return replacementOn() && replacementName ? replacementName : [];
+        if (part === 'extras') return extrasOn ? extraNames() : [];
         if (isList()) {
           if (opts.listFile) { tables[opts.listFile] = soundListText(); return opts.listFile; }
           return orderedNames();
@@ -1195,12 +1277,14 @@
       loadText, showOutput, clearOutput, outputZip, get outputText() { return outputText; }, get outputDoc() { return outputDoc; },
       clippingTimes: () => showClips() ? clips.slice() : [],
       orderedNames, reorderSound, setSearchTimes, soundListText, gridMarkers, setReplacement, replacementName: () => replacementName,
-      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null), ...(opts.searchTimes ? {searchTimes: Object.fromEntries(searchTimes)} : {}), ...(opts.replacement ? {replacementName} : {})}}),
+      extraNames, queueExtra, moveExtra, removeExtra,
+      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null), ...(opts.searchTimes ? {searchTimes: Object.fromEntries(searchTimes)} : {}), ...(opts.replacement ? {replacementName} : {}), ...(extrasOn ? {extraNames: extraNames()} : {})}}),
       restore(p) {
         const m = p.maquette; if (!m || typeof m.text !== 'string') return;
         clearOutput();
         sel.clear(); free.clear(); doc = parse(m.text, FORMAT);
         if (opts.replacement) replacementName = typeof m.replacementName === 'string' ? m.replacementName : '';
+        if (extrasOn) extras = Array.isArray(m.extraNames) ? m.extraNames.filter(n => typeof n === 'string') : [];
         if (opts.searchTimes) {
           searchTimes.clear();
           for (const [name, pair] of Object.entries(m.searchTimes || {}))

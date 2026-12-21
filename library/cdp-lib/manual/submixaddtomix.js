@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixaddtomix"]="<h2>SUBMIX ADDTOMIX</h2><h3>Usage</h3><p><code>submix addtomix mixfile sndfile1 [sndfile2 \u2026] outfile</code></p><p>Add one or more mono or stereo soundfiles at the original mix end, all at unity gain. Mono: centre. Stereo: left and right.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#ADDTOMIX\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX ADDTOMIX</a></p>";

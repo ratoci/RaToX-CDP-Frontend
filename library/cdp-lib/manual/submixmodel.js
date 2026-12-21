@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixmodel"]="<h2>SUBMIX MODEL</h2><h3>Usage</h3><p><code>submix model mixfile sndfile1 [sndfile2 \u2026] outfile</code></p><p>Replace the filename in each active line with the corresponding soundfile, in file order. Supply exactly one replacement per active line with matching channel count. All other words of each line are retained.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#MODEL\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX MODEL</a></p>";
