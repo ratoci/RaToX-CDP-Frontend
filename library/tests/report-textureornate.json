@@ -1,0 +1,130 @@
+{
+ "page": "TextureOrnate",
+ "date": "2026-12-21T15:20:12.256Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "postornate, mode 1: line, field, ornament, defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "postornate",
+    "1",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "10",
+    "2",
+    "1",
+    "1",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "0",
+    "1",
+    "1",
+    "0",
+    "0",
+    "1",
+    "1",
+    "-a1",
+    "-p0.5",
+    "-s1",
+    "-r1"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n#4\n0 1 60 0 0\n0.5 1 64 0 0\n1 1 67 0 0\n1.5 1 72 0 0\n#4\n0 1 60 0 0\n0 1 63 0 0\n0 1 67 0 0\n0 1 70 0 0\n#5\n0 1 60 70 0.3\n0.1 1 61 50 0.3\n0.2 1 66 50 0.3\n0.3 1 67 60 0.3\n0.4 1 72 80 0.3\n"
+   },
+   "status": "Rendered · 11.2 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 11.2
+  },
+  {
+   "name": "preornate, mode 5: chords, every note, top note, contour 8",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "preornate",
+    "5",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "6",
+    "1",
+    "1",
+    "1",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "0",
+    "1",
+    "1",
+    "0",
+    "8",
+    "1",
+    "1",
+    "-a1",
+    "-p0.5",
+    "-s1",
+    "-r1",
+    "-e"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n#3\n0.5 1 60 0 0\n0.5 1 67 0 0\n1.2 1 64 0 0\n#5\n0 1 60 70 0.3\n0.1 1 61 50 0.3\n0.2 1 66 50 0.3\n0.3 1 67 60 0.3\n0.4 1 72 80 0.3\n"
+   },
+   "status": "Rendered · 6.55762 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 6.557619047619047
+  },
+  {
+   "name": "ornate, mode 3: set, -d, -i, -h, stretch",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "ornate",
+    "3",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "6",
+    "2",
+    "1",
+    "1",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "0",
+    "1",
+    "1",
+    "0",
+    "0",
+    "1",
+    "2",
+    "-a1",
+    "-p0.5",
+    "-s1",
+    "-r1",
+    "-d",
+    "-i",
+    "-h"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n#4\n0 1 60 0 0\n0.5 1 64 0 0\n1 1 67 0 0\n1.5 1 72 0 0\n#4\n0 1 60 0 0\n0 1 63 0 0\n0 1 67 0 0\n0 1 70 0 0\n#5\n0 1 60 70 0.3\n0.1 1 61 50 0.3\n0.2 1 66 50 0.3\n0.3 1 67 60 0.3\n0.4 1 72 80 0.3\n"
+   },
+   "status": "Rendered · 7.22075 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 7.220748299319728
+  },
+  {
+   "name": "an empty ornament is refused",
+   "problem": "Every ornament needs at least one note (Ornaments tab).",
+   "errors": []
+  }
+ ]
+}

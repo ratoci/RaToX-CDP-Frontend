@@ -1,0 +1,79 @@
+{
+ "page": "TextureTimed",
+ "date": "2026-12-21T15:20:11.881Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1: rhythm on a field, defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "timed",
+    "1",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "10",
+    "2",
+    "1",
+    "1",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "48",
+    "72",
+    "-a1",
+    "-p0.5",
+    "-s1",
+    "-r1"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n#4\n0 1 60 0 0\n0.5 1 60 0 0\n0.75 1 60 0 0\n1.5 1 60 0 0\n#4\n0 1 60 0 0\n0 1 63 0 0\n0 1 67 0 0\n0 1 70 0 0\n"
+   },
+   "status": "Rendered · 10.80998 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 10.809977324263038
+  },
+  {
+   "name": "mode 5: own rhythm, whole sounds",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "timed",
+    "5",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "6",
+    "0.5",
+    "1",
+    "2",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "48",
+    "72",
+    "-a1",
+    "-p0.5",
+    "-s1",
+    "-r1",
+    "-w"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n#3\n0 1 60 0 0\n0.25 1 60 0 0\n0.375 1 60 0 0\n"
+   },
+   "status": "Rendered · 9.50912 s · 2 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 9.509115646258504
+  },
+  {
+   "name": "an empty rhythm is refused",
+   "problem": "Write at least one note in the rhythm (Rhythm tab).",
+   "errors": []
+  }
+ ]
+}

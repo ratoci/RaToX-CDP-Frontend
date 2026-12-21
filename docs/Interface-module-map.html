@@ -61,7 +61,7 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
   <p class="lead">Each interface module (parameter editor) from the Named modules table in <code>CDP-interface-modules.md</code>, with the CDP transformations that use it. For where each module lives in the code and how a definition uses it, see “Using a module in a definition” in <code>CDP-interface-modules.md</code>. Updated with the SUBMIX mixfile pages. Modules marked <span class="badge">new</span> were named in this revision.</p>
 
   <h2>On every page</h2>
-  <p>The page shell supplies these to the 492 thin editor pages.</p>
+  <p>The page shell supplies these to the 503 thin editor pages.</p>
   <div class="shell">
     <div><b>Process paths</b><span>CDP and Soundshaper menu paths in the header.</span></div>
     <div><b>CDP help</b><span>Original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.</span></div>
@@ -182,7 +182,8 @@ const M = [
   ['SPECTUNE mode result', 'analysis or pitch report', 1, ['Spectune']],
   ['SPECFNU mode result', 'analysis, text or pseudo-WAV by mode', 1, ['Specfnu', 'SpecfnuPlus']],
   ['Formant map', 'CDP formant tracks and pitch over the spectrogram, edited on the map', 1, ['SpecfnuPlus']],
-  ['Mixfile editor (maquette)', 'input mixfile or ordered sounds; line selection, native output layer, ZIP and handoff; added and replacement sounds', 1, ["SubmixMix", "SubmixTest", "SubmixGetlevel", "SubmixDummy", "SubmixOngrid", "SubmixAtstep", "SubmixSync", "SubmixSyncattack", "SubmixAttenuate", "SubmixPan", "SubmixShuffle", "SubmixSpacewarp", "SubmixTimewarp", "SubmixAddtomix", "SubmixModel"]],
+  ['Mixfile editor (maquette)', 'sound blocks of a mixfile in time; Pan, Level or Free view (multichannel: Space view, routes on a speaker ring); mixfile text kept exact; ordered sounds, line selection, output layer, ZIP and handoff', 17, ['SubmixMix', 'SubmixTest', 'SubmixGetlevel', 'SubmixDummy', 'SubmixOngrid', 'SubmixAtstep', 'SubmixSync', 'SubmixSyncattack', 'SubmixAttenuate', 'SubmixPan', 'SubmixShuffle', 'SubmixSpacewarp', 'SubmixTimewarp', 'SubmixAddtomix', 'SubmixModel', 'NewmixMultichan', 'MultimixCreate']],
+  ['Texture editor', 'notedata of the TEXTURE pages and TEXMCHAN: geometry diagram, line roll with quarter tones, rhythm lane, motif and ornament rolls, harmony fields and sets, sound pitches, shared named lines, motifs and chords, MIDI import', 9, ['TextureSimple', 'TextureDecorated', 'TextureGrouped', 'TextureTimed', 'TextureTgrouped', 'TextureMotifs', 'TextureTmotifs', 'TextureOrnate', 'Texmchan']],
   ['Fly-by view', 'TANGENT events computed exactly before the render, edited on the speaker ring', 1, ['TangentPlus']],
   ['Turntable view', 'SPIN motion computed exactly before the render; RATE drawn by turning', 1, ['SpinPlus']],
   ['Breaking plate view', 'CRUMBLE channel groups at the shown time; ORIENT and stages by drag; measured output', 1, ['CrumblePlus']],

@@ -4,7 +4,7 @@ Each interface module (parameter editor) from the Named modules table in `CDP-in
 
 ## On every page
 
-The page shell supplies these to the 492 thin editor pages.
+The page shell supplies these to the 503 thin editor pages.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -75,7 +75,8 @@ The page shell supplies these to the 492 thin editor pages.
 | **Crystal editor** *(new)*<br>3-D and front view, vertex table, presets, event score, envelope, source cycle | Crystal (vdat, process-specific) |
 | **Transit editor** *(new)*<br>top view with path and beads, mode drawings, level and time view, sources by role, mixfile preview | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList (process-specific) |
 | **Tangent mixfile result** *(new)*<br>CDP's mixfile played with newmix multichan; save unchanged or as ZIP with the sounds under their own names | TangentOnefile, TangentTwofiles, TangentSequence, TangentList, TangentPlus (process-specific) |
-| **Mixfile editor (maquette)**<br>standard mixfile input or ordered sounds, active-line selection, output layer, clipping/grid markers, additions and replacement lists; text, ZIP and handoff | SubmixMix, SubmixTest, SubmixGetlevel, SubmixDummy, SubmixOngrid, SubmixAtstep, SubmixSync, SubmixSyncattack, SubmixAttenuate, SubmixPan, SubmixShuffle, SubmixSpacewarp, SubmixTimewarp, SubmixAddtomix, SubmixModel |
+| **Mixfile editor (maquette)** *(new)*<br>sound blocks of a mixfile in time; Pan, Level or Free view (multichannel: Space, Level, Free; routes on a speaker ring); time and height zoom; tables of lines and sounds; mixfile text kept exact; Test, Get level, ZIP; ordered sounds, active-line selection, output layer, clipping and grid markers, additions and replacement lists, handoff | SubmixMix, SubmixTest, SubmixGetlevel, SubmixDummy, SubmixOngrid, SubmixAtstep, SubmixSync, SubmixSyncattack, SubmixAttenuate, SubmixPan, SubmixShuffle, SubmixSpacewarp, SubmixTimewarp, SubmixAddtomix, SubmixModel, NewmixMultichan, MultimixCreate (read-only role) (`cdp-lib/maquette.js`) |
+| **Texture editor** *(new)*<br>notedata of the TEXTURE pages and TEXMCHAN: geometry diagram (pitch band, repeated line or rhythm, decoration ranges, group reach, motif and ornament ghosts; draggable), line roll with quarter tones, rhythm lane, motif and ornament rolls (length, level), harmony fields and sets, sound pitches, named lines, motifs and chords shared across texture pages, MIDI import | TextureSimple, TextureDecorated, TextureGrouped, TextureTimed, TextureTgrouped, TextureMotifs, TextureTmotifs, TextureOrnate, Texmchan (`cdp-lib/texture.js`) |
 | **Brownian walk editor** *(new)*<br>exact walk before rendering: speaker ring, pitch corridor, level lane, seed gallery | Brownian (process-specific) |
 | **Source cycle picker** *(new)*<br>region of a file as one waveform cycle, zero-crossing zoom, cut by sfedit zcut | Brownian (mode 1); Crystal has its own copy |
 | **Cycle phase editor** | Tesselate |
@@ -329,8 +330,21 @@ Shell modules are left out.
 | **SubmixCrossfade** | Labelled sources (sndfile1, sndfile2, Swap) · Choice (two modes) · Fixed number (-s stagger, -b begin, -e end, -p powfac in mode 2) · Engine notes (SUBMIX-003) |
 | **SubmixBalance** | Labelled sources (sndfile1, sndfile2, Swap) · Fixed number (-b start, -e end) · Type 1 curve · numeric (-k balance, source clock) · Data files panel · Engine notes (SUBMIX-004, -005) |
 | **SubmixInterleave** | Labelled sources (ordered mono list) · Derived readout (output channel count) · Engine notes (SUBMIX-006, -007) |
-| **SubmixMix** | Mixfile editor (maquette: sound pool, Pan / Level / Free views, line inspector, mixfile text, Test, Get level, ZIP) · Fixed number (-s START, -e END) · Common settings (-g attenuation) · Boolean (-a) · Engine notes (SUBMIX-011) |
+| **SubmixMix** | Mixfile editor (maquette: Pan / Level / Free views, tables of lines and sounds, line inspector, mixfile text, Test, Get level, ZIP) · Fixed number (-s START, -e END) · Common settings (-g attenuation) · Boolean (-a) · Engine notes (SUBMIX-011) |
 
+
+### TEXTURE
+
+| Transformation | Modules |
+|---|---|
+| **TextureSimple** | Choice (modes 1–5) · Ordered source bank (mono) · Texture editor (diagram: pitch band MINPICH–MAXPICH and density; Harmony; Sounds) · Type 1 curve (packing, scatter, grid, sound range, gain, duration, pitch range, -a -p -s) · Integer (omit, -r seed) · Boolean (-w, -c, -p) · Data files (notedata) · Result player · Engine notes (TEXTURE-001) |
+| **TextureDecorated** | Choice (modes 1–5; DECORATED, PREDECOR, POSTDECOR) · Ordered source bank (mono) · Texture editor (diagram: line repeated every skiptime with decoration ranges; Line roll; Harmony; Sounds) · Fixed number (skiptime) · Type 1 curve (group size, spacing, pitch range, gains, -a -p -s) · Choice (spacing type, contour, centring) · Boolean (-w, -d, -i, -h, -e, -k) · Data files (notedata) · Result player · Engine notes (TEXTURE-001, -002, -003) |
+| **TextureGrouped** | Choice (modes 1–5) · Ordered source bank (mono) · Texture editor (diagram: pitch band, onsets, group reach; Harmony; Sounds) · Type 1 curve (onsets, sound range, gain, duration, pitch range, group size, spacing, range, -a -p -s) · Choice (gpspace, contour 0–6) · Boolean (-w, -d, -i) · Data files (notedata) · Result player |
+| **TextureTimed** | Choice (modes 1–5) · Ordered source bank (mono) · Texture editor (diagram: pitch band, rhythm repeats; Rhythm lane; Harmony; Sounds) · Fixed number (skiptime) · Type 1 curve · Boolean (-w) · Data files (notedata) · Result player · Engine notes (TEXTURE-004) |
+| **TextureTgrouped** | As TextureTimed, plus group parameters (size, spacing, range, contour 0–6, gpspace) and -d, -i; diagram: group reach |
+| **TextureMotifs** | Choice (modes 1–5; MOTIFS, MOTIFSIN) · Ordered source bank (mono) · Texture editor (diagram: pitch band, onsets, motif ghosts; Motifs roll with length and level; Harmony; Sounds) · Type 1 curve (onsets, multlo, multhi, …) · Choice (gpspace, contour) · Boolean (-w, -d, -i) · Data files (notedata) · Result player |
+| **TextureTmotifs** | As TextureMotifs with a Rhythm lane and Fixed number (skiptime) in place of packing and scatter (TMOTIFS, TMOTIFSIN) · Engine notes (TEXTURE-004) |
+| **TextureOrnate** | Choice (modes 1–5; ORNATE, PREORNATE, POSTORNATE) · Ordered source bank (mono) · Texture editor (diagram: line repeats with ornament ghosts; Line roll; Ornaments roll with length and level; Harmony; Sounds) · Fixed number (skiptime) · Type 1 curve · Choice (gpspace, contour 0–8) · Boolean (-w, -d, -i, -h, -e) · Data files (notedata) · Result player · Engine notes (TEXTURE-004) |
 ### PVOC
 
 | Transformation | Modules |
@@ -470,6 +484,9 @@ Shell modules are left out.
 | **Flutter** | Fixed number (gain) · Boolean (-r) · Type 1 curve (freq, depth) · File or auxiliary table (chanseq) · Data files panel · Multichannel monitor · Engine notes (FLUTTER-001 to -003) |
 | **Mchiter** | Choice (2 modes) · Integer (outchans, repetitions, seed) · Fixed number (gain) · Type 1 curve · Output timeline · Data files panel · Multichannel monitor · Engine notes (MCHITER-001, -002) |
 | **Mchshred** | Choice (2 modes) · Integer (repeats, outchans) · Fixed number (chunklen, scatter) · Multichannel monitor · Engine notes (MCHSHRED-001) |
+| **MultimixCreate** | Choice (modes 1–8) · Mixfile editor, read-only role (ordered sound list with ↑ ↓ + ✕, the mixfile CDP wrote in the maquette, Open in NEWMIX MULTICHAN, ZIP) · Fixed number · Integer · multimix then newmix multichan · Multichannel monitor |
+| **Texmchan** | Choice (modes 1–5) · Ordered source bank (mono) · Texture editor (as TextureSimple) · Type 1 curve (onsets, sound range, gain, duration, pitch range, position and spread in channels, -a) · Integer (outchans 2–16, -r seed) · Boolean (-w, -c, -p, -z) · Data files (notedata) · Result player · Multichannel monitor · Engine notes (TEXMCHAN-001, -002) |
+| **NewmixMultichan** | Mixfile editor (maquette: Space / Level / Free views, routes on a speaker ring, output channel count, tables of lines and sounds, line inspector, mixfile text, ZIP) · Fixed number (-s START, -e END) · Common settings (-g ATTENUATION) · Result player · Multichannel monitor · Engine notes (NEWMIX-001) |
 | **Mchzig** | Choice (modes 1–2) · File or auxiliary table (timefile, mode 2) · Integer (outchans) · Fixed number (splicelen) · Boolean (-a) · Data files panel · Multichannel monitor · Engine notes (MCHZIG-001, -002) |
 | **MchzigPlus** | Zigzag ribbon · Choice (modes 1–2) · File or auxiliary table (timefile, mode 2) · Integer (outchans) · Fixed number (splicelen) · Boolean (-a) · Data files panel · Multichannel monitor · Engine notes (MCHZIG-001, -002) |
 | **FrameShift** | Choice (modes 1–8) · File or auxiliary table (snake, reorient, chaninfo) · Fixed number (mirrorplane) · Integer (swapA, swapB) · Boolean (-b) · Type 1 curve (rotation, rotation2, gain) · Data files panel · Multichannel monitor · Engine notes (FRAME-001, -002, -003) |

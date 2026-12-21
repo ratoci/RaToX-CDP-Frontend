@@ -196,3 +196,21 @@ Yes to all four recommendations:
 - Pan words are read by their first letter only (`Left` = `L`). dB levels are clamped to ±96 dB.
 - File names: leading digits, `(`, `)`, `-` work; a name without an extension or with a non-ASCII letter refuses the whole mixfile. The page's CDP names keep letters, digits and `_ . ( ) + -`.
 - The pilot's Get level runs mode 1 only; clipping marks (modes 2–3) come with the GETLEVEL page.
+
+## 13. NEWMIX MULTICHAN (built 2026-12-20)
+
+- Page `NewmixMultichan.html` (family MULTICHANNEL), the same module with `format: 'multichannel'` and the mixfile staged as `/mixfile.mmx`.
+- Space view by default: one strip per route at its output channel; a vertical drag of a strip changes that route's output. An **Output channels** field rewrites the first line; lines that then route beyond the count are marked as errors (undo restores).
+- The speaker layout is a small ring of its own beside the line inspector, not MCHANPAN's path editor (which edits pan paths, not routes): choose an input channel, click a speaker to add or remove that route, drag up or down on a routed speaker to change its level (0.25 dB per pixel). Other inputs' routes show as small dots. The inspector has Add route and Remove (a line keeps at least one route).
+- **Between speakers** (owner's hand test): CDP routes whole input channels to whole output channels (`newmix.c` stores integer in:out pairs), so a place between speakers is not a CDP value. Clicking or dragging on the ring between two speakers replaces the chosen input's routes with two routes at an equal-power split (cos / sin of the fraction × 90°; within 3 % of a speaker, one route at 1.0). Undo restores the old routes.
+- Layout (owner's hand test): the speaker ring (380 px column, a little larger than before, dB labels kept inside) sits in one row with the lines and sounds tables, under the line inspector.
+- No Test or Get level: both are SUBMIX programs, which refuse multichannel mixfiles. newmix has none.
+- See §14 for MULTIMIX CREATE.
+- Verified with cdp-wasm 0.7.0: unrouted input channels are left out; routes to one output add up; `-g0` gives silence; output 32-bit float; leading silence skipped; a route without a level (the manual's own example line) refuses the mixfile.
+
+## 14. MULTIMIX CREATE (built 2026-12-20)
+
+- Page `MultimixCreate.html` (MULTICHANNEL), the module with `role: 'create'`. The sounds table is the ordered list CDP receives: ↑ ↓ reorder, + uses a sound once more (modes 6 and 7 may repeat a file), ✕ removes it.
+- Render runs CDP's two commands, as the TANGENT pages do: `multimix create <mode> <sounds…> /out.mmx [params]`, then `newmix multichan /out.mmx /out.wav`. The sounds go to CDP by their CDP names, so the mixfile names them as the ZIP does.
+- The maquette shows the mixfile CDP wrote, read-only (select and look; no drag, keys, speaker edits or text edits). **Open in NEWMIX MULTICHAN** hands the mixfile and its sounds to that page in a new tab (IndexedDB; sounds are too large for localStorage), ready to edit and render.
+- Engine `engines/multimix.js` added: `multimix.wasm` from npm cdp-wasm 0.7.0, unchanged.

@@ -1,0 +1,93 @@
+{
+ "page": "Texmchan",
+ "date": "2026-12-21T15:20:00.080Z",
+ "failures": 0,
+ "scenarios": [
+  {
+   "name": "mode 1: four channels, defaults",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "texmchan",
+    "1",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "10",
+    "0.15",
+    "0.5",
+    "0",
+    "1",
+    "1",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "48",
+    "72",
+    "4",
+    "-a1",
+    "-p2.5",
+    "-s4",
+    "-r1"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n#4\n0 1 60 0 0\n0 1 63 0 0\n0 1 67 0 0\n0 1 70 0 0\n"
+   },
+   "status": "Rendered · 10.31395 s · 4 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 10.313945578231293
+  },
+  {
+   "name": "mode 5: eight channels, fixed positions, cyclic",
+   "problem": "",
+   "errors": [],
+   "argv": [
+    "texmchan",
+    "5",
+    "/in0.wav",
+    "/in1.wav",
+    "/out.wav",
+    "/notedata.txt",
+    "5",
+    "0.15",
+    "0.5",
+    "0",
+    "1",
+    "1",
+    "64",
+    "64",
+    "0.2",
+    "0.5",
+    "48",
+    "72",
+    "8",
+    "-a1",
+    "-p/position.txt",
+    "-s0.5",
+    "-r1",
+    "-c",
+    "-p",
+    "-z"
+   ],
+   "tables": {
+    "/notedata.txt": "60 60\n",
+    "/position.txt": "0 1\n5 8\n"
+   },
+   "status": "Rendered · 5.32132 s · 8 ch · 44100 Hz",
+   "identical": true,
+   "seconds": 5.321315192743764
+  },
+  {
+   "name": "position above outchans is refused",
+   "problem": "CDP: “Largest Position Value(s) Exceeds Number Of Output Channels.” Keep position at most 4.",
+   "errors": []
+  },
+  {
+   "name": "fixed positions need more than two channels",
+   "problem": "CDP: “FIXED POSITION FLAG ONLY AVAILABLE WHEN OUTPUT CHANNEL COUNT IS > 2”",
+   "errors": []
+  }
+ ]
+}
