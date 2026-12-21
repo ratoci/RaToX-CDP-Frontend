@@ -18,6 +18,28 @@
 //   gainField: id of the page's attenuation field (Get level writes its suggestion there), program: CDP program for
 //   Test and Get level ('submix')}. The module supplies inputFiles() (each sound under its CDP name), argument(tables)
 //   (the mixfile, '@module:maquette' in argv), stagedPaths(), duration(), problem(), save()/restore() and rendered().
+//   Standard mixfile pages may set role: 'edit' (default), 'list' (ordered sounds, no input mixfile) or 'none'
+//   (no input). role may also be a function of (state, mode). In list role, argument() returns bare sound names
+//   in order; orderedNames() and reorderSound(name, index) expose that order. lines: true links selection of
+//   active blocks to the start/end line fields (one-based, ignoring comments and muted lines); lineFields
+//   overrides their ids. output: true reads the mixfile returned by Render; showOutput(text, name) can also
+//   be called explicitly. The output layer, dropped lines, Save, ZIP and the SUBMIX MIX handoff are read-only.
+//   loadText('mixfile', text) receives the handoff; the sounds themselves still have to be loaded.
+//   inspectButtons: false hides the pilot's inline Test/Get level tools (the page itself runs the inspection).
+//   clipReport: true draws CDP GETLEVEL's reported clipping times on the ruler in red in modes 2–3;
+//   clippingTimes() returns the raw reported times. It does not infer a corrected timeline from engine output.
+//   listFile: '/list.txt' writes the ordered names to a data file instead of passing them as separate arguments.
+//   searchTimes: true adds optional native SYNCATTACK search bounds per sound (setSearchTimes(name, start, end)).
+//   gridMarkers(ctx) returns [{time, used}] for display on the ruler; markers extend the fitted time range.
+//   lines can be a function of (state, mode) for mode-dependent line ranges. lineTarget(state, mode)
+//   returns a field id for a single active-line selector (SPACEWARP 8).
+//   panCurve: lane id overlays the existing Type 1 curve in Pan view; panBand(state, mode) returns [lo, hi].
+//   replacement(state, mode) enables selection of a loaded sound for SHUFFLE 7; argument(tables, 'replacement')
+//   supplies its bare name and staged() includes its bytes. The selected name is saved in the preset.
+//   extraSounds: 'append' (ADDTOMIX) or 'model' (MODEL) enables an independent ordered sound list. Load
+//   files into that list or queue loaded sounds; repeated names are allowed. MODEL shows assignments in the
+//   active line table and validates count/channels. argument(tables, 'extras') returns bare names in order.
+//   extraNames(), queueExtra(name), moveExtra(from, to), removeExtra(index) expose the list; presets store names.
 (() => {
   const {el, clamp, fmt, download, zipFiles, parseWave, surface, cdpNumber} = CDP.util;
 
@@ -193,6 +215,8 @@
 .mq-inspector .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0}
 .mq-text textarea{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,monospace;background:#fffef7;border:1px solid #cfd5c8;padding:6px;resize:vertical}
 .mq-errors{font-size:12px;color:var(--orange);white-space:pre-wrap}.mq-check{white-space:pre-wrap;font:12px ui-monospace,monospace;background:#e8ebe4;padding:4px 8px;margin:4px 0}
+.maquette [hidden]{display:none!important}.mq-list tr.in-range{box-shadow:inset 3px 0 #5f9a82}.mq-list tr.mq-drop{outline:2px solid #5f9a82;outline-offset:-2px}
+.mq-output{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}.mq-output textarea{background:#f5f7f1}.mq-dropped{white-space:pre-wrap;font:12px ui-monospace,monospace;color:#76533e}
 .maquette.mq-full{position:fixed;inset:0;z-index:50;background:var(--paper);padding:10px 16px;overflow:auto}.maquette.mq-full .mq-canvas{height:calc(100vh - 160px)}`;
 
   // ------------------------------------------------------------ hand-over: a mixfile and its sounds to another mixfile page
@@ -211,8 +235,20 @@
   CDP.modules.maquette = function (ctx, opts = {}) {
     const FORMAT = opts.format || 'standard', MULTI = FORMAT === 'multichannel', PATH = opts.path || '/mixfile.mix';
     const SHOW = opts.role === 'create';   // MULTIMIX CREATE: CDP writes the mixfile from the ordered sounds; the maquette shows it, read-only
+    const role = () => (typeof opts.role === 'function' ? opts.role(ctx.state, ctx.mode) : opts.role) || 'edit';
+    const isList = () => role() === 'list', isEdit = () => SHOW || role() === 'edit';   // SHOW displays the document like an editor; its own guards keep it read-only
+    const lineFields = opts.lineFields || ['start', 'end'];
+    const lineRangeOn = () => typeof opts.lines === 'function' ? opts.lines(ctx.state, ctx.mode) : !!opts.lines;
+    const targetField = () => opts.lineTarget?.(ctx.state, ctx.mode);
+    const replacementOn = () => !!opts.replacement?.(ctx.state, ctx.mode);
+    let replacementName = '', lastReplacementOn;
+    const extrasOn = !MULTI && ['append', 'model'].includes(opts.extraSounds);
+    const modelExtras = extrasOn && opts.extraSounds === 'model';
+    let extras = [], extrasList;
     const VIEWS = MULTI ? [['space', 'Space'], ['level', 'Level'], ['free', 'Free']] : [['pan', 'Pan'], ['level', 'Level'], ['free', 'Free']];
     let doc = parse(MULTI ? '8\n' : '', FORMAT);
+    const searchTimes = new Map();   // optional search bounds by CDP name, independent of list order
+    let lastGrid = null;
     const sounds = new Map();   // CDP name -> {name, file, bytes, wav, rate, chans, d, peaks, spec}
     const sel = new Set();      // selected item ids
     const free = new Map();     // item id -> y (0–1) in the Free view
@@ -222,6 +258,10 @@
     let view = VIEWS[0][0], content = 'wave', height = 320, zoom = null, yzoom = null, raiseN = 0, dragEnd = null, playOffset = 0, playing = 0, drag = null, hits = [], lastCheck = '';
     let routeIn = 0, speakerHits = [], speakerDrag = null, speakerCanvas, speakerBox, inBox;
     let outsInput, canvas, wrap, lineList, soundList, status, inspector, textArea, errors, checkBox, mixName, viewBox, contentSel, gridSel, edgeSnap, panSnap, expandBtn, player;
+    let outputDoc = null, outputText = '', outputName = 'output.mix', outputPanel, outputArea, outputLegend, droppedBox, outputMsg, lastRole;
+    let clips = [], clipSummary, clipEnd = 0, clipReady = false, clipMode = null, clipSettings = null;
+    const showClips = () => opts.clipReport && clipReady && ctx.mode === clipMode &&
+      ctx.state.start === clipSettings?.[0] && ctx.state.end === clipSettings?.[1];
 
     // ---------------- model
     const entries = () => doc.items.filter(i => i.kind === 'entry' || i.kind === 'muted');
@@ -245,12 +285,13 @@
     }
     function text() { return write(doc); }
     function commit(before) {   // after an edit: keep the undo step, refresh everything
-      if (before !== undefined && before !== text()) { undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0; }
+      if (before !== undefined && before !== text()) { undo.push(before); if (undo.length > 200) undo.shift(); redo.length = 0; clearOutput(); }
       refresh();
     }
     function setText(t, {keepUndo = false, fromTextArea = false} = {}) {
       const before = text(), old = doc;
       doc = parse(t, FORMAT);
+      if (before !== t) clearOutput();
       // Keep selection and Free positions for lines whose text did not change.
       const keep = new Map(); old.items.forEach((it, k) => keep.set(k + '\u0000' + it.raw, it.id));
       const ids = new Map();
@@ -269,18 +310,76 @@
     }
 
     // ---------------- sounds
-    async function loadFiles(files) {
+    async function loadFiles(files, {extra = false} = {}) {
       const added = [];
       for (const f of files) {
         const bytes = new Uint8Array(await f.arrayBuffer());
         let wav; try { wav = parseWave(bytes, false, true); } catch (e) { status.textContent = f.name + ': ' + e.message; continue; }
-        const name = cdpName(f.name);
+        let name = cdpName(f.name);
+        if (isList() || (extrasOn && extra)) { const stem = name.slice(0, -4); let n = 2; while (sounds.has(name)) name = stem + '-' + n++ + '.wav'; }
+        const restoresExtra = extrasOn && extra && extras.includes(name) && !sounds.has(name);
         sounds.set(name, {name, file: f.name, bytes, wav, rate: wav.rate, chans: wav.channels, d: wav.d, peaks: null, spec: []});
         if (SHOW) order.push(name);
         added.push(name);
+        if (extrasOn && extra && !restoresExtra) extras.push(name);
       }
+      if (added.length && (isList() || opts.clipReport || extrasOn)) clearOutput();
       refresh();
       return added;
+    }
+    // The ordered list uses the sound map's insertion order, independent of any entry times.
+    const orderedNames = () => [...sounds.keys()];
+    function reorderSound(name, index) {
+      const names = orderedNames(), from = names.indexOf(name);
+      if (from < 0 || !Number.isInteger(index)) return;
+      names.splice(from, 1); names.splice(clamp(index, 0, names.length), 0, name);
+      const ordered = names.map(n => [n, sounds.get(n)]);
+      sounds.clear(); ordered.forEach(([n, s]) => sounds.set(n, s));
+      clearOutput(); refresh();
+    }
+    function setSearchTimes(name, start, end) {
+      if (!opts.searchTimes) return;
+      if (start == null && end == null) searchTimes.delete(name);
+      else searchTimes.set(name, [start, end]);
+      clearOutput(); refresh();
+    }
+    function soundListText() {
+      return orderedNames().map(name => {
+        const pair = opts.searchTimes && searchTimes.get(name);
+        return name + (pair ? ' ' + pair.map(v => v == null ? '' : cdpNumber(v)).join(' ') : '');
+      }).join('\n') + '\n';
+    }
+    function searchProblem(s) {
+      const pair = searchTimes.get(s.name);
+      if (!pair) return '';
+      const [start, end] = pair;
+      // ap_mix.c get_filesearch_data: F_SECSIZE=256, MAX_WINFAC=32, SAMPLE_RATE_DIVIDE=28000.
+      const min = 256 * (s.rate > 28000 ? 2 : 1) / 32 / s.rate;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < 0 || start + min >= end)
+        return 'Search bounds for ' + s.name + ' must both be nonnegative and more than ' + fmt(min, 8) + ' s apart.';
+      if (start >= s.d - min) return 'Search start for ' + s.name + ' must be before the effective file end (' + fmt(s.d - min, 8) + ' s).';
+      return '';
+    }
+    const gridMarkers = () => opts.gridMarkers?.(ctx) || [];
+    function setReplacement(name) {
+      if (!opts.replacement || !sounds.has(name)) return;
+      replacementName = name; clearOutput(); refresh();
+    }
+    // Independent positional list, not the sound pool: removing a queued sound never deletes its bytes
+    // or a mixfile entry. Index-based movement preserves repeated names and MODEL's assignment order.
+    const extraNames = () => extras.slice();
+    function queueExtra(name) {
+      if (!extrasOn || !sounds.has(name)) return;
+      extras.push(name); clearOutput(); refresh();
+    }
+    function moveExtra(from, to) {
+      if (!extrasOn || !Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= extras.length) return;
+      const [name] = extras.splice(from, 1); extras.splice(clamp(to, 0, extras.length), 0, name);
+      clearOutput(); refresh();
+    }
+    function removeExtra(index) {
+      if (!extrasOn || !Number.isInteger(index) || index < 0 || index >= extras.length) return;
+      extras.splice(index, 1); clearOutput(); refresh();
     }
     function peaksOf(s, ch, columns) {
       s.peaks = s.peaks || [];
@@ -385,8 +484,10 @@
 
     // ---------------- geometry
     const M = {l: 50, r: 8, t: 6, b: 24};
+    const outputEntries = () => outputDoc?.items.filter(i => i.kind === 'entry') || [];
+    const outputEnd = () => outputEntries().reduce((end, it) => Math.max(end, it.entry.time + (lengthOf(it) ?? 1)), 0);
     function frame() {
-      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max(duration() * 1.08, 2);   // the scale holds still while a block is dragged
+      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max((isEdit() ? duration() : 0) * 1.08, outputEnd() * 1.08, showClips() ? clipEnd * 1.08 : 0, gridMarkers().reduce((end, m) => Math.max(end, m.time * 1.08), 0), 2);   // the scale holds still while a block is dragged
       const [t0, t1] = zoom || [0, end];
       return {w, h, t0, t1, pw: w - M.l - M.r, ph: h - M.t - M.b};
     }
@@ -423,7 +524,48 @@
       return e.strips.map((s, k) => ({k, y: Y(f, view === 'pan' ? s.pan : view === 'level' ? s.level : s.out),
         label: MULTI ? ' ' + (s.ch + 1) + '→' + s.out : e.strips.length > 1 ? (s.ch ? ' R' : ' L') : ''}));
     }
-    function defaultFree(it) { const n = entries().indexOf(it); return clamp(.08 + (n % 8) * .11, 0, 1); }
+    function defaultFree(it) { const n = Math.max(0, isEdit() ? entries().indexOf(it) : -1, outputEntries().indexOf(it)); return clamp(.08 + (n % 8) * .11, 0, 1); }
+
+    // CDP -s / -e refer to active sound lines, which need not be in time order.
+    function lineNumber(it) { return active().indexOf(it) + 1; }
+    function lineInRange(it) {
+      if (it.kind !== 'entry') return false;
+      const target = targetField();
+      if (target) return lineNumber(it) === ctx.state[target];
+      if (!lineRangeOn()) return false;
+      const [start, end] = lineFields.map(id => ctx.state[id]), n = lineNumber(it);
+      return n >= (Number(start) || 1) && n <= (Number(end) || active().length);
+    }
+    function selectionToFields() {
+      if ((!lineRangeOn() && !targetField()) || !isEdit()) return;
+      const indexes = active().map((it, i) => sel.has(it.id) ? i + 1 : 0).filter(Boolean);
+      if (!indexes.length) return;
+      const target = targetField(), fields = target ? [target] : lineFields;
+      const values = [Math.min(...indexes), Math.max(...indexes)];
+      let changed = false;
+      fields.forEach((id, i) => {
+        if (id in ctx.state && ctx.state[id] !== values[i]) { ctx.state[id] = values[i]; ctx.touch(id); changed = true; }
+      });
+      if (changed) { ctx.markChanged(); ctx.sync(); }
+    }
+
+    // Output blocks are display only. Match the input's active lines by order, not by filename
+    // (a transformation can change the name or have repeated instances of the same sound).
+    function drawOutputLayer(c, f, sh) {
+      const out = outputEntries(), source = isEdit() ? active() : [];
+      if (!out.length) return;
+      c.save(); c.strokeStyle = '#d7e8d2'; c.globalAlpha = .7; c.lineWidth = 1;
+      source.slice(0, out.length).forEach((a, i) => {
+        const b = out[i], as = stripsOf(f, a), bs = stripsOf(f, b);
+        as.forEach((s, k) => {
+          const dest = bs[Math.min(k, bs.length - 1)];
+          if (!dest) return;
+          c.beginPath(); c.moveTo(X(f, a.entry.time), s.y); c.lineTo(X(f, b.entry.time), dest.y); c.stroke();
+        });
+      });
+      c.restore();
+      for (const it of out) drawBlock(c, f, sh, it, {interactive: false});
+    }
 
     // ---------------- drawing
     function draw() {
@@ -449,20 +591,20 @@
         c.fillStyle = '#26403f'; c.fillRect(2, M.t, 4, f.ph); c.fillStyle = '#ffb178'; c.fillRect(2, M.t + yzoom[0] * f.ph, 4, Math.max(4, (yzoom[1] - yzoom[0]) * f.ph));
       }
       // time ruler
-      const span = f.t1 - f.t0, step = [.01, .05, .1, .25, .5, 1, 2, 5, 10, 30, 60, 120, 300].find(s => span / s <= 12) || 600;
+      const span = f.t1 - f.t0, step = [.01, .05, .1, .25, .5, 1, 2, 5, 10, 30, 60, 120, 300].find(s => span / s <= 12) || (opts.output && span > 7200 ? 10 ** Math.ceil(Math.log10(span / 12)) : 600);
       c.textAlign = 'center';
       for (let t = Math.ceil(f.t0 / step) * step; t <= f.t1 + 1e-9; t += step) {
         const x = X(f, t); c.strokeStyle = '#26403f'; c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, M.t + f.ph); c.stroke();
         c.fillStyle = '#c8d6cf'; c.fillText(fmt(t, 3) + ' s', x, f.h - 10);
       }
       // the silence CDP skips
-      const a = active();
+      const a = isEdit() ? active() : [];
       if (a.length && firstEntry() > 0) {
         const x1 = X(f, firstEntry()), x0 = X(f, 0);
         if (x1 > M.l) { c.fillStyle = '#ffffff10'; c.fillRect(Math.max(M.l, x0), M.t, x1 - Math.max(M.l, x0), f.ph); c.fillStyle = '#9fb7b0'; c.textAlign = 'left'; c.fillText('CDP skips this silence', Math.max(M.l, x0) + 4, M.t + f.ph - 22); }
       }
       // -s / -e
-      for (const [id, colour] of [['start', '#ffb178'], ['end', '#ffb178']]) {
+      for (const [id, colour] of (opts.lines || opts.lineTarget) ? [] : [['start', '#ffb178'], ['end', '#ffb178']]) {
         const v = ctx.state[id]; if (!(v > 0)) continue;
         const x = X(f, v); if (x < M.l || x > M.l + f.pw) continue;
         c.setLineDash([4, 3]); c.strokeStyle = colour; c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, M.t + f.ph); c.stroke(); c.setLineDash([]);
@@ -471,20 +613,53 @@
       // blocks: muted first, then lines (those brought forward later in front), selected last
       hits = [];
       const rank = it => (it.kind === 'muted' ? 0 : sel.has(it.id) ? 2e9 : 1e9) + (raised.get(it.id) || 0);
-      const order = [...entries()].sort((p, q) => rank(p) - rank(q));
+      const order = (isEdit() ? [...entries()] : []).sort((p, q) => rank(p) - rank(q));
       c.save(); c.beginPath(); c.rect(M.l, M.t - 2, f.pw, f.ph + 4); c.clip();
-      for (const it of order) drawBlock(c, f, sh, it);
+      drawPanOverlay(c, f);
+      for (const it of order) drawBlock(c, f, sh, it, {alpha: outputDoc ? .25 : 1});
+      drawOutputLayer(c, f, sh);
+      if (view === 'pan' && opts.panCurve && ctx.curves?.lane(opts.panCurve)) {
+        c.save(); c.strokeStyle = '#ffce80'; c.lineWidth = 2; c.beginPath();
+        for (let x = 0; x <= f.pw; x += 2) {
+          const y = Y(f, ctx.curves.valueAt(opts.panCurve, T(f, M.l + x)));
+          x ? c.lineTo(M.l + x, y) : c.moveTo(M.l + x, y);
+        }
+        c.stroke(); c.restore();
+      }
       if (drag?.marquee) { const r = drag.marquee; c.strokeStyle = '#ffb178'; c.setLineDash([3, 3]); c.strokeRect(r.x, r.y, r.w, r.h); c.setLineDash([]); }
       if (playing) { const x = X(f, playOffset + (player?.currentTime || 0)); c.strokeStyle = '#ffe3a3'; c.lineWidth = 2; c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, M.t + f.ph); c.stroke(); c.lineWidth = 1; }
       c.restore();
+      if (showClips()) {   // raw CDP report positions; events on the same display pixel share a tick
+        c.save(); c.strokeStyle = '#ff5555'; c.lineWidth = 1.5;
+        const pixels = new Set();
+        for (const t of clips) { const x = Math.round(X(f, t)); if (x >= M.l && x <= M.l + f.pw) pixels.add(x); }
+        c.beginPath(); for (const x of pixels) { c.moveTo(x, M.t + f.ph - 6); c.lineTo(x, M.t + f.ph + 5); } c.stroke();
+        c.restore();
+      }
+      if (opts.gridMarkers) {
+        c.save(); c.lineWidth = 2;
+        for (const mark of gridMarkers()) {
+          const x = X(f, mark.time); if (x < M.l || x > M.l + f.pw) continue;
+          c.strokeStyle = mark.used ? '#ffb178' : '#829b99';
+          c.beginPath(); c.moveTo(x, M.t + f.ph - (mark.used ? 12 : 5)); c.lineTo(x, M.t + f.ph + 5); c.stroke();
+        }
+        c.restore();
+      }
       canvas.dataset.geom = JSON.stringify({l: M.l, t: M.t, pw: f.pw, ph: f.ph, t0: f.t0, t1: f.t1, u0: yz()[0], u1: yz()[1], view, blocks: hits.map(h => ({id: h.id, k: h.k, x: h.x, y: h.y, w: h.w, h: h.h}))});
+    }
+    function drawPanOverlay(c, f) {
+      const band = view === 'pan' && opts.panBand?.(ctx.state, ctx.mode);
+      if (!band || !band.every(Number.isFinite)) return;
+      const [lo, hi] = band.map(v => Y(f, v)).sort((a, b) => a - b);
+      c.save(); c.fillStyle = '#ffc78028'; c.fillRect(M.l, lo, f.pw, Math.max(1, hi - lo));
+      c.setLineDash([5, 3]); hline(c, f, lo, '#ffc780'); hline(c, f, hi, '#ffc780'); c.restore();
     }
     function hline(c, f, y, ink) { c.strokeStyle = ink; c.beginPath(); c.moveTo(M.l, y); c.lineTo(M.l + f.pw, y); c.stroke(); }
     function label(c, s, x, y) { c.fillStyle = '#c8d6cf'; c.textAlign = 'right'; c.fillText(s, x, y); }
-    function drawBlock(c, f, sh, it) {
+    function drawBlock(c, f, sh, it, {alpha = 1, interactive = true} = {}) {
       const e = it.entry, s = soundOf(it), d = s ? s.d : 1, x0 = X(f, e.time), x1 = X(f, e.time + d), w = Math.max(3, x1 - x0);
-      const strips = stripsOf(f, it), on = sel.has(it.id), colour = colourOf(e.name);
-      c.globalAlpha = it.kind === 'muted' ? .35 : 1;
+      const strips = stripsOf(f, it), on = interactive && sel.has(it.id), ranged = interactive && lineInRange(it), colour = colourOf(e.name);
+      c.globalAlpha = alpha * (it.kind === 'muted' ? .35 : 1);
       for (const p of strips) {
         const y = p.y - sh / 2;
         c.fillStyle = colour + (s ? 'cc' : '55'); c.fillRect(x0, y, w, sh);
@@ -508,14 +683,14 @@
           for (let k = -sh; k < w; k += 7) { c.beginPath(); c.moveTo(x0 + k, y + sh); c.lineTo(x0 + k + sh, y); c.stroke(); }
           c.restore(); c.setLineDash([3, 3]); c.strokeStyle = '#ffb178'; c.beginPath(); c.moveTo(x0 + w, y); c.lineTo(x0 + w, y + sh); c.stroke(); c.setLineDash([]);
         }
-        c.strokeStyle = on ? '#ffb178' : '#0d2224'; c.lineWidth = on ? 2 : 1; c.strokeRect(x0 + .5, y + .5, w - 1, sh - 1); c.lineWidth = 1;
+        c.strokeStyle = on ? '#ffb178' : ranged ? '#c1e4a8' : '#0d2224'; c.lineWidth = on || ranged ? 2 : 1; c.strokeRect(x0 + .5, y + .5, w - 1, sh - 1); c.lineWidth = 1;
         if (w > 36 && sh >= 12) { c.fillStyle = '#f4f3eb'; c.textAlign = 'left'; c.fillText(fitText(c, (it.kind === 'muted' ? '; ' : '') + e.name + p.label, w - 6), x0 + 4, p.y); }
-        hits.push({id: it.id, k: p.k, x: x0, y, w, h: sh});
+        if (interactive) hits.push({id: it.id, k: p.k, x: x0, y, w, h: sh});
       }
       if (strips.length > 1) {   // the connector at the line's start: grab it to move every strip of the line together
         const ys = strips.map(p => p.y), top = Math.min(...ys) - sh / 2, bottom = Math.max(...ys) + sh / 2;
         c.fillStyle = on ? '#ffb178' : '#f4f3eb'; c.fillRect(x0 - 3, top, 6, bottom - top); c.strokeStyle = '#0d2224'; c.strokeRect(x0 - 3.5, top + .5, 7, bottom - top - 1);
-        hits.push({id: it.id, k: -1, x: x0 - 6, y: top, w: 12, h: bottom - top});
+        if (interactive) hits.push({id: it.id, k: -1, x: x0 - 6, y: top, w: 12, h: bottom - top});
       }
       c.globalAlpha = 1;
     }
@@ -540,15 +715,16 @@
     function onDown(e) {
       if (e.button !== 0) return;
       canvas.focus(); const p = pos(e), f = frame();
-      if (p.y > M.t + f.ph && e.altKey) { playFrom(snapTime(T(f, p.x), new Set())); return; }   // Option-click on the time ruler
+      if (isEdit() && !opts.lines && !opts.output && p.y > M.t + f.ph && e.altKey) { playFrom(snapTime(T(f, p.x), new Set())); return; }   // Option-click on the time ruler
       if (p.x < M.l && yzoom) { drag = {scroll: yzoom.slice(), y0: p.y}; canvas.setPointerCapture(e.pointerId); return; }   // left margin: scroll up and down
+      if (!isEdit()) return;
       const h = hitAt(p.x, p.y);
       if (SHOW) { if (!e.shiftKey) sel.clear(); if (h) { sel.add(h.id); raise([h.id]); } renderInspector(); draw(); return; }   // look, select; no edits
       if (!h) {
         if (!e.shiftKey) sel.clear();
         drag = {marquee: {x: p.x, y: p.y, w: 0, h: 0}, x0: p.x, y0: p.y, base: new Set(sel)}; canvas.setPointerCapture(e.pointerId); renderInspector(); draw(); return;
       }
-      if (e.shiftKey && !e.altKey) { if (sel.has(h.id)) sel.delete(h.id); else sel.add(h.id); renderInspector(); draw(); return; }
+      if (e.shiftKey && !e.altKey) { if (sel.has(h.id)) sel.delete(h.id); else sel.add(h.id); selectionToFields(); renderInspector(); draw(); return; }
       if (!sel.has(h.id)) { sel.clear(); sel.add(h.id); }
       raise([h.id]); dragEnd = f.t1;
       const before = text();
@@ -603,14 +779,16 @@
     function onUp() {
       if (!drag) return;
       const d = drag; drag = null; dragEnd = null;
-      if (d.marquee || d.scroll) { renderInspector(); draw(); return; }
+      if (d.marquee || d.scroll) { if (d.marquee) selectionToFields(); renderInspector(); draw(); return; }
+      selectionToFields();
       if (d.moved || d.before !== text()) commit(d.before); else { renderInspector(); draw(); }
     }
     function onKey(e) {
+      if (!isEdit()) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); doUndo(!e.shiftKey); return; }
       if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); doUndo(false); return; }
-      if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); entries().forEach(i => sel.add(i.id)); renderInspector(); draw(); return; }
+      if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); entries().forEach(i => sel.add(i.id)); selectionToFields(); renderInspector(); draw(); return; }
       if (SHOW) return;
       if (!sel.size) return;
       if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); removeSelected(); return; }
@@ -645,7 +823,7 @@
       u0 = clamp(u0, 0, 1 - span); yzoom = [u0, u0 + span]; draw();
     }
     function fitHeight() {   // the height of every block, plus a little room
-      const f = frame(), items = entries(); if (!items.length) { setYZoom(0, 1); return; }
+      const f = frame(), items = [...(isEdit() ? entries() : []), ...outputEntries()]; if (!items.length) { setYZoom(0, 1); return; }
       const us = items.flatMap(it => stripsOf(f, it).map(p => clamp(U(p.k < 0 ? free.get(it.id) : view === 'pan' ? it.entry.strips[p.k].pan : view === 'level' ? it.entry.strips[p.k].level : it.entry.strips[p.k].out), 0, 1)));
       const pad = .06, lo = Math.min(...us) - pad, hi = Math.max(...us) + pad;
       setYZoom(lo, hi);
@@ -675,21 +853,80 @@
     function pick(items, ev) {
       if (!items.length) return;
       if (ev?.shiftKey) items.forEach(i => sel.has(i.id) ? sel.delete(i.id) : sel.add(i.id)); else { sel.clear(); items.forEach(i => sel.add(i.id)); }
-      raise(items.map(i => i.id)); reveal(items); renderInspector(); draw();
+      selectionToFields(); raise(items.map(i => i.id)); reveal(items); renderInspector(); draw();
     }
     const clickable = (tr, items) => { tr.tabIndex = 0; tr.onclick = ev => pick(items(), ev); tr.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(items(), ev); } }; return tr; };
     const table = (caption, heads, rows, empty) => el('table', {}, el('caption', {text: caption}), el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {text: h})))),
       el('tbody', {}, ...(rows.length ? rows : [el('tr', {}, el('td', {class: 'empty', colspan: String(heads.length), text: empty}))])));
+    function renderOrderedSounds() {
+      const names = orderedNames();
+      const rows = names.map((name, i) => {
+        const s = sounds.get(name), button = (text, title, action, disabled = false) => el('button', {text, title, disabled, onclick: action});
+        const pair = searchTimes.get(name) || [null, null];
+        const searchField = (k, label) => {
+          const input = el('input', {type: 'number', step: 'any', min: '0', value: pair[k] ?? '', 'aria-label': label + ' for ' + name, style: 'width:7em'});
+          input.onchange = () => {
+            const values = (searchTimes.get(name) || [null, null]).slice();
+            values[k] = input.value === '' ? null : input.valueAsNumber;
+            setSearchTimes(name, ...values);
+          };
+          return el('td', {}, input);
+        };
+        const tr = el('tr', {draggable: 'true', 'data-name': name, title: 'Drag to move this sound in the command order.'},
+          el('td', {text: String(i + 1)}), el('td', {class: 'name', text: name + (s.file !== name ? ' (' + s.file + ')' : '')}),
+          el('td', {text: String(s.chans)}), el('td', {text: String(s.rate)}), el('td', {text: formatOf(s)}), el('td', {text: fmt(s.d, 4)}),
+          ...(opts.searchTimes ? [searchField(0, 'Search start (s)'), searchField(1, 'Search end (s)')] : []),
+          el('td', {}, button('▶', 'Play this sound alone', () => play(s)), ' ',
+            button('↑', 'Move up', () => reorderSound(name, i - 1), i === 0), ' ',
+            button('↓', 'Move down', () => reorderSound(name, i + 1), i === names.length - 1), ' ',
+            button('Remove', 'Remove this sound from the list', () => { sounds.delete(name); searchTimes.delete(name); clearOutput(); refresh(); })));
+        tr.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-sound-order', name);
+        tr.ondragover = ev => { if (!ev.dataTransfer.types.includes('text/x-cdp-sound-order')) return; ev.preventDefault(); tr.classList.add('mq-drop'); };
+        tr.ondragleave = () => tr.classList.remove('mq-drop');
+        tr.ondrop = ev => { ev.preventDefault(); tr.classList.remove('mq-drop'); const n = ev.dataTransfer.getData('text/x-cdp-sound-order'); if (n) reorderSound(n, i); };
+        return tr;
+      });
+      soundList.replaceChildren(table('Sounds in command order', ['#', 'Sound (name)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', ...(opts.searchTimes ? ['Search start (s)', 'Search end (s)'] : []), ''], rows, 'Load sounds, then drag or use the arrows to set their order.'));
+    }
+    function renderExtras() {
+      if (!extrasList) return;
+      const activeLines = active();
+      const rows = extras.map((name, i) => {
+        const s = sounds.get(name), e = activeLines[i]?.entry;
+        const mismatch = modelExtras && (!e || (s && s.chans !== e.chans));
+        const button = (text, title, action, disabled = false) => el('button', {text, title, disabled, onclick: action});
+        const tr = el('tr', {draggable: 'true', 'data-extra-index': String(i), class: !s || mismatch ? 'missing' : '', title: 'Drag to change command order'},
+          el('td', {text: String(i + 1)}), el('td', {class: 'name', text: name}),
+          ...(modelExtras ? [el('td', {class: 'name', text: e ? e.name + ' (' + e.chans + ' ch)' : 'No corresponding sound line'})] : []),
+          el('td', {text: s ? String(s.chans) : 'missing'}), el('td', {text: s ? String(s.rate) : ''}), el('td', {text: s ? fmt(s.d, 4) : ''}),
+          el('td', {}, s ? button('▶', 'Play this sound alone', () => play(s)) : null, ' ',
+            button('↑', 'Move up', () => moveExtra(i, i - 1), i === 0), ' ',
+            button('↓', 'Move down', () => moveExtra(i, i + 1), i === extras.length - 1), ' ',
+            button('Remove', 'Remove from this list only', () => removeExtra(i))));
+        tr.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-extra-order', String(i));
+        tr.ondragover = ev => { if (!ev.dataTransfer.types.includes('text/x-cdp-extra-order')) return; ev.preventDefault(); tr.classList.add('mq-drop'); };
+        tr.ondragleave = () => tr.classList.remove('mq-drop');
+        tr.ondrop = ev => { ev.preventDefault(); tr.classList.remove('mq-drop'); const from = ev.dataTransfer.getData('text/x-cdp-extra-order'); if (from !== '') moveExtra(Number(from), i); };
+        return tr;
+      });
+      extrasList.replaceChildren(table(modelExtras ? 'Replacement sounds (' + extras.length + ' of ' + activeLines.length + ' required)' : 'Sounds to append (' + extras.length + ')',
+        ['#', 'Sound (name)', ...(modelExtras ? ['Replaces'] : []), 'Ch', 'Rate (Hz)', 'Length (s)', ''], rows,
+        'Load files here, or queue sounds from the sound table. Drag or use the arrows to change order.'));
+    }
     function renderPool() {
       if (!lineList) return;
+      if (isList()) { renderOrderedSounds(); return; }
       const lines = entries().map(it => {
-        const e = it.entry, s = soundOf(it), line = doc.items.indexOf(it) + 1;
+        const e = it.entry, s = soundOf(it), line = (opts.lines || opts.lineTarget || modelExtras) ? lineNumber(it) || '—' : doc.items.indexOf(it) + 1;
         const vals = e.strips.map(x => MULTI ? (x.ch + 1) + ':' + x.out + ' ' + fmt(x.level, 3) : fmt(x.level, 3) + (x.pan === undefined ? '' : ' ' + fmt(x.pan, 3))).join(' | ');
+        const extraName = modelExtras && it.kind === 'entry' ? extras[lineNumber(it) - 1] : null, extraSound = sounds.get(extraName);
         return clickable(el('tr', {class: (it.kind === 'muted' ? 'muted' : '') + (s ? '' : ' missing'), 'data-id': String(it.id), title: 'Select this block and bring it forward'},
           el('td', {text: String(line)}), el('td', {class: 'name', text: (it.kind === 'muted' ? '; ' : '') + e.name}), el('td', {text: fmt(e.time, 4)}), el('td', {text: String(e.chans)}),
-          el('td', {text: vals}), el('td', {text: s ? fmt(e.time + s.d, 4) : 'missing'})), () => [it]);
+          el('td', {text: vals}), el('td', {text: s ? fmt(e.time + s.d, 4) : 'missing'}),
+          ...(modelExtras ? [el('td', {class: 'name', 'data-model-line': String(line), style: it.kind === 'entry' && (!extraSound || extraSound.chans !== e.chans) ? 'color:var(--orange)' : '',
+            text: it.kind !== 'entry' ? '—' : !extraName ? 'Choose replacement' : extraName + (extraSound ? ' (' + extraSound.chans + ' ch)' : ' (missing)')})] : [])), () => [it]);
       });
-      lineList.replaceChildren(table('Mixfile lines', ['Line', 'Sound', 'Time (s)', 'Ch', MULTI ? 'Routes, levels' : 'Level, pan', 'Ends (s)'], lines, 'No lines yet.'));
+      lineList.replaceChildren(table('Mixfile lines', ['Line', 'Sound', 'Time (s)', 'Ch', MULTI ? 'Routes, levels' : 'Level, pan', 'Ends (s)', ...(modelExtras ? ['Replacement'] : [])], lines, 'No lines yet.'));
       const named = [...new Set(entries().map(i => i.entry.name))], rows = [];
       if (SHOW) {   // the ordered list CDP receives (a sound may come more than once)
         const btn = (t, title, f, off) => el('button', {text: t, title, disabled: !!off, onclick: ev => { ev.stopPropagation(); f(); refresh(); }});
@@ -713,20 +950,27 @@
           el('td', {class: 'name', text: s.name + (s.file === s.name ? '' : '  (' + s.file + ')')}), el('td', {text: String(s.chans)}), el('td', {text: String(s.rate)}), el('td', {text: formatOf(s)}),
           el('td', {text: fmt(s.d, 4)}), el('td', {text: String(entries().filter(i => i.entry.name === s.name).length)}),
           el('td', {}, el('button', {text: '▶', title: 'Play this sound alone (not a mix)', onclick: ev => { ev.stopPropagation(); play(s); }}), ' ',
-            el('button', {text: 'Add', title: 'Add a line for this sound at the end of the mix', onclick: ev => { ev.stopPropagation(); addSound(s.name, duration()); }}))),
+            el('button', {text: 'Add', title: 'Add a line for this sound at the end of the mix', onclick: ev => { ev.stopPropagation(); addSound(s.name, duration()); }}),
+            extrasOn ? el('button', {text: modelExtras ? 'Queue replacement' : 'Queue addition', 'data-queue-extra': s.name,
+              title: 'Add this sound to the separate command list, not the input mixfile', onclick: ev => { ev.stopPropagation(); queueExtra(s.name); }}) : null,
+            replacementOn() ? el('button', {text: replacementName === s.name ? 'New name ✓' : 'Use as new name', 'aria-pressed': String(replacementName === s.name),
+              'data-replacement': s.name, title: 'Duplicate selected lines using this sound (newname)', onclick: ev => { ev.stopPropagation(); setReplacement(s.name); }}) : null)),
           () => entries().filter(i => i.entry.name === s.name));
         tr.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-sound', s.name);
         rows.push(tr);
       }
       for (const n of named.filter(n => !sounds.has(n))) rows.push(clickable(el('tr', {class: 'missing', title: 'Load this file (Load sounds): its name must match'}, el('td', {class: 'name', text: n}), el('td', {colspan: '6', text: 'missing'})), () => entries().filter(i => i.entry.name === n)));
       soundList.replaceChildren(table('Sounds', ['Sound', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', 'Lines', ''], rows, 'Load sounds, or drop WAV files on the maquette.'));
+      if (extrasOn) renderExtras();
       markRows();
     }
-    function markRows() { lineList?.querySelectorAll('tr[data-id]').forEach(tr => tr.classList.toggle('on', sel.has(Number(tr.dataset.id)))); }
+    function markRows() { lineList?.querySelectorAll('tr[data-id]').forEach(tr => { const id = Number(tr.dataset.id); tr.classList.toggle('on', sel.has(id)); if ((opts.lines || opts.lineTarget) && byId(id)) tr.classList.toggle('in-range', lineInRange(byId(id))); }); }
     function showSelection() {
       if (!status) return;
+      if (isList()) { status.textContent = sounds.size + ' sound' + (sounds.size === 1 ? '' : 's') + ' in command order' + (outputDoc ? ' · CDP wrote ' + outputEntries().length + ' active lines' : '.'); return; }
       const items = entries().filter(i => sel.has(i.id)), oc = outputChannels();
-      const head = (active().length ? 'Output: ' + (oc === 1 ? 'mono' : oc === 2 ? 'stereo' : oc + ' channels') + ' · mix ' + fmt(duration(), 4) + ' s' : 'No lines yet') + ' · ';
+      const range = targetField() ? ' · CDP sound line ' + ctx.state[targetField()] : lineRangeOn() && active().length ? ' · CDP sound lines ' + (Number(ctx.state[lineFields[0]]) || 1) + '–' + (Number(ctx.state[lineFields[1]]) || active().length) : '';
+      const head = (active().length ? 'Output: ' + (oc === 1 ? 'mono' : oc === 2 ? 'stereo' : oc + ' channels') + ' · mix ' + fmt(duration(), 4) + ' s' : 'No lines yet') + range + ' · ';
       if (items.length === 1) {
         const e = items[0].entry;
         const s = soundOf(items[0]);
@@ -746,7 +990,7 @@
       if (items.length !== 1) {
         renderSpeakers();
         inspector.replaceChildren(el('div', {class: 'subtle', text: items.length ? items.length + ' lines selected · M mutes or unmutes them, Backspace deletes them, ← → move them by the grid step.' :
-          'Select a block to edit its line. Option-drag duplicates, Shift-drag keeps one direction, M mutes, Backspace deletes, ⌘Z undoes. Option-click the time ruler renders from that time (-s).'}));
+          'Select a block to edit its line. Option-drag duplicates, Shift-drag keeps one direction, M mutes, Backspace deletes, ⌘Z undoes.' + (targetField() ? ' Select a block to set the CDP line number (Q).' : lineRangeOn() ? ' Selecting blocks sets the CDP sound-line range (-s / -e).' : opts.output ? '' : ' Option-click the time ruler renders from that time (-s).')}));
         return;
       }
       const it = items[0], e = it.entry, line = doc.items.indexOf(it) + 1;
@@ -886,7 +1130,11 @@
     function staged() {
       const out = {};
       if (SHOW) { for (const s of sounds.values()) out['/' + s.name] = s.bytes; return out; }
+      if (isList()) { for (const s of sounds.values()) out['/' + s.name] = s.bytes; return out; }
+      if (!isEdit()) return out;
       for (const it of active()) { const s = soundOf(it); if (s) out['/' + s.name] = s.bytes; }
+      if (replacementOn() && sounds.has(replacementName)) out['/' + replacementName] = sounds.get(replacementName).bytes;
+      if (extrasOn) for (const name of extras) if (sounds.has(name)) out['/' + name] = sounds.get(name).bytes;
       return out;
     }
     const mixText = () => { const t = text(); return t.endsWith('\n') ? t : t + '\n'; };
@@ -915,7 +1163,115 @@
       return {name: stem + '.zip', blob: zipFiles(files), files: Object.keys(files)};
     }
 
+    // ---------------- read-only mixfile result (standard SUBMIX)
+    function outputZip() {
+      if (!outputDoc) return null;
+      const name = outputName, stem = name.replace(/\.[^.]*$/, ''), files = {[name]: enc(outputText)};
+      const names = [...new Set(outputEntries().map(i => i.entry.name))];
+      // Do not guess missing sound names or turn them into different names in the ZIP.
+      for (const n of names) if (sounds.has(n)) files[n] = sounds.get(n).bytes;
+      const missing = names.filter(n => !sounds.has(n));
+      files['README.txt'] = enc('Mixfile written by CDP Toolbox (' + ctx.key + ').\n\n' +
+        'To mix it, run in this folder:\n  submix mix ' + name + ' ' + stem + '.wav\n' +
+        (missing.length ? '\nLoad these missing sounds under their original names before mixing: ' + missing.join(', ') + '.\n' : ''));
+      return {name: stem + '.zip', blob: zipFiles(files), files: Object.keys(files)};
+    }
+    function mountOutput() {
+      if (outputPanel || !wrap) return;
+      outputArea = el('textarea', {id: 'mqOutput', rows: 8, readonly: true, spellcheck: 'false', 'aria-label': 'Output mixfile (read-only)'});
+      droppedBox = el('div', {class: 'mq-dropped', id: 'mqDropped', hidden: true});
+      outputMsg = el('div', {class: 'subtle', role: 'status'});
+      outputLegend = el('div', {class: 'subtle'});
+      outputPanel = el('div', {class: 'mq-output mq-text', hidden: true},
+        el('h3', {text: 'Output mixfile (written by CDP)'}),
+        outputLegend,
+        outputArea, droppedBox,
+        el('div', {class: 'controls'},
+          el('button', {text: 'Save mixfile', id: 'mqOutputSave', onclick: () => { if (outputDoc) download(outputName, outputText, 'text/plain'); }}),
+          el('button', {text: 'Download mixfile + sounds (ZIP)', id: 'mqOutputZip', onclick: () => { const z = outputZip(); if (z) download(z.name, z.blob, 'application/zip'); }}),
+          el('button', {text: 'Open in SUBMIX MIX', id: 'mqOpenMix', onclick: () => {
+            if (!outputDoc) return;
+            const message = CDP.handoff.send('SubmixMix.html', {key: 'submixmix', file: 'mixfile', text: outputText, name: outputName, from: ctx.key});
+            outputMsg.textContent = message || 'Mixfile handed over. Load its sounds in SUBMIX MIX; the audio files are not handed over.';
+          }})), outputMsg);
+      wrap.append(outputPanel);
+    }
+    function clearOutput() {
+      if (opts.clipReport) { clips = []; clipEnd = 0; clipReady = false; clipMode = null; clipSettings = null; updateClipSummary(); }
+      if (!outputDoc) return;
+      outputDoc = null; outputText = '';
+      if (outputPanel) outputPanel.hidden = true;
+    }
+    function showOutput(t, name = ctx.key + '.mix') {
+      outputText = String(t); outputName = cdpName(String(name)).replace(/\.wav$/, '.mix');
+      outputDoc = parse(outputText, 'standard');
+      mountOutput();
+      if (outputPanel) {
+        outputPanel.hidden = false; outputArea.value = outputText;
+        outputLegend.textContent = isEdit() ? 'Output blocks are drawn over the faint input blocks, joined by sound-line order.' : 'The blocks above show the mixfile CDP wrote from the ordered sounds.';
+        // CDP discards comments and muted lines when rewriting. Count occurrences,
+        // not just distinct strings, so repeated comments are reported correctly.
+        const remaining = new Map();
+        for (const it of outputDoc.items) remaining.set(it.raw, (remaining.get(it.raw) || 0) + 1);
+        const dropped = (isEdit() ? doc.items : []).filter(it => it.kind === 'comment' || it.kind === 'muted').filter(it => {
+          const n = remaining.get(it.raw) || 0;
+          if (!n) return true;
+          remaining.set(it.raw, n - 1); return false;
+        });
+        droppedBox.hidden = !dropped.length;
+        droppedBox.textContent = dropped.length ? 'Comment and muted lines dropped by CDP:\n' + dropped.map(it => it.raw).join('\n') : '';
+        const bad = outputDoc.items.filter(it => it.kind === 'bad');
+        const missing = [...new Set(outputEntries().map(it => it.entry.name).filter(n => !sounds.has(n)))];
+        const incompatible = outputEntries().filter(it => soundOf(it) && soundOf(it).chans !== it.entry.chans);
+        const rates = new Set(outputEntries().map(it => soundOf(it)?.rate).filter(Boolean));
+        outputMsg.textContent = [
+          ...(bad.length ? ['CDP wrote ' + bad.length + ' line(s) the standard mixfile parser cannot read. The original text is available for inspection.'] : []),
+          ...(missing.length ? ['Missing from the ZIP: ' + missing.join(', ') + '.'] : []),
+          ...(incompatible.length ? ['CDP wrote ' + incompatible.length + ' line(s) whose channel count does not match the loaded sound. Correct them in SUBMIX MIX before mixing.'] : []),
+          ...(rates.size > 1 ? ['Output names sounds with different sample rates. Match their sample rates before mixing.'] : []),
+          'Open in SUBMIX MIX transfers the text only; load the sounds there.'
+        ].join(' ');
+      }
+      zoom = null; yzoom = null;
+      draw(); showSelection();
+    }
+    function loadText(file, t) {
+      if (file !== 'mixfile' && file !== PATH) return;
+      if (!isEdit()) return;
+      sel.clear(); free.clear(); zoom = null; yzoom = null; setText(t);
+      return 'Mixfile loaded; load the sounds named in its lines';
+    }
+    // The clipping report is text, not an audio analysis invented by the page. Keep exact CDP times,
+    // including its limitations (SUBMIX-013/014, dev/submix/newmix1.c).
+    function setClips(t) {
+      clips = [...String(t).matchAll(/^\s*Clip at time ([\d.]+) secs\s*:/gm)].map(m => Number(m[1])).filter(Number.isFinite);
+      clipEnd = clips.reduce((max, t) => Math.max(max, t), 0);
+      clipMode = ctx.mode; clipSettings = [ctx.state.start, ctx.state.end]; clipReady = true; zoom = null;
+      updateClipSummary(); draw();
+    }
+    function updateClipSummary() {
+      if (!clipSummary) return;
+      clipSummary.hidden = !showClips();
+      if (showClips()) clipSummary.textContent = clips.length
+        ? clips.length + ' reported clipping location(s), red ticks at CDP’s reported times. See SUBMIX-013/014.'
+        : 'CDP wrote no clipping locations. A clip reaching the final sample may be omitted (SUBMIX-014).';
+    }
+
     // ---------------- problems
+    function extraProblem() {
+      if (!extrasOn) return '';
+      const a = active();
+      if (modelExtras && extras.length !== a.length) return 'MODEL needs exactly ' + a.length + ' replacement sound(s), one per active sound line; ' + extras.length + ' queued.';
+      if (!extras.length) return 'Queue at least one sound to append (sndfile1).';
+      for (let i = 0; i < extras.length; i++) {
+        const n = extras[i], s = sounds.get(n);
+        if (!s) return 'Load the queued sound ' + n + '.';
+        if (RESERVED.test(n)) return 'Rename ' + n + ' (reserved output name).';
+        if (modelExtras && a[i].entry.chans !== s.chans) return 'MODEL sound line ' + (i + 1) + ': ' + n + ' has ' + s.chans + ' channel(s); the line requires ' + a[i].entry.chans + ' (SUBMIX-012).';
+        if (!modelExtras && s.chans !== 1 && s.chans !== 2) return n + ' has ' + s.chans + ' channels: ADDTOMIX accepts mono and stereo sounds only.';
+      }
+      return '';
+    }
     function problem() {
       if (SHOW) {
         if (order.length < 2) return 'Load two or more sounds: MULTIMIX CREATE needs at least two (CDP: “Insufficient input files”).';
@@ -924,6 +1280,19 @@
         if (rates.size > 1) return 'All sounds in a mix must have the same sample rate: ' + [...rates].join(', ') + ' Hz.';
         return '';
       }
+      if (isList()) {
+        if (!sounds.size) return 'Load sounds for the ordered list.';
+        if (opts.minSounds && sounds.size < opts.minSounds) return 'Load at least ' + opts.minSounds + ' sounds (CDP requires this many input files).';
+        for (const s of sounds.values()) {
+          if (s.chans !== 1 && s.chans !== 2) return s.name + ' has ' + s.chans + ' channels: SUBMIX accepts mono and stereo sounds only.';
+          if (RESERVED.test(s.name)) return 'Rename ' + s.name + ' (reserved output name).';
+          if (opts.searchTimes) { const issue = searchProblem(s); if (issue) return issue; }
+        }
+        const rates = new Set([...sounds.values()].map(s => s.rate));
+        if (rates.size > 1) return 'All sounds in a mix must have the same sample rate (CDP): ' + [...rates].join(', ') + ' Hz.';
+        return '';
+      }
+      if (!isEdit()) return '';
       const bad = doc.items.findIndex(i => i.kind === 'bad');
       if (bad >= 0) return 'Mixfile line ' + (bad + 1) + ': ' + doc.items[bad].error + '.';
       if (MULTI && !doc.outChans) return 'The multichannel mixfile needs its first line: the output channel count (1–64).';
@@ -944,7 +1313,7 @@
       }
       const rates = new Set(a.map(i => soundOf(i).rate));
       if (rates.size > 1) return 'All sounds in a mix must have the same sample rate (CDP): ' + [...rates].join(', ') + ' Hz.';
-      return '';
+      return extraProblem();
     }
 
     // ---------------- mount
@@ -969,10 +1338,11 @@
       canvas.ondrop = async ev => {
         ev.preventDefault(); const p = pos(ev), f = frame(), t = snapTime(T(f, p.x), new Set()), y = V(f, p.y);
         const name = ev.dataTransfer.getData('text/x-cdp-sound');
-        if (name && !SHOW) { addSound(name, t, y); return; }
+        if (name && isEdit() && !SHOW) { addSound(name, t, y); return; }
         const files = [...ev.dataTransfer.files].filter(x => /\.wave?$/i.test(x.name)); if (!files.length) return;
         if (SHOW) { await loadFiles(files); return; }
         const added = await loadFiles(files); let at = t;
+        if (!isEdit()) return;
         for (const n of added) { addSound(n, at, y); at += sounds.get(n).d; }
       };
       const grip = el('div', {id: 'mqGrip', role: 'separator', tabindex: '0', 'aria-orientation': 'horizontal', 'aria-label': 'Height of the maquette: drag, or use the arrow keys'});
@@ -981,7 +1351,18 @@
       grip.onpointerup = grip.onlostpointercapture = () => { grip.onpointermove = null; };
       grip.onkeydown = ev => { if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); setHeight(height + (ev.key === 'ArrowDown' ? 20 : -20)); } };
       lineList = el('div', {class: 'mq-list', id: 'mqLines'}); soundList = el('div', {class: 'mq-list', id: 'mqPool'});
+      let extraPanel = null;
+      if (extrasOn) {
+        const extraInput = el('input', {type: 'file', id: 'mqExtraSounds', multiple: true, accept: '.wav,.wave,audio/wav', 'aria-label': modelExtras ? 'Load replacement sounds' : 'Load sounds to append'});
+        extraInput.onchange = async ev => { const files = [...ev.target.files]; ev.target.value = ''; const added = await loadFiles(files, {extra: true}); status.textContent = 'Loaded ' + added.join(', ') + '.'; };
+        extrasList = el('div', {class: 'mq-list', id: 'mqExtras'});
+        extraPanel = el('div', {class: 'mq-edit-only'}, el('div', {class: 'controls'},
+          el('label', {class: 'button'}, modelExtras ? 'Load replacement sounds' : 'Load sounds to append', extraInput),
+          el('button', {text: 'Clear list', title: 'Clear the command list without removing loaded sounds', onclick: () => { extras = []; clearOutput(); refresh(); }})),
+          extrasList);
+      }
       status = el('div', {class: 'mq-status', role: 'status', id: 'mqStatus'});
+      if (opts.clipReport) clipSummary = el('div', {id: 'mqClipSummary', class: 'mq-status', role: 'status', hidden: true, style: 'color:#a12727'});
       inspector = el('div', {class: 'mq-inspector', id: 'mqInspector'});
       if (MULTI) {
         speakerCanvas = el('canvas', {class: 'mq-speakers', id: 'mqSpeakers', role: 'application', 'aria-label': 'Speakers: routes of the selected line'});
@@ -1002,10 +1383,10 @@
       wrap = el('div', {class: 'maquette'},
         el('h3', {text: SHOW ? 'Sounds and the mixfile CDP writes (maquette, read-only)' : 'Mixfile editor (maquette)'}),
         el('div', {class: 'controls'}, ...(SHOW ? [el('label', {class: 'button'}, 'Load sounds', soundsInput), viewBox, el('label', {}, 'Blocks ', contentSel)] : [
-          ...(MULTI ? [el('label', {}, 'Output channels ', outsInput)] : []), el('label', {class: 'button'}, 'Load sounds', soundsInput), el('label', {class: 'button'}, 'Load mixfile', mixInput),
-          el('button', {text: 'New mixfile', onclick: () => { sel.clear(); free.clear(); setText(MULTI ? (doc.outChans || 8) + '\n' : ''); }}),
-          viewBox, el('label', {}, 'Blocks ', contentSel), el('label', {}, 'Time grid ', gridSel), el('label', {}, edgeSnap, ' Snap to block edges'),
-          ...(MULTI ? [] : [el('label', {}, panSnap, ' Snap pan to L C R')])]),
+          ...(MULTI ? [el('label', {}, 'Output channels ', outsInput)] : []), el('label', {class: 'button'}, 'Load sounds', soundsInput), el('label', {class: 'button mq-edit-only'}, 'Load mixfile', mixInput),
+          el('button', {class: 'mq-edit-only', text: 'New mixfile', onclick: () => { sel.clear(); free.clear(); setText(MULTI ? (doc.outChans || 8) + '\n' : ''); }}),
+          viewBox, el('label', {}, 'Blocks ', contentSel), el('label', {class: 'mq-edit-only'}, 'Time grid ', gridSel), el('label', {class: 'mq-edit-only'}, edgeSnap, ' Snap to block edges'),
+          ...(MULTI ? [] : [el('label', {class: 'mq-edit-only'}, panSnap, ' Snap pan to L C R')])]),
           zoomBtn('−', () => { const f = frame(), m = (f.t0 + f.t1) / 2, s = (f.t1 - f.t0); setZoom(m - s, m + s); }),
           zoomBtn('+', () => { const f = frame(), m = (f.t0 + f.t1) / 2, s = (f.t1 - f.t0) / 4; setZoom(m - s, m + s); }),
           zoomBtn('Fit', () => { zoom = null; draw(); }),
@@ -1013,23 +1394,25 @@
             zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
             zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
             el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
-        canvas, grip, status, inspector, el('div', {class: 'mq-lists' + (MULTI ? ' mq-lists3' : '')}, lineList, soundList, ...(MULTI ? [speakerBox] : [])),
-        el('div', {class: 'mq-text'}, el('h3', {text: SHOW ? 'Mixfile (as CDP wrote it)' : 'Mixfile (CDP text, sent to CDP as written)'}),
+        canvas, grip, status, clipSummary, inspector, el('div', {class: 'mq-lists' + (MULTI ? ' mq-lists3' : '')}, lineList, soundList, ...(MULTI ? [speakerBox] : [])), extraPanel,
+        el('div', {class: 'mq-text mq-edit-only'}, el('h3', {text: SHOW ? 'Mixfile (as CDP wrote it)' : 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
             el('button', {id: 'mqZip', text: 'Download mixfile + sounds (ZIP)', onclick: () => { const z = zip(); download(z.name, z.blob, 'application/zip'); }}),
             ...(SHOW ? [el('button', {id: 'mqOpen', text: 'Open in NEWMIX MULTICHAN', title: 'Edit this mixfile with its sounds in the NEWMIX MULTICHAN page (new tab)', onclick: openInNewmix})] : []),
-            ...(MULTI ? [] : [el('button', {id: 'mqTest', text: 'Test (submix test)', onclick: () => check('test')}),
+            ...(MULTI || opts.inspectButtons === false ? [] : [el('button', {id: 'mqTest', text: 'Test (submix test)', onclick: () => check('test')}),
               el('button', {id: 'mqLevel', text: 'Get level (submix getlevel 1)', onclick: () => check('getlevel')})])),
           textArea, errors, checkBox));
       wrap.style.setProperty('--mq-h', height + 'px');
       holder.append(wrap);
+      if (opts.output) mountOutput();
+      updateRole();
       document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && wrap.classList.contains('mq-full')) setFull(false); });
       new ResizeObserver(() => draw()).observe(canvas);
       player = document.getElementById('outAudio');
       const tick = () => { draw(); if (playing) requestAnimationFrame(() => setTimeout(tick, 33)); };   // at most ~30 frames a second, only while playing
-      player.addEventListener('play', () => { playing = 1; tick(); });
-      for (const ev of ['pause', 'ended']) player.addEventListener(ev, () => { playing = 0; draw(); });
+      player?.addEventListener('play', () => { playing = 1; tick(); });
+      for (const ev of ['pause', 'ended']) player?.addEventListener(ev, () => { playing = 0; draw(); });
       refresh();
       if (MULTI && !SHOW && new URLSearchParams(location.search).get('from') === 'maquette') receive();
     }
@@ -1048,6 +1431,15 @@
       mixName.value = d.name; sel.clear(); free.clear(); zoom = null; setText(d.text);
       status.textContent = 'Mixfile and sounds handed over from MULTIMIX CREATE.';
     }
+    function updateRole() {
+      if (!wrap || lastRole === role()) return;
+      if (lastRole !== undefined) { clearOutput(); sel.clear(); zoom = null; yzoom = null; }
+      lastRole = role();
+      wrap.hidden = lastRole === 'none';
+      for (const node of wrap.querySelectorAll('.mq-edit-only')) node.hidden = !isEdit();
+      inspector.hidden = lineList.hidden = !isEdit();
+      renderPool(); renderInspector(); draw();
+    }
     function setFull(on) { wrap.classList.toggle('mq-full', on); expandBtn.textContent = on ? 'Back to page' : 'Expand'; draw(); }
 
     return {
@@ -1056,12 +1448,48 @@
       problem,
       inputFiles: staged,
       stagedPaths: () => new Set(Object.keys(staged())),
-      argument(tables) { tables[PATH] = mixText(); return PATH; },
-      rendered() { playOffset = Math.max(Number(ctx.state.start) || 0, firstEntry()); },
-      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null)}}),
+      argument(tables, part) {
+        if (part === 'replacement') return replacementOn() && replacementName ? replacementName : [];
+        if (part === 'extras') return extrasOn ? extraNames() : [];
+        if (isList()) {
+          if (opts.listFile) { tables[opts.listFile] = soundListText(); return opts.listFile; }
+          return orderedNames();
+        }
+        if (!isEdit()) return []; tables[PATH] = mixText(); return PATH;
+      },
+      rendered(data) {
+        if (opts.output && data?.out) { showOutput(new TextDecoder().decode(data.out), opts.outputName || ctx.key + '.mix'); return 'Rendered · ' + outputEntries().length + ' mixfile lines'; }
+        if (opts.clipReport && data?.out) {
+          if (ctx.mode === 2 || ctx.mode === 3) setClips(new TextDecoder().decode(data.out));
+          else { clips = []; clipEnd = 0; clipReady = false; updateClipSummary(); draw(); }
+        }
+        playOffset = Math.max(Number(ctx.state.start) || 0, firstEntry());
+      },
+      update() { if (opts.role) updateRole();
+        if (opts.replacement && replacementOn() !== lastReplacementOn) { lastReplacementOn = replacementOn(); renderPool(); }
+        if (opts.lines || opts.lineTarget) { markRows(); showSelection(); draw(); }
+        if (opts.panCurve || opts.panBand) draw(); if (opts.clipReport) { updateClipSummary(); draw(); }
+        if (opts.gridMarkers) {
+          const grid = JSON.stringify(gridMarkers()); if (lastGrid !== grid) { clearOutput(); lastGrid = grid; zoom = null; }
+          draw();
+        }
+      },
+      loadText, showOutput, clearOutput, outputZip, get outputText() { return outputText; }, get outputDoc() { return outputDoc; },
+      clippingTimes: () => showClips() ? clips.slice() : [],
+      orderedNames, reorderSound, setSearchTimes, soundListText, gridMarkers, setReplacement, replacementName: () => replacementName,
+      extraNames, queueExtra, moveExtra, removeExtra,
+      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null), ...(opts.searchTimes ? {searchTimes: Object.fromEntries(searchTimes)} : {}), ...(opts.replacement ? {replacementName} : {}), ...(extrasOn ? {extraNames: extraNames()} : {})}}),
       restore(p) {
         const m = p.maquette; if (!m || typeof m.text !== 'string') return;
+        clearOutput();
         sel.clear(); free.clear(); doc = parse(m.text, FORMAT);
+        if (opts.replacement) replacementName = typeof m.replacementName === 'string' ? m.replacementName : '';
+        if (extrasOn) extras = Array.isArray(m.extraNames) ? m.extraNames.filter(n => typeof n === 'string') : [];
+        if (opts.searchTimes) {
+          searchTimes.clear();
+          for (const [name, pair] of Object.entries(m.searchTimes || {}))
+            if (Array.isArray(pair) && pair.length === 2) searchTimes.set(name, pair);
+        }
         (m.free || []).forEach((y, k) => { if (typeof y === 'number' && doc.items[k]) free.set(doc.items[k].id, y); });
         if (VIEWS.some(v => v[0] === m.view)) view = m.view;
         if (['wave', 'spectrum', 'none'].includes(m.content)) content = m.content;
@@ -1076,7 +1504,7 @@
       // tests and other modules
       setText: t => setText(t), get text() { return text(); }, get doc() { return doc; }, duration, outputChannels, loadFiles, zip,
       sounds: () => [...sounds.values()].map(s => ({name: s.name, file: s.file, chans: s.chans, d: s.d, rate: s.rate})),
-      select(ids) { sel.clear(); ids.forEach(i => sel.add(i)); renderInspector(); draw(); },
+      select(ids) { sel.clear(); ids.forEach(i => sel.add(i)); selectionToFields(); renderInspector(); draw(); },
       yzoom: () => yzoom, setYZoom, fitHeight,
       order: () => order.slice(), showMixfile(t) { sel.clear(); free.clear(); setText(t, {keepUndo: true}); }, openInNewmix,
       setView(v) { view = v; yzoom = null; viewBox.querySelectorAll('input').forEach(r => { r.checked = r.value === v; }); draw(); },

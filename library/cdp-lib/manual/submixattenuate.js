@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixattenuate"]="<h2>SUBMIX ATTENUATE</h2><h3>Usage</h3><p><code>submix attenuate inmixfile outmixfile gainval [-sSTARTLINE] [-eENDLINE]</code></p><p>GAINVAL is a linear multiplier from 0 to 32767 (1 = unchanged). The inclusive start and end line numbers default to the first and last active sound lines. CDP rewrites levels in linear gain.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#ATTENUATE\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX ATTENUATE</a></p>";

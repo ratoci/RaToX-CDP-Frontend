@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixpan"]="<h2>SUBMIX PAN</h2><h3>Usage</h3><p><code>submix pan inmixfile outmixfile pan</code></p><p>PAN: a fixed number or a time-position breakpoint file (\u2212256 to 256). \u22121 is hard left, +1 hard right; beyond these positions the speaker level decreases. CDP reads each pan at the sound\u2019s entry time. For stereo, both channels move to the same position.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#PAN\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX PAN</a></p>";

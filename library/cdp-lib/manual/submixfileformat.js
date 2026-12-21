@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixfileformat"]="<h2>SUBMIX FILEFORMAT</h2><h3>Usage</h3><p><code>submix fileformat</code></p><h3>Parameters</h3><p>None.</p><h3>Result</h3><p>CDP prints the formats it accepts for mono and stereo entries. A line specifies the sound name, entry time, channel count, level and optional pan values. Comment lines begin with a semicolon. Blank lines are ignored.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#FILEFORMAT\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX FILEFORMAT</a></p>";
