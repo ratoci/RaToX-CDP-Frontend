@@ -514,10 +514,10 @@
             '<canvas id="' + P + 'roll" class="canvas" aria-label="Line roll: time across, pitch up"></canvas><div class="mono readout" id="' + P + 'rread"></div></div>' : '') +
           '<div id="' + P + 'tabharmony"><p class="subtle" id="' + P + 'harmonyNone">Mode 5 uses no harmony. Choose mode 1–4 to place events on a harmonic field or set.</p><div id="' + P + 'harmonyBox">' +
             '<p class="subtle" id="' + P + 'harmonyKind"></p>' +
-            '<div id="' + P + 'chordStrip"><p class="subtle">Changing harmony: each chord holds from its time to the next one. Click a chord to edit it.</p><canvas id="' + P + 'chords" class="canvas" aria-label="Chords over time"></canvas>' +
-            '<div class="controls"><label>Chord time (s) <input id="' + P + 'chordT" type="number" step="any" min="0" style="width:7em"></label><button id="' + P + 'chordAdd">Add chord (copy) at the end</button><button id="' + P + 'chordDel">Delete chord</button></div></div>' +
+            '<div id="' + P + 'chordStrip"><p class="subtle">Changing harmony: each chord holds from its time to the next one. Click a chord to edit it, drag it to move it in time (time grid of the Line tab), double-click an empty place to add a chord there (a copy of the chord in force).</p><canvas id="' + P + 'chords" class="canvas" aria-label="Chords over time"></canvas>' +
+            '<div class="controls"><label>Chord time (s) <input id="' + P + 'chordT" type="number" step="any" min="0" style="width:7em"></label><button id="' + P + 'chordAdd">Add chord (copy) after the last</button><button id="' + P + 'chordDel">Delete chord</button></div></div>' +
             '<canvas id="' + P + 'keys" class="canvas" aria-label="Keyboard: click to toggle a pitch"></canvas>' +
-            '<div class="controls"><label>Pitches <input id="' + P + 'chordText" type="text" size="44" title="Names or MIDI numbers: C4 Eb4 G4 Bb4, 60 63.5 67, C4+50"></label><span class="subtle">Click keys to toggle; type names or MIDI numbers for quarter tones and cents.</span></div></div></div>' +
+            '<div class="controls"><label>Pitches <input id="' + P + 'chordText" type="text" size="44" title="Names or MIDI numbers: C4 Eb4 G4 Bb4, 60 63.5 67, C4+50"></label><button id="' + P + 'chordClear">Clear chord</button><span class="subtle">Click keys to toggle; type names or MIDI numbers for quarter tones and cents.</span></div></div></div>' +
           '<div id="' + P + 'tabsounds"><p class="subtle">CDP plays each sound transposed from its assumed pitch to the event’s pitch (line 1 of the notedata file). Load and order the sounds with the file controls at the top of the page.</p><div id="' + P + 'sounds"></div></div>' +
           '<div id="' + P + 'libBox"><div class="controls"><label>Name <input id="' + P + 'libName" type="text" size="18"></label><button id="' + P + 'libSave">Save in the library</button><select id="' + P + 'libList" aria-label="Saved items"></select><button id="' + P + 'libDrop">Remove from the library</button>' +
             '<label>Import MIDI file <input id="' + P + 'midi" type="file" accept=".mid,.midi,audio/midi"></label><span id="' + P + 'midiBox" hidden><select id="' + P + 'midiTrack"></select><button id="' + P + 'midiUse">Use track</button></span></div><div class="subtle" id="' + P + 'libMsg" role="status"></div></div>'}));
@@ -538,12 +538,29 @@
         q('selDel').onclick = () => { remember(); line = line.filter(m => !sel.has(m)); sel.clear(); changed(); showSel(); };
         q('clear').onclick = () => { remember(); line = []; sel.clear(); changed(); showSel(); };
       }
-      q('chords').onpointerdown = e => {
-        const r = q('chords').getBoundingClientRect(), t = (e.clientX - r.left - 8) / (r.width - 16) * dur();
-        let best = 0; harmony.forEach((c, i) => { if (Math.abs(c.t - t) < Math.abs(harmony[best].t - t)) best = i; }); chord = best; showChord();
-      };
+      { // chord strip: click selects, drag moves a chord in time, double-click on an empty place adds one
+        const cv = q('chords'), tAt = e => { const r = cv.getBoundingClientRect(); return clamp((e.clientX - r.left - 8) / (r.width - 16) * dur(), 0, dur()); };
+        const near = e => { const r = cv.getBoundingClientRect(), px = (r.width - 16) / dur(); let best = -1, d = 10; harmony.forEach((c, i) => { const dd = Math.abs(c.t - tAt(e)) * px; if (dd <= d) { d = dd; best = i; } }); return best; };
+        let drag = null;
+        cv.onpointerdown = e => {
+          const i = near(e); if (i < 0) return; chord = i; showChord();
+          drag = {i, moved: false}; cv.setPointerCapture(e.pointerId);
+        };
+        cv.onpointermove = e => {
+          if (!drag) { cv.style.cursor = near(e) >= 0 ? 'ew-resize' : 'copy'; return; }
+          if (!drag.moved) { remember(); drag.moved = true; }
+          harmony[drag.i].t = timeSnap(tAt(e)); changed(); showChord();
+        };
+        cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+        cv.ondblclick = e => {
+          if (near(e) >= 0) return; const t = timeSnap(tAt(e));
+          const before = chordsSorted().filter(c => c.t <= t).at(-1) || chordsSorted()[0];
+          remember(); harmony.push({t, notes: [...(before?.notes || [])]}); chord = harmony.length - 1; changed(); showChord();
+        };
+      }
       q('chordT').onchange = () => { const v = q('chordT').valueAsNumber; if (!(v >= 0)) return showChord(); remember(); harmony[chord].t = v; changed(); showChord(); };
       q('chordAdd').onclick = () => { remember(); const last = chordsSorted().at(-1); harmony.push({t: Math.min(dur(), (last?.t || 0) + Math.max(1, dur() / 8)), notes: [...(harmony[chord]?.notes || [])]}); chord = harmony.length - 1; changed(); showChord(); };
+      q('chordClear').onclick = () => { const cur = harmony[chord]; if (!cur || !cur.notes.length) return; remember(); cur.notes = []; changed(); showChord(); };
       q('chordDel').onclick = () => { if (harmony.length < 2) return; remember(); harmony.splice(chord, 1); chord = 0; changed(); showChord(); };
       q('keys').onpointerdown = e => {
         const r = q('keys').getBoundingClientRect(), p = keyAt(e.clientX - r.left, e.clientY - r.top); if (p === null) return;
