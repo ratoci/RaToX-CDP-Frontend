@@ -25,6 +25,9 @@
 //   overrides their ids. output: true reads the mixfile returned by Render; showOutput(text, name) can also
 //   be called explicitly. The output layer, dropped lines, Save, ZIP and the SUBMIX MIX handoff are read-only.
 //   loadText('mixfile', text) receives the handoff; the sounds themselves still have to be loaded.
+//   inspectButtons: false hides the pilot's inline Test/Get level tools (the page itself runs the inspection).
+//   clipReport: true draws CDP GETLEVEL's reported clipping times on the ruler in red in modes 2–3;
+//   clippingTimes() returns the raw reported times. It does not infer a corrected timeline from engine output.
 (() => {
   const {el, clamp, fmt, download, zipFiles, parseWave, surface, cdpNumber} = CDP.util;
 
@@ -216,6 +219,9 @@
     let view = VIEWS[0][0], content = 'wave', height = 320, zoom = null, yzoom = null, raiseN = 0, dragEnd = null, playOffset = 0, playing = 0, drag = null, hits = [], lastCheck = '';
     let canvas, wrap, lineList, soundList, status, inspector, textArea, errors, checkBox, mixName, viewBox, contentSel, gridSel, edgeSnap, panSnap, expandBtn, player;
     let outputDoc = null, outputText = '', outputName = 'output.mix', outputPanel, outputArea, outputLegend, droppedBox, outputMsg, lastRole;
+    let clips = [], clipSummary, clipEnd = 0, clipReady = false, clipMode = null, clipSettings = null;
+    const showClips = () => opts.clipReport && clipReady && ctx.mode === clipMode &&
+      ctx.state.start === clipSettings?.[0] && ctx.state.end === clipSettings?.[1];
 
     // ---------------- model
     const entries = () => doc.items.filter(i => i.kind === 'entry' || i.kind === 'muted');
@@ -273,7 +279,7 @@
         sounds.set(name, {name, file: f.name, bytes, wav, rate: wav.rate, chans: wav.channels, d: wav.d, peaks: null, spec: []});
         added.push(name);
       }
-      if (added.length && isList()) clearOutput();
+      if (added.length && (isList() || opts.clipReport)) clearOutput();
       refresh();
       return added;
     }
@@ -371,7 +377,7 @@
     const outputEntries = () => outputDoc?.items.filter(i => i.kind === 'entry') || [];
     const outputEnd = () => outputEntries().reduce((end, it) => Math.max(end, it.entry.time + (lengthOf(it) ?? 1)), 0);
     function frame() {
-      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max((isEdit() ? duration() : 0) * 1.08, outputEnd() * 1.08, 2);   // the scale holds still while a block is dragged
+      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max((isEdit() ? duration() : 0) * 1.08, outputEnd() * 1.08, showClips() ? clipEnd * 1.08 : 0, 2);   // the scale holds still while a block is dragged
       const [t0, t1] = zoom || [0, end];
       return {w, h, t0, t1, pw: w - M.l - M.r, ph: h - M.t - M.b};
     }
@@ -500,6 +506,13 @@
       if (drag?.marquee) { const r = drag.marquee; c.strokeStyle = '#ffb178'; c.setLineDash([3, 3]); c.strokeRect(r.x, r.y, r.w, r.h); c.setLineDash([]); }
       if (playing) { const x = X(f, playOffset + (player?.currentTime || 0)); c.strokeStyle = '#ffe3a3'; c.lineWidth = 2; c.beginPath(); c.moveTo(x, M.t); c.lineTo(x, M.t + f.ph); c.stroke(); c.lineWidth = 1; }
       c.restore();
+      if (showClips()) {   // raw CDP report positions; events on the same display pixel share a tick
+        c.save(); c.strokeStyle = '#ff5555'; c.lineWidth = 1.5;
+        const pixels = new Set();
+        for (const t of clips) { const x = Math.round(X(f, t)); if (x >= M.l && x <= M.l + f.pw) pixels.add(x); }
+        c.beginPath(); for (const x of pixels) { c.moveTo(x, M.t + f.ph - 6); c.lineTo(x, M.t + f.ph + 5); } c.stroke();
+        c.restore();
+      }
       canvas.dataset.geom = JSON.stringify({l: M.l, t: M.t, pw: f.pw, ph: f.ph, t0: f.t0, t1: f.t1, u0: yz()[0], u1: yz()[1], view, blocks: hits.map(h => ({id: h.id, k: h.k, x: h.x, y: h.y, w: h.w, h: h.h}))});
     }
     function hline(c, f, y, ink) { c.strokeStyle = ink; c.beginPath(); c.moveTo(M.l, y); c.lineTo(M.l + f.pw, y); c.stroke(); }
@@ -876,6 +889,7 @@
       wrap.append(outputPanel);
     }
     function clearOutput() {
+      if (opts.clipReport) { clips = []; clipEnd = 0; clipReady = false; clipMode = null; clipSettings = null; updateClipSummary(); }
       if (!outputDoc) return;
       outputDoc = null; outputText = '';
       if (outputPanel) outputPanel.hidden = true;
@@ -914,6 +928,21 @@
       if (!isEdit()) return;
       sel.clear(); free.clear(); zoom = null; yzoom = null; setText(t);
       return 'Mixfile loaded; load the sounds named in its lines';
+    }
+    // The clipping report is text, not an audio analysis invented by the page. Keep exact CDP times,
+    // including its limitations (SUBMIX-013/014, dev/submix/newmix1.c).
+    function setClips(t) {
+      clips = [...String(t).matchAll(/^\s*Clip at time ([\d.]+) secs\s*:/gm)].map(m => Number(m[1])).filter(Number.isFinite);
+      clipEnd = clips.reduce((max, t) => Math.max(max, t), 0);
+      clipMode = ctx.mode; clipSettings = [ctx.state.start, ctx.state.end]; clipReady = true; zoom = null;
+      updateClipSummary(); draw();
+    }
+    function updateClipSummary() {
+      if (!clipSummary) return;
+      clipSummary.hidden = !showClips();
+      if (showClips()) clipSummary.textContent = clips.length
+        ? clips.length + ' reported clipping location(s), red ticks at CDP’s reported times. See SUBMIX-013/014.'
+        : 'CDP wrote no clipping locations. A clip reaching the final sample may be omitted (SUBMIX-014).';
     }
 
     // ---------------- problems
@@ -987,6 +1016,7 @@
       grip.onkeydown = ev => { if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); setHeight(height + (ev.key === 'ArrowDown' ? 20 : -20)); } };
       lineList = el('div', {class: 'mq-list', id: 'mqLines'}); soundList = el('div', {class: 'mq-list', id: 'mqPool'});
       status = el('div', {class: 'mq-status', role: 'status', id: 'mqStatus'});
+      if (opts.clipReport) clipSummary = el('div', {id: 'mqClipSummary', class: 'mq-status', role: 'status', hidden: true, style: 'color:#a12727'});
       inspector = el('div', {class: 'mq-inspector', id: 'mqInspector'});
       textArea = el('textarea', {id: 'mqText', rows: 10, spellcheck: 'false', 'aria-label': 'Mixfile text'});
       let pending = null, burst = null;
@@ -1008,13 +1038,14 @@
             zoomBtn('−', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = u1 - u0; setYZoom(m - h, m + h); }),
             zoomBtn('+', () => { const [u0, u1] = yz(), m = (u0 + u1) / 2, h = (u1 - u0) / 4; setYZoom(m - h, m + h); }),
             el('button', {id: 'mqFitHeight', text: 'Fit', title: 'Zoom the height so every block fills it', onclick: fitHeight})), expandBtn),
-        canvas, grip, status, inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
+        canvas, grip, status, clipSummary, inspector, el('div', {class: 'mq-lists'}, lineList, soundList),
         el('div', {class: 'mq-text mq-edit-only'}, el('h3', {text: 'Mixfile (CDP text, sent to CDP as written)'}),
           el('div', {class: 'controls'}, el('label', {}, 'Name ', mixName),
             el('button', {text: 'Save mixfile', onclick: () => download(basename(), mixText(), 'text/plain')}),
             el('button', {id: 'mqZip', text: 'Download mixfile + sounds (ZIP)', onclick: () => { const z = zip(); download(z.name, z.blob, 'application/zip'); }}),
-            el('button', {id: 'mqTest', text: 'Test (submix test)', onclick: () => check('test')}),
-            el('button', {id: 'mqLevel', text: 'Get level (submix getlevel 1)', onclick: () => check('getlevel')})),
+            ...(opts.inspectButtons === false ? [] : [
+              el('button', {id: 'mqTest', text: 'Test (submix test)', onclick: () => check('test')}),
+              el('button', {id: 'mqLevel', text: 'Get level (submix getlevel 1)', onclick: () => check('getlevel')})])),
           textArea, errors, checkBox));
       wrap.style.setProperty('--mq-h', height + 'px');
       holder.append(wrap);
@@ -1048,10 +1079,15 @@
       argument(tables) { if (isList()) return orderedNames(); if (!isEdit()) return []; tables[PATH] = mixText(); return PATH; },
       rendered(data) {
         if (opts.output && data?.out) { showOutput(new TextDecoder().decode(data.out), opts.outputName || ctx.key + '.mix'); return 'Rendered · ' + outputEntries().length + ' mixfile lines'; }
+        if (opts.clipReport && data?.out) {
+          if (ctx.mode === 2 || ctx.mode === 3) setClips(new TextDecoder().decode(data.out));
+          else { clips = []; clipEnd = 0; clipReady = false; updateClipSummary(); draw(); }
+        }
         playOffset = Math.max(Number(ctx.state.start) || 0, firstEntry());
       },
-      update() { if (opts.role) updateRole(); if (opts.lines) { markRows(); showSelection(); draw(); } },
+      update() { if (opts.role) updateRole(); if (opts.lines) { markRows(); showSelection(); draw(); } if (opts.clipReport) { updateClipSummary(); draw(); } },
       loadText, showOutput, clearOutput, outputZip, get outputText() { return outputText; }, get outputDoc() { return outputDoc; },
+      clippingTimes: () => showClips() ? clips.slice() : [],
       orderedNames, reorderSound,
       save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null)}}),
       restore(p) {

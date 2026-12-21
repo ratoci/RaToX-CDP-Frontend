@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixtest"]="<h2>SUBMIX TEST</h2><h3>Usage</h3><p><code>submix test mixfile</code></p><h3>Parameters</h3><p><i>mixfile</i>: standard mixfile to check. The soundfiles it specifies must be available to CDP; the engine checks their headers as well as mixfile syntax.</p><h3>Result</h3><p>CDP prints a syntax report without generating audio.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#TEST\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX TEST</a></p>";
