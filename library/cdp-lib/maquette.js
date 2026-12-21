@@ -28,6 +28,9 @@
 //   inspectButtons: false hides the pilot's inline Test/Get level tools (the page itself runs the inspection).
 //   clipReport: true draws CDP GETLEVEL's reported clipping times on the ruler in red in modes 2–3;
 //   clippingTimes() returns the raw reported times. It does not infer a corrected timeline from engine output.
+//   listFile: '/list.txt' writes the ordered names to a data file instead of passing them as separate arguments.
+//   searchTimes: true adds optional native SYNCATTACK search bounds per sound (setSearchTimes(name, start, end)).
+//   gridMarkers(ctx) returns [{time, used}] for display on the ruler; markers extend the fitted time range.
 (() => {
   const {el, clamp, fmt, download, zipFiles, parseWave, surface, cdpNumber} = CDP.util;
 
@@ -211,6 +214,8 @@
     const lineFields = opts.lineFields || ['start', 'end'];
     const VIEWS = MULTI ? [['space', 'Space'], ['level', 'Level'], ['free', 'Free']] : [['pan', 'Pan'], ['level', 'Level'], ['free', 'Free']];
     let doc = parse(MULTI ? '8\n' : '', FORMAT);
+    const searchTimes = new Map();   // optional search bounds by CDP name, independent of list order
+    let lastGrid = null;
     const sounds = new Map();   // CDP name -> {name, file, bytes, wav, rate, chans, d, peaks, spec}
     const sel = new Set();      // selected item ids
     const free = new Map();     // item id -> y (0–1) in the Free view
@@ -293,6 +298,30 @@
       sounds.clear(); ordered.forEach(([n, s]) => sounds.set(n, s));
       clearOutput(); refresh();
     }
+    function setSearchTimes(name, start, end) {
+      if (!opts.searchTimes) return;
+      if (start == null && end == null) searchTimes.delete(name);
+      else searchTimes.set(name, [start, end]);
+      clearOutput(); refresh();
+    }
+    function soundListText() {
+      return orderedNames().map(name => {
+        const pair = opts.searchTimes && searchTimes.get(name);
+        return name + (pair ? ' ' + pair.map(v => v == null ? '' : cdpNumber(v)).join(' ') : '');
+      }).join('\n') + '\n';
+    }
+    function searchProblem(s) {
+      const pair = searchTimes.get(s.name);
+      if (!pair) return '';
+      const [start, end] = pair;
+      // ap_mix.c get_filesearch_data: F_SECSIZE=256, MAX_WINFAC=32, SAMPLE_RATE_DIVIDE=28000.
+      const min = 256 * (s.rate > 28000 ? 2 : 1) / 32 / s.rate;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < 0 || start + min >= end)
+        return 'Search bounds for ' + s.name + ' must both be nonnegative and more than ' + fmt(min, 8) + ' s apart.';
+      if (start >= s.d - min) return 'Search start for ' + s.name + ' must be before the effective file end (' + fmt(s.d - min, 8) + ' s).';
+      return '';
+    }
+    const gridMarkers = () => opts.gridMarkers?.(ctx) || [];
     function peaksOf(s, ch, columns) {
       s.peaks = s.peaks || [];
       if (s.peaks[ch]) return s.peaks[ch];
@@ -377,7 +406,7 @@
     const outputEntries = () => outputDoc?.items.filter(i => i.kind === 'entry') || [];
     const outputEnd = () => outputEntries().reduce((end, it) => Math.max(end, it.entry.time + (lengthOf(it) ?? 1)), 0);
     function frame() {
-      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max((isEdit() ? duration() : 0) * 1.08, outputEnd() * 1.08, showClips() ? clipEnd * 1.08 : 0, 2);   // the scale holds still while a block is dragged
+      const w = canvas.clientWidth, h = canvas.clientHeight, end = dragEnd ?? Math.max((isEdit() ? duration() : 0) * 1.08, outputEnd() * 1.08, showClips() ? clipEnd * 1.08 : 0, gridMarkers().reduce((end, m) => Math.max(end, m.time * 1.08), 0), 2);   // the scale holds still while a block is dragged
       const [t0, t1] = zoom || [0, end];
       return {w, h, t0, t1, pw: w - M.l - M.r, ph: h - M.t - M.b};
     }
@@ -511,6 +540,15 @@
         const pixels = new Set();
         for (const t of clips) { const x = Math.round(X(f, t)); if (x >= M.l && x <= M.l + f.pw) pixels.add(x); }
         c.beginPath(); for (const x of pixels) { c.moveTo(x, M.t + f.ph - 6); c.lineTo(x, M.t + f.ph + 5); } c.stroke();
+        c.restore();
+      }
+      if (opts.gridMarkers) {
+        c.save(); c.lineWidth = 2;
+        for (const mark of gridMarkers()) {
+          const x = X(f, mark.time); if (x < M.l || x > M.l + f.pw) continue;
+          c.strokeStyle = mark.used ? '#ffb178' : '#829b99';
+          c.beginPath(); c.moveTo(x, M.t + f.ph - (mark.used ? 12 : 5)); c.lineTo(x, M.t + f.ph + 5); c.stroke();
+        }
         c.restore();
       }
       canvas.dataset.geom = JSON.stringify({l: M.l, t: M.t, pw: f.pw, ph: f.ph, t0: f.t0, t1: f.t1, u0: yz()[0], u1: yz()[1], view, blocks: hits.map(h => ({id: h.id, k: h.k, x: h.x, y: h.y, w: h.w, h: h.h}))});
@@ -721,20 +759,31 @@
       const names = orderedNames();
       const rows = names.map((name, i) => {
         const s = sounds.get(name), button = (text, title, action, disabled = false) => el('button', {text, title, disabled, onclick: action});
+        const pair = searchTimes.get(name) || [null, null];
+        const searchField = (k, label) => {
+          const input = el('input', {type: 'number', step: 'any', min: '0', value: pair[k] ?? '', 'aria-label': label + ' for ' + name, style: 'width:7em'});
+          input.onchange = () => {
+            const values = (searchTimes.get(name) || [null, null]).slice();
+            values[k] = input.value === '' ? null : input.valueAsNumber;
+            setSearchTimes(name, ...values);
+          };
+          return el('td', {}, input);
+        };
         const tr = el('tr', {draggable: 'true', 'data-name': name, title: 'Drag to move this sound in the command order.'},
           el('td', {text: String(i + 1)}), el('td', {class: 'name', text: name + (s.file !== name ? ' (' + s.file + ')' : '')}),
           el('td', {text: String(s.chans)}), el('td', {text: String(s.rate)}), el('td', {text: formatOf(s)}), el('td', {text: fmt(s.d, 4)}),
+          ...(opts.searchTimes ? [searchField(0, 'Search start (s)'), searchField(1, 'Search end (s)')] : []),
           el('td', {}, button('▶', 'Play this sound alone', () => play(s)), ' ',
             button('↑', 'Move up', () => reorderSound(name, i - 1), i === 0), ' ',
             button('↓', 'Move down', () => reorderSound(name, i + 1), i === names.length - 1), ' ',
-            button('Remove', 'Remove this sound from the list', () => { sounds.delete(name); clearOutput(); refresh(); })));
+            button('Remove', 'Remove this sound from the list', () => { sounds.delete(name); searchTimes.delete(name); clearOutput(); refresh(); })));
         tr.ondragstart = ev => ev.dataTransfer.setData('text/x-cdp-sound-order', name);
         tr.ondragover = ev => { if (!ev.dataTransfer.types.includes('text/x-cdp-sound-order')) return; ev.preventDefault(); tr.classList.add('mq-drop'); };
         tr.ondragleave = () => tr.classList.remove('mq-drop');
         tr.ondrop = ev => { ev.preventDefault(); tr.classList.remove('mq-drop'); const n = ev.dataTransfer.getData('text/x-cdp-sound-order'); if (n) reorderSound(n, i); };
         return tr;
       });
-      soundList.replaceChildren(table('Sounds in command order', ['#', 'Sound (name)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', ''], rows, 'Load sounds, then drag or use the arrows to set their order.'));
+      soundList.replaceChildren(table('Sounds in command order', ['#', 'Sound (name)', 'Ch', 'Rate (Hz)', 'Format', 'Length (s)', ...(opts.searchTimes ? ['Search start (s)', 'Search end (s)'] : []), ''], rows, 'Load sounds, then drag or use the arrows to set their order.'));
     }
     function renderPool() {
       if (!lineList) return;
@@ -949,9 +998,11 @@
     function problem() {
       if (isList()) {
         if (!sounds.size) return 'Load sounds for the ordered list.';
+        if (opts.minSounds && sounds.size < opts.minSounds) return 'Load at least ' + opts.minSounds + ' sounds (CDP requires this many input files).';
         for (const s of sounds.values()) {
           if (s.chans !== 1 && s.chans !== 2) return s.name + ' has ' + s.chans + ' channels: SUBMIX accepts mono and stereo sounds only.';
           if (RESERVED.test(s.name)) return 'Rename ' + s.name + ' (reserved output name).';
+          if (opts.searchTimes) { const issue = searchProblem(s); if (issue) return issue; }
         }
         const rates = new Set([...sounds.values()].map(s => s.rate));
         if (rates.size > 1) return 'All sounds in a mix must have the same sample rate (CDP): ' + [...rates].join(', ') + ' Hz.';
@@ -1076,7 +1127,13 @@
       problem,
       inputFiles: staged,
       stagedPaths: () => new Set(Object.keys(staged())),
-      argument(tables) { if (isList()) return orderedNames(); if (!isEdit()) return []; tables[PATH] = mixText(); return PATH; },
+      argument(tables) {
+        if (isList()) {
+          if (opts.listFile) { tables[opts.listFile] = soundListText(); return opts.listFile; }
+          return orderedNames();
+        }
+        if (!isEdit()) return []; tables[PATH] = mixText(); return PATH;
+      },
       rendered(data) {
         if (opts.output && data?.out) { showOutput(new TextDecoder().decode(data.out), opts.outputName || ctx.key + '.mix'); return 'Rendered · ' + outputEntries().length + ' mixfile lines'; }
         if (opts.clipReport && data?.out) {
@@ -1085,15 +1142,25 @@
         }
         playOffset = Math.max(Number(ctx.state.start) || 0, firstEntry());
       },
-      update() { if (opts.role) updateRole(); if (opts.lines) { markRows(); showSelection(); draw(); } if (opts.clipReport) { updateClipSummary(); draw(); } },
+      update() { if (opts.role) updateRole(); if (opts.lines) { markRows(); showSelection(); draw(); } if (opts.clipReport) { updateClipSummary(); draw(); }
+        if (opts.gridMarkers) {
+          const grid = JSON.stringify(gridMarkers()); if (lastGrid !== grid) { clearOutput(); lastGrid = grid; zoom = null; }
+          draw();
+        }
+      },
       loadText, showOutput, clearOutput, outputZip, get outputText() { return outputText; }, get outputDoc() { return outputDoc; },
       clippingTimes: () => showClips() ? clips.slice() : [],
-      orderedNames, reorderSound,
-      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null)}}),
+      orderedNames, reorderSound, setSearchTimes, soundListText, gridMarkers,
+      save: () => ({maquette: {text: text(), name: mixName?.value, view, content, height, yzoom, grid: gridSel?.value, free: doc.items.map(i => free.has(i.id) ? free.get(i.id) : null), ...(opts.searchTimes ? {searchTimes: Object.fromEntries(searchTimes)} : {})}}),
       restore(p) {
         const m = p.maquette; if (!m || typeof m.text !== 'string') return;
         clearOutput();
         sel.clear(); free.clear(); doc = parse(m.text, FORMAT);
+        if (opts.searchTimes) {
+          searchTimes.clear();
+          for (const [name, pair] of Object.entries(m.searchTimes || {}))
+            if (Array.isArray(pair) && pair.length === 2) searchTimes.set(name, pair);
+        }
         (m.free || []).forEach((y, k) => { if (typeof y === 'number' && doc.items[k]) free.set(doc.items[k].id, y); });
         if (VIEWS.some(v => v[0] === m.view)) view = m.view;
         if (['wave', 'spectrum', 'none'].includes(m.content)) content = m.content;

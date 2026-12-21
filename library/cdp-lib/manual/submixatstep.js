@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["submixatstep"]="<h2>SUBMIX ATSTEP</h2><h3>Usage</h3><p><code>submix atstep infile1 infile2 [infile3 \u2026] outmixfile step</code></p><p><i>step</i>: entry interval in seconds (0\u201310000). The first sound begins at zero; each following sound begins one step later. Zero starts every sound together.</p><p><a href=\"https://www.composersdesktop.com/docs/html/cgromixr.htm#ATSTEP\" target=\"_blank\" rel=\"noopener\">CDP manual: SUBMIX ATSTEP</a></p>";
