@@ -76,6 +76,7 @@ The page shell supplies these to all 369 transformations.
 | **Transit editor** *(new)*<br>top view with path and beads, mode drawings, level and time view, sources by role, mixfile preview | TransitSimple, TransitFiltered, TransitDoppler, TransitDoplfilt, TransitSequence, TransitList (process-specific) |
 | **Tangent mixfile result** *(new)*<br>CDP's mixfile played with newmix multichan; save unchanged or as ZIP with the sounds under their own names | TangentOnefile, TangentTwofiles, TangentSequence, TangentList, TangentPlus (process-specific) |
 | **Mixfile editor (maquette)** *(new)*<br>sound blocks of a mixfile in time; Pan, Level or Free view (multichannel: Space, Level, Free; routes on a speaker ring); time and height zoom; tables of lines and sounds; mixfile text kept exact; Test, Get level, ZIP | SubmixMix, NewmixMultichan, MultimixCreate (read-only role) (`cdp-lib/maquette.js`) |
+| **Texture editor** *(new)*<br>notedata of the TEXTURE pages: geometry diagram (pitch band or written line with decoration ranges, draggable), line roll with quarter tones, harmony fields and sets, sound pitches, named lines and chords shared across texture pages, MIDI import | TextureSimple, TextureDecorated (`cdp-lib/texture.js`) |
 | **Brownian walk editor** *(new)*<br>exact walk before rendering: speaker ring, pitch corridor, level lane, seed gallery | Brownian (process-specific) |
 | **Source cycle picker** *(new)*<br>region of a file as one waveform cycle, zero-crossing zoom, cut by sfedit zcut | Brownian (mode 1); Crystal has its own copy |
 | **Cycle phase editor** | Tesselate |
@@ -329,6 +330,13 @@ Shell modules are left out.
 | **SubmixInterleave** | Labelled sources (ordered mono list) · Derived readout (output channel count) · Engine notes (SUBMIX-006, -007) |
 | **SubmixMix** | Mixfile editor (maquette: Pan / Level / Free views, tables of lines and sounds, line inspector, mixfile text, Test, Get level, ZIP) · Fixed number (-s START, -e END) · Common settings (-g attenuation) · Boolean (-a) · Engine notes (SUBMIX-011) |
 
+
+### TEXTURE
+
+| Transformation | Modules |
+|---|---|
+| **TextureSimple** | Choice (modes 1–5) · Ordered source bank (mono) · Texture editor (diagram: pitch band MINPICH–MAXPICH and density; Harmony; Sounds) · Type 1 curve (packing, scatter, grid, sound range, gain, duration, pitch range, -a -p -s) · Integer (omit, -r seed) · Boolean (-w, -c, -p) · Data files (notedata) · Result player · Engine notes (TEXTURE-001) |
+| **TextureDecorated** | Choice (modes 1–5; DECORATED, PREDECOR, POSTDECOR) · Ordered source bank (mono) · Texture editor (diagram: line repeated every skiptime with decoration ranges; Line roll; Harmony; Sounds) · Fixed number (skiptime) · Type 1 curve (group size, spacing, pitch range, gains, -a -p -s) · Choice (spacing type, contour, centring) · Boolean (-w, -d, -i, -h, -e, -k) · Data files (notedata) · Result player · Engine notes (TEXTURE-001, -002, -003) |
 ### PVOC
 
 | Transformation | Modules |
