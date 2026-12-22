@@ -27,10 +27,10 @@
         }
         result = {wave, bytes: data.out, name: ctx.source.name.replace(/\.[^.]+$/, '') + '-pitchinfo-see.wav'};
         caption.textContent = wave ? '0 s to ' + seconds(ctx.source.d) + ' · one value per pitch frame · inspection only.'
-          : 'CDP wrote non-finite values for unity transposition ratios (PITCHINFO-005). The download retains the native bytes.';
+          : 'CDP wrote non-finite values for unity transposition ratios. The download retains the native bytes.';
         save.disabled = false;
         draw();
-        return wave ? 'Rendered · ' + ctx.source.frames + ' data frames' : 'Rendered · non-finite data (PITCHINFO-005)';
+        return wave ? 'Rendered · ' + ctx.source.frames + ' data frames' : 'Rendered · non-finite data';
       },
       hasData: () => !!result,
       get bytes() { return result?.bytes; }

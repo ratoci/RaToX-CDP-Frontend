@@ -14,7 +14,7 @@
     outputPath: () => '',
     transformCommand: (cmd, ctx) => ({...cmd, argv: [cmd.argv[0], ctx.module('housekeepAssets').target(), ...cmd.argv.slice(1)]}),
     check: (_s, ctx) => safeName(ctx.module('housekeepAssets').target()) ? '' : 'Enter a base filename without a path or spaces.',
-    errorHint: () => ' · HOUSEKEEP-REMOVE-001',
+    errorHint: () => ' · This CDP build cannot run the command; see Engine notes.',
     notes: [{id: 'HOUSEKEEP-REMOVE-001', text: 'Desktop CDP and CDP WASM fail with Invalid process_type 20 before the deletion routine runs. No staged file is deleted by this build.'}]
   });
 })();

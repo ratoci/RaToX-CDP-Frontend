@@ -6,7 +6,7 @@
 CDP.process({
   key: 'bankfrqs', ...FILTER_CMD('bankfrqs'), title: 'BANKFRQS', processId: 'cdp.filter.bankfrqs',
   plotsBesideTimeline: true,
-  paths: {cdp: 'Time domain › FILTER › BANKFRQS', soundshaper: 'not yet verified', command: 'filter bankfrqs'},
+  paths: {cdp: 'Time domain › FILTER › BANKFRQS', command: 'filter bankfrqs'},
   manual: 'bankfrqs', outputPath: () => '/out.txt', outPattern: '^out\\.txt$', textResult: true,
   intro: 'Writes the list of filter frequencies that FILTER BANK would use for the same mode and range, as a text file. Add a level to each line to use it with FILTER USERBANK. The sound file only sets the sample rate.',
   modes: [{label: 'Harmonic series over lofrq'}, {label: 'Odd harmonics over lofrq'}, {label: 'Subharmonic series below hifrq'},
@@ -21,7 +21,7 @@ CDP.process({
   modules: [
     {use: 'bankPreview', label: 'Frequencies CDP will write', handles: [{id: 'lof', name: 'lofrq'}, {id: 'hif', name: 'hifrq'}],
       bands: ctx => window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)),
-      caption: ctx => (ctx.state.lof > ctx.state.hif ? 'lofrq is above hifrq: CDP swaps them. ' : '') + (window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)).hz.some(h => h <= 0) ? 'The list holds frequencies at or below 0 Hz (BANK-003); USERBANK will reject them. ' : '')},
+      caption: ctx => (ctx.state.lof > ctx.state.hif ? 'lofrq is above hifrq: CDP swaps them. ' : '') + (window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)).hz.some(h => h <= 0) ? 'The list holds frequencies at or below 0 Hz; USERBANK will reject them. ' : '')},
     {use: 'textResult', label: 'Text file written by CDP', name: 'bankfrqs.txt', userbank: true,
       summary: text => 'Rendered · ' + text.split(/\r?\n/).filter(l => l.trim()).length + ' frequencies'}
   ],

@@ -72,7 +72,7 @@
         const cuts = c.module('fofMap').cuts, p = plan(cuts, c); if (p.error) return {segments: [], caption: p.error};
         const r = c.source.rate, held = list[p.held], tz = c.state.time;
         return {segments: p.segments, caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: the sound to ' + P.secs(c, held.a) + ', chunk ' + (held.i + 1) + ' (' + P.secs(c, held.a) + '–' + P.secs(c, held.b) + ') written ' + p.copies + ' times, then the rest.' +
-          (held.b <= Math.round(tz * r) ? ' CDP holds the chunk before the one that contains time ' + Number(tz.toFixed(4)) + ' s (PSOW-009).' : '') + ' Computed with psow.c’s rule, vibrato included; CDP then smooths bad grain edges, which this view does not show.'};
+          (held.b <= Math.round(tz * r) ? ' CDP holds the chunk before the one that contains time ' + Number(tz.toFixed(4)) + ' s.' : '') + ' Computed with psow.c’s rule, vibrato included; CDP then smooths bad grain edges, which this view does not show.'};
       }}),
     argv: ['@module:pitchTrace', 'time', '@duration', 'segcnt', 'vibfrq', 'vibdepth', 'transpos', 'gain', 'smooth'],
     check: (s, c) => P.durProblem(c),

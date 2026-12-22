@@ -9,7 +9,7 @@ window.SNDINFO_CMD = (program, argv0) => ({program, argv0, engine: window.SNDINF
 
 window.SNDINFO_COMMON = (() => {
   const note = (id, text) => ({id, text});
-  const paths = (name, command) => ({cdp: 'Time domain › SNDINFO › ' + name, soundshaper: 'not yet verified', command});
+  const paths = (name, command) => ({cdp: 'Time domain › SNDINFO › ' + name, command});
   // Most SNDINFO programs write no file: CDP prints the result, and the page keeps the printed text (printedResult).
   // summary(text) gives the line under Render.
   const printed = (name, summary) => [{use: 'printedResult', name},

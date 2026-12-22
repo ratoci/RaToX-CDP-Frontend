@@ -13,8 +13,8 @@
     params: [
       D.count('repetsCurve', 'repets', 'Number of zigzags', 1, 64, 3, {modes: [1], view: [1, 16]}),
       {id: 'repets', native: 'repets', type: 'integer', desc: 'Number of zigzags', range: [1, 64], init: 3, modes: [2, 3]},
-      {id: 'dur', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [d => 2 * d, d => 64 * d], rangeText: '2 to 64 × the source duration', init: 6, modes: [3]},
-      {id: 'shrink', native: 'shrinkto', flag: '-s', type: 'number', desc: 'Smallest zigzag', unit: 'ms', range: [0, 1000], rangeText: '0 = no shrinking, otherwise 31 ms upwards (DISTORT-017)', init: 0, omitWhen: s => s.shrink === 0},
+      {id: 'dur', common: 'duration', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [d => 2 * d, d => 64 * d], rangeText: '2 to 64 × the source duration', init: 6, modes: [3]},
+      {id: 'shrink', native: 'shrinkto', flag: '-s', type: 'number', desc: 'Smallest zigzag', unit: 'ms', range: [0, 1000], rangeText: '0 = no shrinking, otherwise 31 ms upwards', init: 0, omitWhen: s => s.shrink === 0},
       {id: 'propCurve', native: 'prop', flag: '-p', type: 'curve', desc: 'Proportion of each Tail used', range: [.2, 1], rangeText: '0.2–1', note: 'CDP default 1 = all', init: 1, modes: [1]},
       {id: 'prop', native: 'prop', flag: '-p', type: 'number', desc: 'Proportion of the file used', range: [.2, 1], rangeText: '0.2–1', note: 'CDP default 1 = all', init: 1, modes: [2, 3], omitWhen: s => s.prop === 1},
       {id: 'log', flag: '-l', type: 'switch', desc: 'Shrink zigzags logarithmically', states: ['linear', 'logarithmic']}

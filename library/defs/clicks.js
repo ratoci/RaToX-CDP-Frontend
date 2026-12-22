@@ -8,7 +8,7 @@
   }
   CDP.process({
     key: 'clicks', program: 'synth', argv0: 'clicks', title: 'CLICKS', processId: 'cdp.synth.clicks',
-    paths: {cdp: 'Time domain › SYNTH › CLICKS', soundshaper: 'not yet verified', command: 'synth clicks'},
+    paths: {cdp: 'Time domain › SYNTH › CLICKS', command: 'synth clicks'},
     manual: 'clicks', engine: ['synth'], input: 'none',
     intro: 'Edit or paste a CDP click score. Number data lines from 1. Use tempo, meter and bar count, with optional accents, or enter TIME and GP lines. Renders a mono 44.1 kHz PCM WAV.',
     modes: [{label: 'Select by time'}, {label: 'Select by score line'}],

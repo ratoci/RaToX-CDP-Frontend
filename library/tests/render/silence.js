@@ -15,6 +15,6 @@ module.exports = {
       argv: ['silence', '-f/out.wav', '96000', '4', '0.1']},
     {name: 'one-frame silence', parameters: {sr: 16000, dur: .00003125}},
     {name: 'zero-frame native bug blocked', parameters: {sr: 16000, dur: .000002},
-      problem: 'CDP fault SILENCE-001: the duration rounds to zero output frames. Use at least 0.00003125 s at this sample rate.'}
+      problem: 'CDP fault: the duration rounds to zero output frames. Use at least 0.00003125 s at this sample rate.'}
   ]
 };

@@ -11,7 +11,7 @@
     intro: 'Cuts a sound into its successive syllables, each into its own file, with a small overlap (dovetail) at each cut so that the syllable edges are kept.',
     modes: S.UNIT_MODES,
     params: [{id: 'dovetail', native: 'dovetail', type: 'number', desc: 'Overlap allowed at each cut', unit: 'ms', range: [0, 20], rangeText: '0–20 ms', init: 5},
-      {id: 'splice', native: 'splice', type: 'number', desc: 'Splice window', unit: 'ms', range: [1, 20], rangeText: '1–20 ms', init: 10},
+      {id: 'splice', common: 'splice', native: 'splice', type: 'number', desc: 'Splice window', unit: 'ms', range: [1, 20], rangeText: '1–20 ms', init: 10},
       {id: 'pairs', flag: '-p', type: 'switch', desc: 'Cut pairs of syllables (-p)'}],
     modules: [{use: 'sourceCuts', modes: [1, 2, 3], file: '/cuts.txt', label: 'Syllable boundaries (cuttimes: each syllable start, then the end of the last)', ends: true, min: 2, gap: .02, init: '0.1 0.5 0.9 1.3', unit: S.unit,
       message: 'Place at least two times: the start of each syllable and the end of the last one, at least 20 ms apart.'},

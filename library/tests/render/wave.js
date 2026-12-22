@@ -61,6 +61,6 @@ module.exports = {
         handles: [[[.15, 20], [.85, -25]], null]}},
       argv: ['wave', '4', '-f/out.wav', '44100', '1', '0.2', '/freq.txt', '-a1', '-t256']},
     {name: 'native sample-count overflow blocked', duration: 7200, parameters: {sr: 96000, chans: 16},
-      problem: 'CDP fault WAVE-001: this duration, sample rate and channel count exceed the native sample-count limit.'}
+      problem: 'CDP fault: this duration, sample rate and channel count exceed the native sample-count limit.'}
   ]
 };

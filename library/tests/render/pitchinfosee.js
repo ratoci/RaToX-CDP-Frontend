@@ -12,7 +12,7 @@ module.exports = {
   async afterRender(page, scenario) {
     assert.equal(await page.locator('#outAudio').isVisible(), false);
     await page.getByRole('button', {name: 'Download data WAV'}).waitFor();
-    if (scenario.source === 'unity') assert.match(await page.locator('#status').textContent(), /PITCHINFO-005/);
+    if (scenario.source === 'unity') assert.match(await page.locator('#status').textContent(), /non-finite data/);
     else assert.match(await page.locator('#status').textContent(), /4143 data frames/);
   }
 };

@@ -16,8 +16,8 @@ module.exports = {
     {name: 'random delay, pitch and level (different each render)', mode: 1, parameters: {rand: .5, pshift: 2, ashift: .5}, preset: bank([[440, 1]]), random: true, randomLength: true,
       argv: ['iterated', '1', '/in.wav', '-f/out.wav', '/bank.txt', '20', '1', '0.3', '4', '-r0.5', '-p2', '-a0.5']},
     {name: 'random level only: same length as the direct run', mode: 1, parameters: {ashift: .8}, preset: bank([[440, 1]]), random: true},
-    {name: 'ITERATED-002: delay under half a sample blocked', mode: 1, parameters: {delay: .00001}, preset: bank([[440, 1]]), problem: /ITERATED-002/},
-    {name: 'ITERATED-001: source too long even for the largest buffer', noise: 40, mode: 1, parameters: {dur: 41}, preset: bank([[440, 1]]), problem: /ITERATED-001/},
+    {name: 'ITERATED-002: delay under half a sample blocked', mode: 1, parameters: {delay: .00001}, preset: bank([[440, 1]]), problem: /^CDP fault: a delay of/},
+    {name: 'ITERATED-001: source too long even for the largest buffer', noise: 40, mode: 1, parameters: {dur: 41}, preset: bank([[440, 1]]), problem: /^CDP fault: the source is too long/},
     {name: 'output shorter than the source rejected', mode: 1, parameters: {dur: 1}, preset: bank([[440, 1]]), problem: /dur|Output duration/},
     {name: 'pitch above nyquist rejected', mode: 1, preset: bank([[30000, 1]]), problem: 'Filter band 1: pitch 0.1 Hz to 22050 Hz.'}
   ]

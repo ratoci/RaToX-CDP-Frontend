@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
 const second = {selector: '#lsLoad1', file: 'stereo.wav', path: '/in2.wav'};
 const stereo = '?program=stereo', quad = '?program=quad';
 module.exports = {program: 'spin', wav: 'stereo.wav', dataPanel: true, list: [
-  {name: 'stereo rotation with Doppler (SPIN-003), draw the rate', query: stereo, mode: 1, automation: {rate: {curve: false, value: 1}}, parameters: {dopl: 4, xbuf: 4}, channels: 2, check: 'draw', flag: /SPIN-003/},
-  {name: 'stereo wide centre, constant negative rate with Doppler (SPIN-002)', query: stereo, mode: 2, automation: {rate: {curve: false, value: -1.2}}, parameters: {chns: 4, dopl: 3, xbuf: 4}, channels: 4, flag: /SPIN-002/},
+  {name: 'stereo rotation with Doppler (SPIN-003), draw the rate', query: stereo, mode: 1, automation: {rate: {curve: false, value: 1}}, parameters: {dopl: 4, xbuf: 4}, channels: 2, check: 'draw', flag: /front\/rear state left by its level-scan pass/},
+  {name: 'stereo wide centre, constant negative rate with Doppler (SPIN-002)', query: stereo, mode: 2, automation: {rate: {curve: false, value: -1.2}}, parameters: {chns: 4, dopl: 3, xbuf: 4}, channels: 4, flag: /CDP divides DOPL by it/},
   {name: 'stereo bare centre with rate curve', query: stereo, mode: 3, automation: {rate: {curve: true, points: [[0, .5], [2, 1]]}}, parameters: {chns: 5, cntr: 2}, channels: 5},
   {name: 'stereo out-of-range centre', query: stereo, mode: 2, parameters: {chns: 4, cntr: 5}, problem: /Centre channel is not/},
-  {name: 'quad wide centre, two sounds', query: quad, mode: 1, auxWav: second, automation: {rate: {curve: true, points: [[0, .5], [2, 1]]}}, parameters: {chns: 5}, channels: 5, flag: /SPIN-005/},
-  {name: 'quad bare centre with boost (SPIN-004)', query: quad, mode: 2, auxWav: second, parameters: {chns: 6, cntr: 3, boost: 1.5, xbuf: 2}, channels: 6, flag: /SPIN-004/},
+  {name: 'quad wide centre, two sounds', query: quad, mode: 1, auxWav: second, automation: {rate: {curve: true, points: [[0, .5], [2, 1]]}}, parameters: {chns: 5}, channels: 5, flag: /With buffer expansion 1/},
+  {name: 'quad bare centre with boost (SPIN-004)', query: quad, mode: 2, auxWav: second, parameters: {chns: 6, cntr: 3, boost: 1.5, xbuf: 2}, channels: 6, flag: /Sound 2’s inner speakers/},
   {name: 'quad requires stereo', query: quad, auxWav: {...second, file: 'mono-a.wav'}, problem: /Input sounds must be stereo/}
 ], async afterRender(page, s) {
   assert.equal(await page.evaluate(() => CDP.page.result.channels), s.channels, 'output channel count');

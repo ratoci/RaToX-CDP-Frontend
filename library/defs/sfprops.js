@@ -1,7 +1,7 @@
 (() => {
   CDP.process({
     key: 'sfprops', program: 'sfprops', title: 'SFPROPS', manual: 'sfprops', engine: ['sfprops'], standaloneEngine: 'sfprops',
-    paths: {cdp: 'CDP › M-C TOOLKIT › SFPROPS', command: 'sfprops'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › SFPROPS', command: 'sfprops'},
     intro: 'Report source WAV properties, including the WAVE_EX speaker layout when present.',
     renderLabel: 'Read WAV properties', textResult: true,
     params: [{id: 'report', type: 'choice', desc: 'Report', native: '-c / -d / -r', init: 0,

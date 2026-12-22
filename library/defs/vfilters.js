@@ -5,7 +5,7 @@
 CDP.process({
   key: 'vfilters', ...FILTER_CMD('vfilters'), title: 'VFILTERS', processId: 'cdp.filter.vfilters',
   plotsBesideTimeline: true, dataPanel: true, input: 'none',
-  paths: {cdp: 'Time domain › FILTER › VFILTERS', soundshaper: 'not yet verified', command: 'filter vfilters'},
+  paths: {cdp: 'Time domain › FILTER › VFILTERS', command: 'filter vfilters'},
   manual: 'vfilters', outputPath: () => '/out.txt', outPattern: '^out\\d+\\.txt$', textResult: true,
   intro: 'Turns a list of pitches into VARIBANK datafiles: each line of the list becomes one file holding those pitches as fixed filters, each at amplitude 1. Use MIDI values or Hz; “Open in VARIBANK” passes the file shown to the VARIBANK page in the matching mode.',
   params: [],

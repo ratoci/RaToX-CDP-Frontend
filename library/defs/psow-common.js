@@ -11,7 +11,7 @@ window.PSOW_CMD = (program, argv0) => ({program, argv0, engine: window.PSOW_KERN
 
 window.PSOW_COMMON = (() => {
   const note = (id, text) => ({id, text});
-  const paths = (name, command) => ({cdp: 'Time domain › PSOW › ' + name, soundshaper: 'not yet verified', command});
+  const paths = (name, command) => ({cdp: 'Time domain › PSOW › ' + name, command});
   const timeline = {sourceClock: true};
   // segcnt: grains per chunk (psow.c setup_psow_param_ranges_and_defaults; "i", not time-varying).
   const segcnt = (hi = 256) => ({id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Grains in each chunk', range: [1, hi], rangeText: '1–' + hi + ', below the number of grains found', init: 1});

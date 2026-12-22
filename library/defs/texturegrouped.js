@@ -7,7 +7,7 @@
   const {MODES, P, NOTES} = TEXTURE_COMMON;
   CDP.process({
     key: 'texturegrouped', processId: 'cdp.texture.grouped', title: 'TEXTURE GROUPED', program: 'texture', argv0: 'grouped', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › GROUPED', command: 'texture grouped'}, manual: 'texturegrouped', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › GROUPED', command: 'texture grouped'}, manual: 'texturegrouped', mono: true, input: 'bank', firstMode: 1,
     intro: 'A texture of small groups of events. Group onsets come from packing and scatter; each group has a random number of events, a random spacing and a random pitch range, on a harmonic field or set if the mode uses one.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

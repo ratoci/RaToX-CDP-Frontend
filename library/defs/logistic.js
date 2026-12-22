@@ -8,7 +8,7 @@
   CDP.process({
     key: 'logistic', program: 'logistic', argv0: null, title: 'LOGISTIC', processId: 'cdp.logistic.logistic',
     manual: 'logistic', manualLabel: 'CDP usage text', engine: ['logistic'], input: 'none', dataPanel: true,
-    paths: {cdp: 'GENERATORS › LOGISTIC', soundshaper: 'not in Soundshaper', command: 'logistic'},
+    paths: {cdp: 'Outside the CDP manuals › GENERATORS › LOGISTIC', soundshaper: 'not in Soundshaper', command: 'logistic'},
     intro: 'Iterate the logistic equation x → R·x·(1 − x) from a random start and write the values as MIDI pitches at regular times, one text file per pass. Below R ≈ 3.57 the values settle into a cycle of 1, 2, 4 … values and the file ends a tail length after the cycle begins; above it the values are chaotic and the file runs to the limit.',
     outputPath: () => '/out', outPattern: '^out\\d+\\.txt$', textResult: true,
     params: [
@@ -50,7 +50,7 @@
     readout(s) {
       if (s.rMode === 0) return 'R ' + fmt(s.r, 5) + (s.r > 3.571 ? ' · chaotic range: each file runs to the limit (' + fmt(s.limit, 4) + ' s)' : ' · cyclic range: each file ends ' + fmt(s.taillen, 4) + ' s of steps after the cycle begins');
       const a = Math.min(s.rlo, s.rhi), b = Math.max(s.rlo, s.rhi), d = (b - a) / s.count;
-      return 'R per file (LOGISTIC-003) · ' + Array.from({length: Math.min(s.count, 8)}, (_, i) => fmt(a + i * d, 5)).join(' · ') + (s.count > 8 ? ' …' : '');
+      return 'R per file · ' + Array.from({length: Math.min(s.count, 8)}, (_, i) => fmt(a + i * d, 5)).join(' · ') + (s.count > 8 ? ' …' : '');
     },
     notes: [
       {id: 'LOGISTIC-001', text: 'Build. CDP8 has the source (dev/science/logistic.c) but no build line for it, and Release 8 does not install it. This page runs logistic.wasm, compiled from that source against the cdp-wasm 0.7.0 core. The program draws its random numbers with drand48, which the CDP library defines as rand()/RAND_MAX, so the seed works. With seed 1 the first random number of this C library is 0: the first file starts at x = 0 and holds the lowest pitch throughout. A desktop build would use a different random generator and write different values.'},

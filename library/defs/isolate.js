@@ -16,7 +16,7 @@
     params: [
       {id: 'dbon', native: 'dBon', type: 'curve', desc: 'Level at which a segment starts', unit: 'dB', range: [-60, 0], rangeText: '−60 to 0 dB', init: -20, modes: [3]},
       {id: 'dboff', native: 'dBoff', type: 'curve', desc: 'Level at which a segment ends (below dBon)', unit: 'dB', range: [-96, 0], rangeText: '−96 to 0 dB', init: -40, modes: [3]},
-      {id: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 500], rangeText: '0–500 ms', init: 15},
+      {id: 'splice', common: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 500], rangeText: '0–500 ms', init: 15},
       {id: 'min', native: 'min', flag: '-m', type: 'number', desc: 'Shortest segment accepted', unit: 'ms', range: [20, 500], rangeText: '20–500 ms, more than 2 × splice', init: 50, modes: [3]},
       {id: 'len', native: 'len', flag: '-l', type: 'number', desc: 'Keep only this much of each segment', unit: 'ms', range: [0, 500], rangeText: '0–500 ms; 0 = whole segments', init: 0, modes: [3], omitWhen: s => s.len === 0},
       {id: 'dovetail', native: 'dovetail', flag: '-d', type: 'number', desc: 'Overlap of the cut segments', unit: 'ms', range: [0, 20], rangeText: '0–20 ms', init: 5, modes: [5]},

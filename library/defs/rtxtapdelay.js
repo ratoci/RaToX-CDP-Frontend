@@ -60,7 +60,7 @@
       return c.module('taps').summary() + ' · sent to CDP: tapgain ' + fmt6(m.args.tapgain) + ', mix ' + fmt6(m.args.mix) +
         (loop >= 1 ? ' · Warning: with this feedback the echoes do not die away (loop gain ' + fmt6(loop) + ')' : '');
     },
-    notes: [{id: 'RTX-TAPDELAY', text: 'RTX page. It sends a normal CDP TAPDELAY command; only tapgain and mix are computed (see the readout and the Render log). Rule: CDP hears a tap at amp × pan gain × G² × (1 − mix) / n and the dry signal at mix × G (TAPDELAY-003). The page picks mix and tapgain so that G² × (1 − mix) / n = 1 and mix × G = Dry level. Feedback then multiplies the whole tap pattern by its value on each pass. Presets move between this page and TAPDELAY (same tap file); tapgain and mix are not stored here.'},
+    notes: [{id: 'RTX-TAPDELAY', text: 'RTX page. It sends a normal CDP TAPDELAY command; only tapgain and mix are computed (see the readout and the Render log). Rule: CDP hears a tap at amp × pan gain × G² × (1 − mix) / n and the dry signal at mix × G. The page picks mix and tapgain so that G² × (1 − mix) / n = 1 and mix × G = Dry level. Feedback then multiplies the whole tap pattern by its value on each pass. Presets move between this page and TAPDELAY (same tap file); tapgain and mix are not stored here.'},
       {id: 'TAPDELAY-002', text: 'Handled: when no tap reaches one channel, the page adds a silent tap (amp 0.000001, pan 0) 1 ms after the last tap, so CDP can build both delay lines.'},
       {id: 'TAPDELAY-004/005', text: 'Handled: the page always writes pan values, so the output is stereo. This avoids the left-only dry signal and the unscaled mono tail.'}]
   });

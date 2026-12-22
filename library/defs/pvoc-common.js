@@ -13,7 +13,7 @@
   const process = (program, argv0, key, def) => {
     const title = (program + ' ' + argv0).toUpperCase();
     CDP.process({key, title, processId: 'cdp.' + program + '.' + argv0, program, argv0, engine: [program],
-      paths: {cdp: 'Spectral domain › PVOC › ' + title, command: program + ' ' + argv0}, manual: key, ...def});
+      paths: {cdp: 'Spectral domain › PVOC › ' + (program === 'pvoc' ? argv0.toUpperCase() : title), command: program + ' ' + argv0}, manual: key, ...def});
   };
   window.PVOC_FIELDS = {fft, actualPoints, number, process};
 })();

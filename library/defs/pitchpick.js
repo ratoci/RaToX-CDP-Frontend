@@ -14,7 +14,7 @@
     ],
     argv: ['fundamental','base','step','displacement','clarity'],
     errorHint: (_s,c,e) => c.mode>=4 && /brkpnt_files not permitted/.test(e) ?
-      ' (PITCH-001: set fundamental and frqstep to fixed values.)' : '',
+      ' (set fundamental and frqstep to fixed values.)' : '',
     notes: [{id:'PITCH-001', text:'CDP8 parstruct.c lists breakpoint-capable positional arguments for modes 4 and 5. The bundled engine takes two fixed values and rejects breakpoint files for fundamental and frqstep. Use the fixed controls there. Clarity accepts curves in all five modes.'}]
   });
 })();

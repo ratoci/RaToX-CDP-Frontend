@@ -35,7 +35,7 @@
       const issue = R.rangeProblem(s); if (issue) return issue;
       const all = R.active(m), chosen = R.selected(m, s);
       if ([2, 3].includes(ctx.mode) && chosen.length < 2) return 'TIMEWARP reversal needs at least two selected sound lines.';
-      if (ctx.mode === 6 && all.length < 2) return 'TIMEWARP scatter needs at least two sound lines (SUBMIX-024).';
+      if (ctx.mode === 6 && all.length < 2) return 'TIMEWARP scatter needs at least two sound lines.';
       if ([7, 8].includes(ctx.mode)) {
         const first = Math.max(s.start - 1, 1), last = s.end ?? all.length;
         let time = ctx.mode === 7 ? all[first - 1]?.time : all[0].time;

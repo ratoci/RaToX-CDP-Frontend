@@ -23,7 +23,7 @@
   };
   CDP.process({
     key: 'channelx', program: 'channelx', title: 'CHANNELX', manual: 'channelx', engine: ['channelx'], standaloneEngine: 'channelx',
-    paths: {cdp: 'CDP › M-C TOOLKIT › CHANNELX', command: 'channelx'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › CHANNELX', command: 'channelx'},
     intro: 'Extract the selected channels to individual mono WAVs. The result list offers each file and a ZIP of the set.',
     params: Array.from({length: 16}, (_, i) => ({
       id: 'channel' + (i + 1), type: 'switch', init: true, activeWhen: (_s, ctx) => (ctx.source?.channels || 0) > i,

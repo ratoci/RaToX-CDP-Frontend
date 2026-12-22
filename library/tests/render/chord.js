@@ -54,6 +54,6 @@ module.exports = {
       pitchWindows: [[.2, .6, first], [1.29, 1.49, first], [1.51, 1.71, last], [2.4, 2.8, last]]},
     {name: 'CHORD-002 blocks a three-chord file before rendering', mode: 3,
       preset: {chords: '60 64 67\n-100\n52 57 65\n-120\n40 45 50\n'},
-      problem: 'CDP fault CHORD-002: mode 3 accepts at most two chords here. With a longer sequence, CDP plays only the first and last chord.'}
+      problem: 'CDP fault: mode 3 accepts at most two chords here. With a longer sequence, CDP plays only the first and last chord.'}
   ]
 };

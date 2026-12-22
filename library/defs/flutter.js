@@ -23,7 +23,7 @@
 
   CDP.process({
     key: 'flutter', program: 'flutter', argv0: 'flutter', engine: ['flutter'], title: 'FLUTTER',
-    paths: {cdp: 'Time domain › MULTICHANNEL › FLUTTER', soundshaper: 'not yet verified', command: 'flutter flutter'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › FLUTTER', command: 'flutter flutter'},
     manual: 'flutter',
     intro: 'Applies tremolo to one set of input channels at a time. Enter one set per row. The next set takes over after each tremolo cycle.',
     dataPanel: true,
@@ -49,7 +49,7 @@
         if (bad !== undefined) return 'CDP: “Invalid channel number (' + bad + ') (range 1 - ' + ctx.source.channels + ') in line ' + (i + 1) + '”';
       }
       if (state.gain < .000002) return 'CDP: “Gain is effectively zero: output file would be silent.”';
-      if (state.randomise && sets.length === 1) return 'FLUTTER-002: Add a second channel set before turning on -r.';
+      if (state.randomise && sets.length === 1) return 'Add a second channel set before turning on -r.';
       return '';
     },
     notes: [

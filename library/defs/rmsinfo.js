@@ -3,7 +3,7 @@
     range: [0, duration => duration], rangeText: id === 'startpos' ? '0 s to source duration, omitted = start of source' : 'after startpos to source duration, omitted = end of source'});
   CDP.process({
     key: 'rmsinfo', program: 'rmsinfo', title: 'RMSINFO', manual: 'rmsinfo', engine: ['rmsinfo'], standaloneEngine: 'rmsinfo',
-    paths: {cdp: 'CDP › M-C TOOLKIT › RMSINFO', command: 'rmsinfo'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › RMSINFO', command: 'rmsinfo'},
     intro: 'Report RMS, average and DC levels for each source channel over the selected time range.',
     renderLabel: 'Scan levels', textResult: true,
     params: [{id: 'normalised', type: 'switch', flag: '-n', desc: 'Include equivalent normalised levels', states: ['omit', 'report RMS and average at 0 dBFS peak']},

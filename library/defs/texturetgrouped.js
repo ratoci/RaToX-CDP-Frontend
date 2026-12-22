@@ -7,7 +7,7 @@
   const {MODES, P, NOTES} = TEXTURE_COMMON;
   CDP.process({
     key: 'texturetgrouped', processId: 'cdp.texture.tgrouped', title: 'TEXTURE TGROUPED', program: 'texture', argv0: 'tgrouped', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › TGROUPED', command: 'texture tgrouped'}, manual: 'texturetgrouped', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › TGROUPED', command: 'texture tgrouped'}, manual: 'texturetgrouped', mono: true, input: 'bank', firstMode: 1,
     intro: 'Groups of events whose onsets follow a written rhythm, repeated through the output. Each group has a random number of events, spacing and pitch range, on a harmonic field or set if the mode uses one.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

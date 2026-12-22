@@ -13,7 +13,7 @@ module.exports = {
   program: 'pulser', generator: true,
   afterRender: async (page, sc) => {
     if (sc.mode !== 1) return;
-    const option = page.getByRole('checkbox', {name: 'Render fixed spectrum through mode 2 · PULSERSYNTH-001'});
+    const option = page.getByRole('checkbox', {name: 'Render fixed spectrum through mode 2'});
     assert(await option.isChecked());
     await option.uncheck();
     const direct = await page.evaluate(() => ({...CDP.page.command(), preset: CDP.page.preset()}));
@@ -29,7 +29,7 @@ module.exports = {
   },
   list: [
     {name: 'fixed spectrum reports native mode 1 fault when opted out', mode: 1, duration: .25,
-      preset: {fixedSpectrumThroughMode2: false}, renderError: 'CDP fault PULSERSYNTH-001'},
+      preset: {fixedSpectrumThroughMode2: false}, renderError: 'CDP fault: enable Render fixed'},
     {name: 'fixed spectrum uses the mode 2 fault option', mode: 1, duration: .3,
       tables: {'/fixed.txt': '0 1 1 2 .4\n0.3 1 1 2 .4\n'},
       argv: ['synth', '2', '/out.wav', '/fixed.txt', '0.3', '60', '0.01', '0.01', '0.02', '0.02', '0.08', '0.08',

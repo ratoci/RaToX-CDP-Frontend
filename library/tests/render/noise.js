@@ -8,6 +8,6 @@ module.exports = {
       argv: ['noise', '-f/out.wav', '48000', '2', '0.2', '-a/amp.txt'],
       tables: {'/amp.txt': '0 0\n0.1 0.5\n0.2 0\n'}},
     {name: 'native sample-count overflow blocked', duration: 7200, parameters: {sr: 96000, chans: 16},
-      problem: 'CDP fault WAVE-001: this duration, sample rate and channel count exceed the native sample-count limit.'}
+      problem: 'CDP fault: this duration, sample rate and channel count exceed the native sample-count limit.'}
   ]
 };

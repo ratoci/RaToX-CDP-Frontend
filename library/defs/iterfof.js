@@ -26,7 +26,7 @@
   CDP.process({
     key: 'iterfof', program: 'iterfof', argv0: 'iterfof', title: 'ITERFOF',
     manual: 'iterfof', manualLabel: 'CDP usage text', engine: ['iterfof'], dataPanel: true,
-    paths: {cdp: 'MISC › ITERFOF', soundshaper: 'not in Soundshaper', command: 'iterfof iterfof'},
+    paths: {cdp: 'Outside the CDP manuals › MISC › ITERFOF', soundshaper: 'not in Soundshaper', command: 'iterfof iterfof'},
     intro: mode => mode < 3 ? 'Repeat a mono packet, treating its entire length as one wavelength. The pitch line sets the period between starts.' :
       'Repeat a mono packet at intervals derived from MIDI pitch. The source may have any duration.',
     modes: [{label: 'Semitone transposition, interpolated'}, {label: 'Semitone transposition, held'},

@@ -8,7 +8,7 @@
   })));
   CDP.process({
     key: 'roomresp', program: 'rmresp', argv0: null, title: 'ROOMRESP', processId: 'cdp.reverb.roomresp',
-    paths: {cdp: 'Time domain › REVERB › ROOMRESP', soundshaper: 'not yet verified', command: 'rmresp'}, manual: 'roomresp',
+    paths: {cdp: 'Time domain › REVERB › ROOMRESP', command: 'rmresp'}, manual: 'roomresp',
     engine: ['rmresp'], standaloneEngine: 'rmresp', input: 'none', dataPanel: true,
     intro: 'Calculate early reflections from the room dimensions, source position and listening position. Download the time and amplitude pairs for REVERB, ROOMVERB or TAPDELAY.',
     outputPath: () => '/out.txt', outPattern: '^out\\.txt$', textResult: true,

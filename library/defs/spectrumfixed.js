@@ -20,7 +20,7 @@
   };
   CDP.process({
     key:'spectrumfixed',program:'spectrum',argv0:'fixed',title:'SPECTRUM FIXED',manual:'spectrumfixed',manualLabel:'CDP usage text',engine:['spectrum','pvoc'],
-    input:'none',dataPanel:true,paths:{cdp:'MISC › SPECTRUM › FIXED',command:'spectrum fixed'},intro:'Generate a fixed spectral analysis from native FORMAT data or a frequency/amplitude graph. In graph mode the page runs FORMAT first and shows its converted text.',
+    input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECTRUM › FIXED',command:'spectrum fixed'},intro:'Generate a fixed spectral analysis from native FORMAT data or a frequency/amplitude graph. In graph mode the page runs FORMAT first and shows its converted text.',
     outputPath:()=>'/out.ana',outPattern:'^out\\.ana$',textResult:true,resultTitle:'Analysis result',workerCode:worker,
     params:[
       {id:'graph',type:'switch',label:'Input is a plain graph (run spectrum format first)',init:true},S.pointsField,S.rateField,N('dur','Output duration',[.1,3600],10,'s',{common:'duration'}),
@@ -40,7 +40,7 @@
       const t=c.module('spectrum').text(),err=S.validate(t,S.rate(s)/2,{signed:!s.graph,increasing:s.graph});if(err)return err;
       if(s.graph&&S.countFormat(t,s.points,S.rate(s))!==s.points/2+1)return 'FORMAT emits too few channels from this graph: supply denser data spanning 0–Nyquist (one crossing per input pair).';
       if(!s.graph&&S.rows(t).length!==s.points/2+1)return 'FIXED requires exactly analysis points ÷ 2 + 1 pairs.';
-      const aspect=c.module('aspect').text();if(s.type&&aspect.trim()==='0')return 'Spectrum types 1–5 need peak-width aspect pairs (-w): CDP crashes without them (SPECTRUM-006).';if(aspect.trim()!=='0'){const rows=S.rows(aspect);if(rows.some((r,i)=>r.length!==2||!r.every(Number.isFinite)||r[0]<=0||i&&r[0]<=rows[i-1][0]||r[1]<0||r[1]>s.maxaspect))return 'Peak aspect frequencies must increase and aspects must not exceed the maximum.';}
+      const aspect=c.module('aspect').text();if(s.type&&aspect.trim()==='0')return 'Spectrum types 1–5 need peak-width aspect pairs (-w): CDP crashes without them.';if(aspect.trim()!=='0'){const rows=S.rows(aspect);if(rows.some((r,i)=>r.length!==2||!r.every(Number.isFinite)||r[0]<=0||i&&r[0]<=rows[i-1][0]||r[1]<0||r[1]>s.maxaspect))return 'Peak aspect frequencies must increase and aspects must not exceed the maximum.';}
       return '';},
     notes:[
       {id:'SPECTRUM-002',text:'SPECTRUM VARYING is omitted: specvary() returns FINISHED without writing any windows (spectrum.c:2615–2618).'},

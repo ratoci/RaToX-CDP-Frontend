@@ -4,7 +4,7 @@ const FASTCONV_FAULTS = {
     const lines = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const coefficient = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
     if (!lines.length || lines.some(line => !coefficient.test(line) || !Number.isFinite(Number(line)))) {
-      return 'FASTCONV-001: Enter one finite coefficient per line. CDP can hang on a nonnumeric token.';
+      return 'Enter one finite coefficient per line. CDP can hang on a nonnumeric token.';
     }
     return '';
   },

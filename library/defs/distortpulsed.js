@@ -25,7 +25,7 @@
       {id: 'cyccnt', native: 'cyctime', type: 'integer', desc: 'Number of wavecycles looped inside the impulses', range: [1, 256], init: 1, modes: [3]},
       {id: 'transpForm', type: 'choice', label: 'Transposition inside each impulse (transp: fixed number or contour file)', options: ['Fixed', 'Contour file'], init: 0},
       {id: 'transp', native: 'transp', type: 'number', desc: 'Transposition inside each impulse', unit: 'semitones', range: [-12, 12], init: 0, activeWhen: s => s.transpForm === 0},
-      {id: 'tranrand', native: 'tranrand', type: 'number', desc: 'Random variation of the transposition from impulse to impulse', range: [0, 12], rangeText: '0–12', note: 'usage text: 0–1 (DISTORT-012)', init: 0},
+      {id: 'tranrand', native: 'tranrand', type: 'number', desc: 'Random variation of the transposition from impulse to impulse', range: [0, 12], rangeText: '0–12', note: 'usage text: 0–1', init: 0},
       {id: 'keepStart', flag: '-s', type: 'switch', desc: 'Keep the source before the impulses'},
       {id: 'keepEnd', flag: '-e', type: 'switch', desc: 'Keep the source after the impulses'}
     ],

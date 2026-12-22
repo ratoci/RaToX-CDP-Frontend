@@ -103,10 +103,10 @@ module.exports = {
     {name: 'mode 2, the whole source transposed, stereo (line forced)', mode: 2, duration: 3, wav: 'mono-b.wav', automation: {tick: {value: .3}}, parameters: P({chans: 2}), channels: 2},
     {name: 'curve lanes: height from the preset, drag the grip, double-click resets', mode: 1, duration: 2, automation: {tick: {value: .1}}, parameters: P({chans: 4}), timeline: {graphHeight: 220}, graphHeight: 220},
     {name: 'seed gallery: a thumbnail sets the seed', mode: 1, duration: 2, automation: {tick: {value: .1}}, parameters: P({seed: 20, chans: 4}), gallery: 17},
-    {name: 'a pitch range narrower than step is refused (BROWNIAN-001)', mode: 1, duration: 3, parameters: P({pstart: 60}), automation: {plo: {value: 60}, phi: {value: 61}, step: {value: 2}}, problem: /BROWNIAN-001/},
+    {name: 'a pitch range narrower than step is refused (BROWNIAN-001)', mode: 1, duration: 3, parameters: P({pstart: 60}), automation: {plo: {value: 60}, phi: {value: 61}, step: {value: 2}}, problem: /range too narrow/},
     {name: 'pstart outside plo–phi is refused', mode: 1, duration: 3, parameters: P({pstart: 80}), problem: /pstart/},
     {name: 'mode 2: a plo curve below its start is refused (BROWNIAN-004)', mode: 2, duration: 3, wav: 'mono-b.wav', automation: {tick: {value: .1}}, parameters: P(),
-      automation: {plo: {curve: true, points: [[0, 50], [3, 40]]}}, problem: /BROWNIAN-004/},
+      automation: {plo: {curve: true, points: [[0, 50], [3, 40]]}}, problem: /sizes its event buffer from that value/},
     {name: 'dur shorter than the source is refused', mode: 2, duration: 1, wav: 'mono-b.wav', parameters: P({dur: 1}), problem: /at least the length of the source/}
   ]
 };

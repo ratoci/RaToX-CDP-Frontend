@@ -32,10 +32,10 @@
       {id: 'tstr', native: 'tstretch', type: 'curve', desc: 'Time-stretch of the gaps', range: [.01, 100], rangeText: '0.01–100', init: 2, view: [.25, 4], modes: [5]}],
     modules: [
       G.map({gate: null, detect: 'grev', grev: ['wsiz', 'trof'], edit: 'times', editModes: [7], timeUnit: 'samples', file: '/times.txt',
-        label: 'in_timesfile: the time of each grain in seconds (the page writes sample counts, GREV-001)', init: '0\n0.3\n0.6\n0.9\n1.2\n1.5',
+        label: 'in_timesfile: the time of each grain in seconds (the page writes sample counts)', init: '0\n0.3\n0.6\n0.9\n1.2\n1.5',
         help: 'Grains found by CDP itself (grain grev 6 with gpcnt 1) at the window and trough settings below. With a fixed gpcnt the labels show the unit of each grain.',
         mark: (i, n, c) => { const g = fixedOf(c, 'gpcnt'); return g > 1 ? 'u' + (Math.floor(i / g) + 1) : ''; }}),
-      {use: 'textResult', modes: [6], label: 'Grain positions written by CDP (sample counts, GREV-001)', name: 'grev-positions.txt',
+      {use: 'textResult', modes: [6], label: 'Grain positions written by CDP (sample counts)', name: 'grev-positions.txt',
         openIn: [{label: 'Open in GRAIN GREV mode 7 (as seconds)', page: 'GrainGrev.html', file: '/times.txt', mode: 7, type: 'times', settings: ['wsiz', 'trof', 'gpcnt'],
           convert: (text, source) => ({name: 'grev-positions-seconds.txt', text: text.split(/\s+/).filter(Boolean).map(n => Number(n) / source.rate).join('\n') + '\n'})}]}],
     argv: m => ({1: ['wsiz', 'trof', 'gpcnt'], 2: ['wsiz', 'trof', 'gpcnt', 'repets'], 3: ['wsiz', 'trof', 'gpcnt', 'keep', 'outof'], 4: ['wsiz', 'trof', 'gpcnt', 'keep', 'outof'],

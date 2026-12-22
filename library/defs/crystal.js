@@ -481,7 +481,7 @@
       holder.append(css, el('div', {class: 'filterbank crystal', html:
         '<h3>Source cycle</h3>' +
         '<div class="controls"><label>Source (infile, read as one wavetable cycle) <select id="' + P + 'src">' + SRC.map((t, i) => '<option value="' + i + '">' + t + '</option>').join('') + '</select></label></div>' +
-        '<p class="subtle">CDP reads the whole source file as ONE cycle of a wavetable and repeats it at each event’s pitch. A short file (one or a few waveform cycles) gives a clear tone; a long file is scanned very fast and sounds noisy. CDP first fades 2 ms in and out at the ends of the file (CRYSTAL-001), so the file must be at least 4 ms long.</p>' +
+        '<p class="subtle">CDP reads the whole source file as ONE cycle of a wavetable and repeats it at each event’s pitch. A short file (one or a few waveform cycles) gives a clear tone; a long file is scanned very fast and sounds noisy. CDP first fades 2 ms in and out at the ends of the file, so the file must be at least 4 ms long.</p>' +
         '<div id="' + P + 'regionBox"><div class="lanehead"><strong>Region used as the cycle</strong><small id="' + P + 'regHint">drag on the waveform</small></div><canvas id="' + P + 'region" class="canvas cryregion" aria-label="Source region used as the cycle"></canvas>' +
         '<div class="lanehead"><strong>Zoom</strong><small>drag the start or end line, or drag a new region · wheel zooms · green ticks: rising zero crossings</small></div><canvas id="' + P + 'zoom" class="canvas cryzoom" aria-label="Zoomed source around the cycle region"></canvas>' +
         '<div class="controls"><label>Snap to <select id="' + P + 'snap">' + SNAP.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('') + '</select></label><button id="' + P + 'fit">Zoom to region</button><button id="' + P + 'less">− 1 cycle</button><button id="' + P + 'more">+ 1 cycle</button></div>' +
@@ -581,7 +581,7 @@
       if (env.some((p, i) => i && p[0] <= env[i - 1][0])) return 'Envelope times must increase.';
       if (env[0][1] !== 0 || env.at(-1)[1] !== 0) return 'The first and last envelope values must be 0.';
       if (env.some(p => p[1] < 0 || p[1] > 1)) return 'Envelope values must be 0 to 1.';
-      if (ctx.source && ctx.source.d < .004 && src === 0) return 'The source must be at least 4 ms long (CRYSTAL-001).';
+      if (ctx.source && ctx.source.d < .004 && src === 0) return 'The source must be at least 4 ms long.';
       if (src === 2) {
         if (files.length !== verts.length) return 'Load one mono file per vertex: ' + verts.length + ' needed, ' + files.length + ' loaded.';
         const f = files.find(x => x.channels !== 1 || x.d < .004); if (f) return f.name + ' must be mono and at least 4 ms long.';
@@ -638,7 +638,7 @@
   const opt = (id, flag, desc, range, dflt, unit) => ({id, native: id, flag, type: 'number', desc, unit, range, optional: true, init: null, note: 'blank uses CDP default ' + dflt, value: s => cdpNumber(s[id])});
   CDP.process({
     key: 'crystal', processId: 'cdp.multichannel.crystal', title: 'CRYSTAL', program: 'crystal', argv0: 'rotate', engine: ['crystal', 'sfedit'],
-    paths: {cdp: 'MULTICHANNEL › CRYSTAL', command: 'crystal rotate'}, manual: 'crystal', mono: true, dataPanel: 'editor', commonBeforeModules: true,
+    paths: {cdp: 'Time domain › MULTICHANNEL › CRYSTAL', command: 'crystal rotate'}, manual: 'crystal', mono: true, dataPanel: 'editor', commonBeforeModules: true,
     intro: 'Each vertex of a crystal in the unit sphere makes one sound event: X sets when it starts within the group, Y its pitch, Z its depth (far = filtered, close = octaves added). Every tstep the crystal turns and plays again.',
     modes: MODES.map(label => ({label})),
     timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: [.1, 7200], rangeText: '0.1–7200 s, at least the first tstep and twidth', init: 20},

@@ -24,7 +24,7 @@
     groups: {musical: {'Space': ['separation', 'balance'], 'Level': ['hisuppress']}},
     params: [
       {id: 'subno', native: 'subno', type: 'integer', desc: 'Subharmonic number (positions in each cycle)', range: [2, 5], rangeText: '2–5', init: 2},
-      {id: 'separation', native: 'separation', type: 'curve', desc: 'Spatial separation of the grains', range: [-1, 1], rangeText: '−1 to 1; 0 = all centred; the sign has no effect (PSOW-013)', init: 1, view: [-1, 1]},
+      {id: 'separation', native: 'separation', type: 'curve', desc: 'Spatial separation of the grains', range: [-1, 1], rangeText: '−1 to 1; 0 = all centred; the sign has no effect', init: 1, view: [-1, 1]},
       {id: 'balance', native: 'balance', type: 'curve', desc: 'Left–right balance', range: [.001, 1000], rangeText: '0.001–1000; 1 = equal, above 1 = left quieter, below 1 = right quieter', init: 1, view: [.25, 4]},
       {id: 'hisuppress', native: 'hisuppress', type: 'curve', desc: 'Suppression of the later grains in each cycle', range: [0, 1], rangeText: '0–1', init: 0, view: [0, 1]}],
     modules: P.modules({

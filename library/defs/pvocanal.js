@@ -18,7 +18,7 @@
     outputPath: (mode, s) => pvx(mode, s) ? '/out.pvx' : '/out.ana',
     outPattern: mode => mode === 1 ? '^out\\.(ana|pvx)$' : '^out\\.ana$',
     check: (s, c) => !pvx(c.mode, s) && P.actualPoints(s.points) > 8192
-      ? 'CDP .ana accepts at most 8192 FFT points. Use PVOC-EX in mode 1 for a larger transform (PVOC-001).' : '',
+      ? 'CDP .ana accepts at most 8192 FFT points. Use PVOC-EX in mode 1 for a larger transform.' : '',
     readout: (s, c) => P.actualPoints(s.points) + ' effective FFT points · ' +
       (pvx(c.mode, s) ? 'PVOC-EX allows up to 32768.' : 'CDP .ana allows up to 8192.'),
     notes: [

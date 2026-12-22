@@ -185,14 +185,10 @@
       update: draw, render: draw,
       sourceLoaded() {
         result = previous = drag = renderedShift = null;
-        if (opts.previous) document.getElementById('render').textContent = 'Render';
         draw();
       },
       setResult(data) {
-        if (opts.previous) {
-          previous = result;
-          document.getElementById('render').textContent = 'Render again';
-        }
+        if (opts.previous) previous = result;
         result = data;
         if (opts.shiftField) renderedShift = ctx.state[opts.shiftField];
         draw();
@@ -278,7 +274,7 @@
     process('repitch' + key, key, {
       sourceFile: source, modes: outputModes, dataPanel: true,
       timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'},
-      resultTitle: 'Render pitch data',
+      resultTitle: 'Pitch data result',
       outputPath: mode => isTransposition(mode) ? '/out.trn' : '/out.frq',
       outPattern: '^out\\.(frq|trn)$',
       ...def,

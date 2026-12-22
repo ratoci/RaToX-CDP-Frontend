@@ -12,7 +12,7 @@
     CDP.process({
       key, title: key.toUpperCase(), processId: 'cdp.' + key, manual: key, program: key,
       engine: [key], standaloneEngine: key, output: '', sourceCheck: mono,
-      paths: {cdp: 'M-C TOOLKIT › ' + key.toUpperCase(), command: key},
+      paths: {cdp: 'Time domain › M-C TOOLKIT › ' + key.toUpperCase(), command: key},
       outPattern: '^out\\.(wav|amb)$', ...def,
       modules: [...(def.modules || []), {use: 'multichannelMonitor'}]
     });

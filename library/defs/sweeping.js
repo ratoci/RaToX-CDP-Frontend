@@ -43,9 +43,9 @@
 CDP.process({
   key: 'sweeping', ...FILTER_CMD('sweeping'), title: 'SWEEPING', processId: 'cdp.filter.sweeping',
   plotsBesideTimeline: true, dataPanel: true,
-  paths: {cdp: 'Time domain › FILTER › SWEEPING', soundshaper: 'not yet verified', command: 'filter sweeping'},
+  paths: {cdp: 'Time domain › FILTER › SWEEPING', command: 'filter sweeping'},
   manual: 'sweeping', output: '-f',
-  intro: 'One state-variable filter whose frequency sweeps up and down between lofrq and hifrq, sweepfrq times per second. The same filter as VARIABLE; the modes are listed as the engine outputs them (SWEEPING-001).',
+  intro: 'One state-variable filter whose frequency sweeps up and down between lofrq and hifrq, sweepfrq times per second. The same filter as VARIABLE; the modes are listed as the engine outputs them.',
   modes: [{label: 'Notch (band reject)'}, {label: 'Band-pass'}, {label: 'Low-pass'}, {label: 'High-pass'}],
   timeline: {sourceClock: true},
   params: [
@@ -67,12 +67,12 @@ CDP.process({
   argv: ['acuity', 'gain', 'lof', 'hif', 'swp', 'tail', 'phase'],
   check: (s, c) => window.SWEEPING_FAULTS ? window.SWEEPING_FAULTS.check(c, window.SWEEPING_PATH(c)) : '',
   notes: [
-    {id: 'SWEEPING-001', text: 'Mode order. The HTML manual gives 1 high-pass, 2 low-pass, 3 band-pass, 4 notch. SWEEPING uses multifilter() like VARIABLE (VARIABLE-001), so the engine outputs 1 notch, 2 band-pass, 3 low-pass, 4 high-pass, as the usage text says. This page labels the modes by the engine output.'},
+    {id: 'SWEEPING-001', text: 'Mode order. The HTML manual gives 1 high-pass, 2 low-pass, 3 band-pass, 4 notch. SWEEPING uses multifilter() like VARIABLE, so the engine outputs 1 notch, 2 band-pass, 3 low-pass, 4 high-pass, as the usage text says. This page labels the modes by the engine output.'},
     {id: 'SWEEPING-002', text: 'Sweep frequency. The usage text and manual say “to sweep once over the source, set sweepfrq to infile duration / 2”. sweepfrq is in cycles per second: one sweep from lofrq to hifrq over the source needs sweepfrq = 1 ÷ (2 × duration), with phase 0 (up) or 0.5 (down). The manual also gives “infile duration / 2” as the default; there is no default, the value is required.'},
-    {id: 'SWEEPING-003', text: 'Instability. The state-variable filter becomes unstable above a frequency that depends on the acuity (VARIABLE-002), and CDP then writes invalid (NaN) samples. MODIFIED EDITOR: the fault layer defs/sweeping-faults.js follows the sweep path and blocks settings that reach that limit.'},
+    {id: 'SWEEPING-003', text: 'Instability. The state-variable filter becomes unstable above a frequency that depends on the acuity, and CDP then writes invalid (NaN) samples. This page follows the sweep path and blocks settings that reach that limit.'},
     {id: 'SWEEPING-004', text: 'Sweep shape. Every 128 samples CDP sets frq = lofrq + (hifrq − lofrq) × (cos θ + 1) ÷ 2 and advances θ by 2π × sweepfrq × 128 ÷ sample rate (getfrq(), filters0.c). The sweep is a cosine in Hz, not in pitch, so it spends longer near hifrq than a pitch sweep would. lofrq above hifrq reverses the sweep. Breakpoint values move by a constant ratio per block. The Sweep path plot follows the same rule and matches renders within a third of a semitone.'},
     {id: 'SWEEPING-005', text: 'Ranges. The manual gives lofrq and hifrq from 10 Hz; the engine accepts 0.1 Hz to nyquist. -t tail is accepted though not documented (default 1 s, 0–20 s; 0 means “until the output falls below −96 dB”). A sweep frequency of 0 is replaced by 0.0001 Hz.'},
-    {id: 'SWEEPING-006', text: 'Overflow. As in VARIABLE (VARIABLE-005), when a sample exceeds ±1 CDP lowers the gain by 0.9999 and counts an overflow (shown in the log). With small acuity the band-pass and low-pass modes boost strongly; reduce the gain.'}
+    {id: 'SWEEPING-006', text: 'Overflow. As in VARIABLE, when a sample exceeds ±1 CDP lowers the gain by 0.9999 and counts an overflow (shown in the log). With small acuity the band-pass and low-pass modes boost strongly; reduce the gain.'}
   ],
   readout: (s, c) => { const p = window.SWEEPING_PATH(c); return p ? 'At cursor · frq ' + CDP.util.fmt(p.at(c.curves.cursor), 6) + ' Hz · acuity ' + CDP.util.fmt(c.curves.atCursor('acuity'), 4) : ''; }
 });

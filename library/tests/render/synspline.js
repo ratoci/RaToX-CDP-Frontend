@@ -14,6 +14,6 @@ module.exports = {
       pitchWindows: pitchWindows(notes, .75)},
     {name: 'maximum of three native options', duration: .2,
       automation: {maxPoints: {value: 6}, maxInterp: {value: 6}, drift: {value: .2}, vel: {value: 100}},
-      problem: 'CDP fault SYNSPLINE-001: the engine accepts at most three optional arguments.'}
+      problem: 'CDP fault: the engine accepts at most three optional arguments.'}
   ]
 };

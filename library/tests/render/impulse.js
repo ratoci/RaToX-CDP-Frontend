@@ -11,6 +11,6 @@ module.exports = {
     {name: 'impulse repetition rate follows three held notes', duration: .9, timeline: {pitchRoll: true},
       automation: {pitch: {curve: true, points: notes}}, pitchWindows: pitchWindows(notes, .9, midiHz)},
     {name: 'unsafe high MIDI pitch', automation: {pitch: {value: 1000}},
-      problem: 'CDP fault IMPULSE-001: use a pitch below one quarter of the sample rate so each impulse has enough samples.'}
+      problem: 'CDP fault: use a pitch below one quarter of the sample rate so each impulse has enough samples.'}
   ]
 };

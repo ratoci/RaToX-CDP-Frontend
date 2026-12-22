@@ -5,7 +5,7 @@
   const pitchModes = [1,3];
   CDP.process({
     key:'strands', program:'strands', argv0:'strands', title:'STRANDS', manual:'strands', manualLabel:'CDP usage text',
-    engine:['strands'], input:'none', dataPanel:true, paths:{cdp:'MISC › STRANDS',command:'strands strands'},
+    engine:['strands'], input:'none', dataPanel:true, paths:{cdp: 'Outside the CDP manuals › MISC › STRANDS',command:'strands strands'},
     intro:'Generate intertwining pitch threads within bands. Modes 1 and 3 write pitch data and optional distance controls. Mode 2 synthesises the threads for audition.',
     modes:[{label:'Equal threads per band • pitch data'},{label:'Sound audition'},{label:'Individual thread counts • pitch data'}],
     timeline:{native:'dur',desc:'Duration',unit:'s',range:[0,32767],init:10,commonDuration:true},

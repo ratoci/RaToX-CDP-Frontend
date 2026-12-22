@@ -72,7 +72,7 @@
       c.fillStyle = '#b8c7c2'; c.fillText('attack ' + fmt(attack, 3) + ' s', x(attack) + 4, h - 4); c.fillText('end ' + fmt(end, 3) + ' s', Math.min(x(end) + 4, w - 90), 12);
       const sorted = m.semis.every((v, i) => !i || v >= m.semis[i - 1]);
       $('stackInfo').textContent = n + ' layers in CDP’s order (1 = first, gets lean) · levels ' + m.amps.map(a => fmt(a, 4)).join(', ') +
-        ' · output ' + fmt(end, 3) + ' s' + (ctx.state.tsrc === 1 && !sorted ? ' · CDP’s sort leaves this list out of order (STACK-001)' : '') +
+        ' · output ' + fmt(end, 3) + ' s' + (ctx.state.tsrc === 1 && !sorted ? ' · CDP’s sort leaves this list out of order' : '') +
         (ctx.state.tsrc === 1 && list().length !== ctx.state.count ? '' : '');
     }
     function mount(holder) {
@@ -110,7 +110,7 @@
         disabledWhen: s => s.tsrc === 1, value: (s, c) => s.tsrc === 1 ? c.module('stackLayers').count() : s.count, note: 'with a list: the number of values'},
       {id: 'lean', native: 'lean', type: 'number', desc: 'Level of the first (lowest) layer relative to the last', range: [.01, 100], rangeText: '0.01–100, 1 = all equal', init: 1},
       {id: 'offset', native: 'atk-offset', type: 'number', desc: 'Time of the attack in the source', unit: 's', range: [0, d => d], rangeText: '0–source duration', init: 0},
-      {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.1, 10], rangeText: '0.1–10', init: 1},
+      {id: 'gain', common: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.1, 10], rangeText: '0.1–10', init: 1},
       {id: 'dur', native: 'dur', type: 'number', desc: 'Proportion of the output to make', range: [0, 1], rangeText: '0–1, rounded to 0.1 by CDP; 0 = error', init: 1},
       {id: 'see', flag: '-s', type: 'switch', desc: 'Print the layer levels (-s)'},
       {id: 'normalise', flag: '-n', type: 'switch', desc: 'Normalise the output (-n)'}

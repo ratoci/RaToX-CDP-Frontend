@@ -14,7 +14,7 @@
       if (!ctx.state.trim) return null;
       const {argv, tables} = ctx.command(), end = String(Number(ctx.curves.duration.toFixed(6)));
       return {message: {custom: 'generateTrim', argv, tables, inputs: {}, end}, tables,
-        commandText: 'repitch ' + argv.join(' ') + ' · repitch cut 2 /out.frq /cut.frq ' + end + '   (REPITCH-001 fault layer)'};
+        commandText: 'repitch ' + argv.join(' ') + ' · repitch cut 2 /out.frq /cut.frq ' + end + '   (cut to the pitch-line length)'};
     }
   });
   R.process('repitchgenerate', 'generate', {
@@ -27,7 +27,7 @@
       {id: 'srate', native: 'srate', type: 'integer', desc: 'Sample rate of the sound the pitch file is meant for', unit: 'Hz', range: [16000, 96000], init: 44100},
       {id: 'points', native: 'points', flag: '-c', type: 'integer', desc: 'FFT points', range: [2, 32768], rangeText: '2–32768, a power of 2', init: 1024},
       {id: 'overlap', native: 'overlap', flag: '-o', type: 'integer', desc: 'Overlap factor', range: [1, 4], init: 3},
-      {id: 'trim', native: 'fault layer', type: 'switch', desc: 'REPITCH-001 fault layer: cut the file to the pitch-line length (repitch cut 2)', init: true}
+      {id: 'trim', native: 'repitch cut 2', type: 'switch', desc: 'Cut the file to the pitch-line length', init: true}
     ],
     argv: ['@out', 'pitch', 'srate', 'points', 'overlap'], outputPath: () => '/out.frq', outPattern: '^(out|cut)\\.frq$',
     check: s => (s.points & (s.points - 1)) ? 'FFT points must be a power of 2 (CDP usage).' : '',
@@ -39,6 +39,6 @@
     },
     modules: [{use: 'generateTrim'}, {use: 'pitchView', input: () => null, noInput: true, place: 'result', title: 'Pitch file written by CDP'},
       {use: 'pitchResult', key: 'textResult', name: () => 'generate'}],
-    notes: [{id: 'REPITCH-001', text: 'Engine. GENERATE sets the length of the file from the sample rate parameter instead of from the pitch data (both are parameter 0 in CDP8), so it writes srate seconds of windows: 44100 s (12¼ hours, about 60 MB) at 44.1 kHz, holding the last pitch. The fault layer, on by default, then runs repitch cut 2 at the length of the pitch line. Turn it off to get CDP’s file unchanged.'}]
+    notes: [{id: 'REPITCH-001', text: 'Engine. GENERATE sets the length of the file from the sample rate parameter instead of from the pitch data (both are parameter 0 in CDP8), so it writes srate seconds of windows: 44100 s (12¼ hours, about 60 MB) at 44.1 kHz, holding the last pitch. The page, on by default, then runs repitch cut 2 at the length of the pitch line. Turn it off to get CDP’s file unchanged.'}]
   });
 })();

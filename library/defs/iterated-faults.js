@@ -23,8 +23,8 @@ window.ITERATED_FAULTS = {
   },
   check(s, ctx) {
     const src = ctx.source; if (!src) return '';
-    if (Math.round(s.delay * src.rate) < 1) return 'CDP fault ITERATED-002: a delay of ' + Number(s.delay.toPrecision(3)) + ' s is ' + CDP.util.fmt(s.delay * src.rate, 3) + ' samples, under half a sample. CDP rounds it to 0 samples and never finishes. Use a longer delay.';
-    if (!this.fits(src, s.pshift, this.MAX_KB)) return 'CDP fault ITERATED-001: the source is too long for FILTER ITERATED. Even with the largest buffer CDP allows (CDP_MEMORY_BBSIZE 20480), it fails above about ' + CDP.util.fmt(this.maxSeconds(src, s.pshift), 3) + ' s for this source' + (s.pshift > 0 ? ' and pitch shift' : '') + '. Use a shorter source' + (s.pshift > 0 ? ' or a smaller pitch shift' : '') + '.';
+    if (Math.round(s.delay * src.rate) < 1) return 'CDP fault: a delay of ' + Number(s.delay.toPrecision(3)) + ' s is ' + CDP.util.fmt(s.delay * src.rate, 3) + ' samples, under half a sample. CDP rounds it to 0 samples and never finishes. Use a longer delay.';
+    if (!this.fits(src, s.pshift, this.MAX_KB)) return 'CDP fault: the source is too long for FILTER ITERATED. Even with the largest buffer CDP allows (CDP_MEMORY_BBSIZE 20480), it fails above about ' + CDP.util.fmt(this.maxSeconds(src, s.pshift), 3) + ' s for this source' + (s.pshift > 0 ? ' and pitch shift' : '') + '. Use a shorter source' + (s.pshift > 0 ? ' or a smaller pitch shift' : '') + '.';
     return '';
   },
   transform(cmd, ctx) { const env = this.env(ctx.source, ctx.state.pshift); return env ? {...cmd, env} : cmd; }

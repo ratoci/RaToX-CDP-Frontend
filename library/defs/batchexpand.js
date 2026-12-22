@@ -35,10 +35,10 @@
     if (rows.some((row, i) => ctx.mode === 1
       ? files.some((file, j) => !fits(row, i, file, j))
       : i < files.length && !fits(row, i, files[i], i))) {
-      return 'HOUSEKEEP-BATCHEXPAND-002 · Keep generated command lines under 200 UTF-8 bytes.';
+      return 'Keep generated command lines under 200 UTF-8 bytes.';
     }
     if (encoder.encode(rows[0][s.valueColumn - 1]).length >= 200 || encoder.encode(rows[0][s.inputColumn - 1]).length >= 200 ||
-        values.some(word => encoder.encode(word).length >= 199)) return 'HOUSEKEEP-BATCHEXPAND-002 · Shorten the template or replacement value.';
+        values.some(word => encoder.encode(word).length >= 199)) return 'Shorten the template or replacement value.';
     return '';
   }
   define('batchexpand', {

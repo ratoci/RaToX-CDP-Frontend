@@ -42,7 +42,7 @@
     const files = ctx.bank.length;
     if (files < 2) return 'EXTSPEAK needs at least two input files: infile0 (the syllables to change) and one or more files of new syllables. Load them together.';
     // EXTSPEAK-009: the permuted modes loop forever with only one file of new syllables.
-    if ([2, 5, 8, 11, 14, 17].includes(mode) && files < 3) return 'The permuted modes (2, 5, 8, 11, 14, 17) need at least two files of new syllables (three input files in all). With one, CDP never finishes (EXTSPEAK-009). Load another file, or use the “in turn” mode.';
+    if ([2, 5, 8, 11, 14, 17].includes(mode) && files < 3) return 'The permuted modes (2, 5, 8, 11, 14, 17) need at least two files of new syllables (three input files in all). With one, CDP never finishes. Load another file, or use the “in turn” mode.';
     if (ctx.slot !== 0 && ctx.source && infile0(ctx).rate !== ctx.source.rate) return 'All input files must share the sample rate.';
     if (ENV.includes(mode) && n === 0) return 'No syllable boundaries found in infile0. Try a smaller window (wsize).';
     if (CUTS.includes(mode) && !seg.trofs.length) return 'Place the cut times on infile0 (bank slot 1): click to add, Shift-click to remove.';
@@ -76,7 +76,7 @@
   CDP.process({
     key: 'extspeak', program: 'extspeak', argv0: 'extspeak', title: 'EXTSPEAK', processId: 'cdp.extspeak.extspeak',
     manual: 'extspeak', manualLabel: 'CDP usage text', engine: ['extspeak'], output: '', input: 'bank', dataPanel: true,   // output: no -f (EXTSPEAK-007)
-    paths: {cdp: 'GENERATORS › EXTSPEAK', soundshaper: 'not in Soundshaper', command: 'extspeak extspeak'},
+    paths: {cdp: 'Outside the CDP manuals › GENERATORS › EXTSPEAK', soundshaper: 'not in Soundshaper', command: 'extspeak extspeak'},
     intro: 'Replace, or mix into, syllables of infile0 (bank slot 1) with syllables taken whole from the other files (slots 2 onwards, one syllable per file). Modes 1–6 find the syllables of infile0 from its envelope, as ENVSPEAK does; modes 7–18 use cuts you place on infile0; modes 13–18 change only the syllables you name.',
     modes: MODES,
     timeline: {desc: 'Curve span', unit: 's', range: [.01, 32767], init: 4, snap: true, label: () => 'Curve span (s, infile0 time)'},

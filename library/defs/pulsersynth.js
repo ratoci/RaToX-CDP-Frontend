@@ -5,7 +5,7 @@
     number(end + id, (end === 'min' ? 'Minimum ' : 'Maximum ') + (id === 'sus' ? 'sustain' : id), [lo, hi], init, 's')));
   process('PulserSynth', 'pulser', 'synth', {
     title: 'PULSER SYNTH',
-    paths: {cdp: 'Time domain › SYNTH › PULSER SYNTH', soundshaper: 'not yet verified', command: 'pulser synth'},
+    paths: {cdp: 'Time domain › SYNTH › PULSER SYNTH', command: 'pulser synth'},
     intro: 'Generate a stream of wave packets from fixed, time-varying or randomly selected spectra.',
     transformCommand: (cmd, ctx) => PULSERSYNTH_FAULTS.transform(cmd, ctx),
     firstMode: 2,

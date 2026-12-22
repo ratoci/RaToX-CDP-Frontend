@@ -30,7 +30,7 @@
         if (!times.length || times.some((v, i) => !Number.isFinite(v) || v < 0 || (i > 0 && times[i - 1] >= v))) return 'Enter strictly increasing nonnegative sample times.';
       }
       if ([s.compact !== null, s.rectify, s.quantise, s.deduplicate, s.duration !== null, s.useTimes, s.cutoff !== null, s.logarithmic].filter(Boolean).length > 4) {
-        return 'CDP fault TSCONVERT-001: use at most four options.';
+        return 'CDP fault: use at most four options.';
       }
       return '';
     },

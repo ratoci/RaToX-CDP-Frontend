@@ -47,7 +47,7 @@
     params: [
       {id: 'minlevel', native: 'minlevel', type: 'number', desc: 'Drop FOFs quieter than the loudest by more than', unit: 'dB', range: [-60, 0], rangeText: '−60 to 0 dB; 0 keeps all FOFs', init: 0, modes: [1, 3]},
       {id: 'time', native: 'time', type: 'number', desc: 'Time of the FOF to extract', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2, modes: [2]},
-      {id: 'fofcnt', native: 'fofcnt', type: 'integer', desc: 'FOFs in each group', range: [1, 16], rangeText: '1–16 (mode 2: no effect, PSOW-025)', init: 1},
+      {id: 'fofcnt', native: 'fofcnt', type: 'integer', desc: 'FOFs in each group', range: [1, 16], rangeText: '1–16 (mode 2: no effect)', init: 1},
       {id: 'win', flag: '-w', type: 'switch', desc: 'Window the FOFs (cosine-smoothed edges)'}],
     markers: [{...P.marker('time', 'time'), modes: [2]}],
     modules: [{use: 'pitchTrace'},

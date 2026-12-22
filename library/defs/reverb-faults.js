@@ -5,7 +5,7 @@ const REVERB_FAULTS = {
     if (text === undefined) return '';
     const values = text.trim().split(/\s+/).map(Number);
     return values.length !== 10 || values.some(value => !Number.isFinite(value) || value <= 0)
-      ? 'REVERB-001: Enter exactly ten positive delay times in milliseconds. CDP may otherwise continue with the preset delays or initialise an invalid filter.'
+      ? 'Enter exactly ten positive delay times in milliseconds. CDP may otherwise continue with the preset delays or initialise an invalid filter.'
       : '';
   },
   notes: [

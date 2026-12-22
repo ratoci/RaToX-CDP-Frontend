@@ -79,7 +79,7 @@ const cases = [
     outs: [['in_c1.wav'], ['in_c1.wav', 'in_c2.wav'], wavOut, wavOut, wavOut][mode - 1]})),
   {page: 'Chans', mode: 2, ...audio(mono), argv: ['chans', '2', '/in.wav'], outs: ['in_c1.wav']},
   {page: 'Copy', mode: 1, ...staged({'notes.txt': text('test data\n')}), argv: ['copy', '1', 'notes.txt', 'notes_copy.txt'], outs: ['notes_copy.txt']},
-  {page: 'Copy', mode: 1, ...staged({'long.txt': text('abcdefghijk '.repeat(30) + '\n')}), problem: 'HOUSEKEEP-COPY-001'},
+  {page: 'Copy', mode: 1, ...staged({'long.txt': text('abcdefghijk '.repeat(30) + '\n')}), problem: 'Keep each text line under 199 UTF-8 bytes'},
   {page: 'Copy', mode: 1, ...staged({'a.wav': mono}), argv: ['copy', '1', 'a.wav', 'a_copy.wav'], outs: ['a_copy.wav']},
   {page: 'Copy', mode: 2, ...staged({'a.wav': mono, 'a_002.wav': short}), parameters: {count: 3, ignore: true},
     argv: ['copy', '2', 'a.wav', '3', '-i'], outs: ['a_001.wav', 'a_003.wav']},
@@ -87,7 +87,7 @@ const cases = [
     argv: ['copy', '2', 'a.wav', '1', '-i'], outs: [], logOnly: true},
   {page: 'Deglitch', ...audio(blip), parameters: {details: true}, argv: ['deglitch', '/in.wav', '/out.wav', '10', '30', '0.005', '2', '1', '-s'],
     outs: wavOut, inspect: bytes => assert(pcmData(bytes).every(x => x === 0), 'isolated glitch reduced to zero')},
-  {page: 'Disk', ...staged({'a.wav': mono}), argv: ['disk', 'a.wav'], failure: 'Invalid process_type 14', fault: 'HOUSEKEEP-DISK-001', native: true},
+  {page: 'Disk', ...staged({'a.wav': mono}), argv: ['disk', 'a.wav'], failure: 'Invalid process_type 14', fault: 'This CDP build cannot run the command', note: 'cannot measure native disk space', native: true},
   {page: 'Endclicks', ...audio(gaps), argv: ['endclicks', '/in.wav', '/out.wav', '0.02', '2', '-b', '-e'], outs: wavOut},
   ...[1, 2, 3, 4, 5, 6].map(mode => {
     const parameters = mode === 4 ? {shift: .1} : {gate: .02, minsize: .05};
@@ -97,7 +97,7 @@ const cases = [
         ['/onsets.txt', '0.02', '0', '0', '0', '0', '0.05', '0']][mode - 1]];
     return {page: 'HousekeepExtract', mode, ...audio(gaps), parameters, argv,
       ...(mode === 1 ? {inputs: {'/slice-x.wav': gaps}, outs: numbered()} : mode === 5
-        ? {problem: 'HOUSEKEEP-EXTRACT-001', failure: 'THIS PROCESS IS NO LONGER AVAILABLE', native: true, tables: {'/values.txt': '1 .2\n'},
+        ? {problem: 'CDP no longer implements mode 5', failure: 'THIS PROCESS IS NO LONGER AVAILABLE', native: true, tables: {'/values.txt': '1 .2\n'},
           preset: {sampleValues: '1 .2\n'}}
         : {outs: mode === 6 ? ['onsets.txt'] : wavOut})};
   }),
@@ -118,9 +118,9 @@ const cases = [
       assert.deepEqual(samplesAt(output, 2, 0, 100), samplesAt(input, 4, 3, 100));
       assert.deepEqual(samplesAt(output, 2, 1, 100), samplesAt(input, 4, 1, 100));
     }},
-  {page: 'Pairex', program: 'pairex', ...audio(quad), parameters: {left: 1, right: 5}, problem: 'PAIREX-001'},
+  {page: 'Pairex', program: 'pairex', ...audio(quad), parameters: {left: 1, right: 5}, problem: 'The right source channel must be between'},
   ...[false, true].map(all => ({page: 'Remove', ...staged({'source_001.wav': mono, 'source_012.wav': short}), parameters: {all},
-    argv: ['remove', 'source.wav', ...(all ? ['-a'] : [])], failure: 'Invalid process_type 20', fault: 'HOUSEKEEP-REMOVE-001', native: true})),
+    argv: ['remove', 'source.wav', ...(all ? ['-a'] : [])], failure: 'Invalid process_type 20', fault: 'This CDP build cannot run the command', note: 'No staged file is deleted by this build', native: true})),
   {page: 'Repair', program: 'repair', ...bank(mono, short, mono, short), argv: ['repair', '/in0.wav', '/in1.wav', '/in2.wav', '/in3.wav', '/out.wav', '2'],
     outs: ['out_0.wav', 'out_1.wav'], inspect: (bytes, i) => assert.equal(wavFrames(bytes), wavFrames(i ? short : mono))},
   ...[1, 2, 3].map(mode => ({page: 'Respec', mode, ...audio(mono),
@@ -226,9 +226,7 @@ async function pageCase(browser, cdp, cfg) {
       CDP.page.restore(p);
     }, {mode: cfg.mode, parameters: cfg.parameters, preset: cfg.preset});
     if (cfg.argv) assert.deepEqual(await pg.evaluate(() => CDP.page.command()), {argv: cfg.argv, tables: cfg.tables || {}});
-    if (cfg.fault || /EXTRACT-001/.test(cfg.problem || '')) {
-      contains(await pg.locator('#engineNotes').textContent(), cfg.fault || cfg.problem);
-    }
+    if (cfg.note) contains(await pg.locator('#engineNotes').textContent(), cfg.note);
     if (cfg.problem) {
       contains(await pg.locator('#validation').textContent(), cfg.problem);
       assert(await pg.locator('#render').isDisabled());

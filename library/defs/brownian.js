@@ -242,7 +242,7 @@
     }
     function readout(i, t) {
       const e = model.events[i], n = N();
-      q('read').textContent = e ? 'Event ' + (i + 1) + ' · ' + fmt(e.t, 2) + ' s · MIDI ' + fmt(e.p, 3) + ' · ' + (n > 1 ? 'position ' + fmt(e.pos + 1, 3) + ' (between speakers ' + (Math.floor(heard(e.pos, n)) + 1) + ' and ' + ((Math.floor(heard(e.pos, n)) + 1) % n + 1) + (e.pos < 0 ? ': off the line, BROWNIAN-006' : '') + ')' : 'mono') + ' · level ' + fmt(20 * Math.log10(e.g), 1) + ' dB'
+      q('read').textContent = e ? 'Event ' + (i + 1) + ' · ' + fmt(e.t, 2) + ' s · MIDI ' + fmt(e.p, 3) + ' · ' + (n > 1 ? 'position ' + fmt(e.pos + 1, 3) + ' (between speakers ' + (Math.floor(heard(e.pos, n)) + 1) + ' and ' + ((Math.floor(heard(e.pos, n)) + 1) % n + 1) + (e.pos < 0 ? ': off the line' : '') + ')' : 'mono') + ' · level ' + fmt(20 * Math.log10(e.g), 1) + ' dB'
         : t !== undefined && t >= 0 ? fmt(t, 2) + ' s · plo ' + fmt(V('plo', t), 2) + ' · phi ' + fmt(V('phi', t), 2) + ' · step ' + fmt(V('step', t), 3) + ' · tick ' + fmt(V('tick', t), 3) + ' s' : '';
     }
 
@@ -302,7 +302,7 @@
       const mean = ev.reduce((a, e) => a + e.p, 0) / n, len = Math.max(...ev.map(evEnd)), up = ev.slice(1).filter((e, i) => e.p > ev[i].p).length, down = ev.slice(1).filter((e, i) => e.p < ev[i].p).length;
       const e = model.end, why = e.why === 'limit' ? ' · the preview stops at ' + n + ' events' : e.why === 'silent' ? ' · the level reaches −96 dB at ' + fmt(e.t, 2) + ' s and the stream stops' : e.why === 'range' ? ' · CDP stops at ' + fmt(e.t, 2) + ' s (range too narrow)' : '';
       const off = ev.filter(x => x.pos < 0).length;
-      return n + ' events · output about ' + fmt(len, 2) + ' s · mean pitch ' + fmt(mean, 2) + ' (start ' + fmt(Number(S.pstart), 2) + ') · ' + up + ' steps up, ' + down + ' down' + (off ? ' · ' + off + ' events off the line (BROWNIAN-006)' : '') + why;
+      return n + ' events · output about ' + fmt(len, 2) + ' s · mean pitch ' + fmt(mean, 2) + ' (start ' + fmt(Number(S.pstart), 2) + ') · ' + up + ' steps up, ' + down + ' down' + (off ? ' · ' + off + ' events off the line' : '') + why;
     }
     function redraw() { compute(); drawRing(); drawPitch(); drawEnv(); if (ctx.mode === 1 && src === 1) pick.draw(); q('summary').textContent = summary(); scheduleGallery(); }
 
@@ -314,7 +314,7 @@
           '<p class="subtle">In mode 1 CDP reads the whole input file as ONE cycle of a waveform and plays it at each event’s pitch. The file should start and end at zero. A short file (one cycle) gives a clear tone; a long file is scanned very fast and sounds noisy.</p>' + pick.html() + '</div>' +
           '<p class="subtle" id="' + P + 'src2">Mode 2 plays the whole source, transposed by (pitch − pstart): pstart is the pitch of the source as it is. Events below pstart last longer, events above are shorter.</p>' +
           '<h3>The walk</h3><p class="subtle">Every event CDP will write, computed before rendering with the program’s own random numbers (same seed, same walk). Hover an event for its values.</p>' +
-          '<div class="br-grid"><div id="' + P + 'ringBox"><div class="lanehead"><strong>Space</strong><small>colour = pitch (blue low, red high) · size = level · ring: drag the orange dot (sstart) or the small dot (sstep) · line: red strip = off the line (BROWNIAN-006)</small></div>' +
+          '<div class="br-grid"><div id="' + P + 'ringBox"><div class="lanehead"><strong>Space</strong><small>colour = pitch (blue low, red high) · size = level · ring: drag the orange dot (sstart) or the small dot (sstep) · line: red strip = off the line</small></div>' +
           '<canvas id="' + P + 'ring" class="canvas" aria-label="Speaker ring with the walk"></canvas>' +
           '<div class="controls"><label>Display <select id="' + P + 'display"><option value="Time">Time inward</option><option value="Spiral">Spiral (per turn, as MCHANPAN)</option><option value="Flat">Flat</option></select></label></div></div>' +
           '<div><div class="lanehead"><strong>Pitch corridor</strong><small>bars = events, colour = speaker position · drag plo, phi (or their points) and pstart (orange) · Shift: whole semitones · dashed: mean pitch</small></div>' +
@@ -342,12 +342,12 @@
       compute();
       const t0 = 0, lo = V('plo', t0), hi = V('phi', t0), ps = Number(S.pstart);
       if (ps < lo || ps > hi) return 'pstart (' + fmt(ps, 3) + ') must lie between plo and phi at 0 s (' + fmt(lo, 3) + ' to ' + fmt(hi, 3) + ').';
-      if (model.end.why === 'range') return 'At ' + fmt(model.end.t, 2) + ' s the pitch range phi − plo (' + fmt(model.end.hi - model.end.lo, 3) + ') is not larger than step (' + fmt(model.end.step, 3) + '): CDP stops there with “range too narrow” (BROWNIAN-001).';
+      if (model.end.why === 'range') return 'At ' + fmt(model.end.t, 2) + ' s the pitch range phi − plo (' + fmt(model.end.hi - model.end.lo, 3) + ') is not larger than step (' + fmt(model.end.step, 3) + '): CDP stops there with “range too narrow”.';
       if (N() > 1 && (Number(S.sstart) < 1 || Number(S.sstart) > N())) return 'sstart must be a speaker position from 1 to ' + N() + '.';
       if (ctx.source && dur() < ctx.source.d) return 'dur must be at least the length of the source (' + fmt(ctx.source.d, 3) + ' s).';
       if (ctx.mode === 2 && ctx.curves.lane('plo').curve) {
         const first = V('plo', 0), low = Math.min(...ctx.curves.rows('plo').map(r => r.v));
-        if (low < first) return 'In mode 2 plo must not go below its value at 0 s (' + fmt(first, 2) + '): CDP sizes its event buffer from that value (BROWNIAN-004).';
+        if (low < first) return 'In mode 2 plo must not go below its value at 0 s (' + fmt(first, 2) + '): CDP sizes its event buffer from that value.';
       }
       if (ctx.mode === 1 && src === 1) return pick.problem();
       return '';
@@ -360,7 +360,7 @@
     }
     function rendered(data) {
       if (q('trimRead')) q('trimRead').remove();
-      if (data?.trimmed) q('summary').after(el('div', {class: 'mono readout', id: P + 'trimRead', text: 'BROWNIAN-003: CDP’s file ended in a partial frame; ' + data.trimmed + ' sample' + (data.trimmed > 1 ? 's' : '') + ' trimmed.'}));
+      if (data?.trimmed) q('summary').after(el('div', {class: 'mono readout', id: P + 'trimRead', text: 'CDP’s file ended in a partial frame; ' + data.trimmed + ' sample' + (data.trimmed > 1 ? 's' : '') + ' trimmed.'}));
     }
     const save = () => ({brownian: {src, region: pick.region, display}});
     function restore(p) {
@@ -377,7 +377,7 @@
   const MODES = ['Source read as one waveform cycle', 'Whole source transposed'];
   CDP.process({
     key: 'brownian', processId: 'cdp.multichannel.brownian', title: 'BROWNIAN', program: 'brownian', argv0: 'motion', engine: ['brownian', 'sfedit'],
-    paths: {cdp: 'MULTICHANNEL › BROWNIAN', command: 'brownian motion'}, manual: 'brownian', mono: true, commonBeforeModules: true,
+    paths: {cdp: 'Time domain › MULTICHANNEL › BROWNIAN', command: 'brownian motion'}, manual: 'brownian', mono: true, commonBeforeModules: true,
     intro: 'A stream of short events whose pitch, position among the speakers and level each take a random step after every event: a random walk in pitch, space and level. The page computes the walk before rendering.',
     modes: MODES.map(label => ({label})),
     timeline: {native: 'dur', desc: 'Maximum output duration', unit: 's', range: [.1, 7200], rangeText: 'source length to 7200 s', init: 20},

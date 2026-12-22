@@ -16,7 +16,7 @@
   P.process('fturanal', 'synth', 'fturanalsynth', {
     mono: true, dataPanel: true,
     intro: mode => 'Reorder regions of a mono WAV by formant frequency or brightness, using the five lists from FTURANAL ANAL.' +
-      ([5, 6, 9, 10].includes(mode) ? ' The bundled reader misreads the third formant (FTURANAL-002).' : ''),
+      ([5, 6, 9, 10].includes(mode) ? ' The bundled reader misreads the third formant.' : ''),
     modes: modes.map(label => ({label})),
     params: [P.number('splicelen', '-s', 'Splice length', [2, 15], 5, 'ms', {common: 'splice', omitWhen: s => s.splicelen === 5})],
     modules: [{use: 'textFile', key: 'features', file: '/features.txt',

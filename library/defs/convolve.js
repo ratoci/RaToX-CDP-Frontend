@@ -24,7 +24,7 @@
           if (ctx.mode === 1 && n(b) > n(a)) return 'The convolving sound (insndfile2) cannot be longer than the sound to convolve (insndfile1).';
           if (ctx.mode === 2) {
             const m = lowest(ctx);
-            if (n(b) / m > n(a)) return 'CDP refuses this: “Convolving file, at lowest transposition, cannot be larger than file to be convolved.” CDP divides by the lowest semitone value (' + m + '), so a lowest value of 0 always fails (CONVOLVE-001).';
+            if (n(b) / m > n(a)) return 'CDP refuses this: “Convolving file, at lowest transposition, cannot be larger than file to be convolved.” CDP divides by the lowest semitone value (' + m + '), so a lowest value of 0 always fails.';
           }
           return '';
         }},

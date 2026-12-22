@@ -10,8 +10,8 @@
   define('curtail', {
     intro: mode => mode <= 3
       ? 'Fade to zero at a chosen end time, after a chosen length, or at the source end.'
-      : 'Fade with a double exponential slope. These modes use seconds (CURTAIL-001).' +
-        (mode === 5 ? ' CDP receives the calculated end time (CURTAIL-002).' : ''),
+      : 'Fade with a double exponential slope. These modes use seconds.' +
+        (mode === 5 ? ' CDP receives the calculated end time.' : ''),
     modes: ['Start and end times', 'Start and duration', 'Start to end of source',
       'Start and end times, double exponential', 'Start and duration, double exponential', 'Start to end of source, double exponential'].map(label => ({label})),
     params: [

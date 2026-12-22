@@ -1,7 +1,7 @@
 (() => {
   CDP.process({
     key: 'nmix', program: 'nmix', title: 'NMIX', manual: 'nmix', engine: ['nmix'], standaloneEngine: 'nmix',
-    paths: {cdp: 'CDP › M-C TOOLKIT › NMIX', command: 'nmix'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › NMIX', command: 'nmix'},
     intro: 'Mix two WAVs with matching channel counts, sample rates and CDP channel formats. The offset delays the second source.',
     params: [
       {id: 'dither', type: 'switch', flag: '-d', desc: 'TPDF dither', states: ['off', 'on for 16-bit output']},

@@ -8,7 +8,7 @@
   const PROG = ['tmotifs', 'tmotifsin'];
   CDP.process({
     key: 'texturetmotifs', processId: 'cdp.texture.tmotifs', title: 'TEXTURE TMOTIFS', program: 'texture', argv0: s => PROG[s.variant] || 'tmotifs', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › TMOTIFS', command: 'texture tmotifs | tmotifsin'}, manual: 'texturetmotifs', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › TMOTIFS', command: 'texture tmotifs | tmotifsin'}, manual: 'texturetmotifs', mono: true, input: 'bank', firstMode: 1,
     intro: 'Written motifs whose onsets follow a written rhythm, repeated through the output. Each motif starts on a random pitch from the band or the harmony. TMOTIFS keeps the motif’s intervals; TMOTIFSIN forces every note onto the harmony.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

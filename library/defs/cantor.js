@@ -18,7 +18,7 @@
       {id: 'holedur', native: 'holesize', type: 'number', desc: 'Hole size', unit: 's', range: [0, d => d / 3], rangeText: '0 to a third of the source duration', init: d => Math.round(d / 9 * 1000) / 1000, modes: [2]},
       {id: 'holedig', native: 'holedig', type: 'number', desc: 'Depth of each cut', range: [.001, 1], rangeText: '0.001–1', init: .1, modes: [1, 2]},
       {id: 'trig', native: 'depth-trig', type: 'number', desc: 'Hole depth that starts the next holes', range: [.001, 1], rangeText: '0.001–1', init: .5, modes: [1, 2]},
-      {id: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [3, 50], rangeText: '3–50 ms', init: 5, modes: [1, 2]},
+      {id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [3, 50], rangeText: '3–50 ms', init: 5, modes: [1, 2]},
       {id: 'holelev', native: 'holelev', type: 'number', desc: 'Level at the bottom of the holes', range: [0, .99], rangeText: '0–0.99', init: 0, modes: [3]},
       {id: 'repets', native: 'holedig', type: 'integer', desc: 'Repetitions before full depth', range: [2, 256], rangeText: '2–256', init: 8, modes: [3]},
       {id: 'layercnt', native: 'layercnt', type: 'integer', desc: 'Number of vibrato layers', range: [1, 100], rangeText: '1–100', init: 4, modes: [3]},

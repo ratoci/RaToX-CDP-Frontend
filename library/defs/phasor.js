@@ -95,20 +95,20 @@ function phasorStale(c) {
   const stale = window.PHASOR_STALE(t => c.curves.valueAt('phasfrq', t), d, c.rate);
   if (!stale.length) return '';
   const rows = c.curves.rows('phasfrq'), lo = Math.min(...rows.map(r => r.v)), hi = Math.max(...rows.map(r => r.v)), U = CDP.util;
-  return 'CDP fault PHASOR-006: with this phasfrq curve ' + stale.length + ' packet' + (stale.length === 1 ? '' : 's') + ' (first at ' + U.seconds(stale[0]) + ') would start without CDP refilling its input buffer. CDP then reads the transposed streams from the wrong place and extrapolates far outside the signal: the result is loud clicks and noise, and the normalising pass turns the rest of the output almost silent. The rule is a ratio, not absolute limits: CDP’s input buffer is as long as the longest packet (rounded up to 256 samples), and it is refilled only when the next packet does not fit after the previous one, so any two packets in a row must together be at least that long. In practice the highest phasfrq must stay below about twice the lowest (now ' + U.fmt(lo, 4) + ' to ' + U.fmt(hi, 4) + ' Hz, ratio ' + U.fmt(hi / lo, 3) + '); at high rates slightly less, because the 256-sample rounding is then a larger share of a packet.';
+  return 'CDP fault: with this phasfrq curve ' + stale.length + ' packet' + (stale.length === 1 ? '' : 's') + ' (first at ' + U.seconds(stale[0]) + ') would start without CDP refilling its input buffer. CDP then reads the transposed streams from the wrong place and extrapolates far outside the signal: the result is loud clicks and noise, and the normalising pass turns the rest of the output almost silent. The rule is a ratio, not absolute limits: CDP’s input buffer is as long as the longest packet (rounded up to 256 samples), and it is refilled only when the next packet does not fit after the previous one, so any two packets in a row must together be at least that long. In practice the highest phasfrq must stay below about twice the lowest (now ' + U.fmt(lo, 4) + ' to ' + U.fmt(hi, 4) + ' Hz, ratio ' + U.fmt(hi / lo, 3) + '); at high rates slightly less, because the 256-sample rounding is then a larger share of a packet.';
 }
 CDP.process({
   key: 'phasor', program: 'phasor', argv0: 'phasor', title: 'PHASOR', processId: 'cdp.phasor.phasor',
   plotsBesideTimeline: true,
-  paths: {cdp: 'Time domain › FILTER › PHASOR', soundshaper: 'not yet verified', command: 'phasor phasor'},
+  paths: {cdp: 'Time domain › FILTER › PHASOR', command: 'phasor phasor'},
   manual: 'phasor', engine: ['phasor'], output: '-f', mono: true,
   intro: 'Splits a mono source into 2 to 8 streams and plays them together. Every stream after the first is transposed slightly up and then down within each packet, so it drifts ahead of the source and comes back; the changing time differences between the streams give phasing. The streams can be spread over 1 to 8 output channels and offset in time.',
   timeline: {sourceClock: true},
   params: [
     {id: 'streams', native: 'streams', type: 'integer', desc: 'Number of streams', range: [2, 8], init: 2},
-    {id: 'phasfrq', native: 'phasfrq', type: 'curve', desc: 'Packets per second', unit: 'Hz', range: [.01, 100], rangeText: '0.01–100 Hz', note: 'read once per packet (PHASOR-002); keep its range within about 2× (PHASOR-006)', init: 1, view: [0, 10]},
+    {id: 'phasfrq', native: 'phasfrq', type: 'curve', desc: 'Packets per second', unit: 'Hz', range: [.01, 100], rangeText: '0.01–100 Hz', note: 'read once per packet; keep its range within about 2×', init: 1, view: [0, 10]},
     {id: 'shift', native: 'shift', type: 'curve', desc: 'Largest transposition in a packet', unit: 'semitones', range: [0, 12], rangeText: '0–12 semitones', note: '0 = no phasing', init: .5, view: [0, 4]},
-    {id: 'ochans', native: 'ochans', type: 'integer', desc: 'Output channels', range: [1, 8], rangeText: '1–8, not more than streams', init: 1},
+    {id: 'ochans', common: 'channels', native: 'ochans', type: 'integer', desc: 'Output channels', range: [1, 8], rangeText: '1–8, not more than streams', init: 1},
     {id: 'offset', native: 'offset', flag: '-o', type: 'number', desc: 'Time offset of the most offset stream', unit: 'ms', range: [0, 500], rangeText: '0–500 ms', note: 'fixed value only', init: 0, omitWhen: s => s.offset === 0},
     {id: 'surround', flag: '-s', type: 'switch', desc: 'Output channels surround the audience (more than 2 channels)'},
     {id: 'warn', flag: '-e', type: 'switch', desc: 'Print rounding-error warnings in the render log'}

@@ -74,7 +74,7 @@
     // The order of the sounds in the mixfile: the soundfile list (LIST) or the staged inputs.
     const order=ctx=>list?(ctx.command().tables[file]||'').split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith(';')):staged(ctx);
     const tangent004=(s,ctx)=>{const n=process==='list'||process==='sequence'?order(ctx).length:Math.round(s.steps);
-      return ctx.mode===2&&Math.floor(n*(1-s.skew))<1?'TANGENT-004: with skew '+s.skew+' no step lies between the first two speakers (steps × (1 − skew) < 1). CDP would write “-nan” levels, which newmix multichan refuses.':'';};
+      return ctx.mode===2&&Math.floor(n*(1-s.skew))<1?'With skew '+s.skew+' no step lies between the first two speakers (steps × (1 − skew) < 1). CDP would write “-nan” levels, which newmix multichan refuses.':'';};
     define((plus?'tangentplus-':'tangent')+process,'tangent',process,(plus?'TANGENT+ ':'TANGENT ')+process.toUpperCase(),{
       ...(plus?{processId:'cdp.tangent.tangent'+process,manual:'tangent'+process,
         paths:{cdp:'Time domain › MULTICHANNEL › TANGENT '+process.toUpperCase(),commandHTML:'<code>tangent</code> <select id="tanProgram" aria-label="TANGENT program">'+

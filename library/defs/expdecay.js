@@ -1,7 +1,7 @@
 // ENVNU EXPDECAY · envnu expdecay infile outfile starttime endtime
 CDP.process({
   key: 'expdecay', program: 'envnu', argv0: 'expdecay', title: 'EXPDECAY', processId: 'cdp.envnu.expdecay',
-  paths: {cdp: 'Time domain › ENVNU › EXPDECAY', soundshaper: 'not yet verified', command: 'envnu expdecay'},
+  paths: {cdp: 'Time domain › ENVNU › EXPDECAY', command: 'envnu expdecay'},
   manual: 'expdecay', engine: ['envnu'], output: '-f', dataPanel: true,
   intro: 'Start an exponential fade at a point on the source waveform. CDP ends the output at the end marker or at the source end, whichever comes first.',
   params: [

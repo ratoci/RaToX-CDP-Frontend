@@ -19,8 +19,8 @@ CDP.modules.synfiltQFault = function (ctx) {
       : ctx.duration;
     const usesLastQ = lastChange === -1 || rows[lastChange + 1].t <= bankEnd;
     const message = usesLastQ
-      ? 'SYNFILT-003 · Expected render Q ' + cdpNumber(lastQ) + ' (final curve value).'
-      : 'SYNFILT-003 · A single render Q cannot be predicted. The analysis passes may end before the last Q change.';
+      ? 'Expected render Q ' + cdpNumber(lastQ) + ' (final curve value).'
+      : 'A single render Q cannot be predicted. The analysis passes may end before the last Q change.';
     if (notice.textContent !== message) notice.textContent = message;
   }
 

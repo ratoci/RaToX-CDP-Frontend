@@ -13,7 +13,7 @@
     params: [{id: 'time', native: 'time', type: 'number', desc: 'Start of the part replaced', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: .5, modes: [1]},
       {id: 'endtime', native: 'endtime', type: 'number', desc: 'End of the part replaced', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 1, modes: [1]},
       // SFEDIT-006: sample counts, limited by CDP to the duration in seconds.
-      {id: 'timeN', native: 'time', type: 'number', desc: 'Start of the part replaced', unit: 'samples', range: [0, d => d], rangeText: 'CDP limits it to 0 to the duration in seconds (SFEDIT-006)', init: 1, modes: [2, 3]},
+      {id: 'timeN', native: 'time', type: 'number', desc: 'Start of the part replaced', unit: 'samples', range: [0, d => d], rangeText: 'CDP limits it to 0 to the duration in seconds', init: 1, modes: [2, 3]},
       {id: 'endtimeN', native: 'endtime', type: 'number', desc: 'End of the part replaced', unit: 'samples', range: [0, d => d], rangeText: 'CDP limits it to 0 to the duration in seconds', init: 2, modes: [2, 3]}, S.splice(),
       {id: 'level', native: 'level', flag: '-l', type: 'number', desc: 'Gain of the inserted sound', range: [2e-6, 128], rangeText: '0.000002–128', init: 1}],
     modules: [{use: 'labelledSources', roles: ['First sound (infile)', 'Sound to insert (insert)'], swap: true, title: 'Input sounds',

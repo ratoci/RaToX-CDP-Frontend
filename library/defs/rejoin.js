@@ -9,7 +9,7 @@
     paths: S.paths('REJOIN', 'rejoin rejoin'), manual: 'rejoin', output: '' /* SFEDIT-007 */, dataPanel: true,
     intro: 'Mixes back together the files that ISOLATE cut from one sound, possibly after they have been processed. Mode 2 includes the remnant file.',
     modes: [{label: 'Segment files only'}, {label: 'Segment files and remnant file'}],
-    params: [{id: 'gain', native: 'gain', flag: '-g', type: 'number', desc: 'Output level', range: [0, 1], rangeText: '0–1; 0 = off (CDP lowers the level by itself if the mix clips)', init: 0, omitWhen: s => s.gain === 0},
+    params: [{id: 'gain', common: 'gain', native: 'gain', flag: '-g', type: 'number', desc: 'Output level', range: [0, 1], rangeText: '0–1; 0 = off (CDP lowers the level by itself if the mix clips)', init: 0, omitWhen: s => s.gain === 0},
       {id: 'reverse', flag: '-r', type: 'switch', desc: 'Reverse the segment files before mixing (-r)'}],
     modules: [{use: 'labelledSources', roles: ['Segment file 1 (infile)', 'Segment file 2 (infile2)'], more: n => 'Segment file ' + n + ' (infile' + n + ')', min: 2, title: 'Files from ISOLATE',
       byMode: {2: {roles: ['Segment file 1 (infile)', 'Remnant file, or more segment files (the remnant last)'], more: n => 'File ' + n + ' (the remnant file last)', min: 2, title: 'Files from ISOLATE (remnant file last)'}},

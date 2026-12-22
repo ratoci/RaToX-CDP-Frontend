@@ -206,7 +206,7 @@ async function cdpRun(data,argv,inputs,tables,stdout,stderr,pattern=/^out(_\\d+)
   catch(error) {
     // data.trapAfter: a fault layer for a CDP program that traps after it has finished its output (SPECFNU-001: the text
     // file is closed twice). When CDP has already printed the given text, the run counts as complete and its files are read.
-    if(data.trapAfter && typeof error?.status!=='number' && new RegExp(data.trapAfter).test(stdout.join('\\n'))) { stderr.push('Fault layer: CDP trapped after writing its output ('+error.message+').'); code=data.successCode ?? 0; }
+    if(data.trapAfter && typeof error?.status!=='number' && new RegExp(data.trapAfter).test(stdout.join('\\n'))) { stderr.push('The page keeps the result: CDP trapped after writing its output ('+error.message+').'); code=data.successCode ?? 0; }
     else { if(!programWasm || typeof error?.status!=='number')throw error; code=error.status; }
   }
   if ((code ?? 0) !== (data.successCode ?? 0)) throw Error([...stderr,...stdout].join('\\n') || 'CDP exit '+code);
@@ -260,6 +260,9 @@ function runBatch(engines, batch, inputs, onProgress, extra = {}) {   // extra: 
 // ---------------------------------------------------------------- MODULE: page shell
 // Builds the established layout: header with process paths, preset row, CDP help, Source,
 // parameters, output timeline (only with curves), render, render log, licence footer.
+// A note's register id (BANK-001) stays in the definition and in docs/CDP-interface-modules.md; the page shows the text
+// only. Any other id is a short heading (“Names”, “Placement”) and is shown.
+const REGISTER_ID = /-\d{3}(\/\d{3})?$/;
 function buildShell(def, needs) {
   document.title = def.title + ' · CDP Toolbox';
   if (def.css) document.head.append(el('style', {text: def.css}));   // a page's own rules (canvas heights, list widths)
@@ -325,7 +328,7 @@ function buildShell(def, needs) {
     el('details', {class: 'help', id: 'renderLog', html:
       '<summary>Render log · command &amp; output</summary><p>' + (def.logNote || 'Virtual filenames used by the browser engine. The command uses native CDP syntax.') + '</p><pre id="command">Render to see the command.</pre>' + (layout?.inputMap ? '<pre id="inputMap" aria-label="Source filenames at render"></pre>' : '') + '<div id="tableFiles"></div><b>stdout</b><pre id="stdout"></pre><b>stderr</b><pre id="stderr"></pre>'}),
     el('details', {class: 'help', id: 'engineNotes', hidden: !(def.notes?.length || def.notesHTML), html: def.notesHTML ||
-      '<summary>Engine notes</summary><ul>' + (def.notes || []).map(n => '<li><b>' + n.id + '</b> ' + n.text + '</li>').join('') + '</ul>'}),
+      '<summary>Engine notes</summary><ul>' + (def.notes || []).map(n => '<li>' + (REGISTER_ID.test(n.id) ? '' : '<b>' + n.id + '</b> ') + n.text + '</li>').join('') + '</ul>'}),
     def.noCDP ? '' : el('footer', {class: 'subtle', html: 'CDP8 © Trevor Wishart and contributors · LGPL-2.1-or-later. cdp-wasm © Oliver Larkin · MIT. <a download="CDP-notices.txt" id="notices">Licence notices</a> · <a href="https://github.com/cdp-wasm-suite/cdp-wasm">Source</a>'}));
   if (needs.curves) main.append(...timelineDialogs());
   if (layout?.dialogs) main.append(...layout.dialogs.map(html => { const d = el('div', {html}); return d.firstElementChild; }));
@@ -5758,7 +5761,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
         $(P + 'EchoKey').textContent = (m.chans === 2 ? 'green: left · orange: right' : 'mono output') + ' · dB, with feedback';
         $(P + 'EchoInfo').textContent = 'Read-only. The level each tap' + (m.fb ? ' and its feedback repeats' : '') + ' reach' + (m.chans === 2 ? ' the left (green) and right (orange) channel' : ' the output') +
           ' for a single sample at full level in the source' + (m.mixInput ? ', dashed: the dry signal' : '') + '. Computed from the CDP gain rule and feedback loop. ' + count + ' echoes shown up to ' + seconds(span) + (e.truncated ? ' (limit of 20000 reached)' : '') + ', floor ' + ECHO_FLOOR + ' dB.' +
-          (m.tailUnscaled && m.G > 0 && Math.abs(dB(m.G)) > .05 ? ' Engine fault TAPDELAY-005: in mono output CDP leaves the tail after the end of the source unscaled, so echoes there are ' + dbText(1 / m.G) + ' against these levels. Write pan values (pan 0 on every tap gives two identical channels) to avoid it.' : '');
+          (m.tailUnscaled && m.G > 0 && Math.abs(dB(m.G)) > .05 ? ' Engine fault: in mono output CDP leaves the tail after the end of the source unscaled, so echoes there are ' + dbText(1 / m.G) + ' against these levels. Write pan values (pan 0 on every tap gives two identical channels) to avoid it.' : '');
       } else $(P + 'EchoInfo').textContent = 'Fix the tap file to see the heard echoes.';
     }
     $(P + 'Summary').textContent = summary(m);
@@ -6317,7 +6320,7 @@ CDP.modules.bankPreview = function (ctx, opts) {
       c.save(); c.setLineDash([5, 4]); line(c, x, 0, x, h, on ? '#fff2a8' : '#e8c95a', on ? 2 : 1.2); c.restore();
       c.fillStyle = '#e8c95a'; c.font = '11px ui-monospace, monospace'; c.textAlign = x > w - 60 ? 'right' : 'left'; c.fillText(hd.name, x + (x > w - 60 ? -4 : 4), 12);
     }
-    const qNote = qAtEnd() !== null ? 'Q changes over time, but with these settings ' + opts.qAtEnd.split('-')[0] + ' uses one Q for the whole output: the value at the end of the source, ' + fmt(s.q, 5) + ' (' + opts.qAtEnd + '). The plot shows that Q. ' + (opts.qAtEndHint || '') : '';
+    const qNote = qAtEnd() !== null ? 'Q changes over time, but with these settings ' + opts.qAtEnd.split('-')[0] + ' uses one Q for the whole output: the value at the end of the source, ' + fmt(s.q, 5) + '. The plot shows that Q. ' + (opts.qAtEndHint || '') : '';
     $('previewInfo').textContent = (b.problem ? '' : (s.q !== null ? 'Orange: ' + (opts.relative ? 'shape of the bank response' : 'response of the bank') + ' at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + (s.dbl ? ', double filtering' : '') + ')' + (opts.relative ? '; 0 dB = its maximum' : '') + ', from the CDP filter equations. ' : '') +
       'Blue: the ' + b.hz.length + ' band' + (b.hz.length === 1 ? '' : 's') + ', each at level 1. ') + (handles.length ? 'Yellow dashed lines: ' + handles.map(hd => hd.name).join(' and ') + '; drag them to change the values. ' : '') + qNote + (opts.caption?.(ctx) || '') + ' ' + freqPlot.caption(view, s.t);
     const list = $('previewList'); list.textContent = b.problem ? '' : b.hz.map((hz, i) => String(i + 1).padStart(4) + '  ' + hz.toFixed(6).padStart(14) + ' Hz  ' + (hz > 0 ? freqPlot.noteName(toMidi(hz)) : '(no pitch)')).join('\n');
@@ -6930,7 +6933,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     if (ed() === 'code') {
       const code = $('grainCode').value.trim(), m = /^([A-Za-z]+)([:-])([A-Za-z])$/.exec(code);
       if (!m) return 'Reorder code: letters, then “:” (or “-”) and one final letter, for example adb:c.';
-      if (/[A-Z]$/.test(code)) return 'Reorder code: write the final letter in lower case (REORDER-001).';
+      if (/[A-Z]$/.test(code)) return 'Reorder code: write the final letter in lower case.';
       if (m[3].toLowerCase().charCodeAt(0) - m[1][0].toLowerCase().charCodeAt(0) <= 0) return 'Reorder code: the final letter must come after the first letter of the pattern (the pattern must advance).';
       return '';
     }

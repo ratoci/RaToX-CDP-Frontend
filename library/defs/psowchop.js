@@ -23,7 +23,7 @@
     let start = 0;
     rows.forEach((row, i) => {
       const j = P.grainAt(cuts, Math.round(row.t * r));
-      if (j < 1) throw Error('Line ' + (i + 1) + ': time ' + row.t + ' s is in or before the first grain (starts ' + P.secs(c, cuts[0]) + ', next ' + P.secs(c, cuts[1] ?? N) + '). psow.c then reads a grain start from before its list (PSOW-011); use a later time.');
+      if (j < 1) throw Error('Line ' + (i + 1) + ': time ' + row.t + ' s is in or before the first grain (starts ' + P.secs(c, cuts[0]) + ', next ' + P.secs(c, cuts[1] ?? N) + '). psow.c then reads a grain start from before its list; use a later time.');
       if (j + row.n > cuts.length) throw Error('Line ' + (i + 1) + ': only ' + (cuts.length - j) + ' grains from ' + row.t + ' s to the end (CDP: “Insufficient segments”).');
       const here = cuts[j];
       if (here < start) throw Error('Line ' + (i + 1) + ': the cut at ' + P.secs(c, here) + ' comes before the start of the current file (' + P.secs(c, start) + '); give the times in order, one grain chunk apart.');
@@ -43,7 +43,7 @@
     modules: [...P.modules({
       chunks: (cuts, c) => { try { const p = plan(cuts, c); return [...p.files.map((f, i) => ({...f, label: name(i)})), ...p.marks.map(m => ({...m, kept: false, label: m.n + (m.n > 1 ? ' grains' : ' grain') + ' meant to be skipped'}))].sort((x, y) => x.a - y.a); } catch (e) { return []; } },
       check: (cuts, c) => { try { plan(cuts, c); return ''; } catch (e) { return e.message; } },
-      help: 'Grain starts found by CDP with the pitch trace above. The files CDP writes are shaded and named; the darker chunks are the grains named in each line. CDP skips only graincount samples there, not graincount grains (PSOW-012). Drag to pan; Ctrl-wheel zooms.',
+      help: 'Grain starts found by CDP with the pitch trace above. The files CDP writes are shaded and named; the darker chunks are the grains named in each line. CDP skips only graincount samples there, not graincount grains. Drag to pan; Ctrl-wheel zooms.',
       predict: (list, c) => {
         const files = list.filter(ch => ch.kept !== false), r = c.source.rate; let t = 0; const segments = [];
         for (const f of files) { segments.push({t0: t, t1: t + (f.b - f.a) / r, chunk: f.i}); t += (f.b - f.a) / r; }

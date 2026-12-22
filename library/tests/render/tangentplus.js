@@ -14,7 +14,7 @@ const base = common.scenarios([
   {name: 'twofiles skewed, receding', query: '?program=twofiles', mode: 2, auxWav: aux, zipWavs: two, parameters: {skew: .4, recede: true, jitter: .3}},
   {name: 'list, angular path', query: '?program=list', mode: 1, auxWav: aux, zipWavs: two, listFile: 'render-src.wav\nmono-b.wav\n'},
   {name: 'sequence, skewed path', query: '?program=sequence', mode: 2, auxWav: aux, zipWavs: two, parameters: {skew: .5}},
-  {name: 'TANGENT-004 refused: no step between the first two speakers', query: '?program=onefile', mode: 2, parameters: {steps: 2, skew: .92}, problem: /TANGENT-004/}
+  {name: 'TANGENT-004 refused: no step between the first two speakers', query: '?program=onefile', mode: 2, parameters: {steps: 2, skew: .92}, problem: /no step lies between/}
 ]);
 
 async function afterRender(page, sc) {
@@ -47,7 +47,7 @@ async function afterRender(page, sc) {
     await page.mouse.click(r2.x + r2.g.arrow[0], r2.y + r2.g.arrow[1]);
     assert.equal(await state('recede'), true, 'click on the arrow sets -r');
   }
-  if (sc.check === 'tangent003') assert.match(await page.textContent('#tanStatus'), /TANGENT-003/);
+  if (sc.check === 'tangent003') assert.match(await page.textContent('#tanStatus'), /When approaching, CDP/);
 }
 
 module.exports = {...base, afterRender};

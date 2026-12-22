@@ -34,7 +34,7 @@
       {id: 'scatter', native: 'scatter', flag: '-s', type: 'number', desc: 'Randomisation of the cuts', range: [0, 8], rangeText: '0–8 and at most duration ÷ chunklen; 0 = reorder without shredding', init: 1, modes: [2]},
       {id: 'smooth', flag: '-n', type: 'switch', desc: 'Slightly smoother output (-n)', modes: [2]},
       {id: 'bits', native: 'bit_resolution', type: 'integer', desc: 'Bit resolution', unit: 'bits', range: [1, 16], init: 16, modes: [4, 7]},
-      {id: 'srdiv', native: 'srate_division', type: 'integer', desc: 'Divide the sample rate by', range: [1, 256], rangeText: '1–256 (any whole number, RADICAL-004)', init: 1, modes: [4]},
+      {id: 'srdiv', native: 'srate_division', type: 'integer', desc: 'Divide the sample rate by', range: [1, 256], rangeText: '1–256 (any whole number)', init: 1, modes: [4]},
       {id: 'ringfrq', native: 'modulating-frq', type: 'curve', desc: 'Modulating frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz–nyquist', init: 60, view: [0, 1000], pitch: 'hz', snapInit: 0, glissando: true, rollTransitions: true, modes: [5]}
     ],
     modules: [{use: 'scrubLink'},

@@ -6,7 +6,7 @@
   const {MODES, P, NOTES} = TEXTURE_COMMON;
   CDP.process({
     key: 'texturetimed', processId: 'cdp.texture.timed', title: 'TEXTURE TIMED', program: 'texture', argv0: 'timed', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › TIMED', command: 'texture timed'}, manual: 'texturetimed', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › TIMED', command: 'texture timed'}, manual: 'texturetimed', mono: true, input: 'bank', firstMode: 1,
     intro: 'Single events on a written rhythm, repeated through the output. Pitch, level, length and sound are chosen at random within ranges, on a harmonic field or set if the mode uses one.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

@@ -12,7 +12,7 @@
       {id: 'hichan', flag: '-h', native: 'hichan', desc: 'Highest analysis channel', type: 'integer', range: [0, 16384],
         rangeText: '0–16384, 0 uses the top channel, clamped to half the entered FFT points', init: 0, omitWhen: s => !s.hichan},
       {id: 'float', flag: '-f', desc: 'Floating-point WAV', type: 'switch', init: true, states: ['source sample format', 'float32'],
-        note: 'bundled PCM workaround, see PVOC-002'}
+        note: 'bundled PCM workaround, see Engine notes'}
     ],
     argv: ['points', 'overlap', 'dochans', 'lochan', 'hichan'],
     outputPath: (_mode, s) => (s.float ? '-f' : '') + '/out.wav',

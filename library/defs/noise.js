@@ -3,7 +3,7 @@
   const settings = window.SYNTH_SETTINGS, limits = [.04, 7200];
   CDP.process({
     key: 'noise', program: 'synth', argv0: 'noise', title: 'NOISE', processId: 'cdp.synth.noise',
-    paths: {cdp: 'Time domain › SYNTH › NOISE', soundshaper: 'not yet verified', command: 'synth noise'},
+    paths: {cdp: 'Time domain › SYNTH › NOISE', command: 'synth noise'},
     manual: 'noise', engine: ['synth'], input: 'none',
     intro: 'Generate white noise with a fixed amplitude or an amplitude curve.',
     params: [settings.rateField('sr'), settings.channels,
@@ -30,7 +30,7 @@
       return p;
     }),
     notes: [
-      {id: 'WAVE-001', text: 'NOISE shares the native sample-count overflow with WAVE. The synth fault layer checks the duration, sample rate and channel count before rendering.'},
+      {id: 'WAVE-001', text: 'NOISE shares the native sample-count overflow with WAVE. The page checks the duration, sample rate and channel count before rendering.'},
       {id: 'NOISE-001', text: 'The engine copies one noise stream to every output channel. It applies a 256-frame fade at each end and checks the amplitude table about every 10 ms.'}
     ]
   });

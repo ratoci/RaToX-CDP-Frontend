@@ -1,7 +1,7 @@
 (() => {
   CDP.process({
     key: 'mton', program: 'mton', argv0: 'mton', engine: ['mton'], title: 'MTON',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MTON', soundshaper: 'not yet verified', command: 'mton mton'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MTON', command: 'mton mton'},
     manual: 'mton',
     intro: 'Copies one mono sound to each channel of a multichannel WAV. Every output channel contains the same signal.',
     params: [

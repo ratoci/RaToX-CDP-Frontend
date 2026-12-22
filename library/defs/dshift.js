@@ -8,7 +8,7 @@
   const D = window.MODIFY_COMMON;
   CDP.process({
     key: 'dshift', ...MODIFY_CMD('dshift', null), title: 'DSHIFT', processId: 'cdp.dshift',
-    paths: {cdp: 'Time domain › MODIFY › DSHIFT', soundshaper: 'not yet verified', command: 'dshift'}, manual: 'dshift',
+    paths: {cdp: 'Time domain › MODIFY › DSHIFT', command: 'dshift'}, manual: 'dshift',
     input: 'none', dataPanel: true, textResult: true, renderLabel: 'Write the Doppler transposition file',
     timeline: {init: 4, range: [.01, 32767], label: () => 'Pan file duration (s)'},
     intro: 'Makes the pitch curve of a Doppler shift from a pan path. Draw the pan path (the same file you use with SPACE mode 1), write the transposition file, and open it in SPEED mode 2 to apply it to the panned sound.',
@@ -26,7 +26,7 @@
     readout(s, c) {
       const r = c.curves?.rows('pan') || [], t = s.turn / 1000;
       const short = r.findIndex((n, i) => i > 1 && n.t - r[i - 1].t <= t);
-      return short > 0 ? 'Warning (DSHIFT-002): the segment ending at ' + r[short].t + ' s is not longer than the turning time; the times in the result will not rise there.' : '';
+      return short > 0 ? 'Warning: the segment ending at ' + r[short].t + ' s is not longer than the turning time; the times in the result will not rise there.' : '';
     },
     notes: [
       D.note('DSHIFT-001', 'Engine. DSHIFT stops reading at the end of the file, so the last timepoint is dropped when the pan file does not end with a line break. The page always writes one; text pasted with “Use for the render” gets one as well.'),

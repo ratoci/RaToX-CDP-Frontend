@@ -17,11 +17,11 @@
     rollLookupRate: ({state}) => state.sr,
     check(state, {duration}) {
       if (!(duration > 0)) return 'Enter a positive output duration.';
-      if (Math.round(duration * state.sr) * state.chans > 0x7fffffff) return 'CDP fault IMPULSE-001: the output exceeds the native sample count.';
+      if (Math.round(duration * state.sr) * state.chans > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
       return '';
     },
     curveCheck({highest, ctx}) {
-      if (440 * 2 ** ((highest('pitch') - 69) / 12) > ctx.state.sr / 4) return 'CDP fault IMPULSE-001: use a pitch below one quarter of the sample rate so each impulse has enough samples.';
+      if (440 * 2 ** ((highest('pitch') - 69) / 12) > ctx.state.sr / 4) return 'CDP fault: use a pitch below one quarter of the sample rate so each impulse has enough samples.';
       return '';
     },
     notes: [{id: 'IMPULSE-001', text: 'The parser accepts MIDI numbers up to 1000. Impulse generation requires enough frames for the waveform calculation. The editor also checks the output sample-count capacity.'}]

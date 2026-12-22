@@ -3,7 +3,7 @@
   const {number, switchField, early, fields, mix, lpfreq, command, check, sourceCheck} = REVERB_FIELDS;
   CDP.process({
     key: 'reverb', program: 'reverb', argv0: null, title: 'REVERB', processId: 'cdp.reverb.reverb',
-    paths: {cdp: 'Time domain › REVERB › REVERB', soundshaper: 'not yet verified', command: 'reverb'},
+    paths: {cdp: 'Time domain › REVERB › REVERB', command: 'reverb'},
     manual: 'reverb', engine: ['reverb'], standaloneEngine: 'reverb', dataPanel: true,
     intro: 'Add a dense tail with six parallel comb filters and four all-pass filters. Set the decay time to −60 dB and choose preset or custom early reflections.',
     plotsBesideTimeline: true,

@@ -11,7 +11,7 @@
   P.process('fturanal', 'anal', 'fturanalanal', {
     sourceFile: CDP.analysisSource.wav, textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
     intro: mode => 'Extract median formant frequencies and brightness from alternating head and tail regions.' +
-      (mode === 1 ? '' : ' This mode can stop with a WASM memory error (FTURANAL-001).'),
+      (mode === 1 ? '' : ' This mode can stop with a WASM memory error.'),
     dataPanel: true,
     modes: [{label: 'Heads and subdivided tails'}, {label: 'Heads and marked tails'}, {label: 'Tails only'}],
     params: [P.number('rand', '-r', 'Tail subdivision randomization', [0, 1], .2, '', {modes: [1], omitWhen: s => s.rand === .2})],

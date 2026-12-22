@@ -43,7 +43,9 @@
   ];
   const reportArgs = ['bt', 'tp', 'val'];
   const process = (family, key, program, argv0, def) => {
-    const title = (program + ' ' + argv0).trim().toUpperCase();
+    // A program whose only process has the program's name shows it once (SELFSIM); BLUR BLUR keeps the family's name.
+    const name = (argv0 || program).toUpperCase(), prefix = program.toUpperCase();
+    const title = !argv0 || argv0 === program && prefix !== family ? prefix : prefix + ' ' + name;
     const parts = def.params ?? [], curveParams = parts.filter(p => p.type === 'curve');
     const timeline = curveParams.length ? {sourceClock: true, sectionTitle: 'Analysis timeline'} : undefined;
     const groups = {};
@@ -57,7 +59,7 @@
       m.use === 'analysisResult' && !m.suffix ? {...m, suffix: () => suffix} : m);
     const notes = analysisResult ? [...(def.notes ?? []), preserveFormatNote] : def.notes;
     CDP.process({key, title, processId: 'cdp.' + program + (argv0 ? '.' + argv0 : ''), program, argv0, engine: [program],
-      paths: {cdp: 'Spectral domain › ' + family + ' › ' + title, command: [program, argv0].filter(Boolean).join(' ')},
+      paths: {cdp: 'Spectral domain › ' + family + ' › ' + (prefix === family ? name : title), command: [program, argv0].filter(Boolean).join(' ')},
       manual: key, sourceFile: CDP.analysisSource.wav, refreshInitials: true, timeline,
       ...(curveParams.length > 1 ? {groups: {musical: groups}} : {}),
       dataPanel: curveParams.length > 0, ...def, params: parts, modules, notes});

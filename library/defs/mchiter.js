@@ -1,7 +1,7 @@
 (() => {
   CDP.process({
     key: 'mchiter', program: 'mchiter', argv0: 'iter', engine: ['mchiter'], title: 'MCHITER',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MCHITER', soundshaper: 'not yet verified', command: 'mchiter iter'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHITER', command: 'mchiter iter'},
     manual: 'mchiter', output: '-f', dataPanel: true,
     intro: 'Scatters repetitions of a mono sound across the output channels. Work to a target duration or set the number of repetitions. Delay, scatter, pitch, amplitude cut and fade can each vary over time.',
     modes: [{label: 'Target duration'}, {label: 'Repetition count'}],
@@ -27,7 +27,7 @@
     sourceCheck: (_state, ctx) => ctx.source.channels !== 1 ? 'CDP: “File /in.wav is not of correct type (must be mono)”' : '',
     check: (_state, ctx) => ctx.mode === 1 && ctx.duration < ctx.source.d ? 'Target duration must be at least the source duration.' : '',
     modules: [{use: 'multichannelMonitor'}],
-    errorHint: (_state, _ctx, message) => message.includes('No significant signal level found') ? ' · MCHITER-002: If Fade uses a curve, try a fixed value.' : '',
+    errorHint: (_state, _ctx, message) => message.includes('No significant signal level found') ? ' · If Fade uses a curve, try a fixed value.' : '',
     notes: [
       {id: 'MCHITER-001', text: 'The usage text describes gain 0 as the default. standalone/mchiter.c defaults to 1. Gain 0 still asks CDP to estimate a gain.'},
       {id: 'MCHITER-002', text: 'With a varying fade table cdp-wasm 0.7.0 can report “No significant signal level found” (standalone/mchiter.c). The page keeps the fade curve and passes it to CDP. A fixed fade can render.'}

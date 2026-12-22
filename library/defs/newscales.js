@@ -15,7 +15,7 @@
       if (!notes.length || notes.length % 2 || notes.some((v, i) => !Number.isFinite(v) || (i % 2 ? v <= .03 || v > 3600 : v <= 5))) {
         return 'Enter frequency and duration pairs, each frequency above 5 Hz and each duration above 0.03 s and at most 3600 s.';
       }
-      if (notes.length / 2 > 1000) return 'CDP fault NEWSCALES-002: at most 1000 numbered files fit the native filename buffer.';
+      if (notes.length / 2 > 1000) return 'CDP fault: at most 1000 numbered files fit the native filename buffer.';
       if (spectra.length !== 1 && spectra.length !== notes.length / 2) return 'Enter one shared spectrum or one spectrum per note.';
       return '';
     },

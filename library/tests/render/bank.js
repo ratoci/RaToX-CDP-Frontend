@@ -16,7 +16,7 @@ module.exports = {
     {name: 'scatter 0.5 (random each run)', mode: 1, parameters: {scat: .5}, random: true,
       argv: ['bank', '1', '/in.wav', '-f/out.wav', '20', '1', '100', '4000', '-t1', '-s0.5']},
     {name: 'BANK-003 negative band blocked', mode: 4, parameters: {offset: -250},
-      problem: 'CDP fault BANK-003: band 2 would lie at -50 Hz (lofrq × 2 + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least -200 Hz (−2 × lofrq).'},
+      problem: 'CDP fault: band 2 would lie at -50 Hz (lofrq × 2 + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least -200 Hz (−2 × lofrq).'},
     {name: 'offset −200 (band at 0 Hz) allowed', mode: 4, parameters: {offset: -200}},
     {name: 'too many filters', mode: 1, parameters: {lof: .1, hif: 22050}, problem: 'CDP would stop: “Too many filters [220499]: max 2000”. Narrow the frequency range.'},
     {name: 'too few filters, mode 4', mode: 4, parameters: {lof: 100, hif: 150, offset: 60}, problem: 'CDP would stop: “Too few filters in range specified.” lofrq + offset must lie below hifrq.'},

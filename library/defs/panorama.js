@@ -2,7 +2,7 @@
   const file = '/lspk_positions.txt';
   CDP.process({
     key: 'panorama', program: 'panorama', argv0: 'panorama', engine: ['panorama'], title: 'PANORAMA',
-    paths: {cdp: 'Time domain › MULTICHANNEL › PANORAMA', soundshaper: 'not yet verified', command: 'panorama panorama'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › PANORAMA', command: 'panorama panorama'},
     manual: 'panorama', dataPanel: true, textResult: true, resultTitle: 'Mixfile result',
     outputPath: () => '/out.mmx', outPattern: '^out\\.mmx$',
     intro: 'Places two or more mono sounds across a speaker layout and writes a CDP mixfile. This page shows the file and offers it for download. Mixing the sound waits for the mixfile editor.',

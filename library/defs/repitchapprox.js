@@ -10,7 +10,6 @@
   });
   const enable = (id, text) => ({id: 'use_' + id, native: id, type: 'switch', desc: text, init: false});
   R.contour('approx', {
-    renderLabel: 'Render',
     intro: 'Make a new pitch contour by varying pitches and moving the original turning points. Leave a setting off to use CDP’s default.',
     params: [
       enable('prange', 'Set pitch deviation'),
@@ -25,10 +24,10 @@
     argv: ['prange', 'trange', 'srange'],
     readout: (s, ctx) => {
       const bad = ['trange', 'srange'].filter(id => hasTable(ctx, id));
-      return bad.length ? 'REPITCH-004 · CDP misreads ' + bad.join(' and ') + ' curves in milliseconds. Use a fixed value for correct timing.' : '';
+      return bad.length ? 'CDP misreads ' + bad.join(' and ') + ' curves in milliseconds. Use a fixed value for correct timing.' : '';
     },
     errorHint: (s, ctx, error) => hasTable(ctx, 'srange') && /scanning-contour/.test(error) ?
-      ' (REPITCH-004: use a fixed contour scan interval.)' : '',
-    notes: [{id: 'REPITCH-004', text: 'Engine. For trange and srange curves, CDP scales the table times instead of converting the values from ms to seconds (REPITCH-002). trange can move turning points far past the input length. srange can fail with “scanning-contour time_scale too long for this data”. Fixed values work. The curve controls still send native breakpoints.'}]
+      ' (use a fixed contour scan interval.)' : '',
+    notes: [{id: 'REPITCH-004', text: 'Engine. For trange and srange curves, CDP scales the table times instead of converting the values from ms to seconds. trange can move turning points far past the input length. srange can fail with “scanning-contour time_scale too long for this data”. Fixed values work. The curve controls still send native breakpoints.'}]
   }, {previous: true});
 })();

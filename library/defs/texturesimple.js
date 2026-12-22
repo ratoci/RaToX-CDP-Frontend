@@ -6,7 +6,7 @@
   const {MODES, P, NOTES, curve} = TEXTURE_COMMON;
   CDP.process({
     key: 'texturesimple', processId: 'cdp.texture.simple', title: 'TEXTURE SIMPLE', program: 'texture', argv0: 'simple', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › SIMPLE', command: 'texture simple'}, manual: 'texturesimple', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › SIMPLE', command: 'texture simple'}, manual: 'texturesimple', mono: true, input: 'bank', firstMode: 1,
     intro: 'A texture of single events. Their onsets come from an average gap (packing) and a random pull (scatter); pitch, level, length and sound are chosen at random within ranges, on a harmonic field or set if the mode uses one.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

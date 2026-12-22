@@ -2,7 +2,7 @@
   const minimumChunk = rate => (256 * 3) / rate;
   CDP.process({
     key: 'mchshred', program: 'mchshred', argv0: 'shred', engine: ['mchshred'], title: 'MCHSHRED',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MCHSHRED', soundshaper: 'not yet verified', command: 'mchshred shred'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHSHRED', command: 'mchshred shred'},
     manual: 'mchshred',
     intro: 'Cuts a sound into chunks, reorders them, and distributes them across output channels. Shredding again uses the output of the previous pass. Choose a mono source and an output channel count, or use the channel count of a multichannel source.',
     modes: [{label: 'Mono to multichannel'}, {label: 'Shred a multichannel source'}],

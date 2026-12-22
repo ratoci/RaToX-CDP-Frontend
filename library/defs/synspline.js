@@ -25,7 +25,7 @@
     curveCheck({values, ctx}) {
       const lanes = ctx.curves.snapshot().parameters;
       const used = extra.filter(p => values(p.id).some(v => v !== 0) || (lanes[p.id].curve && lanes[p.id].points.length)).length + Number(ctx.state.normalise);
-      if (used > 3) return 'CDP fault SYNSPLINE-001: the engine accepts at most three optional arguments.';
+      if (used > 3) return 'CDP fault: the engine accepts at most three optional arguments.';
       return '';
     },
     notes: [{id: 'SYNSPLINE-001', text: 'The bundled parser accepts at most three optional arguments. Fixed zero-valued options are omitted.'}]

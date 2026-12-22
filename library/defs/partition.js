@@ -15,7 +15,7 @@
       {id: 'groupcnt', native: 'groupcnt', type: 'integer', desc: 'Wavesets per block', range: [1, 1024], rangeText: '1–1024', init: 4, modes: [1]},
       {id: 'dur', native: 'dur', type: 'number', desc: 'Block length', unit: 's', range: [.01, d => d], rangeText: '0.01 s to source duration; CDP shortens it so that every file gets a block', init: .1, modes: [2]},
       {id: 'rand', native: 'rand', flag: '-r', type: 'number', desc: 'Randomisation of the block lengths', range: [0, 1], rangeText: '0–1', init: 0, modes: [2], omitWhen: s => s.rand === 0},
-      {id: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', note: 'CDP default 3', init: 3, modes: [2], omitWhen: s => s.splice === 3}],
+      {id: 'splice', common: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', note: 'CDP default 3', init: 3, modes: [2], omitWhen: s => s.splice === 3}],
     modules: [{use: 'numberedWavs', label: 'Output file'}],
     argv: m => m === 1 ? ['outcnt', 'groupcnt'] : ['outcnt', 'dur', 'rand', 'splice'],
     sourceCheck: S.mono,

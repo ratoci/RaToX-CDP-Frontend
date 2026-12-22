@@ -12,7 +12,7 @@ window.SFEDIT_CMD = (program, argv0) => ({program, argv0, engine: window.SFEDIT_
 
 window.SFEDIT_COMMON = (() => {
   const note = (id, text) => ({id, text});
-  const paths = (name, command) => ({cdp: 'Time domain › SFEDIT › ' + name, soundshaper: 'not yet verified', command});
+  const paths = (name, command) => ({cdp: 'Time domain › SFEDIT › ' + name, command});
   // The three time units of most `sfedit` programs (EDIT_SECS, EDIT_SAMPS, EDIT_STSAMPS).
   const UNIT_MODES = [{label: 'Time in seconds'}, {label: 'Time as sample count'}, {label: 'Time as grouped-sample count'}];
   const unit = m => m === 2 ? 'samples' : m === 3 ? 'frames' : 's';
@@ -45,7 +45,7 @@ window.SFEDIT_COMMON = (() => {
     set: (s, t, c) => { if (o.secondsOnly) s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * c.source.rate) / c.source.rate; else setSeconds(s, c, id, t); },
     scale: (s, k) => { s[id] *= k; if (!o.secondsOnly) { s[id + 'N'] = Math.round(s[id + 'N'] * k); s[id + 'G'] = Math.round(s[id + 'G'] * k); } }});
   // -w splice window, 0–5000 ms (EDIT_SPLICEMAX), default 15 ms (EDIT_SPLICELEN).
-  const splice = (extra = {}) => ({id: 'splice', native: 'splice', flag: '-w', type: 'number', desc: 'Splice window', unit: 'ms', range: [0, 5000], rangeText: '0–5000 ms', init: 15, ...extra});
+  const splice = (extra = {}) => ({id: 'splice', common: 'splice', native: 'splice', flag: '-w', type: 'number', desc: 'Splice window', unit: 'ms', range: [0, 5000], rangeText: '0–5000 ms', init: 15, ...extra});
   const mono = (_s, c) => c.source && c.source.channels !== 1 ? 'This process works only on mono files.' : '';
   return {note, paths, UNIT_MODES, unit, time, tid, secondsOf, marker, splice, mono};
 })();

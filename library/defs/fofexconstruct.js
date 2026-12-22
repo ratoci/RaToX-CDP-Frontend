@@ -42,14 +42,14 @@
     params: [
       {id: 'pbrk', native: 'pbrk', type: 'curve', alwaysFile: true, desc: 'Output pitch', unit: 'Hz', range: [-2, 22050], rangeText: 'Hz up to nyquist; −2 (or 0) = no signal', init: 220, view: [55, 880]},
       {id: 'env', native: 'env', type: 'curve', desc: 'Output envelope', range: [0, 1], rangeText: '0–1', init: 1, view: [0, 1]},
-      {id: 'gain', native: 'gain', type: 'number', desc: 'Output gain', range: [0, 2], rangeText: '0–2', init: 1},
+      {id: 'gain', common: 'gain', native: 'gain', type: 'number', desc: 'Output gain', range: [0, 2], rangeText: '0–2', init: 1},
       fof('fof1', 'FOF to use (1 = lowest pitch)', [1], [1, 1024], 1),
       fof('fofa', 'First FOF (f1)', [6, 7], [1, 32167], 1),
       fof('fofb', 'Second FOF (f2)', [6, 7], [1, 32167], 2),
       fof('fofc', 'Third FOF (f3)', [7], [1, 32167], 3),
       {id: 'minf', native: 'minf', type: 'number', desc: 'Pitch at which the balance is all f1', unit: 'Hz', range: [55, 880], rangeText: '55–880 Hz', init: 55, modes: [6, 7]},
       {id: 'maxf', native: 'maxf', type: 'number', desc: 'Pitch at which the balance is all f2 (mode 7: f3)', unit: 'Hz', range: [55, 880], rangeText: '55–880 Hz', init: 880, modes: [6, 7]},
-      {id: 'minl', native: 'minl', type: 'number', desc: 'Level for the low end of the level balance', range: [0, 1], rangeText: '0–1, not above maxl (PSOW-026)', init: 0, modes: [7]},
+      {id: 'minl', native: 'minl', type: 'number', desc: 'Level for the low end of the level balance', range: [0, 1], rangeText: '0–1, not above maxl', init: 0, modes: [7]},
       {id: 'maxl', native: 'maxl', type: 'number', desc: 'Level for the high end of the level balance', range: [0, 1], rangeText: '0–1', init: 1, modes: [7]},
       {id: 'norm', flag: '-n', type: 'switch', desc: 'Set all FOFs to the same level first', modes: [2, 3, 4, 5, 6, 7]}],
     modules: [
@@ -63,7 +63,7 @@
       if (!b.unit) return 'The source is not a fofbank: load the fofbank sound that FOFEX EXTRACT mode 1 wrote (CDP: “Input file is not a FOFbank file”).';
       const used = c.mode === 6 ? [s.fofa, s.fofb] : c.mode === 7 ? [s.fofa, s.fofb, s.fofc] : [];
       if (used.some(n => n > b.count)) return 'This fofbank holds ' + b.count + ' FOFs; f1–f' + used.length + ' must not be higher (CDP: “There are only ' + b.count + ' FOFs”).';
-      if (c.mode === 7 && s.minl > s.maxl) return 'minl is above maxl. CDP means to swap them, but fofex.c sets both to the lower value and the output is all NaN (PSOW-026). Give minl ≤ maxl.';
+      if (c.mode === 7 && s.minl > s.maxl) return 'minl is above maxl. CDP means to swap them, but fofex.c sets both to the lower value and the output is all NaN. Give minl ≤ maxl.';
       return '';
     },
     notes: [

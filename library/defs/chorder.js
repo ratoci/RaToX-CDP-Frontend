@@ -16,7 +16,7 @@
   };
   CDP.process({
     key: 'chorder', program: 'chorder', title: 'CHORDER', manual: 'chorder', engine: ['chorder'], standaloneEngine: 'chorder',
-    paths: {cdp: 'CDP › M-C TOOLKIT › CHORDER', command: 'chorder'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › CHORDER', command: 'chorder'},
     intro: 'Reorder, duplicate or omit channels, and insert silent channels. CDP writes a WAV with unassigned speaker positions.',
     params: [], argv: ['@out', '@module:chorderOrder'], outputPath: () => '/out.wav',
     modules: [{use: 'chorderOrder'}, {use: 'multichannelMonitor'}],

@@ -19,7 +19,7 @@
     paths: S.paths('SPHINX', 'sfedit sphinx'), manual: 'sfeditsphinx', output: '' /* SFEDIT-007 */, dataPanel: true,
     intro: 'Switches between several sounds, each with its own switch times: the Nth switch time of one sound corresponds to the Nth of the others.',
     modes: [{label: 'In sequence'}, {label: 'Permuted'}, {label: 'Random choice'}],
-    params: [{id: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [2, 15], rangeText: '2–15 ms', init: 10},
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [2, 15], rangeText: '2–15 ms', init: 10},
       {id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Number of segments in the output', range: [1, 10000], rangeText: '1–10000', init: 8, modes: [2, 3]},
       {id: 'weight', native: 'weight', flag: '-w', type: 'integer', desc: 'infile1 occurs this many times more often', range: [0, 10], rangeText: '1–10; 0 = off', init: 0, omitWhen: s => s.weight === 0},
       {id: 'rand', flag: '-r', type: 'switch', desc: 'Permute the order of the files at random (-r)'}],

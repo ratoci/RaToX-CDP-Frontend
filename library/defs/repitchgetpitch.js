@@ -255,7 +255,7 @@
     outputPath: () => '/out.ana', outPattern: '^out\\.(ana|frq|txt)$',
     transformCommand: (cmd, ctx) => ctx.source?.ext === 'pvx' ? {...cmd, argv: cmd.argv.map(a => a === '/out.ana' ? '/out.pvx' : a)} : cmd,
     check: s => s.h <= s.l ? 'The highest pitch must be above the lowest (CDP: “Impossible pitch range”).' : '',
-    renderLabel: 'Run REPITCH GETPITCH', resultTitle: 'Pitch analysis',
+    resultTitle: 'Pitch analysis',
     modules: [{use: 'getpitchSpectrum'},
       {use: 'pitchResult', key: 'textResult', name: () => 'pitch', textModes: [2], textLabel: 'Breakpoint file written by CDP (time, Hz)',
         argument: c => c.mode === 1 ? '/out.frq' : '/out.txt'},

@@ -11,5 +11,5 @@ module.exports = {
       automation: {downsample: {curve: true, points: [[0, 9], [1, 11]]}}},
     {name: 'native cubic fault writes a single frame', parameters: {cubic: true}, frames: 1},
     {name: 'cubic looping is blocked', parameters: {cubic: true, force: true},
-      problem: 'CDP fault TSOSCIL-001: cubic interpolation with forced looping can overrun the engine buffer. Turn off cubic interpolation or looping.'}]
+      problem: 'CDP fault: cubic interpolation with forced looping can overrun the engine buffer. Turn off cubic interpolation or looping.'}]
 };
