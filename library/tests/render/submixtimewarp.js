@@ -23,7 +23,7 @@ module.exports = config({list: [
   ...rows.map(([mode, name, id, value, times, expectedNames]) => sc('mode ' + mode + ': ' + name,
     mode === 1 ? 'mono-a.wav 0.9 1 1 R\nmono-b.wav 0.3 1 1 C\nmono-a.wav 0 1 1 L\nmono-b.wav 1.4 1 1 L\n' : mono,
     {mode, ...(id ? {parameters: {[id]: value}} : {}), argv: [...cmd(mode), ...(id ? [String(value)] : [])],
-      ...(mode === 6 ? {clock: fixedClock} : {}), ...(times ? {times} : {}), ...(expectedNames ? {expectedNames} : {})})),
+      ...(mode === 6 ? {clock: fixedClock} : {}), ...(mode === 13 ? {openInMix: true} : {}), ...(times ? {times} : {}), ...(expectedNames ? {expectedNames} : {})})),
   sc('mode 6: native random scatter at a second clock seed', mono, {mode: 6, parameters: {scatter: .5}, clock: fixedClock + 1000,
     argv: [...cmd(6), '0.5'], times: [0,.28364,.91758,1.35158]}),
   sc('mode 7 negative Q and selected range flags', mono, {mode: 7, parameters: {shift: -.1}, selectLines: [2,3], argv: [...cmd(7), '-0.1','-s2','-e3'], times: [0,.2,.8,1.4]}),
