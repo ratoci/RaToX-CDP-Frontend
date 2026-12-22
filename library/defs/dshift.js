@@ -19,7 +19,7 @@
     ],
     modules: [{use: 'panLane'},
       {use: 'textResult', label: 'Transposition file written by DSHIFT (time, semitones)', name: 'dshift.txt', from: 'DSHIFT',
-        openIn: [{label: 'Open in SPEED (mode 2, semitones)', page: 'Speed.html', key: 'speed', file: '/semit.txt', mode: 2}]}],
+        openIn: [{label: 'Open in SPEED (mode 2, semitones)', page: 'Speed.html', file: '/semit.txt', mode: 2, type: 'breakpoints'}]}],
     outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
     argv: ['turn', 'pan', '@out', 'dist'],
     // DSHIFT-002: a later segment starts at its time plus the turning time, so a segment no longer than it makes times go back.

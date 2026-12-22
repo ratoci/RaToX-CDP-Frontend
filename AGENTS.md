@@ -44,6 +44,8 @@ For every CDP parameter, put the exact native name or flag and its engine-accept
 
 Give every supported parameter and option a named interface control. Generate the CDP command from those controls. Omit free-text fields for additional flags.
 
+Every link from one page to another ("Open in …") uses `CDP.package` and carries everything the next page needs, sounds included. The user never loads a file twice. A brief for a new link lists exactly which files it carries, and the link gets an `openIn` test.
+
 Use material-neutral terminology in editing controls.
 
 Recurring controls such as duration, channels, gain, splice length and random seed sit in the "Common settings" block, in the same position and relative order in every process that supports them. Preserve process-specific units and limits. The seed is labelled `Random seed` everywhere.

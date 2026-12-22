@@ -24,7 +24,7 @@
 //   active blocks to the start/end line fields (one-based, ignoring comments and muted lines); lineFields
 //   overrides their ids. output: true reads the mixfile returned by Render; showOutput(text, name) can also
 //   be called explicitly. The output layer, dropped lines, Save, ZIP and the SUBMIX MIX handoff are read-only.
-//   loadText('mixfile', text) receives the handoff; the sounds themselves still have to be loaded.
+//   Open in SUBMIX MIX hands over the output mixfile together with its sounds (mixPackage / receivePackage below).
 //   inspectButtons: false hides the pilot's inline Test/Get level tools (the page itself runs the inspection).
 //   clipReport: true draws CDP GETLEVEL's reported clipping times on the ruler in red in modes 2–3;
 //   clippingTimes() returns the raw reported times. It does not infer a corrected timeline from engine output.
@@ -218,18 +218,6 @@
 .maquette [hidden]{display:none!important}.mq-list tr.in-range{box-shadow:inset 3px 0 #5f9a82}.mq-list tr.mq-drop{outline:2px solid #5f9a82;outline-offset:-2px}
 .mq-output{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}.mq-output textarea{background:#f5f7f1}.mq-dropped{white-space:pre-wrap;font:12px ui-monospace,monospace;color:#76533e}
 .maquette.mq-full{position:fixed;inset:0;z-index:50;background:var(--paper);padding:10px 16px;overflow:auto}.maquette.mq-full .mq-canvas{height:calc(100vh - 160px)}`;
-
-  // ------------------------------------------------------------ hand-over: a mixfile and its sounds to another mixfile page
-  // (MULTIMIX CREATE → NEWMIX MULTICHAN). IndexedDB, because sound bytes do not fit in localStorage. One record, taken once.
-  const handoverDB = () => new Promise((ok, no) => { const r = indexedDB.open('cdp-maquette', 1); r.onupgradeneeded = () => r.result.createObjectStore('handover'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-  async function handoverPut(value) {
-    const db = await handoverDB();
-    await new Promise((ok, no) => { const t = db.transaction('handover', 'readwrite'); t.objectStore('handover').put(value, 'mixfile'); t.oncomplete = ok; t.onerror = () => no(t.error); });
-  }
-  async function handoverTake() {
-    const db = await handoverDB();
-    return new Promise((ok, no) => { const t = db.transaction('handover', 'readwrite'), st = t.objectStore('handover'), g = st.get('mixfile'); g.onsuccess = () => { st.delete('mixfile'); ok(g.result || null); }; t.onerror = () => no(t.error); });
-  }
 
   // ------------------------------------------------------------ MODULE: maquette
   CDP.modules.maquette = function (ctx, opts = {}) {
@@ -1189,10 +1177,10 @@
         el('div', {class: 'controls'},
           el('button', {text: 'Save mixfile', id: 'mqOutputSave', onclick: () => { if (outputDoc) download(outputName, outputText, 'text/plain'); }}),
           el('button', {text: 'Download mixfile + sounds (ZIP)', id: 'mqOutputZip', onclick: () => { const z = outputZip(); if (z) download(z.name, z.blob, 'application/zip'); }}),
-          el('button', {text: 'Open in SUBMIX MIX', id: 'mqOpenMix', onclick: () => {
+          el('button', {text: 'Open in SUBMIX MIX', id: 'mqOpenMix', title: 'Open this mixfile with its sounds in the SUBMIX MIX page (new tab)', onclick: () => {
             if (!outputDoc) return;
-            const message = CDP.handoff.send('SubmixMix.html', {key: 'submixmix', file: 'mixfile', text: outputText, name: outputName, from: ctx.key});
-            outputMsg.textContent = message || 'Mixfile handed over. Load its sounds in SUBMIX MIX; the audio files are not handed over.';
+            const p = mixPackage('SubmixMix.html', 'mixfile', ctx.key.replace(/^submix/, 'submix ').toUpperCase(), outputName, outputText, outputEntries());
+            CDP.package.open(p, outputMsg, 'Opened in SUBMIX MIX (new tab) with ' + (p.missing.length ? 'the loaded sounds. Still to load there: ' + p.missing.join(', ') + '.' : 'its sounds.'));
           }})), outputMsg);
       wrap.append(outputPanel);
     }
@@ -1229,17 +1217,17 @@
           ...(missing.length ? ['Missing from the ZIP: ' + missing.join(', ') + '.'] : []),
           ...(incompatible.length ? ['CDP wrote ' + incompatible.length + ' line(s) whose channel count does not match the loaded sound. Correct them in SUBMIX MIX before mixing.'] : []),
           ...(rates.size > 1 ? ['Output names sounds with different sample rates. Match their sample rates before mixing.'] : []),
-          'Open in SUBMIX MIX transfers the text only; load the sounds there.'
+          'Open in SUBMIX MIX takes the mixfile and its loaded sounds.'
         ].join(' ');
       }
       zoom = null; yzoom = null;
       draw(); showSelection();
     }
     function loadText(file, t) {
-      if (file !== 'mixfile' && file !== PATH) return;
+      if (file !== PATH) return;
       if (!isEdit()) return;
       sel.clear(); free.clear(); zoom = null; yzoom = null; setText(t);
-      return 'Mixfile loaded; load the sounds named in its lines';
+      return 'Mixfile loaded';
     }
     // The clipping report is text, not an audio analysis invented by the page. Keep exact CDP times,
     // including its limitations (SUBMIX-013/014, dev/submix/newmix1.c).
@@ -1414,22 +1402,28 @@
       player?.addEventListener('play', () => { playing = 1; tick(); });
       for (const ev of ['pause', 'ended']) player?.addEventListener(ev, () => { playing = 0; draw(); });
       refresh();
-      if (MULTI && !SHOW && new URLSearchParams(location.search).get('from') === 'maquette') receive();
     }
-    async function openInNewmix() {
+    // A mixfile and every loaded sound it names, for another mixfile page (CDP.package). refs: name in the mixfile → sound.
+    function mixPackage(page, type, from, name, value, items) {
+      const names = [...new Set(items.map(i => i.entry.name))], held = names.filter(n => sounds.has(n)), id = n => 's' + held.indexOf(n);
+      return CDP.package.make({from: {key: ctx.key, mode: ctx.mode, title: from}, to: {page, mode: null},
+        files: [{id: 'mix', name, type, bytes: enc(value), refs: Object.fromEntries(held.map(n => [n, id(n)]))},
+          ...held.map(n => ({id: id(n), name: sounds.get(n).file, type: 'sound', bytes: sounds.get(n).bytes}))],
+        inputs: [{slot: 'mixfile', file: 'mix'}], missing: names.filter(n => !sounds.has(n))});
+    }
+    function openInNewmix() {
       if (!entries().length) { status.textContent = 'Render first: CDP writes the mixfile.'; return; }
-      const names = new Set(entries().map(i => i.entry.name));
-      await handoverPut({text: mixText(), name: basename(), sounds: [...sounds.values()].filter(s => names.has(s.name)).map(s => ({name: s.name, file: s.file, bytes: s.bytes}))});
-      window.open('NewmixMultichan.html?from=maquette', '_blank');
-      status.textContent = 'Opened in NEWMIX MULTICHAN (new tab).';
+      return CDP.package.open(mixPackage('NewmixMultichan.html', 'mixfile-multichannel', 'MULTIMIX CREATE', basename(), mixText(), entries()), status, 'Opened in NEWMIX MULTICHAN (new tab) with its sounds.');
     }
-    async function receive() {
-      let d = null; try { d = await handoverTake(); } catch (e) { status.textContent = 'Could not read the handed-over mixfile: ' + e.message; return; }
-      if (!d) return;
-      await loadFiles(d.sounds.map(s => new File([s.bytes], s.name)));
-      for (const s of d.sounds) { const x = sounds.get(s.name); if (x) x.file = s.file; }
-      mixName.value = d.name; sel.clear(); free.clear(); zoom = null; setText(d.text);
-      status.textContent = 'Mixfile and sounds handed over from MULTIMIX CREATE.';
+    async function receivePackage(p) {
+      const slot = p.inputs.find(i => i.slot === 'mixfile'), mix = slot && p.files.find(f => f.id === slot.file);
+      if (!mix || !isEdit() || SHOW) { status.textContent = 'This page cannot use the files from ' + p.from.title + '.'; return; }
+      const refs = Object.entries(mix.refs || {}).map(([name, id]) => [name, p.files.find(f => f.id === id)]);
+      await loadFiles(refs.map(([name, f]) => new File([f.bytes], name)));
+      for (const [name, f] of refs) { const x = sounds.get(name); if (x) x.file = f.name; }
+      mixName.value = mix.name; sel.clear(); free.clear(); zoom = null; setText(new TextDecoder().decode(mix.bytes));
+      const missing = [...new Set(entries().map(i => i.entry.name))].filter(n => !sounds.has(n));
+      status.textContent = missing.length ? 'Mixfile handed over from ' + p.from.title + '. Not loaded on that page: ' + missing.join(', ') + '.' : 'Mixfile and sounds handed over from ' + p.from.title + '.';
     }
     function updateRole() {
       if (!wrap || lastRole === role()) return;
@@ -1506,7 +1500,7 @@
       sounds: () => [...sounds.values()].map(s => ({name: s.name, file: s.file, chans: s.chans, d: s.d, rate: s.rate})),
       select(ids) { sel.clear(); ids.forEach(i => sel.add(i)); selectionToFields(); renderInspector(); draw(); },
       yzoom: () => yzoom, setYZoom, fitHeight,
-      order: () => order.slice(), showMixfile(t) { sel.clear(); free.clear(); setText(t, {keepUndo: true}); }, openInNewmix,
+      order: () => order.slice(), showMixfile(t) { sel.clear(); free.clear(); setText(t, {keepUndo: true}); }, openInNewmix, receivePackage,
       setView(v) { view = v; yzoom = null; viewBox.querySelectorAll('input').forEach(r => { r.checked = r.value === v; }); draw(); },
       get check() { return lastCheck; }, undo: () => doUndo(true), redo: () => doUndo(false)
     };

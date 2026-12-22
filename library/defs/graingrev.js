@@ -36,12 +36,13 @@
         help: 'Grains found by CDP itself (grain grev 6 with gpcnt 1) at the window and trough settings below. With a fixed gpcnt the labels show the unit of each grain.',
         mark: (i, n, c) => { const g = fixedOf(c, 'gpcnt'); return g > 1 ? 'u' + (Math.floor(i / g) + 1) : ''; }}),
       {use: 'textResult', modes: [6], label: 'Grain positions written by CDP (sample counts, GREV-001)', name: 'grev-positions.txt',
-        openIn: [{label: 'Open in GRAIN GREV mode 7 (as seconds)', page: 'GrainGrev.html', key: 'graingrev', file: '/times.txt', mode: 7}]}],
+        openIn: [{label: 'Open in GRAIN GREV mode 7 (as seconds)', page: 'GrainGrev.html', file: '/times.txt', mode: 7, type: 'times', settings: ['wsiz', 'trof', 'gpcnt'],
+          convert: (text, source) => ({name: 'grev-positions-seconds.txt', text: text.split(/\s+/).filter(Boolean).map(n => Number(n) / source.rate).join('\n') + '\n'})}]}],
     argv: m => ({1: ['wsiz', 'trof', 'gpcnt'], 2: ['wsiz', 'trof', 'gpcnt', 'repets'], 3: ['wsiz', 'trof', 'gpcnt', 'keep', 'outof'], 4: ['wsiz', 'trof', 'gpcnt', 'keep', 'outof'],
       5: ['wsiz', 'trof', 'gpcnt', 'tstr'], 6: ['wsiz', 'trof', 'gpcnt'], 7: ['@module:grainMap', 'wsiz', 'trof', 'gpcnt']}[m]),
     check: (s, c) => [3, 4].includes(c.mode) && c.curves && c.curves.highest('keep') >= s.outof ? 'Keep must stay below outof (' + s.outof + ').' : '',
     notes: [
-      G.note('GREV-001', 'Documentation. The manual and usage call the files of modes 6 and 7 “times”; CDP writes and reads sample counts (mode 6 writes 100 for a grain at 100 samples). The Grain map converts mode 6 positions to seconds, and in mode 7 the page keeps seconds in the editor and writes sample counts to the file. A text file from mode 6 handed to mode 7 is read as seconds; divide by the sample rate first, or use the file from mode 6 directly in the Data files panel.'),
+      G.note('GREV-001', 'Documentation. The manual and usage call the files of modes 6 and 7 “times”; CDP writes and reads sample counts (mode 6 writes 100 for a grain at 100 samples). The Grain map converts mode 6 positions to seconds, and in mode 7 the page keeps seconds in the editor and writes sample counts to the file. “Open in GRAIN GREV mode 7” converts the positions to seconds. A mode 6 file loaded by hand is read as seconds: divide by the sample rate first, or use the file directly in the Data files panel.'),
       G.note('GREV-002', 'CDP accepts only mono sources (“Application doesn’t work with this type of infile”).')]
   });
 })();

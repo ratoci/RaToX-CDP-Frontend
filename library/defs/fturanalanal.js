@@ -9,7 +9,7 @@
     return '';
   }
   P.process('fturanal', 'anal', 'fturanalanal', {
-    sourceFile: CDP.analysisSource, textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    sourceFile: CDP.analysisSource.wav, textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
     intro: mode => 'Extract median formant frequencies and brightness from alternating head and tail regions.' +
       (mode === 1 ? '' : ' This mode can stop with a WASM memory error (FTURANAL-001).'),
     dataPanel: true,
@@ -19,7 +19,7 @@
       {use: 'textFile', key: 'marks', file: '/marks.txt', label: 'Head and tail starts (marklist, increasing seconds, at least four marks)',
         init: '0\n0.1\n0.2\n0.3\n', loadFromPanel: true, check: checkMarks},
       {use: 'textResult', name: 'features.txt', label: 'Spectral features',
-        openIn: [{label: 'Open in FTURANAL SYNTH', page: 'FturanalSynth.html', key: 'fturanalsynth', file: '/features.txt'}]}
+        openIn: [{label: 'Open in FTURANAL SYNTH', page: 'FturanalSynth.html', file: '/features.txt'}]}
     ],
     argv: ['@module:marks', 'rand'],
     notes: [{id: 'FTURANAL-001', text: 'The bundled build traps on valid marks in modes 2 and 3. In the alternate-mode allocation, the source sizes several arrays from itemcnt before it stores the mark count. The page passes the requested mode and reports CDP’s failure.'}]
