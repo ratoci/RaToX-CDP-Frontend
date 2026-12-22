@@ -23,7 +23,7 @@
     return points.map(({time, position, type}, i) => {
       if (!Number.isFinite(time) || time < 0) return 'Time must be a non-negative number of seconds.';
       if (Math.round(time * ctx.rate) > 2147483647) return 'Time is beyond the CDP sample counter.';
-      if (i && time <= points[i - 1].time) return 'Time must be greater than the preceding time (MCHANPAN-005).';
+      if (i && time <= points[i - 1].time) return 'Time must be greater than the preceding time.';
       if (!Number.isFinite(position) || position < 0 || position > n) return 'Position must be 0 to ' + n + ' for this layout.';
       if (![-1, 0, 1].includes(type)) return 'Path type must be −1, 0 or 1.';
       if (type === 0 || points[i - 1]?.type === 0) {
@@ -34,11 +34,11 @@
   }
   function warning(points, ctx) {
     const warnings = [];
-    if (points.some((p, i) => i > 0 && i < points.length - 1 && p.type === 0 && points[i - 1].type !== 0)) warnings.push('MCHANPAN-001 · A Direct segment after a rotation can begin at the wrong speaker.');
+    if (points.some((p, i) => i > 0 && i < points.length - 1 && p.type === 0 && points[i - 1].type !== 0)) warnings.push('A Direct segment after a rotation can begin at the wrong speaker.');
     const end = points.at(-1), previous = points.at(-2);
-    if (previous?.type && previous.position !== end.position && ctx.d > end.time) warnings.push('MCHANPAN-002 · A final rotation can leave a faint signal beside its endpoint.');
-    if (points[0]?.time > 0) warnings.push('MCHANPAN-003 · CDP begins at the first position at 0 s, regardless of its printed time.');
-    if (points.length === 1 && points[0].type !== 0 && !wholeSpeaker(points[0].position)) warnings.push('MCHANPAN-004 · With one fractional timepoint CDP rounds the position. A position below 0.5 can be silent.');
+    if (previous?.type && previous.position !== end.position && ctx.d > end.time) warnings.push('A final rotation can leave a faint signal beside its endpoint.');
+    if (points[0]?.time > 0) warnings.push('CDP begins at the first position at 0 s, regardless of its printed time.');
+    if (points.length === 1 && points[0].type !== 0 && !wholeSpeaker(points[0].position)) warnings.push('With one fractional timepoint CDP rounds the position. A position below 0.5 can be silent.');
     return warnings.join(' ');
   }
 
@@ -129,7 +129,7 @@
 
   CDP.process({
     key: 'mchanpan', processId: 'cdp.multichannel.mchanpan', title: 'MCHANPAN', program: 'mchanpan', argv0: 'mchanpan', engine: ['mchanpan'],
-    paths: {cdp: 'MULTICHANNEL › MCHANPAN', command: 'mchanpan mchanpan'}, manual: 'mchanpan',
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHANPAN', command: 'mchanpan mchanpan'}, manual: 'mchanpan',
     dataPanel: 'editor', plotsBesideTimeline: true, commonBeforeModules: true,
     intro: mode => mode === 1 ? 'Move a mono source around a ring of speakers. Set the position and the path to the next timepoint.' : 'Set the native parameters for the selected spatial process. Plain faithful page. A dedicated interface for this process is planned.',
     timeline: {sourceClock: true}, fitExempt: mode => mode === 1,

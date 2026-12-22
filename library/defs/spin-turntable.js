@@ -54,16 +54,16 @@
       if (k === key) return; key = k; flags = [];
       if (!p.inframes) { model = null; return; }
       model = SPIN_MODEL.model(p); model.p = p;
-      if (p.dopl > 0 && p.maxrate <= 0) flags.push('SPIN-002: the largest rate value is ' + fmt(p.maxrate, 3) + '. CDP divides DOPL by it, so the Doppler shift ignores the spin direction (' + (p.maxrate < 0 ? 'here: anticlockwise sounds like clockwise' : 'rate 0 gives no shift') + ').');
-      else if (p.dopl > 0 && -p.minrate > p.maxrate) flags.push('SPIN-002: the rate goes further negative (' + fmt(p.minrate, 3) + ') than positive (' + fmt(p.maxrate, 3) + '): CDP scales DOPL by the largest value, so the shift reaches ' + fmt(p.dopl * -p.minrate / p.maxrate, 2) + ' semitones, more than DOPL.');
+      if (p.dopl > 0 && p.maxrate <= 0) flags.push('The largest rate value is ' + fmt(p.maxrate, 3) + '. CDP divides DOPL by it, so the Doppler shift ignores the spin direction (' + (p.maxrate < 0 ? 'here: anticlockwise sounds like clockwise' : 'rate 0 gives no shift') + ').');
+      else if (p.dopl > 0 && -p.minrate > p.maxrate) flags.push('The rate goes further negative (' + fmt(p.minrate, 3) + ') than positive (' + fmt(p.maxrate, 3) + '): CDP scales DOPL by the largest value, so the shift reaches ' + fmt(p.dopl * -p.minrate / p.maxrate, 2) + ' semitones, more than DOPL.');
       if (p.carry && p.boost > 0) {
         const clean = SPIN_MODEL.model({...p, carry: false}).frames;
         const i = model.frames.findIndex((f, k) => clean[k] && f.front !== clean[k].front);
-        if (i >= 0) flags.push('SPIN-003: with this rate and length, CDP’s written pass keeps the front/rear state left by its level-scan pass, so from ' + fmt(model.frames[i].t, 2) +
+        if (i >= 0) flags.push('With this rate and length, CDP’s written pass keeps the front/rear state left by its level-scan pass, so from ' + fmt(model.frames[i].t, 2) +
           ' s the boost goes to the edge passing behind and the edge in front is lowered (BOOST works the wrong way round). The view shows what CDP writes.');
       }
-      if (quad && bare() && p.boost > 0) flags.push('SPIN-004: sound 2’s inner speakers use boost / 2, so the front edge is lowered there while boost < 2 (near the sides).');
-      if (quad && Math.round(S.xbuf) === 1) flags.push('SPIN-005: with buffer expansion 1, a stretch of the output near CDP’s first buffer reload (about 0.14 s for most sounds) has wrong edge levels. Buffer expansion 2 or more moves or removes it.');
+      if (quad && bare() && p.boost > 0) flags.push('Sound 2’s inner speakers use boost / 2, so the front edge is lowered there while boost < 2 (near the sides).');
+      if (quad && Math.round(S.xbuf) === 1) flags.push('With buffer expansion 1, a stretch of the output near CDP’s first buffer reload (about 0.14 s for most sounds) has wrong edge levels. Buffer expansion 2 or more moves or removes it.');
     }
     const frameAt = t => { if (!model?.frames.length) return null; const f = model.frames; return f[clamp(Math.round(t / .01), 0, f.length - 1)]; };
     const level = g => SPIN_MODEL.level(g);

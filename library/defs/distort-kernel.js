@@ -25,7 +25,7 @@ window.DISTORT_COMMON = {
   // A wavecycle count read from a breakpoint file at source time (rounded to a whole number by CDP).
   count: (id, native, desc, lo, hi, init, extra = {}) => ({id, native, type: 'curve', integer: true, desc, range: [lo, hi], init,
     view: [lo, Math.min(hi, Math.max(lo + 8, init * 4))], ...extra}),
-  paths: (name, command) => ({cdp: 'Time domain › DISTORT › ' + name, soundshaper: 'not yet verified', command}),
+  paths: (name, command) => ({cdp: 'Time domain › DISTORT › ' + name, command}),
   // The time-varying parameters of the waveset processes are read at the time in the source where each wavecycle starts.
   timeline: {sourceClock: true},
   note: (id, text) => ({id, text})

@@ -11,7 +11,7 @@ module.exports = {
       tables: {'/early.txt': reflections, '/times.txt': times},
       argv: ['-c2', '-e/early.txt', '-f', '-L80', '-H7000', '-p25', '/in.wav', '/out.wav', '0.5', '0.4', '1.5', '0.5', '0', '0.2', '/times.txt']},
     {name: 'REVERB-001 blocks an incomplete delay-time file', parameters: {customTimes: true},
-      preset: {times: '50 60\n'}, problem: /REVERB-001/},
+      preset: {times: '50 60\n'}, problem: /Enter exactly ten/},
     {name: 'REVERB-002 rejects a fully dry mix', parameters: {mix: 1}, problem: /below 1/}
   ],
   async afterRender(page, sc) {

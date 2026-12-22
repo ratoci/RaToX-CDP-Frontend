@@ -21,13 +21,13 @@
       },
       select: (list, c) => list.length ? (c.mode === 1 ? 0 : 1) : null,
       check: (cuts, c) => at(cuts, c) < 0 ? 'time is after the last grain start (' + P.secs(c, cuts.at(-1)) + '); CDP stops with “Cut Time is not within the input sound”.' : '',
-      help: 'Grain starts found by CDP with the pitch trace above. CDP cuts at the first grain start at or after time (PSOW-003); the part the mode keeps is shaded. Drag to pan; Ctrl-wheel zooms.',
+      help: 'Grain starts found by CDP with the pitch trace above. CDP cuts at the first grain start at or after time; the part the mode keeps is shaded. Drag to pan; Ctrl-wheel zooms.',
       predict: (list, c) => {
         const k = list.find(ch => ch.kept); if (!k) return {segments: [], caption: ''};
         return {segments: [{t0: 0, t1: (k.b - k.a) / c.source.rate, chunk: k.i}], caption: 'Output ' + P.secs(c, k.b - k.a) + ' (' + (k.b - k.a) + ' samples), cut at ' + P.secs(c, list[1].a) + '.'};
       }}),
     argv: ['@module:pitchTrace', 'time'],
     notes: [...P.NOTES,
-      P.note('CUTATGRAIN', 'The usage text and the manual say the file is cut at the grain start “nearest” to time; CDP cuts at the first one at or after time (PSOW-003). A cut at the very start of the file is refused (“No change to source sound”).')]
+      P.note('CUTATGRAIN', 'The usage text and the manual say the file is cut at the grain start “nearest” to time; CDP cuts at the first one at or after time. A cut at the very start of the file is refused (“No change to source sound”).')]
   });
 })();

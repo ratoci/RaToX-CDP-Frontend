@@ -36,7 +36,7 @@
   const out=[1,2],repeat=(id,desc,lo=0)=>I(id,desc,[lo,256],2,{modes:out});
   CDP.process({
     key:'unknot',program:'unknot',argv0:'unknot',title:'UNKNOT',manual:'unknot',manualLabel:'CDP usage text',engine:['unknot'],input:'none',dataPanel:true,
-    paths:{cdp:'MISC › UNKNOT',command:'unknot unknot'},
+    paths:{cdp: 'Outside the CDP manuals › MISC › UNKNOT',command:'unknot unknot'},
     intro:'Combine event patterns, gradually regularising their timing and spatial distribution, or reverse this process. The last row of each pattern marks its end.',
     modes:[{label:'Unknot'},{label:'Knot'},{label:'Count steps'}],textResult:true,outputPath:m=>m===3?'':'/out.txt',outPattern:m=>m===3?undefined:'^out\\.txt$',
     params:[repeat('r_pats','Original pattern repetitions'),repeat('r_combos','Combination repetitions'),repeat('r_all','Combined pattern repetitions'),repeat('r_unknots','Repetitions per step',1),repeat('r_goal','Goal repetitions'),

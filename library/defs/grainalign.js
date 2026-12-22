@@ -12,7 +12,7 @@
       {id: 'gate2', native: 'gate2', type: 'curve', desc: 'Gate for the grains of the second sound', range: [0, 1], rangeText: '0–1 of full scale', init: .3},
       ...G.flags({gateDesc: 'Gate for the grains of the first sound'})],
     modules: [{use: 'labelledSources', roles: ['Grain timing (infile1)', 'Grains to move (infile2)'], swap: true, title: 'Sources (infile1, infile2)',
-      check: list => list.some(f => f.channels !== list[0].channels) ? 'Both sounds must have the same channel count (ALIGN-002).' : ''},
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Both sounds must have the same channel count.' : ''},
       G.map({help: 'Grains of the first sound, found by CDP (grain find) with the settings below. The dashed lines are its gate (-l).'})],
     argv: ['offset', 'gate2', ...G.FLAG_ORDER],
     notes: [...G.NOTES,

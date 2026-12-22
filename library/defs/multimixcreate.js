@@ -28,7 +28,7 @@
   const chans = ctx => maq(ctx)?.order().map(nm => maq(ctx).sounds().find(s => s.name === nm)?.chans) || [];
   CDP.process({
     key: 'multimixcreate', program: 'multimix', argv0: 'create', engine: ['multimix', 'newmix'], title: 'MULTIMIX CREATE', processId: 'cdp.multimix.create',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MULTIMIX CREATE', soundshaper: 'not yet verified', command: 'multimix create'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MULTIMIX CREATE', command: 'multimix create'},
     manual: 'multimixcreate', input: 'none', downloadSuffix: 'multimix-create', workerCode: JOB,
     intro: 'Converts a list of sounds into a multichannel mixfile: the mode sets where each sound starts and which outputs it goes to. CDP writes the mixfile; the page shows it in the maquette (read-only) and plays it with newmix multichan. Open it in NEWMIX MULTICHAN to edit it.',
     modes: [{label: 'All sounds start at time zero'}, {label: 'Each sound starts where the previous one ends'}, {label: 'Each sound starts a timestep after the previous start'},

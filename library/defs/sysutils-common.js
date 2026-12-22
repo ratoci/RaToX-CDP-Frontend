@@ -10,7 +10,7 @@ window.SYSUTILS_KERNEL = {
 window.SYSUTILS_CMD = program => ({program, argv0: '', engine: window.SYSUTILS_KERNEL.engines[program] || [program]});
 
 window.SYSUTILS = (() => {
-  const paths = (name, command) => ({cdp: 'System utilities › ' + name, soundshaper: 'not yet verified', command});
+  const paths = (name, command) => ({cdp: 'Time domain › SYSUTILS › ' + name, command});
   const note = (id, text) => ({id, text});
   // Worker job: one CDP run, streams flushed, then the output file (data.out) or, with no output file, what CDP printed.
   function workerCode(CUSTOM) {

@@ -10,6 +10,6 @@
     modules: [{use: 'printedResult', name: 'assess.txt'},
       {use: 'textResult', label: 'Text printed by CDP', name: 'assess.txt', summary: t => { const m = /found = (\d+) at gate value ([\d.]+)/.exec(t); return m ? 'Rendered · ' + m[1] + ' grains at gate ' + Number(m[2]) : 'Rendered'; }}],
     argv: ['@out'], outputPath: () => '',
-    notes: [G.note('ASSESS-001', 'CDP reports a window length of 50 ms. The other GRAIN processes read their -t window as seconds (GRAIN-001), so to use it there give -t 0.05.')]
+    notes: [G.note('ASSESS-001', 'CDP reports a window length of 50 ms. The other GRAIN processes read their -t window as seconds, so to use it there give -t 0.05.')]
   });
 })();

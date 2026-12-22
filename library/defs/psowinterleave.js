@@ -58,7 +58,7 @@
         help: 'Grains of infile1 in chunks of grplen; the chunks CDP takes from this sound are marked “used”. Drag to pan; Ctrl-wheel zooms.',
         predict: (list, c) => {
           const p = plan(c), r = c.source.rate; if (!p) return {segments: [], caption: 'The prediction needs the grains of both sounds.'};
-          return {segments: p.segments.map((s, i) => ({t0: s.t0, t1: s.t1, chunk: s.file === 1 ? i : -1})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.from[0] + ' chunks from infile1, ' + p.from[1] + ' from infile2 (light and dark).' + (p.broken ? ' The last chunk of infile1 ends at the wrong end cut and is left empty (PSOW-020).' : '') + ' CDP then removes very short events and smooths bad grain edges.'};
+          return {segments: p.segments.map((s, i) => ({t0: s.t0, t1: s.t1, chunk: s.file === 1 ? i : -1})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.from[0] + ' chunks from infile1, ' + p.from[1] + ' from infile2 (light and dark).' + (p.broken ? ' The last chunk of infile1 ends at the wrong end cut and is left empty.' : '') + ' CDP then removes very short events and smooths bad grain edges.'};
         }},
       {segcnt: 'grplen', chunks: mark(2), help: 'Grains of infile2 in chunks of grplen; the chunks CDP takes from this sound are marked “used”.'})],
     argv: ['@module:pitchTrace', '@module:pitchTrace2', 'grplen', 'bias', 'bal', 'weight'],

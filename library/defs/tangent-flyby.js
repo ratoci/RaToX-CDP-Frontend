@@ -30,7 +30,7 @@
     function between(p) { return Math.floor((multi ? p.names.length : p.steps) * (1 - p.skew)); }
     function compute() {
       const p = params();
-      problem = ctx.mode === 2 && between(p) < 1 ? 'TANGENT-004: no step lies between the first two speakers (steps × (1 − skew) < 1). CDP writes “-nan” levels and newmix multichan refuses the mixfile. Lower skew or add steps.' : '';
+      problem = ctx.mode === 2 && between(p) < 1 ? 'No step lies between the first two speakers (steps × (1 − skew) < 1). CDP writes “-nan” levels and newmix multichan refuses the mixfile. Lower skew or add steps.' : '';
       try { model = Number.isFinite(p.dur) && p.dur > 0 && p.names.length ? TANGENT_MODEL.model(p) : null; } catch { model = null; }
     }
     const geom = (w, h) => ({cx: w / 2, cy: h / 2, R: Math.min(w, h) / 2 - 30});
@@ -109,7 +109,7 @@
     function say() {
       const ev = model?.events || [], path = ev.filter(e => e.part === 'path' && !e.second);
       status.textContent = problem || (model ? path.length + ' events on the path + ' + model.extension + ' extension events at full level, every ' + fmt(model.timestep, 3) + ' s. ' +
-        (two && !S.recede ? 'TANGENT-003: when approaching, CDP does not lower sound 1 by bal (only sound 2 follows bal).' : '') : 'Load a mono sound to see the path.');
+        (two && !S.recede ? 'When approaching, CDP does not lower sound 1 by bal (only sound 2 follows bal).' : '') : 'Load a mono sound to see the path.');
       status.classList.toggle('bad', !!problem);
       if (hover >= 0 && ev[hover]) {
         const e = ev[hover], lab = labels()[names().indexOf(e.name)] || e.name;

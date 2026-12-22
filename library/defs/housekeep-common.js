@@ -17,7 +17,7 @@ window.HOUSEKEEP = (() => {
     CDP.process({
       key, program, argv0: process, title: process.toUpperCase(), processId: 'cdp.' + program + '.' + process,
       manual: key, engine: [program], dataPanel: true, params: [], argv: [],
-      paths: {cdp: 'Time domain › HOUSEKEEP › ' + process.toUpperCase(), soundshaper: 'not yet verified', command: program + ' ' + process},
+      paths: {cdp: 'Time domain › HOUSEKEEP › ' + process.toUpperCase(), command: program + ' ' + process},
       ...def
     });
   }

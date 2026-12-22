@@ -100,7 +100,7 @@
         set(t.transSlider, band.plus ? clamp(band.trans, -addSpan, addSpan) : band.trans > 0 ? clamp(Math.log2(band.trans), -octaves, octaves) : -octaves);
         t.transName.textContent = band.plus ? 'Shift (+transpose, Hz added to each partial) ' : 'Transposition (transpose, frequency multiplier) ';
         const lo = shifted(band, band.lo), hi = shifted(band, band.hi);
-        t.transInfo.textContent = (lo < 0 || hi < 0 ? 'Some partials would go below 0 Hz: CDP stops with an error (HILITE-003). ' : '') +
+        t.transInfo.textContent = (lo < 0 || hi < 0 ? 'Some partials would go below 0 Hz: CDP stops with an error. ' : '') +
           'Band moves to ' + Math.round(Math.min(lo, hi)) + '–' + Math.round(Math.max(lo, hi)) + ' Hz' +
           (band.plus ? '' : band.trans > 0 ? ' (' + (12 * Math.log2(band.trans)).toFixed(2) + ' semitones)' : '') + '.';
       }
@@ -111,7 +111,7 @@
       if (!b) return;
       const next = {...b, bits: {...b.bits}, ...change, bits: {...b.bits, ...change.bits}};
       const {gain, slope, shift, add: addBit} = next.bits;
-      if (!gain && !slope && !shift && !addBit) { help.textContent = 'A band needs at least one action bit (HILITE-001).'; showTreatment(b); return; }
+      if (!gain && !slope && !shift && !addBit) { help.textContent = 'A band needs at least one action bit.'; showTreatment(b); return; }
       const amp1 = next.amp1 ?? memo.amp1, amp2 = next.amp2 ?? memo.amp2;
       const trans = next.trans ?? (next.plus ? memo.shift : memo.trans);
       if (gain) memo.amp1 = amp1;
@@ -328,7 +328,7 @@
           el('label', {for: t.response.id}, t.response, ' Show band response (yellow, right scale in dB)'),
           el('label', {for: t.predict.id}, t.predict, ' Show intended result (orange dots)')),
         el('p', {class: 'subtle', text: 'The overlay is an approximate preview drawn from the source peaks and the band rows. ' +
-          'It follows the CDP manual. The real spectrum appears only after rendering and resynthesis; in cdp-wasm, transposed bands do not land where the manual says (HILITE-002).'}));
+          'It follows the CDP manual. The real spectrum appears only after rendering and resynthesis; in cdp-wasm, transposed bands do not land where the manual says.'}));
     }
     return {
       ...file,

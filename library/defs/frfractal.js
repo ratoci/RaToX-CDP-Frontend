@@ -4,7 +4,7 @@
   function estimate(s,c){return c.d*2**s.layers;}
   CDP.process({
     key:'frfractal',program:'frfractal',argv0:'fractal',title:'FRFRACTAL',manual:'frfractal',manualLabel:'CDP usage text',engine:['frfractal'],
-    paths:{cdp:'MISC › FRFRACTAL',command:'frfractal fractal'},
+    paths:{cdp: 'Outside the CDP manuals › MISC › FRFRACTAL',command:'frfractal fractal'},
     intro:'Split the sound into progressively smaller segments, copy and reverse the segment order at each layer, joining with splices. This is separate from DISTORT FRACTAL WAVE.',
     params:[
       {id:'layers',native:'layers',type:'integer',desc:'Fractal layers',range:[2,100],init:(d,r)=>Math.max(2,Math.min(8,maxCuts(d,r,15)))},

@@ -109,7 +109,7 @@
     }
     let itemcnt = n;
     const total = itemcnt * 2 - 1;   // ReorientData: mirror the receding events into the approach
-    if (total > ringsize) throw Error('CDP stops: “Error in calculating array sizes” (TRANSIT-005). Change the tail settings.');
+    if (total > ringsize) throw Error('CDP stops: “Error in calculating array sizes”. Change the tail settings.');
     for (let k = total - 1, i = itemcnt - 1; i >= 0; i--, k--) { pos[k] = pos[i]; level[k] = level[i]; time[k] = time[i]; }
     for (let k = itemcnt - 2, i = itemcnt; k >= 0; k--, i++) { pos[k] = pos[i]; level[k] = level[i]; time[k] = -time[i]; }
     const off = -time[0];
@@ -541,9 +541,9 @@
       if (!r) { out.textContent = err; return; }
       const end = Math.max(...r.events.map(e => e.t)), n002 = ENGINE_FAULTS.count002(r.text);
       out.textContent = r.events.length + ' events · ' + (r.text.split('\n').length - 2) + ' mixfile lines · closest point at ' + fmt(r.events[r.centre].t, 3) + ' s · last event at ' + fmt(end, 3) + ' s' +
-        (ctx.mode === 5 && r.events[r.centre + 1]?.l !== r.events[r.centre + 1]?.r ? ' · TRANSIT-001: after the closest point the sound restarts near speaker ' + r.events[r.centre].l : '') +
-        (r.skip006 ? ' · TRANSIT-006: the first step passes 67.5°, so CDP pans the outer events one speaker short' : '') +
-        (n002 ? ' · TRANSIT-002: ' + n002 + ' line' + (n002 > 1 ? 's' : '') + ' without a channel count, repaired before newmix' : '');
+        (ctx.mode === 5 && r.events[r.centre + 1]?.l !== r.events[r.centre + 1]?.r ? ' · after the closest point the sound restarts near speaker ' + r.events[r.centre].l : '') +
+        (r.skip006 ? ' · the first step passes 67.5°, so CDP pans the outer events one speaker short' : '') +
+        (n002 ? ' · ' + n002 + ' line' + (n002 > 1 ? 's' : '') + ' without a channel count, repaired before newmix' : '');
       q('mix').textContent = r.text;
       q('mixMsg').textContent = lastMix === null ? 'Preview computed by the page. After a render, the download is CDP’s own file.' : lastMix === r.text ? 'CDP’s mixfile is identical to the preview.' : 'CDP’s mixfile (from the last render)' + (sameNumbers(lastMix, r.text) ? ' matches the preview within 0.000001.' : ' differs from the preview: settings changed since the render?');
       for (const b of q('modes').children) b.setAttribute('aria-pressed', String(Number(b.dataset.mode) === ctx.mode));
@@ -561,7 +561,7 @@
         if (f.file && f.file.channels !== 1) return f.role + ' (' + f.file.name + ') must be mono.';
         if (f.file && ctx.source && f.file.rate !== ctx.source.rate) return f.role + ' (' + f.file.name + ') must have the sample rate of the source (' + ctx.source.rate + ' Hz).';
       }
-      if (S.dur < 2 * srcDur(0) - 1e-9) return 'dur must be at least twice the length of the first sound (' + fmt(2 * srcDur(0), 3) + ' s; TRANSIT-003).';
+      if (S.dur < 2 * srcDur(0) - 1e-9) return 'dur must be at least twice the length of the first sound (' + fmt(2 * srcDur(0), 3) + ' s).';
       if (FILT(cmd) && list.some(f => f.make === 'far' || f.make === 'depfar') && !(stop > pass && pass > 0)) return 'For a low-pass copy the stop-band must be above the pass-band.';
       return '';
     }
@@ -570,7 +570,7 @@
       const inputsOut = {}; for (const f of list) if (f.bytes) inputsOut[f.name] = f.bytes;
       if (!inputsOut['/in.wav'] && ctx.source) inputsOut['/in.wav'] = ctx.source.bytes;   // made sounds start from the source
       const r = model().r, repair = r ? ENGINE_FAULTS.count002(r.text) > 0 : false;
-      const text = prep.map(s => s.prog + ' ' + s.argv.join(' ')).concat('transit ' + argv.join(' '), (repair ? '(TRANSIT-002: page adds the missing channel counts)\n' : '') + 'newmix multichan /out.mmx /out.wav').join('\n');
+      const text = prep.map(s => s.prog + ' ' + s.argv.join(' ')).concat('transit ' + argv.join(' '), (repair ? '(page adds the missing channel counts)\n' : '') + 'newmix multichan /out.mmx /out.wav').join('\n');
       return {message: {custom: 'transit', argv, tables, inputs: inputsOut, prep, repair}, commandText: text, tables};
     }
     function rendered(data) {
@@ -613,7 +613,7 @@
     const seq = SEQ(cmd), ext = !tail(cmd);
     CDP.process({
       key: 'transit' + cmd, processId: 'cdp.multichannel.transit.' + cmd, title: 'TRANSIT ' + cmd.toUpperCase(), program: 'transit', argv0: cmd, engine: ENGINES[cmd],
-      paths: {cdp: 'MULTICHANNEL › TRANSIT › ' + cmd.toUpperCase(), command: 'transit ' + cmd}, manual: 'transit' + cmd, mono: true, dataPanel: cmd === 'list', commonBeforeModules: true,
+      paths: {cdp: 'Time domain › MULTICHANNEL › TRANSIT › ' + cmd.toUpperCase(), command: 'transit ' + cmd}, manual: 'transit' + cmd, mono: true, dataPanel: cmd === 'list', commonBeforeModules: true,
       intro: INTRO[cmd], modes: MODES.map(label => ({label})), outputPath: () => '/out.mmx', downloadSuffix: 'transit-' + cmd,
       params: [
         {id: 'focus', native: 'focus', type: 'integer', desc: 'Focus: the speaker the path faces', range: [1, 8], rangeText: 'speaker 1–8 (whole speakers in modes 1, 3, 5)', init: 1, modes: [1, 3, 5]},
@@ -642,7 +642,7 @@
           if (!(s.thresh > 0 && s.declim > 0 && s.minlev > 0)) return 'With the longer tail, thresh, lim and tlim must all be above 0.';
           if (s.declim <= s.dec) return 'lim must be greater than dec.';
           if (s.minlev >= s.thresh) return 'tlim must be less than thresh.';
-          if (s.maxdur <= s.dur) return 'maxdur must be greater than dur (TRANSIT-003).';
+          if (s.maxdur <= s.dur) return 'maxdur must be greater than dur.';
         }
         return '';
       },

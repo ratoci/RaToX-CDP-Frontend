@@ -26,7 +26,7 @@
       $('fdurationLabel').firstChild.textContent = 'Pattern duration (last time in shape, s) ';
       section.querySelector('.head').after(el('p', {class: 'subtle', text: 'Each note is one element of the pattern: CDP holds its value until the next note. The pattern is repeated inside every element, then inside every sub-element, down to the smallest time-unit. The pattern duration is the last time written; its value is ignored.'}));
       shape = CDP.curveEditor(shapeDef, shapeLanes, ctx, {
-        evalLimit: v => typeof v === 'function' ? v(ctx.d, ctx.rate, 1) : v, active: p => !p.modes || p.modes.includes(ctx.mode), title: 'FRACTAL',
+        evalLimit: v => typeof v === 'function' ? v(ctx.d, ctx.rate, 1) : v, active: p => !p.modes || p.modes.includes(ctx.mode), title: 'FRACTAL WAVE',
         markChanged: () => ctx.markChanged(), update: () => ctx.update(), drawSource: () => ctx.redrawSource(), fitPending: () => false}, 'f');
     }
     function update() { if (!fresh) { fresh = true; shape.fresh(); } shape.regroup?.(); shape.redraw(); }
@@ -45,9 +45,9 @@
   };
 
   CDP.process({
-    key: 'fractal', program: 'fractal', argv0: 'wave', title: 'FRACTAL', processId: 'cdp.fractal.wave',
+    key: 'fractal', program: 'fractal', argv0: 'wave', title: 'FRACTAL WAVE', processId: 'cdp.fractal.wave',
     manual: 'fractal', engine: ['fractal'], output: '-f', dataPanel: true,
-    paths: {cdp: 'Time domain › DISTORT › FRACTAL WAVE', soundshaper: 'not yet verified', command: 'fractal wave'},
+    paths: {cdp: 'Time domain › DISTORT › FRACTAL WAVE', command: 'fractal wave'},
     intro: mode => mode === 1
       ? 'Transpose the source by the shape, then by the shape inside every element of the shape, and so on down to the smallest time-unit. Time follows pitch: upward transpositions shorten the result, downward ones lengthen it.'
       : 'Read the source as one wave cycle at the pitches of the shape, fractalised in the same way, for the given duration. Use a mono file holding one cycle (for example made with WAVEFORM).',

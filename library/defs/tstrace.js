@@ -3,7 +3,7 @@
   const useCurve = s => s.automateStretch, useFixed = s => !s.automateStretch;
   process('TsTrace', 'ts', 'trace', {
     title: 'TS TRACE',
-    paths: {cdp: 'Time domain › SYNTH › TS TRACE', soundshaper: 'not yet verified', command: 'ts trace'},
+    paths: {cdp: 'Time domain › SYNTH › TS TRACE', command: 'ts trace'},
     intro: 'Map a numeric time series to the pitch of a sine tone or a harmonic spectrum. Output is fixed at 44.1 kHz.',
     modules: [series, text('harmonics', 'harmdata', 'Harmonic spectrum', '0 for sine, or partial number and amplitude pairs', '0',
       {inline: value => value.trim() === '0' ? '0' : null})],

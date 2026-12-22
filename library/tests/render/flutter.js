@@ -22,7 +22,7 @@ module.exports = {
       problem: 'CDP: “Invalid channel number (5) (range 1 - 4) in line 2”'},
     {name: 'gain effectively zero rejected', parameters: {gain: .000001}, problem: 'CDP: “Gain is effectively zero: output file would be silent.”'},
     {name: 'one randomised set would hang', parameters: {randomise: true}, preset: {chanseq: '1 4\n'},
-      problem: 'FLUTTER-002: Add a second channel set before turning on -r.'}
+      problem: 'Add a second channel set before turning on -r.'}
   ],
   async afterRender(page) {
     await page.evaluate(() => {

@@ -2,7 +2,7 @@
 window.PULSERSYNTH_FAULTS = {
   errorHint(ctx, error) {
     return ctx.mode === 1 && !ctx.module('pulserFixedSpectrum').enabled && /divide by zero|memory|bounds|unreachable/i.test(error) ?
-      '\nCDP fault PULSERSYNTH-001: enable Render fixed spectrum through mode 2.' : '';
+      '\nCDP fault: enable Render fixed spectrum through mode 2.' : '';
   },
   transform({argv, tables}, ctx) {
     if (ctx.mode !== 1 || !ctx.module('pulserFixedSpectrum').enabled) return null;
@@ -25,7 +25,7 @@ window.PULSERSYNTH_FAULTS = {
 CDP.modules.pulserFixedSpectrum = function (ctx) {
   const {el} = CDP.util;
   const input = el('input', {type: 'checkbox', checked: true});
-  const label = el('label', {}, input, ' Render fixed spectrum through mode 2 · PULSERSYNTH-001');
+  const label = el('label', {}, input, ' Render fixed spectrum through mode 2');
   input.onchange = () => { ctx.markChanged(); ctx.update(); };
   return {
     mount(holder) { holder.append(label); },

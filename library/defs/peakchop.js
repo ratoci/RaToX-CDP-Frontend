@@ -1,7 +1,7 @@
 // ENVNU PEAKCHOP · mode 1 retimes selected peaks, mode 2 writes a time/level envelope file
 CDP.process({
   key: 'peakchop', program: 'envnu', argv0: 'peakchop', title: 'PEAKCHOP', processId: 'cdp.envnu.peakchop',
-  paths: {cdp: 'Time domain › ENVNU › PEAKCHOP', soundshaper: 'not yet verified', command: 'envnu peakchop'},
+  paths: {cdp: 'Time domain › ENVNU › PEAKCHOP', command: 'envnu peakchop'},
   manual: 'peakchop', engine: ['envnu'], dataPanel: true, plotsBesideTimeline: true,
   modes: [{label: 'Extract and retime peaks'}, {label: 'Write a peak envelope'}],
   intro: mode => mode === 1

@@ -5,7 +5,7 @@
 CDP.process({
   key: 'userbank', ...FILTER_CMD('userbank'), title: 'USERBANK', processId: 'cdp.filter.userbank',
   plotsBesideTimeline: true, dataPanel: true,
-  paths: {cdp: 'Time domain › FILTER › USERBANK', soundshaper: 'not yet verified', command: 'filter userbank'},
+  paths: {cdp: 'Time domain › FILTER › USERBANK', command: 'filter userbank'},
   manual: 'userbank', output: '-f',
   intro: 'A bank of fixed resonant filters, one per line of the table. Each band has a centre pitch and a level. Q sets how narrowly each band is tuned and may change over the source.',
   modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],

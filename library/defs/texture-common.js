@@ -13,7 +13,7 @@ window.TEXTURE_COMMON = (() => {
     mindur: curve('mindur', 'mindur', 'Shortest event', [.016, 32767], .2, {unit: 's', rangeText: '0.016 s (splices) and up', view: [.016, 2]}),
     maxdur: curve('maxdur', 'maxdur', 'Longest event', [.016, 32767], .5, {unit: 's', rangeText: '0.016 s (splices) and up', view: [.016, 2]}),
     atten: curve('atten', 'atten', 'Overall attenuation', [.0001, 1], 1, {flag: '-a', rangeText: 'above 0 to 1, 1 = none'}),
-    position: curve('position', 'position', 'Centre of the sound image', [0, 1], .5, {flag: '-p', rangeText: '0 left to 1 right, default 0.5 (TEXTURE-001)'}),
+    position: curve('position', 'position', 'Centre of the sound image', [0, 1], .5, {flag: '-p', rangeText: '0 left to 1 right, default 0.5'}),
     spread: curve('spread', 'spread', 'Spatial spread of the events', [0, 1], 1, {flag: '-s', rangeText: '0–1, 1 = full spread'}),
     seed: {id: 'seed', native: 'seed', flag: '-r', type: 'integer', desc: 'Random seed', range: [0, 32767], rangeText: '0–32767; 0 = different on every run', init: 1, common: 'seed'},
     whole: {id: 'whole', flag: '-w', type: 'switch', desc: 'Always play the whole input sound (ignore mindur, maxdur)'},
@@ -21,7 +21,7 @@ window.TEXTURE_COMMON = (() => {
     packing: curve('packing', 'packing', 'Average time between onsets', [1 / 48000, 60], .15, {unit: 's', rangeText: '1 sample to 60 s', view: [.005, 2]}),
     scatter: curve('scatter', 'scatter', 'Onset scatter (each onset pulled earlier by up to scatter × packing)', [0, 10], .5, {rangeText: '0–10'}),
     tgrid: curve('tgrid', 'tgrid', 'Time grid for onsets', [0, 10000], 0, {unit: 'ms', rangeText: '0–10000 ms, 0 = none', view: [0, 500]}),
-    skip: {id: 'skip', native: 'skiptime', type: 'number', desc: 'Gap after the last note before the next repeat (TEXTURE-004)', unit: 's', range: [.0001, 100], rangeText: 'above 0 to 100 s, fixed (manual)', init: 2},
+    skip: {id: 'skip', native: 'skiptime', type: 'number', desc: 'Gap after the last note before the next repeat', unit: 's', range: [.0001, 100], rangeText: 'above 0 to 100 s, fixed (manual)', init: 2},
     minpich: curve('minpich', 'minpich', 'Lowest pitch', [1, 127], 48, {unit: 'MIDI', rangeText: '1–127', pitch: true}),
     maxpich: curve('maxpich', 'maxpich', 'Highest pitch', [1, 127], 72, {unit: 'MIDI', rangeText: '1–127', pitch: true}),
     // groups, motifs and ornaments

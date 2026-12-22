@@ -17,7 +17,7 @@ window.VARIABLE_FAULTS = {
     for (let i = 0; i <= 2000; i++) times.add(d * i / 2000);
     for (const t of times) {
       const q = c.valueAt('acuity', t), f = c.valueAt('frq', t);
-      if (this.unstable(q, f, rate)) return 'CDP fault VARIABLE-002: at ' + CDP.util.seconds(t) + ' the filter frequency ' + CDP.util.fmt(f, 6) + ' Hz is above the stable limit of ' + Math.floor(this.limitHz(q, rate)) + ' Hz for acuity ' + CDP.util.fmt(q, 4) + ' at this sample rate. CDP would write invalid samples. Lower the frequency or the acuity.';
+      if (this.unstable(q, f, rate)) return 'CDP fault: at ' + CDP.util.seconds(t) + ' the filter frequency ' + CDP.util.fmt(f, 6) + ' Hz is above the stable limit of ' + Math.floor(this.limitHz(q, rate)) + ' Hz for acuity ' + CDP.util.fmt(q, 4) + ' at this sample rate. CDP would write invalid samples. Lower the frequency or the acuity.';
     }
     return '';
   }

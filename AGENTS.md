@@ -31,14 +31,14 @@ All pages are thin pages on the shared library in `library/`. Do not build new s
 ## Faithful CDP pages and RTX pages
 
 - A page named after a CDP process (EnvSpeak, IterlineF …) stays historically faithful: it exposes what the CDP engine does, including its faults.
-- When the engine has a bug, flag it clearly inside the faithful editor: an entry in the page's Engine notes with an ID (for example ENVSPEAK-001), and, where the editor must adapt to it, a separate, marked fault layer (see `defs/envspeak-faults.js`). Record the fault in `docs/CDP-interface-modules.md`.
+- When the engine has a bug, flag it clearly inside the faithful editor: an entry in the page's Engine notes, and, where the editor must adapt to it, a separate, marked fault layer (see `defs/envspeak-faults.js`). Record the fault in `docs/CDP-interface-modules.md`. Its ID (for example ENVSPEAK-001) stays in the `id` of the note, in code comments and in the register: it never appears in the interface (labels, warnings, hints, status lines, notes). In the interface write “CDP fault: …” and what the user can do. Do not name source layers (“fault layer”, “modified editor”) there either.
 - A workaround using a CDP-supported mode, option or data format belongs in the faithful page as a marked fault-layer option. State which fault it handles and what command the editor sends.
 - RTX pages (`RTX<Name>.html`, for example RTXEnvSpeak and RTXIterlineF) are for extensions beyond what CDP supports. Describe the extension and identify any engine faults it addresses. An RTX page keeps the processId of its CDP page, so presets move between the two.
 - Keep the good editor. Never remove or degrade a working interface module to work around an engine bug; put the adaptation in a layer on top of it.
 
 ## Page conventions
 
-Show the executable and process name in the header (for example `extend loop`). Page titles end in `· CDP Toolbox`. Editor titles are upper case (`LOOP`).
+Show the executable and process name in the header (for example `extend loop`). Page titles end in `· CDP Toolbox`. Editor titles are upper case (`LOOP`). The HTML `<title>` is the CamelCase process name, which the index shows (`Attack`, `RTX Tapdelay`). The path line reads `Time domain › FAMILY › PROCESS`, `Spectral domain › FAMILY › PROCESS` or `Outside the CDP manuals › FAMILY › PROCESS`, with CDP's own family names. Leave out the Soundshaper path when it is not known.
 
 For every CDP parameter, put the exact native name or flag and its engine-accepted range in parentheses beside the descriptive control label, for example `Step scatter (-s scat, 0 ms to source duration)`. Include units, mode-dependent bounds and meaningful discrete states. This applies to scalars, integers, switches, breakpoint lanes in both fixed and curve modes, and process-specific data editors. Keep legal bounds visible when the user changes the displayed graph range. Verify the argument types and limits for the individual process (CDP manual and engine source behaviour) before building its controls.
 

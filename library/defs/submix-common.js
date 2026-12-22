@@ -7,7 +7,7 @@ window.SUBMIX_CMD = (program, argv0) => ({program, argv0, engine: window.SUBMIX_
 
 window.SUBMIX_COMMON = {
   note: (id, text) => ({id, text}),
-  paths: (name, command) => ({cdp: 'Time domain › SUBMIX › ' + name, soundshaper: 'not yet verified', command}),
+  paths: (name, command) => ({cdp: 'Time domain › SUBMIX › ' + name, command}),
   sources: (check, options = {}) => ({use: 'labelledSources',
     roles: ['First sound (sndfile1)', 'Second sound (sndfile2)'], swap: true, check, ...options}),
   time: (id, flag, desc, hi, rangeText, init = 0) => ({

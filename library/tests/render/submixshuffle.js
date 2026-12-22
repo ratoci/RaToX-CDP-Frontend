@@ -19,6 +19,6 @@ module.exports = config({list: [
   sc('reserved replacement name', mono, {mode: 7, sounds: [...sounds, [a, 'out.wav']], replacement: 'out.wav', problem: 'Rename out.wav (reserved output name).'}),
   sc('cannot delete the whole file', mono, {mode: 5, problem: 'SHUFFLE mode 5 would delete the whole mixfile; leave at least one sound line.'}),
   sc('omit on unsorted mixfile', 'mono-a.wav 1 1 1 L\nmono-b.wav 0 1 1 R\n', {mode: 5, parameters: {end: 1}, problem: 'SHUFFLE omission requires time-ordered lines. Use TIMEWARP mode 1 first.'}),
-  sc('SUBMIX-023: single selected line refused', mono, {mode: 6, parameters: {start: 1, end: 1}, problem: 'SHUFFLE mode 6 needs at least two selected lines (SUBMIX-023: single-line selection can corrupt the output).'}),
+  sc('SUBMIX-023: single selected line refused', mono, {mode: 6, parameters: {start: 1, end: 1}, problem: 'SHUFFLE mode 6 needs at least two selected lines (single-line selection can corrupt the output).'}),
   sc('reversed line range', mono, {mode: 1, parameters: {start: 3, end: 2}, problem: 'Last sound line (-e) must not precede first sound line (-s).'})
 ]});

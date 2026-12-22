@@ -14,7 +14,7 @@
       {id: 'unitlen', native: 'unitlen', type: 'curve', desc: 'Approximate length of each waveset group', unit: 'ms', range: [.5, 1000], rangeText: '0.5–1000 ms, below half the smallest step between marks', init: 5, view: [0, 50]},
       {id: 'tstretch', native: 'tstretch', flag: '-s', type: 'curve', desc: 'Time stretch of the distances between marks', range: [1, 256], init: 1, view: [1, 8]},
       {id: 'rand', native: 'rand', flag: '-r', type: 'curve', desc: 'Randomise the lengths of interpolated wavesets', range: [0, 1], rangeText: '0–1, shortens them', init: 0},
-      {id: 'gain', native: 'gain', flag: '-g', type: 'curve', desc: 'Level of the interpolated blocks', range: [0, 1], rangeText: '0–1', note: 'not in the usage text (DISTORT-016)', init: 1, modes: [2]},
+      {id: 'gain', native: 'gain', flag: '-g', type: 'curve', desc: 'Level of the interpolated blocks', range: [0, 1], rangeText: '0–1', note: 'not in the usage text', init: 1, modes: [2]},
       {id: 'flip', flag: '-f', type: 'switch', desc: 'Invert the phase of alternate wavesets'},
       {id: 'tail', flag: '-t', type: 'switch', desc: 'Add the rest of the source after the last mark', modes: [1]},
       {id: 'alt', flag: '-a', type: 'switch', desc: 'Interpolate in the other alternate blocks (odd instead of even)', states: ['blocks 1, 3, 5 …', 'blocks 2, 4, 6 …'], modes: [2]}

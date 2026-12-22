@@ -8,7 +8,7 @@ window.SWEEPING_FAULTS = {
     if (!window.VARIABLE_FAULTS || !path || ctx.curves.problem()) return '';
     for (let k = 0; k < path.times.length; k++) {
       const t = path.times[k], q = ctx.curves.valueAt('acuity', t), f = path.frq[k];
-      if (window.VARIABLE_FAULTS.unstable(q, Math.abs(f), ctx.rate)) return 'CDP fault SWEEPING-003: at ' + CDP.util.seconds(t) + ' the sweep reaches ' + CDP.util.fmt(f, 6) + ' Hz, above the stable limit of ' + Math.floor(window.VARIABLE_FAULTS.limitHz(q, ctx.rate)) + ' Hz for acuity ' + CDP.util.fmt(q, 4) + ' (VARIABLE-002). CDP would write invalid samples. Lower hifrq or the acuity.';
+      if (window.VARIABLE_FAULTS.unstable(q, Math.abs(f), ctx.rate)) return 'CDP fault: at ' + CDP.util.seconds(t) + ' the sweep reaches ' + CDP.util.fmt(f, 6) + ' Hz, above the stable limit of ' + Math.floor(window.VARIABLE_FAULTS.limitHz(q, ctx.rate)) + ' Hz for acuity ' + CDP.util.fmt(q, 4) + '. CDP would write invalid samples. Lower hifrq or the acuity.';
     }
     return '';
   }

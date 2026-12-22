@@ -20,7 +20,7 @@
     curveCheck: ({values, ctx}) => {
       if (ctx.mode !== 3) return '';
       const a = values('freq1'), b = values('freq2');
-      return Math.max(...a) >= Math.min(...b) ? 'freq1 must stay below freq2 (DISTORT-005).' : '';
+      return Math.max(...a) >= Math.min(...b) ? 'freq1 must stay below freq2.' : '';
     },
     sourceCheck: D.mono,
     notes: [

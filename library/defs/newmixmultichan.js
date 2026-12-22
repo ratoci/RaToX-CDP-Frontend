@@ -7,7 +7,7 @@
   const note = (id, text) => ({id, text});
   CDP.process({
     key: 'newmixmultichan', program: 'newmix', argv0: 'multichan', engine: ['newmix'], title: 'NEWMIX MULTICHAN', processId: 'cdp.newmix.multichan',
-    paths: {cdp: 'Time domain › MULTICHANNEL › NEWMIX MULTICHAN', soundshaper: 'not yet verified', command: 'newmix multichan'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › NEWMIX MULTICHAN', command: 'newmix multichan'},
     manual: 'newmixmultichan', input: 'none', downloadSuffix: 'newmix-multichan',
     intro: 'Mixes sounds into a multichannel sound as a multichannel mixfile instructs. Each line is a block in the maquette: x is its entry time; in the Space view each route of the line is a strip at its output channel. The speakers beside the line’s values show its routes. The mixfile text below is what CDP reads.',
     modules: [{use: 'maquette', format: 'multichannel', path: '/mixfile.mmx', gainField: 'gain', program: 'newmix'}, {use: 'multichannelMonitor'}],

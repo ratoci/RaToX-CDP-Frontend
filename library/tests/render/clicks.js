@@ -44,14 +44,14 @@ module.exports = {
       tables: {'/clickfile.txt': defaultScore}, onsets: Array.from({length: 8}, (_, i) => i * 22050)},
     {name: 'nonzero start time is blocked before rendering', parameters: {startTime: 2, endTime: 3},
       preset: {dataText: '1 1=120 4:4 1\n2 1=120 3:4 1\n3 1=120 2:4 1\n'},
-      problem: 'CDP fault CLICKS-002: use start time 0 or start line 1 to avoid a memory trap.'},
+      problem: 'CDP fault: use start time 0 or start line 1 to avoid a memory trap.'},
     {name: 'later start line is blocked before rendering', mode: 2, parameters: {startLine: 2, lineTimes: true},
-      problem: 'CDP fault CLICKS-002: use start time 0 or start line 1 to avoid a memory trap.'},
+      problem: 'CDP fault: use start time 0 or start line 1 to avoid a memory trap.'},
     {name: 'comments alone do not reach the unsafe native parser', preset: {dataText: ' ; comment\n'},
       problem: 'Enter at least one numbered score line.'},
     {name: 'music start line must exist', parameters: {zero: 3},
       problem: 'Music start (-z zero) must refer to a numbered line in this score.'},
     {name: 'overlong lines are blocked before fgets splits them', preset: {dataText: defaultScore + ';' + 'x'.repeat(198)},
-      problem: 'CDP fault CLICKS-004: use at most 198 bytes per score line and omit NUL characters.'}
+      problem: 'CDP fault: use at most 198 bytes per score line and omit NUL characters.'}
   ]
 };

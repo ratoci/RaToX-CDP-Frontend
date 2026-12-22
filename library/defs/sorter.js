@@ -314,7 +314,7 @@ CDP.process({
   curveDomain: id => SORTER_DOMAIN(id),
   params: [
     {id: 'esiz', native: 'esiz', type: 'curve', unit: 's', label: 'Element size (esiz, 0 or 0.001 s–source ÷ 2)', range: [d => SORTER_SIZE.lo(d), d => SORTER_SIZE.hi(d)], init: d => Math.min(.1, d / 2), view: d => [0, Math.min(1, d / 2)]},
-    {id: 'seed', native: 'seed', type: 'integer', range: [0, 256], init: 1, modes: [5], label: 'Random seed (seed, 0–256, 0 = new order each run)'},
+    {id: 'seed', common: 'seed', native: 'seed', type: 'integer', range: [0, 256], init: 1, modes: [5], label: 'Random seed (seed, 0–256, 0 = new order each run)'},
     {id: 'smooth', native: 'smooth', flag: '-s', type: 'number', range: [0, 50], init: 5, label: 'Element splice (-s smooth, 0–50 ms)'},
     {id: 'opchMode', type: 'choice', label: 'Output spacing (-o opch)', options: ['Off (0)', 'MIDI pitch (1–127)', 'Follow -p pitch (128)'], args: ['', '', ''], init: 0},
     {id: 'pchMode', type: 'choice', label: 'Transposition (-p pch)', options: ['Off (0)', 'MIDI pitch (1–127)', 'Most common source pitch (128)'], args: ['', '', '-p128'], init: 0},

@@ -8,7 +8,7 @@
     key: 'sndinfozcross', ...SNDINFO_CMD('sndinfo', 'zcross'), title: 'SNDINFO ZCROSS', processId: 'cdp.sndinfo.zcross',
     paths: N.paths('ZCROSS', 'sndinfo zcross'), manual: 'sndinfozcross', textResult: true, renderLabel: 'Count the zero crossings',
     intro: 'Reports the proportion of samples at which the signal crosses zero, between two times. High values suggest noise, low values a low or pure tone.',
-    params: [{id: 'start', native: 'starttime', flag: '-s', type: 'number', desc: 'Start', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 0, note: 'always written (ZCROSS-002)'},
+    params: [{id: 'start', native: 'starttime', flag: '-s', type: 'number', desc: 'Start', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 0, note: 'always written'},
       {id: 'end', native: 'endtime', flag: '-e', type: 'number', desc: 'End', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d, omitWhen: (s, c) => c.source && Math.abs(s.end - c.source.d) < 1e-9}],
     markers: [N.timeMarker('start', 'Start'), N.timeMarker('end', 'End')],
     modules: N.printed('zcross.txt', t => { const v = N.grab(/zero-crossings = ([\d.]+)/i, t); return v ? 'proportion ' + v : ''; }),

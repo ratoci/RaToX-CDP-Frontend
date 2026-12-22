@@ -13,7 +13,7 @@ module.exports = config({list: [
   sc('too few replacement sounds', original, {queue: [b], problem: 'MODEL needs exactly 3 replacement sound(s), one per active sound line; 1 queued.'}),
   sc('too many replacement sounds', original, {queue: [b,a,st,b], problem: 'MODEL needs exactly 3 replacement sound(s), one per active sound line; 4 queued.'}),
   sc('SUBMIX-012: mismatch identifies actual third active line', original, {queue: [b,a,a], assignments: [b+' (1 ch)',a+' (1 ch)',a+' (1 ch)'],
-    problem: 'MODEL sound line 3: mono-a.wav has 1 channel(s); the line requires 2 (SUBMIX-012).'}),
+    problem: 'MODEL sound line 3: mono-a.wav has 1 channel(s); the line requires 2.'}),
   sc('missing queued replacement', original, {savedExtras: [b,'missing.wav',st], problem: 'Load the queued sound missing.wav.'}),
   sc('reserved replacement name', original, {extraFiles: [{file: b, name: 'out.wav'}], savedExtras: [b,'out.wav',st], problem: 'Rename out.wav (reserved output name).'})
 ]});

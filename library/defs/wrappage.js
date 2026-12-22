@@ -40,7 +40,7 @@
       {id: 'centreType', native: 'centre', type: 'choice', desc: 'Centre given as', options: ['Fixed number', 'File of triples (time, centre, direction)'], init: 0, args: [null, null]},
       {id: 'centre', native: 'centre', type: 'number', desc: 'Centre of the image (below 1: between the last channel and the first)', range: [0, 16],
         rangeText: '0 to outchans', init: 1.5, activeWhen: s => s.centreType === 0},
-      {id: 'outchans', native: 'outchans', type: 'integer', desc: 'Output channels', range: [2, 16], rangeText: '2–16', init: 2},
+      {id: 'outchans', common: 'channels', native: 'outchans', type: 'integer', desc: 'Output channels', range: [2, 16], rangeText: '2–16', init: 2},
       {id: 'spread', native: 'spread', type: 'curve', desc: 'Width of the image, from far left to far right', unit: 'channels', range: [0, 16],
         rangeText: '0–16 (CDP default 16; limited to outchans)', init: 2, view: [0, 8]},
       {id: 'depth', native: 'depth', type: 'curve', desc: 'Channels with sound behind each edge of the spread', unit: 'channels', range: [0, 16],

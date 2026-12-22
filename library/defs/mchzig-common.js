@@ -4,7 +4,7 @@
   const file = '/timefile.txt';
   window.MCHZIG_PAGE = plus => CDP.process({
     key: plus ? 'mchzigplus' : 'mchzig', ...(plus ? {processId: 'cdp.mchzig.mchzig'} : {}), program: 'mchzig', argv0: 'zag', engine: ['mchzig'], title: plus ? 'MCHZIG+' : 'MCHZIG',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MCHZIG', soundshaper: 'not yet verified', command: 'mchzig zag'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHZIG', command: 'mchzig zag'},
     manual: 'mchzig', dataPanel: true, firstMode: 2, showUnavailableModes: true,
     intro: mode => mode === 1 ? 'Read a mono sound back and forth at random source times while switching output channels.' + (plus ? ' Mchzig+ page: the same command and render as the plain MCHZIG page, with the zigzag ribbon.' : ' Plain faithful page. Mchzig+ shows the zigzag.') : 'Reads a mono sound forward and backward in the order you give and changes output channels between legs. Enter source timepoints in seconds. Consecutive legs in the same direction can be joined by CDP.',
     modes: [{label: 'Random zigzags'}, {label: 'Zigzag through a list of source times'}],

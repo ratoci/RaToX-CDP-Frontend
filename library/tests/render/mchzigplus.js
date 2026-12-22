@@ -17,9 +17,9 @@ module.exports = {program: 'mchzig', wav: 'mono-a.wav', dataPanel: true, list: [
   assert.equal(await page.evaluate(() => CDP.page.result.channels), s.channels, 'output channel count');
   assert.equal(await page.evaluate(() => CDP.page.module('mchzigRibbon').measured.rms.length), s.channels, 'measured channels');
   const warn = await page.textContent('#zigStatus');
-  if (s.check === 'nowarn') assert.doesNotMatch(warn, /MCHZIG-003/);
+  if (s.check === 'nowarn') assert.doesNotMatch(warn, /CDP reads the seed only/);
   if (s.check === 'draw') {
-    assert.match(warn, /MCHZIG-003/);
+    assert.match(warn, /CDP reads the seed only/);
     await page.click('#zigDraw'); await page.click('#zigUse');
     assert.equal(await page.evaluate(() => CDP.page.mode), 2, 'moved to mode 2');
     const lines = (await page.evaluate(() => CDP.page.module('timefile').text())).trim().split('\n').map(Number);

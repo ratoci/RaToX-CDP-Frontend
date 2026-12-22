@@ -10,7 +10,7 @@
   CDP.process({
     key: 'chirikov', program: 'chirikov', argv0: 'chirikov', title: 'CHIRIKOV', processId: 'cdp.chirikov.chirikov',
     manual: 'chirikov', manualLabel: 'CDP usage text', engine: ['chirikov'], input: 'none', dataPanel: true,
-    paths: {cdp: 'GENERATORS › CHIRIKOV', soundshaper: 'not in Soundshaper', command: 'chirikov chirikov'},
+    paths: {cdp: 'Outside the CDP manuals › GENERATORS › CHIRIKOV', soundshaper: 'not in Soundshaper', command: 'chirikov chirikov'},
     intro: mode => mode < 3
       ? 'Read a sine table at the driving frequency and add a phase step that depends on the current phase (Chirikov standard map in mode 1, circle map in mode 2). With damping 0 the output is a sine wave; larger damping values give periodic, then chaotic waveforms.'
       : 'Compute the same map as modes 1–2 and write one MIDI pitch per time step instead of a sound. Each value is one table step at 44.1 kHz: the driving frequency sets how far the phase moves between two output values.',
@@ -44,7 +44,7 @@
       if (ctx.mode < 3) return '';
       const at = id => ctx.curves.atCursor(id);
       const a = at('pmin'), b = at('pmax'), lowP = Math.min(a, b), highP = Math.max(a, b);
-      return 'CHIRIKOV-001 · at the cursor CDP writes pitches from ' + CDP.util.fmt(2 * lowP - highP, 4) + ' to ' + CDP.util.fmt(highP, 4) + ' MIDI (not ' + CDP.util.fmt(lowP, 4) + ' to ' + CDP.util.fmt(highP, 4) + '). For a range a–b, set pmin to (a+b)/2 and pmax to b.';
+      return 'At the cursor CDP writes pitches from ' + CDP.util.fmt(2 * lowP - highP, 4) + ' to ' + CDP.util.fmt(highP, 4) + ' MIDI (not ' + CDP.util.fmt(lowP, 4) + ' to ' + CDP.util.fmt(highP, 4) + '). For a range a–b, set pmin to (a+b)/2 and pmax to b.';
     },
     notes: [
       {id: 'CHIRIKOV-001', text: 'Pitch modes 3–4: the usage says the output is scaled between pmin and pmax, but chirikov.c multiplies the sine-table value (−1 to 1) by pmax − pmin and adds pmin. The output therefore runs from pmin − (pmax − pmin) to pmax, centred on pmin. Checked with cdp-wasm 0.7.0: pmin 48, pmax 72 gives values down to about 24. The readout shows the range CDP writes at the cursor.'},

@@ -7,7 +7,7 @@ module.exports = {
       argv: ['-a0.8', '-r0.1', '/out.txt', '0.9', '2', '8', '6', '3', '2', '2', '1', '5', '4', '1.5']},
     {name: 'ROOMRESP-001 produces the same reflections at 2 ms', parameters: {peak: .8, liveness: .9, resolution: 2}, resolution: 2},
     {name: 'room position outside its dimensions', parameters: {listenerL: 9}, problem: /inside the room/},
-    {name: 'ROOMRESP-003 blocks integer overflow', parameters: {nrefs: 645}, problem: /ROOMRESP-003/}
+    {name: 'ROOMRESP-003 blocks integer overflow', parameters: {nrefs: 645}, problem: /This reflection count/}
   ],
   async afterRender(page, sc) {
     const text = await page.evaluate(() => CDP.page.module('textResult').text);

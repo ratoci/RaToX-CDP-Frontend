@@ -8,7 +8,7 @@
     key: 'manysil', ...SFEDIT_CMD('manysil', 'manysil'), title: 'MANYSIL', processId: 'cdp.manysil.manysil',
     paths: S.paths('MANYSIL', 'manysil manysil'), manual: 'manysil', dataPanel: true,
     intro: 'Inserts several silences into a sound. Each silence has an insertion time in the source and a duration; the sound after it is pushed later.',
-    params: [{id: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 1000], rangeText: '0–1000 ms', init: 15}],
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 1000], rangeText: '0–1000 ms', init: 15}],
     modules: [{use: 'sourceRegions', format: 'timedur', file: '/sil.txt', label: 'Silences (silencedata)', init: '0.5 0.3\n1.2 0.5',
       hint: 'drag across the waveform to add a silence: the start is the insertion time, the width the duration; edit the text for silences longer than the rest of the source'}],
     argv: ['@module:sourceRegions', 'splice'],

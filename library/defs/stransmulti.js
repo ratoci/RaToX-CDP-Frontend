@@ -1,7 +1,7 @@
 (() => {
   CDP.process({
     key: 'stransmulti', program: 'strans', argv0: 'multi', engine: ['strans'], title: 'STRANS MULTI',
-    paths: {cdp: 'Time domain › MULTICHANNEL › STRANS MULTI', soundshaper: 'not yet verified', command: 'strans multi'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › STRANS MULTI', command: 'strans multi'},
     manual: 'stransmulti',
     intro: 'Changes speed and pitch together across the input channels. Choose a speed ratio, a semitone shift, an acceleration or vibrato.',
     dataPanel: true, timeline: {sourceClock: true}, refreshInitials: true, output: '-f',
@@ -23,9 +23,9 @@
       const duration = state.goaltime - state.starttime;
       return duration < .01 ? 'CDP: “time for acceleration (' + duration.toFixed(6) + ') must be greater than  0.010secs”' : '';
     },
-    errorHint: (_state, _ctx, message) => message.includes('Inconsistent input times') ? ' · STRANSMULTI-001: Space breakpoint timepoints at least one sample frame apart.' : '',
+    errorHint: (_state, _ctx, message) => message.includes('Inconsistent input times') ? ' · Space breakpoint timepoints at least one sample frame apart.' : '',
     notes: [
-      {id: 'STRANSMULTI-001', text: 'Like SPEED-002, CDP rounds breakpoint timepoints to sample frames and can stop with “Inconsistent input times” when two fall on the same frame (timevents() in standalone/strans_multi.c). The shared Monophonic roll spaces its generated timepoints at least two frames apart.'}
+      {id: 'STRANSMULTI-001', text: 'As in MODIFY SPEED, CDP rounds breakpoint timepoints to sample frames and can stop with “Inconsistent input times” when two fall on the same frame (timevents() in standalone/strans_multi.c). The shared Monophonic roll spaces its generated timepoints at least two frames apart.'}
     ]
   });
 })();

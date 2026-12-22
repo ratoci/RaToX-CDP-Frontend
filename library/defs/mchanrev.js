@@ -2,7 +2,7 @@
   const minimumGain = 1 / 32767;
   CDP.process({
     key: 'mchanrev', program: 'mchanrev', argv0: 'mchanrev', engine: ['mchanrev'], title: 'MCHANREV',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MCHANREV', soundshaper: 'not yet verified', command: 'mchanrev mchanrev'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHANREV', command: 'mchanrev mchanrev'},
     manual: 'mchanrev',
     intro: 'Spreads echoes from a mono source around the output channels. Fractional centre positions place the image between speakers. Positions below 1 lie between the last channel and channel 1.',
     params: [

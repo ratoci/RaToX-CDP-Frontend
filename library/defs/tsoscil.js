@@ -2,7 +2,7 @@
   const {number, curve, span, option, toggle, tableArg, series, requireSeries, process} = SYNTH_FIELDS;
   process('TsOscil', 'ts', 'oscil', {
     title: 'TS OSCIL',
-    paths: {cdp: 'Time domain › SYNTH › TS OSCIL', soundshaper: 'not yet verified', command: 'ts oscil'},
+    paths: {cdp: 'Time domain › SYNTH › TS OSCIL', command: 'ts oscil'},
     intro: 'Treat a numeric time series as a waveform. Stretch each data interval toward audio rates and choose linear or cubic interpolation.',
     modules: [series], timeline: span(2),
     params: [

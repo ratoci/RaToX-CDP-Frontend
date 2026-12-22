@@ -27,7 +27,6 @@
     };
   };
   R.contour('randomise', {
-    renderLabel: 'Render',
     intro: 'Randomise the pitch at scattered points and interpolate between them. The timestep limits the spacing between successive points.',
     params: [
       {id: 'maxinterval', native: 'maxinterval', type: 'curve', desc: 'Maximum pitch deviation', unit: 'semitones',
@@ -43,9 +42,9 @@
     argv: ['maxinterval', 'timestep', 'slew'],
     check: s => s.slew && Math.abs(s.slew) <= 1 ? 'CDP requires slew above 1 or below −1. Set 0 for Equal without -s.' : '',
     modules: [{use: 'randomiseSlew'}],
-    readout: (s, ctx) => curve(ctx) ? 'REPITCH-005 · CDP misreads timestep curves in milliseconds. Use a fixed timestep.' : '',
+    readout: (s, ctx) => curve(ctx) ? 'CDP misreads timestep curves in milliseconds. Use a fixed timestep.' : '',
     errorHint: (s, ctx, error) => curve(ctx) && /Too much unpitched data/.test(error) ?
-      ' (REPITCH-005: use a fixed timestep.)' : '',
-    notes: [{id: 'REPITCH-005', text: 'Engine. For timestep curves, CDP scales the table times instead of converting the values from ms to seconds (REPITCH-002). It can skip past the source and report “Too much unpitched data”. A fixed value works. The curve control still sends native breakpoints.'}]
+      ' (use a fixed timestep.)' : '',
+    notes: [{id: 'REPITCH-005', text: 'Engine. For timestep curves, CDP scales the table times instead of converting the values from ms to seconds. It can skip past the source and report “Too much unpitched data”. A fixed value works. The curve control still sends native breakpoints.'}]
   }, {previous: true});
 })();

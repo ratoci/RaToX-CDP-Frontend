@@ -4,7 +4,7 @@
   const end=(s,c)=>s.endAuto?Math.min(c.duration,32766):s.end;
   CDP.process({
     key:'refocus',program:'refocus',argv0:'refocus',title:'REFOCUS',manual:'refocus',manualLabel:'CDP usage text',
-    engine:['refocus'],input:'none',dataPanel:true,paths:{cdp:'MISC › REFOCUS',command:'refocus refocus'},
+    engine:['refocus'],input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › REFOCUS',command:'refocus refocus'},
     intro:'Generate one envelope per band. The envelopes bring individual members of a sound set into focus in turn; they can be applied before mixing.',
     modes:['Random permutation','Lowest to highest','Highest to lowest','Low–high–low cycle','High–low–high cycle'].map(label=>({label})),
     timeline:{native:'dur',desc:'Duration',unit:'s',range:[0,32767],init:10,commonDuration:true},

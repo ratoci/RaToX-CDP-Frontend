@@ -26,7 +26,7 @@
       else { if (v.length !== count) return 'transposes line ' + (i + 1) + ' must have ' + count + ' entries, like line 1.'; if (v[0] <= last) return 'transposes line ' + (i + 1) + ': times must increase.'; }
       last = v[0];
       for (let k = 1; k < v.length; k += 2) {
-        if (v[k] < 1) return 'transposes line ' + (i + 1) + ': ratios must be 1 or more (NEWTEX-002).';
+        if (v[k] < 1) return 'transposes line ' + (i + 1) + ': ratios must be 1 or more.';
         if (k > 1 && v[k] <= v[k - 2]) return 'transposes line ' + (i + 1) + ': ratios must increase along the line.';
         level = Math.max(level, Math.abs(v[k + 1]));
       }
@@ -42,14 +42,14 @@
     modes: [{label: 'Transpositions of one source'}, {label: 'Several sources at their own pitch'}, {label: 'Drunken-walk reads from the sources'}],
     sourceCheck: (_s, c) => c.source && c.source.channels !== 1 ? 'NEWTEX works only on mono files.' : '',
     params: [
-      {id: 'chans', native: 'chans', type: 'integer', desc: 'Output channels', range: [2, 16], rangeText: '2–16', init: 2},
+      {id: 'chans', common: 'channels', native: 'chans', type: 'integer', desc: 'Output channels', range: [2, 16], rangeText: '2–16', init: 2},
       curve('maxrange', 'maxrange', 'Range of transpositions', [1, 8], 3, {unit: 'octaves', rangeText: '1–8 octaves', view: [1, 8], modes: [1]}),
       curve('maxsnd', 'maxrange', 'Soundings of each source at the same time', [1, 8], 2, {rangeText: '1–8', view: [1, 8], modes: [2, 3]}),
       curve('step', 'step', 'Average time between changes of the texture', [.004, 100], .1, {unit: 's', rangeText: '0.004–100 s', view: [0, 1]}),
       {id: 'stype', native: 'spacetype', type: 'choice', desc: 'Spatialisation', options: SPACE, init: 0},
       {id: 'delay', native: 'delay', type: 'number', desc: 'Delay between identical components', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: .05, modes: [2]},
       curve('loc', 'loc', 'Locus: source time the reads centre on', [0, 32767], 0, {unit: 's', rangeText: '0–32767 s (source time)', view: [0, 2], modes: [3]}),
-      curve('amb', 'amb', 'Ambitus: range around the locus where reads start (NEWTEX-003)', [0, 32767], .5, {unit: 's', rangeText: '0–32767 s', view: [0, 2], modes: [3]}),
+      curve('amb', 'amb', 'Ambitus: range around the locus where reads start', [0, 32767], .5, {unit: 's', rangeText: '0–32767 s', view: [0, 2], modes: [3]}),
       curve('gstep', 'gstep', 'Largest random step between one read start and the next', [0, 32767], .1, {unit: 's', rangeText: '0–32767 s', view: [0, 1], modes: [3]}),
       {id: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice at the entry and exit of each component', unit: 'ms', range: [2, 50], rangeText: '2–50 ms', init: 5, common: 'splice'},
       curve('numC', 'number', 'Components chosen for each event', [0, 32], 0, {flag: '-n', integer: true, rangeText: '0–32; 0 = flag left out', view: [0, 8], modes: [1]}),

@@ -18,7 +18,7 @@
     rollLookupRate: ({state}) => state.sr,
     check(state, {duration}) {
       const frames = Math.round(duration * state.sr);
-      if (frames > 0x7fffffff) return 'CDP fault MULTIOSC-001: the output exceeds the native sample count.';
+      if (frames > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
       if (frames <= 2 * Math.round(state.dovesplice * state.sr / 1000)) return 'Duration must exceed two splices.';
       return '';
     },

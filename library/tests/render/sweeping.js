@@ -15,7 +15,7 @@ module.exports = {
       parameters: {tail: .2, gain: .03}, timeline: {pitchRoll: true, rolls: {hif: true}},
       automation: {lof: roll, hif: roll, acuity: fixed(.002)}, pitchWindows: pitchWindows(notes, 2)},
     {name: 'SWEEPING-003 unstable sweep blocked', mode: 2, automation: {acuity: fixed(.0001), hif: fixed(15000)},
-      problem: /^CDP fault SWEEPING-003: at .* the sweep reaches .* Hz, above the stable limit of 14\d\d\d Hz for acuity 0.0001/},
+      problem: /^CDP fault: at .* the sweep reaches .* Hz, above the stable limit of 14\d\d\d Hz for acuity 0.0001/},
     {name: 'response mode 1 notch at 1000 Hz', noise: 8, mode: 1, parameters: {tail: 0}, automation: {acuity: fixed(.3), lof: fixed(1000), hif: fixed(1000)}, response: f},
     {name: 'response mode 2 band-pass at 1000 Hz', noise: 8, mode: 2, parameters: {tail: 0}, automation: {acuity: fixed(.3), lof: fixed(1000), hif: fixed(1000)}, response: f},
     {name: 'response mode 3 low-pass at 1000 Hz', noise: 8, mode: 3, parameters: {tail: 0}, automation: {acuity: fixed(.3), lof: fixed(1000), hif: fixed(1000)}, response: f},

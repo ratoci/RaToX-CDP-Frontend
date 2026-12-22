@@ -35,11 +35,11 @@
       help: 'Grain starts found by CDP with the pitch trace above, in groups of subharmno grains. Each group keeps its place in the output; its grains are moved closer together. Drag to pan; Ctrl-wheel zooms.',
       predict: (list, c) => {
         const cuts = c.module('fofMap').cuts, p = plan(cuts, c), r = c.source.rate;
-        return {segments: p.segments.map(s => ({t0: s.t0 / r, t1: s.t1 / r, chunk: s.group})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.groups.length + ' groups of ' + c.state.subno + ' grains; inside each group the grains follow each other at the average grain length ÷ ' + Number((2 ** (c.state.uptrans / 12)).toFixed(4)) + '.' + (p.past ? ' The last group reads one cut past CDP’s list (PSOW-015): its end depends on a leftover value, so the real length differs a little.' : '') + ' Grains that are all zero are left out by CDP. CDP then removes very short events and smooths bad grain edges.'};
+        return {segments: p.segments.map(s => ({t0: s.t0 / r, t1: s.t1 / r, chunk: s.group})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.groups.length + ' groups of ' + c.state.subno + ' grains; inside each group the grains follow each other at the average grain length ÷ ' + Number((2 ** (c.state.uptrans / 12)).toFixed(4)) + '.' + (p.past ? ' The last group reads one cut past CDP’s list: its end depends on a leftover value, so the real length differs a little.' : '') + ' Grains that are all zero are left out by CDP. CDP then removes very short events and smooths bad grain edges.'};
       }}),
     argv: ['@module:pitchTrace', 'subno', 'uptrans', 'balance'],
     notes: [...P.NOTES,
       P.note('PSOW-015', 'Engine. The SPLIT loop runs one step too far (n ≤ cutcnt). When the number of grains + 1 is a multiple of subharmno, the last group uses a cut position from beyond the end of the list: a value left over from the grain search. The end of the output then varies by a few hundred samples. The other groups are not affected.'),
-      P.note('SPLIT', 'With uptrans 0 the grains keep their spacing and the output is close to the source. The Predicted output follows psow.c and matched CDP’s output lengths to the sample on the test voice, except for the last group in the PSOW-015 case.')]
+      P.note('SPLIT', 'With uptrans 0 the grains keep their spacing and the output is close to the source. The Predicted output follows psow.c and matched CDP’s output lengths to the sample on the test voice, except when the last group reads past the end of the list.')]
   });
 })();

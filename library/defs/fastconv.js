@@ -46,7 +46,7 @@
   };
   CDP.process({
     key: 'fastconv', program: 'fastconv', argv0: null, title: 'FASTCONV', processId: 'cdp.reverb.fastconv',
-    paths: {cdp: 'Time domain › REVERB › FASTCONV', soundshaper: 'not yet verified', command: 'fastconv'}, manual: 'fastconv',
+    paths: {cdp: 'Time domain › REVERB › FASTCONV', command: 'fastconv'}, manual: 'fastconv',
     engine: ['fastconv'], standaloneEngine: 'fastconv', dataPanel: true, plotsBesideTimeline: true,
     intro: 'Convolve the source with a WAV response or a mono text impulse. Mix the convolved signal with the original using CDP’s constant-power dry balance.',
     params: [

@@ -11,7 +11,7 @@ module.exports = {
       argv: ['invert', '1', '/in.frq', '/out.frq', '0', '-m/meanpch.txt']},
     {name: 'Engine checks the wrong column when both map and mean curve are given', mode: 1, preset: {map: mirror},
       parameters: {use_mean: true, bot: 40, top: 90}, automation: {meanpch: {curve: true, points: [[0, 56], [0.5, 57]]}},
-      renderError: 'REPITCH-007'},
+      renderError: 'try a fixed mean pitch'},
     {name: 'Reject an out-of-range map value', mode: 1, preset: {map: '-10 100\n'}, problem: /Enter input and output intervals/}
   ],
   async afterRender(page, scenario) {
@@ -21,7 +21,7 @@ module.exports = {
         return {low: output.values.some(v => v > 0) && output.values.every(v => v <= 0 || Math.abs(v - 10) < 0.001),
           warning: document.getElementById('readout').textContent};
       });
-      if (!probe.low || !probe.warning.includes('REPITCH-008')) throw Error('mean-pitch curve fault or warning did not reproduce');
+      if (!probe.low || !probe.warning.includes('CDP does not follow')) throw Error('mean-pitch curve fault or warning did not reproduce');
       return;
     }
     if (scenario.name !== 'Plain mirror around the source mean') return;

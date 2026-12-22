@@ -370,6 +370,8 @@ For teaching, try the same plucked phrase as a single stroke and as alternating 
 
 ## CDP documentation discrepancy register
 
+This register is the only place, with the `id` of each note in `defs/*.js`, where fault IDs (`BANK-001`) appear. The pages show the text of a note and plain warnings (“CDP fault: …”) without the ID (owner's rule for V1, 2026-12-22).
+
 Keep the historical manual intact. Record discrepancies here, with the process/mode, quoted or paraphrased claim, source location, tested builds and a reproducible example. Distinguish an inaccurate description from a possible implementation defect. The project can later review and submit a group of corrections. Status for the following entries: verified locally, unsent.
 
 ### ZIGZAG-001 · Default splice
@@ -1308,6 +1310,20 @@ The examples below were checked with the installed macOS executables and cdp-was
 | SEQUENCE2 output filename (CLI integration) | With two inputs, a plain output filename renders. Prefixing the output with `-f` in this position leads to an input-count failure on the tested build. The page emits a plain output filename and records that exact command. |
 | LOOP-001 · step scatter is not seeded | `extend loop 1` with `-s` above 0 (for example `-s50` on a 2 s mono WAV, start 0, len 200, step 100). Two renders of the same command give different audio. EXTEND LOOP has no seed option, so a scattered loop cannot be reproduced. The library Loop page shows this in its engine notes. Proposed correction: add a seed flag or seed the generator from a fixed value. |
 | Native engine observations | ENVSPEAK modes 23/24 failed on the cut-list fixture while WASM returned audio. Native MCHITER intermittently reported insufficient level with the same settings. Keep render status and outputs tied to the exact engine build. |
+
+### Entries added at the end of V1 · 22 December 2026
+
+These notes were only on their pages before the IDs left the interface.
+
+- **CONVOLVE-002.** Both sounds must have the same channel count and sample rate.
+- **DSHIFT-003.** Speeds near the speed of sound are capped at 0.999 × 331.45 m/s.
+- **FILTRAGE-005 · Use.** The file holds MIDI values, six decimals, and amplitudes 0–1: load it in VARIBANK with mode 2. Parameters are fixed values; the manual allows no breakpoint files.
+- **NEWSCALES-002.** The native filename suffix has room for at most three digits. The editor limits the score to 1000 note files.
+- **NOISE-001.** The engine copies one noise stream to every output channel. It applies a 256-frame fade at each end and checks the amplitude table about every 10 ms.
+- **VARIABLE-004 · Ranges.** The manual gives frq 10 Hz to nyquist; the engine accepts 0.1 Hz to nyquist. `-t` tail is accepted though not documented (default 1 s, 0–20 s); 0 means “until the output falls below −96 dB”.
+- **VARIBANK-005 · Overflow.** Without `-o`, each sample beyond ±1 lowers the gain by 0.9999 and is counted; with `-o` the render stops at the first one.
+- **VARIBANK2-004 · Documentation.** `-t` is in the usage text but not the manual; `-n` is in neither. The manual's `-h` flag is rejected. With `-n` a Q curve needs a decay tail above 0 and the gain has no effect.
+- **VFILTERS-003 · File names.** The output name gets the line number before the extension, counting from 0: `out0.txt`, `out1.txt` …
 
 ## Archive · process-specific implementation notes
 

@@ -3,7 +3,7 @@
   const {number, switchField, early, fields, mix, lpfreq, command, check, sourceCheck} = REVERB_FIELDS;
   CDP.process({
     key: 'roomverb', program: 'rmverb', argv0: null, title: 'ROOMVERB', processId: 'cdp.reverb.roomverb',
-    paths: {cdp: 'Time domain › REVERB › ROOMVERB', soundshaper: 'not yet verified', command: 'rmverb'},
+    paths: {cdp: 'Time domain › REVERB › ROOMVERB', command: 'rmverb'},
     manual: 'roomverb', engine: ['rmverb'], standaloneEngine: 'rmverb', dataPanel: true,
     intro: 'Build a room tail through nested all-pass filters. Choose a room size and set the loop feedback and air-absorption cutoff independently.',
     plotsBesideTimeline: true,

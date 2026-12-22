@@ -27,7 +27,7 @@
   CDP.process({
     key: 'wave', program: 'synth', argv0: 'wave', title: 'WAVE', manual: 'wave',
     processId: 'cdp.synth.wave', input: 'none', engine: ['synth'],
-    paths: {cdp: 'Time domain › SYNTH › WAVE', soundshaper: 'not yet verified', command: 'synth wave'},
+    paths: {cdp: 'Time domain › SYNTH › WAVE', command: 'synth wave'},
     intro: 'Generate an oscillator tone with fixed values or draw frequency and amplitude over its duration.',
     modes: [{label: 'Sine'}, {label: 'Square'}, {label: 'Triangle'}, {label: 'Ramp (sawtooth)'}],
     modeLabel: 'Waveform (mode, 1–4)',
@@ -56,7 +56,7 @@
     },
     importPreset,
     notes: [
-      {id: 'WAVE-001', text: 'Sample count overflow. CDP stores the interleaved sample count in a signed 32-bit integer. Valid individual duration, rate and channel settings can exceed that count. The separate fault layer blocks those combinations.'},
+      {id: 'WAVE-001', text: 'Sample count overflow. CDP stores the interleaved sample count in a signed 32-bit integer. Valid individual duration, rate and channel settings can exceed that count. The page blocks those combinations.'},
       {id: 'WAVE-002', text: 'Help discrepancy. The bundled engine accepts the eight sample rates listed above. Mode 3 is triangle and mode 4 is a descending ramp. For float output, the engine reads -f as a prefix attached to the output filename.'},
       {id: 'WAVE-003', text: 'CDP reads both breakpoint tables at intervals of about 10 ms. Between lookups, it interpolates amplitude linearly and frequency geometrically. Monophonic roll changes take effect at the first lookup on or after the displayed boundary. The engine applies a 256-frame fade at each end and copies the signal to every output channel.'}
     ]

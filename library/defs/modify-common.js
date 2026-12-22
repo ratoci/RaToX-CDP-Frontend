@@ -11,7 +11,7 @@ window.MODIFY_KERNEL = {
 window.MODIFY_CMD = (program, argv0) => ({program, argv0, engine: window.MODIFY_KERNEL.engines[program] || [program]});
 
 window.MODIFY_COMMON = {
-  paths: (name, command) => ({cdp: 'Time domain › MODIFY › ' + name, soundshaper: 'not yet verified', command}),
+  paths: (name, command) => ({cdp: 'Time domain › MODIFY › ' + name, command}),
   // Breakpoint times of the MODIFY processes are times in the source.
   timeline: {sourceClock: true},
   mono: (_s, c) => c.source && c.source.channels !== 1 ? 'This mode works only on mono files.' : '',

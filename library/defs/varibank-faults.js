@@ -20,7 +20,7 @@ window.VARIBANK_FAULTS = {
     times.forEach((t, i) => { probe.push(t); if (i + 1 < times.length) for (let k = 1; k < 32; k++) probe.push(t + (times[i + 1] - t) * k / 32); });
     for (const t of probe) {
       const bad = m.filtersAt(t).find(x => !(x.hz < nyq));
-      if (bad) return 'CDP fault VARIBANK2-002: at ' + CDP.util.seconds(t) + ' a filter lies at ' + Math.round(bad.hz) + ' Hz (pitch × partial), above the nyquist frequency ' + CDP.util.fmt(nyq, 6) + ' Hz. CDP does not check this and writes an output that grows without limit. Lower the pitch or the partial number.';
+      if (bad) return 'CDP fault: at ' + CDP.util.seconds(t) + ' a filter lies at ' + Math.round(bad.hz) + ' Hz (pitch × partial), above the nyquist frequency ' + CDP.util.fmt(nyq, 6) + ' Hz. CDP does not check this and writes an output that grows without limit. Lower the pitch or the partial number.';
     }
     return '';
   }

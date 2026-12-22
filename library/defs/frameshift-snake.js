@@ -244,7 +244,7 @@
       const flags = [];
       const anti = id => orientation(rotRows(id)) < 0;
       if (anti('rotation') || (ctx.mode === 2 && anti('rotation2')))
-        flags.push('FRAME-003: anticlockwise, CDP starts every channel one step anticlockwise of its own speaker (' + (ctx.mode === 2 ? 'two speakers' : 'one speaker') + (rows()?.length ? ', here one route step' : '') + '; shown on the ring at 0 s).');
+        flags.push('Anticlockwise, CDP starts every channel one step anticlockwise of its own speaker (' + (ctx.mode === 2 ? 'two speakers' : 'one speaker') + (rows()?.length ? ', here one route step' : '') + '; shown on the ring at 0 s).');
       if (ctx.mode === 2 && chans() % 2) flags.push('Mode 2 needs an even number of input channels.');
       status.replaceChildren(...flags.map(t => el('p', {style: 'color:#ffb4a8', text: t})));
       readout.textContent = m ? fmt(now(), 2) + ' s' : '';

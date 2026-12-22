@@ -25,7 +25,7 @@
           list.forEach((g, i) => { if (i && g.b <= N2) segments.push({t0: (g.a - s0) / r, t1: (g.b - s0) / r, chunk: i}); });
           if (segments.length) segments[0].t0 = 0;
           const end = segments.length ? segments.at(-1).t1 : 0;
-          return {segments, caption: 'Output about ' + Number(end.toFixed(4)) + ' s: CDP writes everything ' + P.secs(c, s0) + ' early (the first grain start of infile1, PSOW-014) and stops at the last grain start within infile2 (' + Number((N2 / r).toFixed(4)) + ' s).'};
+          return {segments, caption: 'Output about ' + Number(end.toFixed(4)) + ' s: CDP writes everything ' + P.secs(c, s0) + ' early (the first grain start of infile1) and stops at the last grain start within infile2 (' + Number((N2 / r).toFixed(4)) + ' s).'};
         }})],
     argv: ['@module:pitchTrace', 'depth', 'wsize', 'gate'],
     notes: [...P.NOTES,

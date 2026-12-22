@@ -13,6 +13,7 @@
       modes: SPECTRAL.modes('Time in seconds', 'Source sample-frame counts'),
       intro: 'Mark pairs of boundaries in the binary pitch track as ' + kind + '. The last rounded window of each region is included.',
       dataPanel: true, argv: ['@module:regions'],
+      notes: [{id: 'Regions', text: 'CDP replaces every window from the first to the last of a region, both included, with ' + (key === 'insertsil' ? '−2 (no signal)' : '−1 (no pitch)') + ', so even a very short region changes one window. A region after the last window is skipped; when no region lies in the file CDP stops with “No insertions made” (dev/repitch/repitch.c, pitch_insert).'}],
       modules: [SPECTRAL.textFile('regions', 'Regions (' + native + ', boundary pairs from 0 to file length in seconds or source sample frames)', '0 0.1\n')],
       check(_s, ctx) {
         const values = ctx.command().tables[path]?.replace(/;[^\n]*/g, '').trim().split(/\s+/).filter(Boolean).map(Number) || [];

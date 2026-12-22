@@ -89,7 +89,7 @@
 
   CDP.process({
     key: 'mchstereo', program: 'mchstereo', argv0: 'mchstereo', engine: ['mchstereo'], title: 'MCHSTEREO',
-    paths: {cdp: 'Time domain › MULTICHANNEL › MCHSTEREO', soundshaper: 'not yet verified', command: 'mchstereo mchstereo'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › MCHSTEREO', command: 'mchstereo mchstereo'},
     manual: 'mchstereo',
     intro: 'Places each stereo sound around an output channel. With the half-channel shift on, the left signal goes to the chosen channel and the right goes to the next channel, wrapping to channel 1.',
     dataPanel: 'editor',

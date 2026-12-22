@@ -25,7 +25,7 @@
   window.FRAMESHIFT_PAGE = plus => CDP.process({
     key: plus ? 'frameshiftplus' : 'frameshift', ...(plus ? {processId: 'cdp.frame.frameshift', onlyModes: [1, 2]} : {}),
     program: 'frame', argv0: 'shift', engine: ['frame'], title: plus ? 'FRAME SHIFT+' : 'FRAME SHIFT',
-    paths: {cdp: 'Time domain › MULTICHANNEL › FRAME SHIFT', soundshaper: 'not yet verified', command: 'frame shift'},
+    paths: {cdp: 'Time domain › MULTICHANNEL › FRAME SHIFT', command: 'frame shift'},
     manual: 'frameshift', dataPanel: true, firstMode: plus ? 1 : 3, showUnavailableModes: !plus,
     intro: mode => mode <= 2 ? 'Rotate the multichannel frame, optionally along a route (snake) that can change over time.' + (plus ? ' FrameShift+ page: the same command and render as the plain FRAME SHIFT page (modes 1–2), with the snake ring. Modes 3–8 are on the plain page.' : ' Plain faithful page. FrameShift+ shows the route and the moving channels.') : 'Reassign or mirror channels, convert between numbering conventions, swap a pair or change the gain of selected channels. The output keeps the source channel count.',
     modes: [

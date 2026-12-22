@@ -92,7 +92,7 @@
       if (ch < 0 || ch >= chans) return {error: 'route ' + w[k] + ' uses input channel ' + (ch + 1) + ', the sound has ' + chans};
       if (out < 1 || out > outChans) return {error: 'route ' + w[k] + ' goes to output ' + out + ', the mixfile has ' + outChans};
       if (!Number.isFinite(level)) return {error: 'the level “' + w[k + 1] + '” is not a gain or a dB value'};
-      if (level < 0) return {error: 'newmix refuses a negative level (' + w[k + 1] + ', NEWMIX-001)'};
+      if (level < 0) return {error: 'newmix refuses a negative level (' + w[k + 1] + ')'};
       strips.push({ch, out, level, levelW: k + 1, routeW: k});
     }
     return {entry: {name: w[0], time: Number(w[1]), chans, words: w, strips}};
@@ -125,7 +125,7 @@
         doc.items.push(item); continue;
       }
       if (format === 'standard' && !doc.items.some(i => i.kind === 'entry' || i.kind === 'bad') && /^\s*\d+\s*$/.test(raw)) {
-        doc.items.push({id: nextId++, raw, prefix: '', body: raw, kind: 'bad', error: 'this is a multichannel mixfile (first line: the output channel count). SUBMIX refuses it (TANGENT-002); open it in NEWMIX MULTICHAN'});
+        doc.items.push({id: nextId++, raw, prefix: '', body: raw, kind: 'bad', error: 'this is a multichannel mixfile (first line: the output channel count). SUBMIX refuses it; open it in NEWMIX MULTICHAN'});
         continue;
       }
       doc.items.push(parseItem(raw, format, doc.outChans));
@@ -1019,7 +1019,7 @@
       else e.strips.forEach(s => rows.push(el('div', {class: 'row'}, el('span', {class: 'mono', text: e.chans === 2 ? (s.ch ? 'Right' : 'Left') : 'Mono'}),
         field('Level (gain or dB, 0 or more)', e.words[s.levelW], s.levelW, levelCheck),
         field('Pan (−1 left … 1 right, beyond ±1 quieter; L C R)', e.words[s.panW], s.panW, panCheck),
-        s.right && /^C/.test(e.words[s.panW]) ? el('span', {class: 'msg', text: 'SUBMIX-011: CDP reads C here as 0.5, not centre.'}) : null)));
+        s.right && /^C/.test(e.words[s.panW]) ? el('span', {class: 'msg', text: 'CDP reads C here as 0.5, not centre.'}) : null)));
       inspector.replaceChildren(...rows);
       renderSpeakers();
     }
@@ -1241,8 +1241,8 @@
       if (!clipSummary) return;
       clipSummary.hidden = !showClips();
       if (showClips()) clipSummary.textContent = clips.length
-        ? clips.length + ' reported clipping location(s), red ticks at CDP’s reported times. See SUBMIX-013/014.'
-        : 'CDP wrote no clipping locations. A clip reaching the final sample may be omitted (SUBMIX-014).';
+        ? clips.length + ' reported clipping location(s), red ticks at CDP’s reported times. See Engine notes.'
+        : 'CDP wrote no clipping locations. A clip reaching the final sample may be omitted.';
     }
 
     // ---------------- problems
@@ -1255,7 +1255,7 @@
         const n = extras[i], s = sounds.get(n);
         if (!s) return 'Load the queued sound ' + n + '.';
         if (RESERVED.test(n)) return 'Rename ' + n + ' (reserved output name).';
-        if (modelExtras && a[i].entry.chans !== s.chans) return 'MODEL sound line ' + (i + 1) + ': ' + n + ' has ' + s.chans + ' channel(s); the line requires ' + a[i].entry.chans + ' (SUBMIX-012).';
+        if (modelExtras && a[i].entry.chans !== s.chans) return 'MODEL sound line ' + (i + 1) + ': ' + n + ' has ' + s.chans + ' channel(s); the line requires ' + a[i].entry.chans + '.';
         if (!modelExtras && s.chans !== 1 && s.chans !== 2) return n + ' has ' + s.chans + ' channels: ADDTOMIX accepts mono and stereo sounds only.';
       }
       return '';

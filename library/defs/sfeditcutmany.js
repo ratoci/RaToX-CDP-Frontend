@@ -9,7 +9,7 @@
     paths: S.paths('CUTMANY', 'sfedit cutmany'), manual: 'sfeditcutmany', output: '-f', dataPanel: true,
     intro: 'Cuts several segments from the source in one pass, each into its own file.',
     modes: S.UNIT_MODES,
-    params: [{id: 'splice', native: 'splicelen', type: 'number', desc: 'Splice window', unit: 'ms', range: [0, 5000], rangeText: '0–5000 ms', init: 15}],
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice window', unit: 'ms', range: [0, 5000], rangeText: '0–5000 ms', init: 15}],
     modules: [{use: 'sourceRegions', file: '/cuts.txt', label: 'Segments to keep (cuttimes)', unit: S.unit, init: '0.1 0.4\n0.8 1.3'},
       {use: 'numberedWavs', label: 'Segment'}],
     outputPath: () => '-f/out', outPattern: '^out\\d+\\.wav$',

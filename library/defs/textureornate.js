@@ -9,7 +9,7 @@
   const PROG = ['ornate', 'preornate', 'postornate'];
   CDP.process({
     key: 'textureornate', processId: 'cdp.texture.ornate', title: 'TEXTURE ORNATE', program: 'texture', argv0: s => PROG[s.variant] || 'ornate', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › ORNATE', command: 'texture ornate | preornate | postornate'}, manual: 'textureornate', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › ORNATE', command: 'texture ornate | preornate | postornate'}, manual: 'textureornate', mono: true, input: 'bank', firstMode: 1,
     intro: 'A written line, repeated, with a written ornament on each note: the ornament is transposed to the note and placed after it, before it, or either at random, and stretched in time between multlo and multhi.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

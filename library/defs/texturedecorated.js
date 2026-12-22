@@ -9,7 +9,7 @@
   const PROG = ['decorated', 'predecor', 'postdecor'];
   CDP.process({
     key: 'texturedecorated', processId: 'cdp.texture.decorated', title: 'TEXTURE DECORATED', program: 'texture', argv0: s => PROG[s.variant] || 'decorated', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › DECORATED', command: 'texture decorated | predecor | postdecor'}, manual: 'texturedecorated', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › DECORATED', command: 'texture decorated | predecor | postdecor'}, manual: 'texturedecorated', mono: true, input: 'bank', firstMode: 1,
     intro: 'A written line, repeated every skiptime, with a decoration on each note: a small group of events whose number, spacing and pitches are chosen at random within ranges, before or after the note, on a harmonic field or set if the mode uses one.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
@@ -28,7 +28,7 @@
       curve('gppakhi', 'gppakhi', 'Longest time between onsets in a decoration', [1000 / 48000, 60000], 100, {unit: 'ms', rangeText: '1 sample to 60000 ms', view: [1, 500]}),
       curve('gpranglo', 'gpranglo', 'Narrowest decoration', [1, 127], 2, {rangeText: 'mode 5: semitones 1–127; modes 1–4: number of harmony notes 1–128 (rounded)', view: [1, 24]}),
       curve('gpranghi', 'gpranghi', 'Widest decoration', [1, 127], 7, {rangeText: 'mode 5: semitones 1–127; modes 1–4: number of harmony notes 1–128 (rounded)', view: [1, 24]}),
-      {id: 'centring', native: 'centring', type: 'choice', label: 'Decoration pitches around the line note (centring, 0–6, default 0; TEXTURE-003)', options: ['0 · centred', '1 · above', '2 · below', '3 · centred or above', '4 · centred or below', '5 · above or below', '6 · centred, above or below'], args: ['0', '1', '2', '3', '4', '5', '6'], init: 0},
+      {id: 'centring', native: 'centring', type: 'choice', label: 'Decoration pitches around the line note (centring, 0–6, default 0)', options: ['0 · centred', '1 · above', '2 · below', '3 · centred or above', '4 · centred or below', '5 · above or below', '6 · centred, above or below'], args: ['0', '1', '2', '3', '4', '5', '6'], init: 0},
       P.atten, P.position, P.spread, P.seed, P.whole,
       {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'Fixed time step between decoration notes'},
       {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within a decoration (default: one sound per decoration)'},

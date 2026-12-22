@@ -9,7 +9,7 @@
   const PROG = ['motifs', 'motifsin'];
   CDP.process({
     key: 'texturemotifs', processId: 'cdp.texture.motifs', title: 'TEXTURE MOTIFS', program: 'texture', argv0: s => PROG[s.variant] || 'motifs', engine: ['texture'],
-    paths: {cdp: 'TEXTURE › MOTIFS', command: 'texture motifs | motifsin'}, manual: 'texturemotifs', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › TEXTURE › MOTIFS', command: 'texture motifs | motifsin'}, manual: 'texturemotifs', mono: true, input: 'bank', firstMode: 1,
     intro: 'A texture of written motifs. Motif onsets come from packing and scatter; each motif starts on a random pitch from the band or the harmony. MOTIFS keeps the motif’s intervals; MOTIFSIN forces every note onto the harmony.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},

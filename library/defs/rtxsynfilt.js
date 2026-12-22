@@ -303,7 +303,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       {id: 'gain', type: 'number', desc: 'Fixed gain', unit: 'dB', range: [-48, 48], init: 0, activeWhen: s => s.level === 1},
       {id: 'tailMax', type: 'number', desc: 'Maximum tail', unit: 's', range: [0, 60], init: 10, note: 'the tail ends earlier when it falls below -96 dB'},
       {id: 'structure', type: 'choice', desc: 'Resonator form', label: 'Resonator form (coupled: no level spikes when values change; direct: as CDP)', options: ['Coupled', 'Direct (as CDP)'], init: 0});
-    return {...def, title: 'RTX SYNFILT', noCDP: true, textResult: false, renderLabel: 'Render', workerCode, engine: [],
+    return {...def, title: 'RTX SYNFILT', noCDP: true, textResult: false, workerCode, engine: [],
       downloadSuffix: 'rtx-synfilt', argv: def.argv.filter(a => a !== 'overflow'), params,
       paths: {...def.paths, group: 'RTX Processes', cdp: 'Time domain › SYNTH › SYNFILT, rendered by the page’s own filter', commandHTML: 'Not a CDP process · <code>synfilt synfilt</code> arguments, rendered in the page'},
       logNote: 'RTX Synfilt runs no CDP program. The log shows the SYNFILT command that the page’s engine reads.',

@@ -3,7 +3,7 @@
   const settings = window.SYNTH_SETTINGS;
   CDP.process({
     key: 'silence', program: 'synth', argv0: 'silence', title: 'SILENCE', processId: 'cdp.synth.silence',
-    paths: {cdp: 'Time domain › SYNTH › SILENCE', soundshaper: 'not yet verified', command: 'synth silence'},
+    paths: {cdp: 'Time domain › SYNTH › SILENCE', command: 'synth silence'},
     manual: 'silence', engine: ['synth'], input: 'none',
     intro: 'Generate a WAV of digital silence with a specified duration, sample rate and channel count.',
     params: [settings.rateField('sr'), settings.channels,
@@ -18,8 +18,8 @@
     importPreset: settings.legacy('Silence', (p, {fields}) => ({...p, parameters: {
       sr: fields.sr.value, chans: fields.chans.value, dur: fields.dur.value, float: fields['-f'].value}})),
     notes: [
-      {id: 'WAVE-001', text: 'SILENCE shares the native sample-count overflow with WAVE. The synth fault layer checks the duration, sample rate and channel count.'},
-      {id: 'SILENCE-001', text: 'A duration can pass range validation but round to zero frames. CDP may return success with an empty output. The fault layer requires at least one frame.'}
+      {id: 'WAVE-001', text: 'SILENCE shares the native sample-count overflow with WAVE. The page checks the duration, sample rate and channel count.'},
+      {id: 'SILENCE-001', text: 'A duration can pass range validation but round to zero frames. CDP may return success with an empty output. The page requires at least one frame.'}
     ]
   });
 })();

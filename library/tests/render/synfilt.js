@@ -92,7 +92,7 @@ module.exports = {
       tables: {'/pitch.txt': '0 60\n0.15 65\n0.3 65\n'}},
     {name: 'variable filter bank, stereo, Q curve', mode: 2, parameters: {chans: 2}, automation: {Q: {curve: true, points: [[0, 12], [.5, 18]]}},
       argv: ['synfilt', '2', '/out.wav', '/bank.txt', '44100', '2', '/Q.txt', '1', '-6', '1'],
-      tables: {'/Q.txt': '0 12\n0.5 18\n'}, qNotice: 'SYNFILT-003 · Expected render Q 18'},
+      tables: {'/Q.txt': '0 12\n0.5 18\n'}, qNotice: 'Expected render Q 18'},
     {name: 'filtered noise follows three held pitches', duration: 1.2,
       timeline: {pitchRoll: true}, automation: {pitch: {curve: true, points: notes}, Q: {value: 200}},
       pitchWindows: pitchWindows(notes, 1.2, midiHz)},
@@ -105,6 +105,6 @@ module.exports = {
       automation: {Q: {curve: true, points: [[0, 5], [.25, 200], [.5, 20]]}},
       argv: ['synfilt', '1', '/out.wav', '/pitch.txt', '44100', '1', '/Q.txt', '1', '-6', '1'],
       tables: {'/pitch.txt': '0 60\n0.5 60\n', '/Q.txt': '0 5\n0.25 200\n0.5 20\n'},
-      qNotice: 'SYNFILT-003 · Expected render Q 20', compareFixedQ: true}
+      qNotice: 'Expected render Q 20', compareFixedQ: true}
   ]
 };

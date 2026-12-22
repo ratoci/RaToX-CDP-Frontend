@@ -40,14 +40,14 @@
       {id: 'density', native: 'density', type: 'curve', desc: 'Copies per chunk length', range: [.001, 100], rangeText: '0.001–100; 1 = end to end, 2 = overlapping by half (an octave up), 0.5 = a gap as long as the chunk', init: 1, view: [.25, 4]},
       {id: 'spectrans', native: 'spectrans', type: 'curve', desc: 'Spectrum transposition, as a ratio', range: [.125, 8], rangeText: '0.125–8 (ratio; 2 = an octave up)', init: 1, view: [.5, 2]},
       {id: 'rand', native: 'rand', type: 'curve', desc: 'Randomisation of the copy positions', range: [0, 1], rangeText: '0–1', init: 0, view: [0, 1]},
-      {id: 'gain', native: 'gain', type: 'number', desc: 'Gain', range: [0, 1], rangeText: 'above 0, up to 1', init: 1}],
+      {id: 'gain', common: 'gain', native: 'gain', type: 'number', desc: 'Gain', range: [0, 1], rangeText: 'above 0, up to 1', init: 1}],
     markers: [P.marker('time', 'time')],
     modules: P.modules({
       chunks: (cuts, c) => { const g = grab(cuts, c); return g ? [{a: g.a, b: g.b, label: 'grabbed'}] : []; },
       select: list => list.length ? 0 : null,
       check: (cuts, c) => {
         const s = Math.round(c.state.time * c.source.rate), n = P.grainAt(cuts, s);
-        if (n < 0) return 'time is before the first grain CDP finds (' + P.secs(c, cuts[0]) + '). There psow.c reads a grain start from before its list (PSOW-011); choose a later time.';
+        if (n < 0) return 'time is before the first grain CDP finds (' + P.secs(c, cuts[0]) + '). There psow.c reads a grain start from before its list; choose a later time.';
         if (n + c.state.segcnt > cuts.length) return 'There are only ' + (cuts.length - n) + ' grains from the grain at time to the end of the sound; lower segcnt or choose an earlier time.';
         return '';
       },
@@ -56,7 +56,7 @@
         const r = c.source.rate, cs = copies(list[0], c), end = Math.max(...cs.map(x => x.at + x.len));
         return {segments: cs.map(x => ({t0: x.at / r, t1: (x.at + x.len) / r, chunk: 0})),
           caption: c.state.single ? 'Output: the chunk once, ' + (list[0].b - list[0].a) + ' samples.' :
-            'Output about ' + Number((end / r).toFixed(4)) + ' s: ' + cs.length + ' copies of the ' + (list[0].b - list[0].a) + '-sample chunk. CDP moves every step at random by up to half its length even with rand 0 (PSOW-008), so the real positions differ.'};
+            'Output about ' + Number((end / r).toFixed(4)) + ' s: ' + cs.length + ' copies of the ' + (list[0].b - list[0].a) + '-sample chunk. CDP moves every step at random by up to half its length even with rand 0, so the real positions differ.'};
       }}),
     argv: ['@module:pitchTrace', 'time', '@duration', 'segcnt', 'density', 'spectrans', 'rand', 'gain'],
     transformCommand: (cmd, c) => { if (c.state.single) cmd.argv[5] = '0'; return cmd; },

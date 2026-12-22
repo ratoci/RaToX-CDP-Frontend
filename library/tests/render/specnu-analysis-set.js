@@ -1,4 +1,4 @@
-const assert = require('node:assert/strict');
+const assert = require('node:assert/strict'), pageFiles = require('../page-files');
 
 function normalise(bytes) {
   // CDP stamps each analysis file with the time when it was written.
@@ -21,8 +21,9 @@ module.exports = function analysisSet(program, list) {
     async afterRender(page, scenario) {
       const job = await page.evaluate(() => {
         const {argv, tables} = CDP.page.command();
-        return {argv, tables, files: CDP.page.module('textResult').files().map(f => [f.name, Array.from(f.bytes)])};
+        return {argv, tables};
       });
+      job.files = await pageFiles(page, 'textResult');
       const inputs = {[sourcePath]: source, ...Object.fromEntries(Object.entries(job.tables)
         .map(([name, text]) => [name, new TextEncoder().encode(text)]))};
       const {outputs} = await engine.run(program, job.argv, {inputs, outputs: ['/out.ana'], collect: ['/out', '/ou'].map(prefix => ({prefix, ext: 'ana'}))});

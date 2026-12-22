@@ -19,7 +19,7 @@ const list = [
   sc('speaker and inspector edits', '4\nmono-a.wav 0 1 1:1 1.0\nstereo.wav 0.5 2 1:2 1.0 2:3 1.0\n', ['mono-a.wav', 'stereo.wav'],
     {argv: ['multichan', PATH, out], channels: 4, check: 'edit'}),
   sc('a route beyond the outputs is refused', '4\nmono-a.wav 0 1 1:5 1\n', ['mono-a.wav'], {problem: 'Mixfile line 2: route 1:5 goes to output 5, the mixfile has 4.'}),
-  sc('a negative level is refused', '4\nmono-a.wav 0 1 1:1 -0.5\n', ['mono-a.wav'], {problem: 'Mixfile line 2: newmix refuses a negative level (-0.5, NEWMIX-001).'}),
+  sc('a negative level is refused', '4\nmono-a.wav 0 1 1:1 -0.5\n', ['mono-a.wav'], {problem: 'Mixfile line 2: newmix refuses a negative level (-0.5).'}),
   sc('a standard mixfile is refused', 'mono-a.wav 0 1 1.0 0\n', ['mono-a.wav'], {problem: /Mixfile line 1: the first line of a multichannel mixfile is the output channel count/}),
   sc('a route without a level is refused (manual example)', '8\nstereo.wav 0 2 1:5 0.25 2:6\n', ['stereo.wav'], {problem: /Mixfile line 2: a multichannel line is name time chans, then pairs in:out level/}),
   sc('a missing sound is refused', '4\nmono-a.wav 0 1 1:1 1\nkick.wav 1 1 1:2 1\n', ['mono-a.wav'], {problem: 'Load the sound the mixfile names: kick.wav.'})

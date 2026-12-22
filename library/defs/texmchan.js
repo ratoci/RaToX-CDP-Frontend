@@ -7,7 +7,7 @@
   const {MODES, P, NOTES, curve} = TEXTURE_COMMON;
   CDP.process({
     key: 'texmchan', processId: 'cdp.texmchan', title: 'TEXMCHAN', program: 'texmchan', argv0: 'texmchan', engine: ['texmchan'],
-    paths: {cdp: 'MULTICHANNEL › TEXMCHAN', command: 'texmchan texmchan'}, manual: 'texmchan', mono: true, input: 'bank', firstMode: 1,
+    paths: {cdp: 'Time domain › MULTICHANNEL › TEXMCHAN', command: 'texmchan texmchan'}, manual: 'texmchan', mono: true, input: 'bank', firstMode: 1,
     intro: 'TEXTURE SIMPLE over 2 to 16 output channels: single events with onsets from packing and scatter, pitch, level, length and sound chosen at random within ranges, placed around the channels by position and spread.',
     modes: MODES,
     timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
@@ -16,12 +16,12 @@
       P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur, P.minpich, P.maxpich,
       {id: 'outchans', native: 'outchans', type: 'integer', desc: 'Output channels', range: [2, 16], init: 4, common: 'channels'},
       P.atten,
-      curve('position', 'position', 'Centre of the sound image (channel)', [0, 16], 2.5, {flag: '-p', rangeText: '0 to outchans (manual: 1 to outchans; TEXMCHAN-002)', view: [0, 8]}),
+      curve('position', 'position', 'Centre of the sound image (channel)', [0, 16], 2.5, {flag: '-p', rangeText: '0 to outchans (manual: 1 to outchans)', view: [0, 8]}),
       curve('spread', 'spread', 'Spatial spread (channels; with -z: 0–1, how far the fixed positions are moved)', [0, 16], 4, {flag: '-s', rangeText: '0 to outchans', view: [0, 8]}),
       P.seed, P.whole,
       {id: 'cyclic', flag: '-c', type: 'switch', desc: 'Choose the sounds in bank order, cyclically (ignores sndfirst and sndlast)'},
       {id: 'permute', flag: '-p', type: 'switch', desc: 'Random order within each cycle (with -c only)', activeWhen: s => !!s.cyclic},
-      {id: 'fixed', flag: '-z', type: 'switch', desc: 'Fixed positions: the sounds take places around the channels in bank order (outchans above 2; TEXMCHAN-001)'}
+      {id: 'fixed', flag: '-z', type: 'switch', desc: 'Fixed positions: the sounds take places around the channels in bank order (outchans above 2)'}
     ],
     groups: {musical: {'Onsets': ['packing', 'scatter', 'tgrid'], 'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Space': ['atten', 'position', 'spread']}},
     modules: [{use: 'texture'}],

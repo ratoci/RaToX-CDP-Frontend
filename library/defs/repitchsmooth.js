@@ -20,7 +20,7 @@
     modules: [{use: 'pitchView', mean: 'meanpch', meanOn: c => c.state.peak,
         help: 'Grey: input pitch trace. Blue: mean pitch (with -p). Colour: the rendered result. Bottom strip: orange = no pitch (−1), dark = no sound (−2).'},
       {use: 'pitchResult', key: 'textResult', name: mode => R.outName('smooth', mode)}],
-    errorHint: (s, c, e) => /Too much unpitched data/.test(e) && c.command().argv.includes('/timeframe.txt') ? ' (REPITCH-002: CDP cannot use a time frame curve; use a fixed value.)' : '',
+    errorHint: (s, c, e) => /Too much unpitched data/.test(e) && c.command().argv.includes('/timeframe.txt') ? ' (CDP cannot use a time frame curve; use a fixed value.)' : '',
     notes: [
       {id: 'REPITCH-002', text: 'Engine. A time frame given as a curve always fails with “Too much unpitched data in file”. CDP converts the breakpoint file from ms to seconds by scaling its times instead of its values (cdp2k/tklib3.c convert_msecs_to_secs, called in ap_repitch.c), so each frame becomes thousands of windows long. A fixed value works. The page keeps the curve lane, as CDP documents it.'},
       {id: 'REPITCH-003', text: 'Documentation. The mean pitch must lie within the pitch range of every time frame (CDP manual).'}]

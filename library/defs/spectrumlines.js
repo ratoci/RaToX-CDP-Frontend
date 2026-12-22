@@ -10,7 +10,7 @@
   };
   CDP.process({
     key:'spectrumlines',program:'spectrum',argv0:'lines',title:'SPECTRUM LINES',manual:'spectrumlines',manualLabel:'CDP usage text',engine:['spectrum','pvoc'],
-    input:'none',dataPanel:true,paths:{cdp:'MISC › SPECTRUM › LINES',command:'spectrum lines'},
+    input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECTRUM › LINES',command:'spectrum lines'},
     intro:'Generate a spectral analysis or a corresponding filter file from individual frequency/amplitude lines.',
     modes:[{label:'Spectral analysis'},{label:'Filter data'}],textResult:true,outputPath:m=>m===1?'/out.ana':'/out.txt',
     outPattern:m=>m===1?'^out\\.ana$':'^out\\.txt$',

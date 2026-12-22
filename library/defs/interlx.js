@@ -37,7 +37,7 @@
   const validCount = n => Number.isInteger(n) && n >= 0 && n < maxInputs;
   CDP.process({
     key: 'interlx', program: 'interlx', title: 'INTERLX', manual: 'interlx', engine: ['interlx'], standaloneEngine: 'interlx',
-    paths: {cdp: 'CDP › M-C TOOLKIT › INTERLX', command: 'interlx'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › INTERLX', command: 'interlx'},
     intro: 'Interleave matching mono or stereo WAVs in source order. Each silent entry adds the same number of channels as one input file.',
     input: 'bank',
     params: [{id: 'format', type: 'choice', desc: 'Output format', flag: '-t', native: 'N', init: 0, options: formats,

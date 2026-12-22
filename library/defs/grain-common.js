@@ -10,7 +10,7 @@ window.GRAIN_CMD = (program, argv0) => ({program, argv0, engine: window.GRAIN_KE
 
 window.GRAIN_COMMON = (() => {
   const note = (id, text) => ({id, text});
-  const paths = (name, command) => ({cdp: 'Time domain › GRAIN › ' + name, soundshaper: 'not yet verified', command});
+  const paths = (name, command) => ({cdp: 'Time domain › GRAIN › ' + name, command});
   // The grain-finding options of the gate-based GRAIN processes (COUNT, OMIT, DUPLICATE, REORDER, REPITCH, RERHYTHM, REMOTIF,
   // TIMEWARP, REPOSITION, ALIGN, FIND, REVERSE). cdp2k/parstruct.c: -b "d", -l "D", -h "d", variant flags -t "d" and -x.
   // Ranges and defaults: cdp2k/tklib1.c (GR_BLEN, GR_GATE, GR_MINTIME, GR_WINSIZE). The gate breakpoint file is read at
@@ -23,7 +23,7 @@ window.GRAIN_COMMON = (() => {
       {id: 'gate', native: 'gate', flag: '-l', type: 'curve', desc: gateDesc, range: [0, 1], rangeText: '0–1 of full scale; CDP default 0.3', init: .3},
       {id: 'minhole', native: 'minhole', flag: '-h', type: 'number', desc: 'Shortest gap between grains', unit: 's', range: [.032, d => d],
         rangeText: '0.032 s to source duration', init: null, blank: .032, note: 'empty = flag left out (CDP default 0.032 s)'},
-      {id: 'winsize', native: 'winsize', flag: '-t', type: 'number', desc: 'Gate tracks the signal level over this window (GRAIN-001)', range: [0, d => d * 1000],
+      {id: 'winsize', native: 'winsize', flag: '-t', type: 'number', desc: 'Gate tracks the signal level over this window', range: [0, d => d * 1000],
         rangeText: '0 to source duration × 1000; CDP reads the value as seconds, 0 = no tracking (flag left out)', init: 0, omitWhen: s => !s.winsize},
       {id: 'nolast', flag: '-x', type: 'switch', desc: 'Ignore the last grain in the source'}
     ];

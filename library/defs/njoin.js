@@ -38,7 +38,7 @@
   };
   CDP.process({
     key: 'njoin', program: 'njoin', title: 'NJOIN', manual: 'njoin', engine: ['njoin'], standaloneEngine: 'njoin',
-    paths: {cdp: 'CDP › M-C TOOLKIT › NJOIN', command: 'njoin'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › NJOIN', command: 'njoin'},
     intro: 'Concatenate an ordered WAV bank or scan its properties. The cue sheet uses the name out.wav for the audio download.',
     input: 'bank', dataPanel: true, modeLabel: 'Result mode (outfile, include = join, omit = scan only)',
     modes: [{label: 'Join WAVs'}, {label: 'Scan and report'}], textResult: mode => mode === report,

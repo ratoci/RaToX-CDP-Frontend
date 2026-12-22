@@ -32,8 +32,8 @@ module.exports = {
     {name: 'descending onsets rejected before the native parser', preset: {clickOnsets: [.2, .1]},
       problem: 'Click onsets must be strictly increasing and between 0 and 32767 seconds (upper limit excluded).'},
     {name: 'overlapping clicks blocked', preset: {clickOnsets: [0, .0001]},
-      problem: 'CDP fault CLICKNEW-002: consecutive clicks need at least 21 frames between them at the selected sample rate.'},
+      problem: 'CDP fault: consecutive clicks need at least 21 frames between them at the selected sample rate.'},
     {name: 'invalid float output blocked', parameters: {float: true},
-      problem: 'CDP fault CLICKNEW-001: float output contains invalid samples. Choose 16-bit PCM.'}
+      problem: 'CDP fault: float output contains invalid samples. Choose 16-bit PCM.'}
   ]
 };

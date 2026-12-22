@@ -72,7 +72,7 @@ window.SYNTH_FIELDS = (() => {
     for (const p of lanes) (groups[p.group || p.desc] ||= []).push(p.id);
     CDP.process({key, program, argv0, title: name.toUpperCase(), manual: key, engine: [program], input: 'none',
       processId: 'cdp.' + program + '.' + (argv0 || key),
-      paths: {cdp: 'Time domain › SYNTH › ' + name.toUpperCase(), soundshaper: 'not yet verified', command: [program, argv0].filter(Boolean).join(' ')},
+      paths: {cdp: 'Time domain › SYNTH › ' + name.toUpperCase(), command: [program, argv0].filter(Boolean).join(' ')},
       groups: {musical: groups}, importPreset: importLegacy(def.legacyName || name, def), ...def});
   }
   return {number, integer, curve, option, toggle, duration, span, pitch, text, tableArg,

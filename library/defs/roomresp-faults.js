@@ -2,7 +2,7 @@
 const ROOMRESP_FAULTS = {
   check(s) {
     if ((2 * s.nrefs + 1) ** 3 > 2147483647) {
-      return 'ROOMRESP-003: This reflection count overflows CDP’s mirrored-room index.';
+      return 'This reflection count overflows CDP’s mirrored-room index.';
     }
     return '';
   },

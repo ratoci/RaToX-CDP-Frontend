@@ -7,7 +7,7 @@ window.BANK_FAULTS = {
     const {hz, problem} = window.BANK_FRQS(4, ctx.state.lof, ctx.state.hif, ctx.state.offset); if (problem) return '';
     const i = hz.findIndex(h => h < 0); if (i < 0) return '';
     const lof = Math.min(ctx.state.lof, ctx.state.hif);
-    return 'CDP fault BANK-003: band ' + (i + 1) + ' would lie at ' + CDP.util.fmt(hz[i], 4) + ' Hz (lofrq × ' + (i + 1) + ' + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least ' + CDP.util.fmt(-2 * lof, 4) + ' Hz (−2 × lofrq).';
+    return 'CDP fault: band ' + (i + 1) + ' would lie at ' + CDP.util.fmt(hz[i], 4) + ' Hz (lofrq × ' + (i + 1) + ' + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least ' + CDP.util.fmt(-2 * lof, 4) + ' Hz (−2 × lofrq).';
   }
 };
 // BANK-007: CDP reads the Q breakpoint table on three passes (input level, output level, the real pass) and never

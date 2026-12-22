@@ -3,8 +3,8 @@
 window.SYNTH_FAULTS = {
   check({sr, chans}, duration, silent = false) {
     const frames = Math.round(sr * duration);
-    if (frames * chans > 0x7fffffff) return 'CDP fault WAVE-001: this duration, sample rate and channel count exceed the native sample-count limit.';
-    if (silent && !frames) return 'CDP fault SILENCE-001: the duration rounds to zero output frames. Use at least ' + CDP.util.cdpNumber(.5 / sr) + ' s at this sample rate.';
+    if (frames * chans > 0x7fffffff) return 'CDP fault: this duration, sample rate and channel count exceed the native sample-count limit.';
+    if (silent && !frames) return 'CDP fault: the duration rounds to zero output frames. Use at least ' + CDP.util.cdpNumber(.5 / sr) + ' s at this sample rate.';
     return '';
   }
 };

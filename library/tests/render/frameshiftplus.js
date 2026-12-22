@@ -43,7 +43,7 @@ module.exports = {program: 'frame', wav: 'stereo.wav', dataPanel: true, makeSour
   assert.equal(await page.evaluate(() => CDP.page.result.channels), chans, 'output channels');
   const flags = await page.textContent('#fsStatus');
   if (s.check === 'compare' || s.check === 'anti') await compare(page, s.name);
-  if (s.frame003) assert.match(flags, /FRAME-003/); else assert.doesNotMatch(flags, /FRAME-003/);
+  if (s.frame003) assert.match(flags, /Anticlockwise, CDP start/); else assert.doesNotMatch(flags, /Anticlockwise, CDP start/);
   if (s.check === 'anti') {
     const g = await page.evaluate(() => CDP.page.module('frameSnake').gainsAt(0, 0).map(v => +v.toFixed(2)));
     assert.ok(g[2] > .5 && g[0] < .1, 'FRAME-003: channel 1 starts one route step back, on speaker 3 (route 2 4 1 3): ' + g);

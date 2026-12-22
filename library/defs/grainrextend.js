@@ -22,7 +22,7 @@
       {id: 'stt', native: 'stt', type: 'number', desc: 'Start of the iterated part', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => Math.min(.3, d / 4), modes: [1, 3]},
       {id: 'end', native: 'end', type: 'number', desc: 'End of the iterated part', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d * .75, modes: [1, 3]},
       {id: 'gate', native: 'gate', type: 'number', desc: 'Level the envelope must pass to count as a unit', range: [0, 1], rangeText: '0–1', init: .1, modes: [2]},
-      {id: 'usz', native: 'usz', type: 'number', desc: 'Size of the unit searched for (R_EXTEND-002)', unit: 'ms', range: [15, 1000], rangeText: '15–1000 ms', init: 15, modes: [2]},
+      {id: 'usz', native: 'usz', type: 'number', desc: 'Size of the unit searched for', unit: 'ms', range: [15, 1000], rangeText: '15–1000 ms', init: 15, modes: [2]},
       {id: 'te', native: 'te', type: 'number', desc: 'Time-stretch of the iterated part', range: [1, 32767], rangeText: '1–32767', init: 2, modes: [1, 2]},
       {id: 'get', native: 'get', type: 'integer', desc: 'Expected number of units (mode 2: at least)', range: [2, 100], rangeText: '2–100', init: 3},
       {id: 'pr', native: 'pr', type: 'number', desc: 'Pitch range of the iteration (rate of the units)', unit: 'octaves', range: [0, 4], rangeText: '0–4 octaves', init: 1},

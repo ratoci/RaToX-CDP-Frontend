@@ -74,7 +74,7 @@
     }
     function say() {
       const warn = ctx.mode === 1 && Number(S.seed) > 0 && !S.avoid;
-      status.replaceChildren(...(warn ? [el('p', {style: 'color:#ffb4a8', text: 'MCHZIG-003: CDP reads the seed only when -a (avoid adjacent channels) is on. Without -a this seed is ignored and every render differs. Turn on -a, or use “Draw a zigzag” and mode 2 for a repeatable result.'})] : []));
+      status.replaceChildren(...(warn ? [el('p', {style: 'color:#ffb4a8', text: 'CDP reads the seed only when -a (avoid adjacent channels) is on. Without -a this seed is ignored and every render differs. Turn on -a, or use “Draw a zigzag” and mode 2 for a repeatable result.'})] : []));
       drawBtn.hidden = useBtn.hidden = ctx.mode !== 1; useBtn.disabled = !draft;
     }
     function redraw() { draw(); drawOut(); say(); }

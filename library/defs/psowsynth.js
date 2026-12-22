@@ -50,14 +50,14 @@
         list.forEach((g, i) => { if (i) segments.push({t0: (g.a - s0) / r, t1: (g.b - s0) / r, chunk: i}); });
         if (segments.length) segments[0] = {t0: 0, t1: segments[0].t1, chunk: 0};
         const end = list.length ? (list.at(-1).b - s0) / r : 0;
-        return {segments, caption: 'Output ' + Number(end.toFixed(4)) + ' s (source ' + Number(c.source.d.toFixed(4)) + ' s): CDP writes everything ' + P.secs(c, s0) + ' early (the first grain start) and stops at the last grain start (PSOW-014).'};
+        return {segments, caption: 'Output ' + Number(end.toFixed(4)) + ' s (source ' + Number(c.source.d.toFixed(4)) + ' s): CDP writes everything ' + P.secs(c, s0) + ' early (the first grain start) and stops at the last grain start.'};
       }}),
       {use: 'textFile', key: 'osc', file: '/osc.txt', modes: [1, 2, 3, 4], loadFromPanel: true, rows: 6, init: INIT[1], initFor: m => INIT[m] || INIT[1],
         label: 'Oscillator data (oscdatafile). Modes 1–2: one “frequency amplitude” line per oscillator (mode 2: MIDI pitch). Modes 3–4: “time frq amp frq amp …” lines, as for FILTER VARIBANK. Amplitude 0–1 or in dB (-6dB).',
         check: check}],
     argv: ['@module:osc', '@module:pitchTrace', 'depth'],
     notes: [...P.NOTES,
-      P.note('PSOW-014', 'Engine. The first step of the SYNTH loop covers the sound from 0 to the second grain start, but the write position moves on only by the length of that grain, so the whole output is early by the time of the first grain start (14 ms on the test voice; measured against the source envelope). The loop also reads one cut past the end of its list (as in PSOW-015), so the sound after the last grain start is not synthesised. The Predicted output shows the shift.'),
+      P.note('PSOW-014', 'Engine. The first step of the SYNTH loop covers the sound from 0 to the second grain start, but the write position moves on only by the length of that grain, so the whole output is early by the time of the first grain start (14 ms on the test voice; measured against the source envelope). The loop also reads one cut past the end of its list (as in PSOW SPLIT), so the sound after the last grain start is not synthesised. The Predicted output shows the shift.'),
       P.note('SYNTH', 'In modes 3 and 4 CDP adds a line at time 0 if the file starts later, and holds the last line to the end. The amplitudes of a varibank file are not limited to 1.')]
   });
 })();

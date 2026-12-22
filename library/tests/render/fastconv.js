@@ -10,7 +10,7 @@ module.exports = {
       preset: {impulse: fir}, tables: {'/ir.txt': fir}, argv: ['-a0.5', '-f', '/in.wav', '/ir.txt', '/out.wav', '0.2']},
     {name: 'missing impulse prevents rendering', problem: /Load the impulse response WAV/},
     {name: 'FASTCONV-001 blocks nonnumeric coefficients pasted for rendering', parameters: {impulseType: 1},
-      paste: {path: '/ir.txt', text: '1\n; not coefficients\n0.5\n'}, problem: /FASTCONV-001/}
+      paste: {path: '/ir.txt', text: '1\n; not coefficients\n0.5\n'}, problem: /Enter one finite coeff/}
   ],
   async afterRender(page, sc) {
     assert.equal(await page.evaluate(() => CDP.util.parseWave(CDP.page.result.bytes).channels), sc.channels);

@@ -12,7 +12,7 @@
     outputPath: () => '',
     transformCommand: (cmd, ctx) => ({...cmd, argv: [...cmd.argv, entries(ctx)[0]?.name || 'reference.wav']}),
     check: (_s, ctx) => entries(ctx).length ? '' : 'Load one reference file.',
-    errorHint: () => ' · HOUSEKEEP-DISK-001',
+    errorHint: () => ' · This CDP build cannot run the command; see Engine notes.',
     notes: [{id: 'HOUSEKEEP-DISK-001', text: 'Desktop CDP and CDP WASM try to create an output file for this terminal-only command and fail with Invalid process_type 14. The browser cannot measure native disk space.'}]
   });
 })();

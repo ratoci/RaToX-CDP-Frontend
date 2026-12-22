@@ -71,8 +71,8 @@
       if (!(ctx.duration > 0)) return 'Enter a positive output duration.';
       if (ctx.mode < 4 && !rowsIn(ctx, 'spectrum').length) return 'Enter at least one spectrum row.';
       if (ctx.mode === 4 && state.even && ctx.curves.highest('rnd') > 0) return 'Choose even spike placement or spike randomisation.';
-      if (ctx.mode < 4 && ctx.module('spectrum').text().split(/\r?\n/).some(line => line.length > 7998)) return 'CDP fault NEWSYNTH-002: a spectrum line is longer than 7998 characters, which CDP would split. Use fewer partials or shorter numbers.';
-      if (Math.round(ctx.duration * state.sr) * (ctx.mode === 3 ? state.chans : 1) > 0x7fffffff) return 'CDP fault NEWSYNTH-001: the output exceeds the native sample count.';
+      if (ctx.mode < 4 && ctx.module('spectrum').text().split(/\r?\n/).some(line => line.length > 7998)) return 'CDP fault: a spectrum line is longer than 7998 characters, which CDP would split. Use fewer partials or shorter numbers.';
+      if (Math.round(ctx.duration * state.sr) * (ctx.mode === 3 ? state.chans : 1) > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
       return '';
     },
     curveCheck({highest, ctx, duration}) {

@@ -5,14 +5,14 @@
 CDP.process({
   key: 'phasing', ...FILTER_CMD('phasing'), title: 'PHASING', processId: 'cdp.filter.phasing',
   plotsBesideTimeline: true, dataPanel: true,
-  paths: {cdp: 'Time domain › FILTER › PHASING', soundshaper: 'not yet verified', command: 'filter phasing'},
+  paths: {cdp: 'Time domain › FILTER › PHASING', command: 'filter phasing'},
   manual: 'phasing', output: '-f',
   intro: 'An allpass filter built from one delay with feedback and feedforward. Mode 1 outputs the allpass signal: the level is unchanged at every frequency, only the phase moves. Mode 2 mixes it with the dry sound, which makes a comb of notches; a changing delay moves the notches (phasing).',
   modes: [{label: 'Allpass filter (phase shift)'}, {label: 'Phasing effect (allpass + dry)'}],
   timeline: {sourceClock: true},
   params: [
     {id: 'gain', native: 'gain', type: 'number', desc: 'Allpass gain', range: [-1, 1], rangeText: '−1 to 1', note: 'mode 2: 1 cancels the output', init: .5},
-    {id: 'delay', native: 'delay', type: 'curve', desc: 'Delay', unit: 'ms', range: [(_d, r) => 1000 / r, d => d * 500], rangeText: 'one sample to half the source duration', note: 'rounded to whole samples (PHASING-002)', init: 5, view: [0, 20]},
+    {id: 'delay', native: 'delay', type: 'curve', desc: 'Delay', unit: 'ms', range: [(_d, r) => 1000 / r, d => d * 500], rangeText: 'one sample to half the source duration', note: 'rounded to whole samples', init: 5, view: [0, 20]},
     {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
     {id: 'prescale', native: 'prescale', flag: '-s', type: 'number', desc: 'Input gain', range: [-1, 1], rangeText: '−1 to 1', note: 'mode 2: scales only the allpass part', init: 1, omitWhen: s => s.prescale === 1},
     {id: 'lin', flag: '-l', type: 'switch', desc: 'Linear interpolation of a changing delay', note: 'default: logarithmic'}

@@ -13,7 +13,7 @@
       {label: 'Splinters lead into the source, shrink to a duration'}, {label: 'Splinters emerge from the source, shrink to a duration'}],
     params: [
       {id: 'target', native: 'target', type: 'number', desc: 'Time just before the waveset group', unit: 's', range: [0, d => d], rangeText: '0 to the source duration', init: 1},
-      {id: 'wcnt', native: 'wcnt', type: 'integer', desc: 'Wavesets in the splinter group', range: [0, 256], note: 'engine accepts 0 (DISTORT-019)', init: 4},
+      {id: 'wcnt', native: 'wcnt', type: 'integer', desc: 'Wavesets in the splinter group', range: [0, 256], note: 'engine accepts 0', init: 4},
       {id: 'shrcnt', native: 'shrcnt', type: 'integer', desc: 'Repetitions over which the splinters shrink', range: [2, 256], note: 'CDP default 8', init: 8},
       {id: 'ocnt', native: 'ocnt', type: 'integer', desc: 'Fully shrunk splinters after the shrinking', range: [0, 256], note: 'CDP default 8', init: 8},
       {id: 'p1', native: 'p1', type: 'number', desc: 'Pulse speed at the source waveset', unit: 'Hz', range: [0, 50], rangeText: '0–50 Hz, 0 = from the group length', init: 10},

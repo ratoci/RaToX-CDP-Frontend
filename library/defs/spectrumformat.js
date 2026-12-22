@@ -3,7 +3,7 @@
   const S=SPECTRUM_TEXT;
   CDP.process({
     key:'spectrumformat',program:'spectrum',argv0:'format',title:'SPECTRUM FORMAT',manual:'spectrumformat',manualLabel:'CDP usage text',engine:['spectrum'],
-    input:'none',dataPanel:true,paths:{cdp:'MISC › SPECTRUM › FORMAT',command:'spectrum format'},
+    input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECTRUM › FORMAT',command:'spectrum format'},
     intro:'Convert a graph of frequency and amplitude to the native FIXED format. The output encodes peaks as positive frequencies, troughs as negative, and unspecified channel-centre frequencies as zero.',
     params:[S.pointsField,S.rateField,{id:'a',type:'switch',flag:'-a',desc:'Undocumented option (no effect in this engine)'}],
     modules:[S.field(),{use:'textResult',label:'Formatted spectrum',name:'spectrum-format.txt'}],

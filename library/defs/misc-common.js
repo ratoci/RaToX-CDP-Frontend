@@ -78,7 +78,7 @@ window.MISC_HFPERM = (second = false) => {
   function estimate(s,c){const counts=multiplicities(s,c),p=[1];for(const k of counts){p.push(0);for(let i=p.length-1;i>0;i--)p[i]+=p[i-1]*k;}return s.minonly?p[s.minset]||0:p.slice(s.minset).reduce((a,b)=>a+b,0);}
   CDP.process({
     key,program:'hfperm',argv0:process,title:process.toUpperCase(),manual:key,manualLabel:'CDP usage text',engine:['hfperm'],input:'none',dataPanel:true,
-    paths:{cdp:'MISC › HFPERM › '+process.toUpperCase(),command:'hfperm '+process},
+    paths:{cdp: 'Outside the CDP manuals › MISC › HFPERM › '+process.toUpperCase(),command:'hfperm '+process},
     intro:second?'Enumerate subsets of the entered notes, using their given MIDI pitches.':'Enumerate combinations of pitch classes and their octave placements in the selected pitch range.',
     modes:[{label:'One sound file'},{label:'Sound files by chord group'},{label:'Note-name text'},{label:'MIDI text'}],
     outputPath:m=>m<3?'/out.wav':'/out.txt',outPattern:m=>m===2?'^out[0-9]+\\.wav$':m>2?'^out\\.txt$':undefined,textResult:m=>m>2,

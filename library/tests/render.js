@@ -271,9 +271,10 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
           const reference = r.outputs[outPath] ? chunks(r.outputs[outPath]) : {};
           const meta = chunk => chunk?.toString('ascii').replace(/DATE\n[a-f0-9]+/i, 'DATE');
           // random: true (BLUR DRUNK seeds its walk from the clock): same format, header and length, not the same bytes.
+          // randomLength: the clock seed changes the length too (REPITCH APPROX: 3894 values in, 3914 to 3950 out).
           const random = sc.random ?? scenarios.random;
           row.identical = !!reference.data && actual.fmt.equals(reference.fmt) && meta(actual.LIST) === meta(reference.LIST)
-            && (random ? actual.data.length === reference.data.length : actual.data.equals(reference.data));
+            && (random ? actual.data.length === reference.data.length || !!(sc.randomLength ?? scenarios.randomLength) && actual.data.length > 0 : actual.data.equals(reference.data));
           if (row.identical && random) row.identical = 'random';
           if (!row.identical) fail('binary result differs from the direct engine');
           if (scenarios.afterRender) {
@@ -317,7 +318,7 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
               if (expected !== null && expected !== text) fail('text differs from the expected list: ' + JSON.stringify(text.slice(0, 120)));
             }
           } else {
-            const files = await pg.evaluate(() => CDP.page.module('numberedWavs').files().map(({name, bytes}) => [name, Array.from(bytes)]));
+            const files = await require('./page-files')(pg, 'numberedWavs');
             const r = await cdp.run(scenarios.program, argv, {inputs, collect: [].concat(sc.collectPrefix || scenarios.collectPrefix || scenarios.numberedWavPrefix || '/note').map(prefix => ({prefix, ext: 'wav'}))});   // a list of prefixes: SFEDIT TWIXT 4 (out.wav, ou1.wav …)
             if ((!sc.random && files.length !== Object.keys(r.outputs).length) || (sc.fileCount !== undefined && files.length !== sc.fileCount)) fail('unexpected output file count');
             for (const [name, bytes] of files) {

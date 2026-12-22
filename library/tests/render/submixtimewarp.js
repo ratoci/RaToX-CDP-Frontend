@@ -31,7 +31,7 @@ module.exports = config({list: [
   sc('mode 7 would generate negative time', mono, {mode: 7, parameters: {shift: -1}, problem: 'TIMEWARP would generate a negative entry time at sound line 2.'}),
   sc('mode 8 would generate negative time', mono, {mode: 8, parameters: {add: -1}, problem: 'TIMEWARP would generate a negative entry time at sound line 2.'}),
   sc('reverse only one sound line', mono, {mode: 2, parameters: {start: 2, end: 2}, problem: 'TIMEWARP reversal needs at least two selected sound lines.'}),
-  sc('SUBMIX-024: scatter one-line mixfile', 'mono-a.wav 0 1 1 L\n', {mode: 6, problem: 'TIMEWARP scatter needs at least two sound lines (SUBMIX-024).'}),
+  sc('SUBMIX-024: scatter one-line mixfile', 'mono-a.wav 0 1 1 L\n', {mode: 6, problem: 'TIMEWARP scatter needs at least two sound lines.'}),
   sc('reversed line range', mono, {mode: 9, parameters: {start: 3, end: 2}, problem: 'Last sound line (-e) must not precede first sound line (-s).'}),
   sc('scatter above legal range', mono, {mode: 6, parameters: {scatter: 1.1}, problem: /requires a value between 0 and 1/})
 ]});

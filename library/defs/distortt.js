@@ -12,7 +12,7 @@
       {id: 'gpcnt', native: 'gpcnt', type: 'integer', desc: 'Wavesets per group', range: [1, 256], init: 2},
       {id: 'rpt', native: 'rpt', type: 'integer', desc: 'Repetitions of each group', range: [2, 16], init: 3},
       {id: 'offset', native: 'offset', type: 'number', desc: 'Time skipped before the process', unit: 'ms', range: [0, d => d * 1000], rangeText: '0 to the source length in ms', note: 'kept at the start of the output', init: 15},
-      {id: 'dur', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [d => d, d => d * 100], rangeText: 'source duration to 100 × source duration', init: 4},
+      {id: 'dur', common: 'duration', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [d => d, d => d * 100], rangeText: 'source duration to 100 × source duration', init: 4},
       {id: 'tele', flag: '-t', type: 'switch', desc: 'Telescope: skip wavesets so the output stays close to the source length'}
     ],
     argv: ['gpcnt', 'rpt', 'offset', 'dur', 'tele'],

@@ -363,8 +363,8 @@ CDP.process({
   outputPath: mode => mode === 1 ? '-f/out.wav' : '/out.wav',
   params: [
     {id: 'cycdur', native: 'cycdur', desc: 'Cycle length', type: 'number', unit: 's', range: [.01, 3600], init: 2, note: 'not above dur', value: s => SHIFTER_TEXT(s.cycdur)},
-    {id: 'dur', native: 'dur', desc: 'Output duration', type: 'number', unit: 's', range: [0, 32767], init: 16, note: 'at least cycdur', value: s => SHIFTER_TEXT(s.dur)},
-    {id: 'ochans', native: 'ochans', desc: 'Output channels', type: 'integer', range: [1, 16], init: 2},
+    {id: 'dur', common: 'duration', native: 'dur', desc: 'Output duration', type: 'number', unit: 's', range: [0, 32767], init: 16, note: 'at least cycdur', value: s => SHIFTER_TEXT(s.dur)},
+    {id: 'ochans', common: 'channels', native: 'ochans', desc: 'Output channels', type: 'integer', range: [1, 16], init: 2},
     {id: 'subdiv', native: 'subdiv', desc: 'Placement grid', type: 'choice', rangeText: '3–64, multiple of 2 or 3', options: SHIFTER_SUBDIVS.map(String), optionValues: SHIFTER_SUBDIVS, init: 16},
     {id: 'linger', native: 'linger', desc: 'Cycles held on one focus', type: 'integer', range: [0, 32767], init: 2},
     {id: 'transit', native: 'transit', desc: 'Cycles moving to the next focus', type: 'integer', range: [0, 32767], init: 2},

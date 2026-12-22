@@ -14,7 +14,7 @@
     modules: [{use: 'spectrum', key: 'harmonics', file: '/harmonics.txt', native: 'harmonics-file', timed: false, partialMin: 2, unipolar: true, compact: true,
       title: 'Harmonics (harmonics-file)', init: '2 0.5\n3 0.25\n',
       label: 'Harmonics (harmonics-file: one ratio and one level per line; ratio = whole harmonic number 2–1024, level 0.000031–32, source = harmonic 1 at level 1)',
-      help: 'CDP adds the harmonics to the source without rescaling: lower the input gain to avoid overload. Only whole-number ratios work (DISTORT-023).'}],
+      help: 'CDP adds the harmonics to the source without rescaling: lower the input gain to avoid overload. Only whole-number ratios work.'}],
     argv: ['@module:harmonics', 'pre'],
     sourceCheck: D.mono,
     // CDP reads each ratio with %d (get_harmonic_data): only whole harmonic numbers. A decimal ratio is not refused but misread.
@@ -22,7 +22,7 @@
       const m = ctx.module('harmonics'); if (!m) return '';
       const rows = m.text().split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number));
       const frac = rows.find(([q]) => Number.isFinite(q) && !Number.isInteger(q));
-      if (frac) return 'Ratio ' + frac[0] + ' is not a whole harmonic number. DISTORT HARMONIC adds copies of each wavecycle squeezed by a whole number, so it cannot make detuned partials, and CDP would misread this line (DISTORT-023).';
+      if (frac) return 'Ratio ' + frac[0] + ' is not a whole harmonic number. DISTORT HARMONIC adds copies of each wavecycle squeezed by a whole number, so it cannot make detuned partials, and CDP would misread this line.';
       const big = rows.find(([q]) => q > 1024);
       if (big) return 'Ratio ' + big[0] + ' is above 1024, the highest harmonic CDP accepts.';
       // Levels 0–32 (get_harmonic_data). The editor view scales to the levels used, so the range is checked here.

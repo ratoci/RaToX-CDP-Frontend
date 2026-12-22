@@ -46,7 +46,7 @@ const ENVEL = (() => {
     const {program = 'envel', argv0 = key, title = key.toUpperCase(), ...def} = config;
     CDP.process({
       key, program, argv0, title, processId: 'cdp.' + program + '.' + key,
-      paths: {cdp: 'Time domain › ENVEL › ' + title, soundshaper: 'not yet verified', command: program + ' ' + argv0},
+      paths: {cdp: 'Time domain › ENVEL › ' + title, command: program + ' ' + argv0},
       manual: key, engine: [program], dataPanel: true, output: '-f', plotsBesideTimeline: true,
       ...def
     });

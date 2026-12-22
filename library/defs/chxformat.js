@@ -31,7 +31,7 @@
   const reports = [inspect, preview, masks];
   CDP.process({
     key: 'chxformat', program: 'chxformat', title: 'CHXFORMAT', manual: 'chxformat', engine: ['chxformat'], standaloneEngine: 'chxformat',
-    paths: {cdp: 'CDP › M-C TOOLKIT › CHXFORMAT', command: 'chxformat'},
+    paths: {cdp: 'Time domain › M-C TOOLKIT › CHXFORMAT', command: 'chxformat'},
     intro: 'Inspect a WAVE_EX header, preview changes, or download a modified copy. The source file on disk is never changed.',
     modeLabel: 'Operation (filename alone = report, -t = test, -g/-s = modify, -m = mask table)',
     modes: [{label: 'Inspect header'}, {label: 'Preview changes'}, {label: 'Modify copy'}, {label: 'List speaker masks'}],
