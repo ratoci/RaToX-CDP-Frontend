@@ -4,7 +4,7 @@ Each interface module (parameter editor) from the Named modules table in `CDP-in
 
 ## On every page
 
-The page shell supplies these to the 503 thin editor pages.
+The page shell supplies these to the 522 thin editor pages.
 
 - **Process paths**: CDP and Soundshaper menu paths in the header.
 - **CDP help**: original manual entry in a modal. Not on RTX Ceracu and RTX Ceracu 2, which load no CDP manual.
@@ -145,6 +145,11 @@ The page shell supplies these to the 503 thin editor pages.
 | **Engine-fault layer** | EnvSpeak (ENVSPEAK-001, -002), Variable (VARIABLE-002), Wave (WAVE-001), Clicknew (CLICKNEW-001, -002), Noise (WAVE-001), Silence (WAVE-001, SILENCE-001), Clicks (CLICKS-001, -002, -004), Chord and RTX Chord (CHORD-002), Impulse, Multiosc, Newscales, Newsynth, PulserSynth (PULSERSYNTH-001 fixed-spectrum option, -002, -003), Synfilt (SYNFILT-003), Synspline, Tsconvert, TsOscil (TSOSCIL-001), Bank (BANK-003), Sweeping (SWEEPING-003, follows the sweep path), Varibank (VARIBANK-002), Varibank2 (VARIBANK-002, VARIBANK2-002), Iterated (ITERATED-001, -002), Fastconv (FASTCONV-001), Reverb (REVERB-001, -002), Roomresp (ROOMRESP-001 to -003), DistortHarmonic (DISTORT-023), Batchexpand, Copy, HousekeepExtract, Pairex, Curtail, Replot, Reshape, Warp |
 | **Named file list** | Bakup, Batchexpand, Bundle, Copy, Disk, Remove, Repair, Sort |
 | **Output file list** | Chans, Copy, HousekeepExtract, HousekeepGate, Repair, Sort |
+| **Time/value file plot** *(new)*<br>numbered time/value files drawn together, text and ZIP unchanged | Strands, Refocus, Spacedesign |
+| **Spectral text windows** *(new)*<br>one window of a native text analysis at a time, slider and plot | Specanal, Specav, Specvu |
+| **Spectrum input/output overlay** *(new)*<br>input and output frequency/amplitude pairs on one graph | Cubicspline, Notchinvert, Peakiso |
+| **Generated analysis result** *(new)*<br>analysis made from text data: download, Listen, WAV | SpectrumFixed, SpectrumLines |
+| **Ordered pattern files** *(new)*<br>event patterns in order, and a plot of the resulting events | Unknot |
 
 ## By transformation
 
@@ -508,6 +513,30 @@ Shell modules are left out.
 | **TangentSequence** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Tangent mixfile result (newmix multichan, ZIP with sounds) · Multichannel monitor · Data files panel |
 | **TangentTwofiles** | Choice · Fixed number · Integer · Boolean · Type 1 curve · Labelled sources (multiple-input forms) · Tangent mixfile result (newmix multichan, ZIP with sounds) · Multichannel monitor · Data files panel |
 
+### MISC
+
+CDP8 programs outside the CDP manuals.
+
+| Transformation | Modules |
+|---|---|
+| **Iterfof** | Choice (4 modes, portamento) · Type 1 curve · Monophonic roll (modes 2, 4) · Output timeline · Fixed number · Integer · Data files panel · Engine notes |
+| **Strands** | Choice (3 modes, 3D motion) · Type 1 curve · Output timeline · Fixed number · Integer · File or auxiliary table (thread counts, mode 3) · Time/value file plot · Result file set (mode 2) · Engine notes |
+| **Refocus** | Choice (5 modes) · Type 1 curve · Output timeline · Integer · Fixed number · Time/value file plot · Engine notes |
+| **Unknot** | Choice (3 modes) · Ordered pattern files · File or auxiliary table (combos) · Integer · Fixed number · Boolean · Text result · Printed result (mode 3) · Engine notes |
+| **HfpermHfchords** | Choice (4 modes) · Chord input · File or auxiliary table · Integer · Fixed number · Boolean · Result file set (mode 2) · Text result (modes 3–4) · Engine notes |
+| **HfpermHfchords2** | As HfpermHfchords, without the pitch range · Engine notes |
+| **Frfractal** | Integer · Derived readout · Engine notes |
+| **SpectrumFixed** | File or auxiliary table (spectrum, peak widths) · Fixed number · Integer · Choice · Boolean · Generated analysis result · Engine notes |
+| **SpectrumFormat** | File or auxiliary table · Integer · Choice · Text result · Derived readout · Engine notes |
+| **SpectrumLines** | Choice (2 modes) · File or auxiliary table · Fixed number · Integer · Generated analysis result (mode 1) · Text result (mode 2) · Engine notes |
+| **Spacedesign** | Choice (3 modes) · Fixed number · Type 1 curve (width) · File or auxiliary table (edge times) · Time/value file plot · Engine notes |
+| **Specanal** | Choice (10 modes) · Integer · Fixed number · Boolean · Analysis file result (mode 1) · Spectral text windows · Engine notes |
+| **Specav** | Analysis file source with WAV · Labelled sources (mode 2, analysis files) · Fixed number · Integer · Boolean · Spectral text windows · Engine notes |
+| **Cubicspline** | File or auxiliary table · Integer · Choice · Boolean · Spectrum input/output overlay · Engine notes |
+| **Notchinvert** | File or auxiliary table · Choice · Fixed number · Spectrum input/output overlay · Engine notes |
+| **Peakiso** | File or auxiliary table · Choice · Fixed number · Spectrum input/output overlay · Engine notes |
+| **Specvu** | Analysis file source with WAV · Integer · Spectral text windows · Derived readout · Engine notes |
+
 ### M-C TOOLKIT
 
 | Transformation | Modules |
@@ -520,6 +549,8 @@ Shell modules are left out.
 | **Nmix** | Labelled sources · Booleans · Fixed number · Multichannel monitor · Engine notes (NMIX-001) |
 | **Rmsinfo** | Boolean · Fixed numbers · Printed result · Text result · Engine notes (RMSINFO-001) |
 | **Sfprops** | Choice · Printed result · Text result · Engine notes (SFPROPS-001) |
+| **Abfdcode** | Ambisonic WAV source · Boolean (-x) · Multichannel monitor · Engine notes |
+| **Copysfx** | Choice (sample type, WAV format) · Boolean · Multichannel monitor · Derived readout · Engine notes |
 
 ### HOUSEKEEP
 

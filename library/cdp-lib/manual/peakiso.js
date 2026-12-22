@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["peakiso"]="<h2 id=\"PEAKISO\">PEAKISO &#150; Isolate the peaks of a spectrum</h2>\n<p><b>No entry in the CDP Release 8 manual.</b> The text below is the program’s own usage text (CDP8 source file <code>dev/science/peakiso.c</code>).</p>\n<pre>USAGE: peakiso datafile outdatafile srate [minnotch]\n\nIsolate peaks in a spectrum.\n\nDATAFILE     textfile of frq/amp pairs.\nOUTDATAFILE  isolated peaks as frq/amp pairs.\nMINNOTCH     min depth of notch to qualify as peak-separator (Range 0-1).</pre>";
