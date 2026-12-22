@@ -46,6 +46,27 @@ async function afterRender(page, s) {
   if (s.pans) assert.deepEqual(result.entries.map(e => e.strips[0].pan), s.pans);
   if (s.markers) assert.deepEqual(result.markers, s.markers);
   if (s.order) assert.deepEqual(result.ordered, s.order);
+  if (s.openInMix) await openInMix(page);
+}
+// Open in SUBMIX MIX: the new tab holds the exact mixfile and the same sound bytes, and renders with no further loading.
+async function openInMix(page) {
+  const sent = await page.evaluate(() => {
+    const m = CDP.page.module('maquette'), names = new Set(m.outputDoc.items.filter(i => i.kind === 'entry').map(i => i.entry.name)), files = CDP.page.module('maquette').inputFiles();
+    return {text: m.outputText, sounds: Object.entries(files).filter(([k]) => names.has(k.slice(1))).map(([k, b]) => [k, b.length, b.reduce((h, v) => (h * 31 + v) | 0, 0)]).sort()};
+  });
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), page.click('#mqOpenMix')]);
+  await tab.waitForLoadState('load');
+  await tab.waitForFunction(n => window.CDP?.page?.module('maquette')?.sounds().length === n && CDP.page.module('maquette').text, sent.sounds.length, {timeout: 30000});
+  const got = await tab.evaluate(() => ({text: CDP.page.module('maquette').text, problem: CDP.page.problem(), status: document.getElementById('mqStatus').textContent,
+    sounds: Object.entries(CDP.page.module('maquette').inputFiles()).map(([k, b]) => [k, b.length, b.reduce((h, v) => (h * 31 + v) | 0, 0)]).sort()}));
+  assert.equal(got.text, sent.text, 'hand-over: exact mixfile');
+  assert.deepEqual(got.sounds, sent.sounds, 'hand-over: same sound bytes');
+  assert.equal(got.problem, '', 'hand-over: ready to render');
+  assert.match(got.status, /Mixfile and sounds handed over from SUBMIX [A-Z]+\./);
+  await tab.click('#render');
+  await tab.waitForFunction(() => /^(Rendered|Render failed)/.test(document.getElementById('status').textContent), null, {timeout: 60000});
+  assert.match(await tab.textContent('#status'), /^Rendered/, 'hand-over: renders');
+  await tab.close();
 }
 const config = scenarios => ({program: 'submix', generator: true, textOutput: out, prepareInputs, afterRender, ...scenarios});
-module.exports = {out, mix, list, config, prepareInputs, afterRender};
+module.exports = {out, mix, list, config, prepareInputs, afterRender, openInMix};
