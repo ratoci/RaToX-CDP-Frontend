@@ -290,14 +290,12 @@
           'aria-label': 'Spectrogram with CDP formant tracks F1 to F4, troughs and pitch'});
         viewSel = el('select', {id: 'formantView', 'aria-label': 'Formant map view', onchange: redraw},
           el('option', {value: 'source', text: 'Source'}), el('option', {value: 'result', text: 'Result'}), el('option', {value: 'both', text: 'Both (result dashed)'}));
-        const points = el('select', {id: 'wavPoints', 'aria-label': 'Analysis points for a WAV source (pvoc anal -c)', onchange: () => { CDP.analysisSource.wav.points = Number(points.value); }},
-          ...[512, 1024, 2048, 4096].map(n => el('option', {value: n, text: n + ' points', selected: n === CDP.analysisSource.wav.points})));
         readout = el('output', {id: 'formantReadout'});
         status = el('div', {class: 'subtle', id: 'formantStatus', role: 'status'});
         const copy = el('button', {type: 'button', id: 'formantCopy', text: 'Copy measured track into the active lane', onclick: copyTrack});
         tools = el('div', {class: 'controls'}, copy);
         holder.append(el('h3', {text: 'Formant map'}), plot,
-          el('div', {class: 'controls'}, el('label', {}, 'Show ', viewSel), el('label', {}, 'WAV analysis (pvoc anal -c) ', points), readout), tools, status,
+          el('div', {class: 'controls'}, el('label', {}, 'Show ', viewSel), readout), tools, status,
           el('p', {class: 'subtle', text: 'Coloured lines: formant peaks F1 (orange) to F4 (blue), from CDP (specfnu specfnu 21). Thin lines: the troughs between them. White: pitch (repitch getpitch 2). ' +
             'Click a formant: mode 1 -o, mode 2 centre (a trough sets -t), mode 6 formantlist. Drag: mode 8 a formant (movN), mode 9 draws the nearest formant\'s new path, modes 11–14 the violet line (octshift, transpos with Shift for 0.1 semitone, frqshift, respace), red lines locut / hicut, blue lines lopch / hipch. ' +
             'Modes 7, 17, 18, 23: violet lines are the pitch field; in 17 and 18 the dashed line is the nearest field pitch, a guide only (CDP smooths transitions unless -n).'}));

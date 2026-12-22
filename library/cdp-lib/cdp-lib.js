@@ -282,6 +282,9 @@ function buildShell(def, needs) {
     '<label class="button">' + (sourceFile?.label || 'Load WAV') + '<input type="file"' + (needs.bank ? ' multiple' : '') +
     ' id="file" accept="' + (sourceFile?.accept || '.wav,.wave,audio/wav') + '" aria-label="' + (sourceFile?.label || 'Load source WAV') + '"></label></div>' +
     '<div class="axis"><span id="filename">' + (sourceFile?.prompt || 'Load a WAV to begin') + '</span><span id="srcinfo"></span></div>' +
+    (sourceFile?.wavKind ? '<div class="controls" id="wavAnalysis"><span>WAV analysis</span><label title="More points separate frequencies better; fewer follow time better">FFT points (pvoc anal -c points) <select id="wavPoints">' +
+      [128, 256, 512, 1024, 2048, 4096, 8192].map(n => '<option' + (n === CDP.wavAnalysis.points ? ' selected' : '') + '>' + n + '</option>').join('') +
+      '</select></label><label>Overlap (-o overlap, 1–4) <select id="wavOverlap">' + [1, 2, 3, 4].map(n => '<option' + (n === CDP.wavAnalysis.overlap ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label></div>' : '') +
     (needs.bank ? '<div class="controls" id="bankControls"><label>Source slot <select id="bank"></select></label><button id="up">Earlier</button><button id="down">Later</button><button id="drop">Remove source</button></div>' : '') +
     '<div class="sourceplot"' + (sourceFile ? ' hidden' : '') + '><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
     '<div class="axis"' + (sourceFile ? ' hidden' : '') + '><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div>' +
@@ -601,7 +604,8 @@ CDP.process = function (def) {
     // timeline.extend(d): an output duration that must exceed the source (PSOW SUSTAIN dur) follows a longer source.
     if (curves && def.timeline?.extend && curves.duration <= next.d) curves.transfer(false, def.timeline.extend(next.d));
     $('filename').textContent = name;
-    $('srcinfo').textContent = def.sourceFile ? def.sourceFile.summary(source) : source.channels + ' ch · ' + source.rate + ' Hz';
+    const wavOrigin = CDP.wavAnalysis.origin(source.bytes);
+    $('srcinfo').textContent = def.sourceFile ? def.sourceFile.summary(source) + (wavOrigin ? ' · made from ' + wavOrigin.name + ': ' + wavOrigin.text : '') : source.channels + ' ch · ' + source.rate + ' Hz';
     $('sourceend').textContent = seconds(source.d);
     $('sourceSeek').max = source.d; $('sourceSeek').value = 0; $('sourceSeek').disabled = false; $('playread').textContent = seconds(0); $('playline').hidden = false; $('playline').style.left = '0%';
     $('filemsg').textContent = ''; markChanged(); syncFields();
@@ -611,14 +615,22 @@ CDP.process = function (def) {
     const request = ++sourceRequest;
     try {
       bytes = await bytes;
-      // sourceFile.convert: a source that is made from the chosen file first (a WAV analysed with pvoc anal: CDP.analysisSource.wav).
-      if (def.sourceFile?.convert) { $('filemsg').textContent = def.sourceFile.converting?.(name) || ''; ({bytes, name} = await def.sourceFile.convert(bytes, name)); $('filemsg').textContent = ''; }
+      // sourceFile.convert: a source that is made from the chosen file first (a WAV analysed on the page: CDP.wavInput).
+      if (def.sourceFile?.convert) { $('filemsg').textContent = def.sourceFile.converting?.(name, bytes) || ''; ({bytes, name} = await def.sourceFile.convert(bytes, name)); $('filemsg').textContent = ''; }
       if (request === sourceRequest) { const had = !!source; setSource(bytes, name); for (const m of modules) m.sourceLoaded?.(had); }
     } catch (err) { if (request === sourceRequest) throw err; }
   }
   $('file').onchange = e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     loadSource(f.arrayBuffer().then(b => new Uint8Array(b)), f.name).catch(err => { $('filemsg').textContent = err.message; });
+  };
+  // Other pvoc anal settings: a source made from a WAV is made again, and time positions stay where they are.
+  if (def.sourceFile?.wavKind) for (const id of ['wavPoints', 'wavOverlap']) $(id).onchange = async () => {
+    CDP.wavAnalysis.points = Number($('wavPoints').value); CDP.wavAnalysis.overlap = Number($('wavOverlap').value);
+    const o = source && CDP.wavAnalysis.origin(source.bytes); if (!o) return;
+    const pending = fitPending();
+    try { await loadSource(o.bytes, o.name); if (!pending && fitPending()) bindSource(false); }
+    catch (err) { $('filemsg').textContent = err.message; }
   };
   function clearSource(text) {
     audio.pause(); audio.removeAttribute('src'); source = null; background = null; $('filename').textContent = text; $('srcinfo').textContent = ''; markChanged(); update();
@@ -3005,19 +3017,20 @@ CDP.modules.spectrum = function (ctx, opts) {
 // ---------------------------------------------------------------- MODULE: Analysis files
 // CDP .ana uses float32 WAVE with sfif properties. PVOC-EX uses the PVOC GUID and an 80-byte fmt chunk.
 // sourceFile: CDP.analysisSource adds a single analysis-file input through the ordinary source shell.
+const PVOCEX_GUID = [0xc2, 0xb9, 0x12, 0x83, 0x6e, 0x2e, 0xd4, 0x11, 0xa8, 0x24, 0xde, 0x5b, 0x96, 0xc3, 0xab, 0x21];
 function parseAnalysis(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = at => view.getUint16(at, true), u32 = at => view.getUint32(at, true);
   const tag = at => String.fromCharCode(...bytes.subarray(at, at + 4));
   const incompatible = () => Error('Choose a CDP analysis file (.ana or .pvx).');
   if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw incompatible();
-  let fmtAt, fmtSize, dataBytes;
+  let fmtAt, fmtSize, dataAt, dataBytes;
   const properties = new Map(), decode = new TextDecoder();
   for (let at = 12; at + 8 <= bytes.length;) {
     const size = u32(at + 4), start = at + 8, end = start + size;
     if (end > bytes.length) throw Error('The analysis file ends inside a RIFF chunk.');
     if (tag(at) === 'fmt ') { fmtAt = start; fmtSize = size; }
-    if (tag(at) === 'data') dataBytes = size;
+    if (tag(at) === 'data') { dataAt = start; dataBytes = size; }
     if (tag(at) === 'LIST' && size >= 4 && tag(start) === 'adtl') {
       for (let p = start + 4; p + 8 <= end;) {
         const length = u32(p + 4), limit = p + 8 + length;
@@ -3039,7 +3052,7 @@ function parseAnalysis(bytes) {
   if (fmtAt === undefined || fmtSize < 16 || dataBytes === undefined) throw incompatible();
   const pc = Array.from(bytes.subarray(fmtAt + 24, fmtAt + 40));
   const pvx = fmtSize >= 80 && u16(fmtAt) === 65534 &&
-    pc.every((v, i) => v === [0xc2, 0xb9, 0x12, 0x83, 0x6e, 0x2e, 0xd4, 0x11, 0xa8, 0x24, 0xde, 0x5b, 0x96, 0xc3, 0xab, 0x21][i]);
+    pc.every((v, i) => v === PVOCEX_GUID[i]);
   let rate, channels, bins, width, hop, window, originalSampleType, paired = true;
   if (pvx) {
     rate = u32(fmtAt + 4); channels = u16(fmtAt + 2);
@@ -3063,13 +3076,57 @@ function parseAnalysis(bytes) {
   if (!rate || !hop || !window || !Number.isInteger(bins) || bins < 2 || !channels || !width) throw incompatible();
   if (!dataBytes || dataBytes % width) throw Error('The analysis file contains no complete frames or has a truncated frame.');
   const frames = dataBytes / width, frameRate = rate / hop;
-  return {bytes, ext: pvx ? 'pvx' : 'ana', paired, rate, channels, bins, points: 2 * (bins - 1), window, hop, originalSampleType, frames, frameRate, d: frames / frameRate};
+  // The original sound's sample type as CDP numbers it in a .ana (sfsys.h): 0 = 16 bit, 1 = float, 2 = 8, 3 = 32, 4 = 24 bit.
+  const sampleCode = !pvx ? originalSampleType : originalSampleType === 3 ? 1 : ({8: 2, 24: 4, 32: 3})[u16(fmtAt + 14)] ?? 0;
+  return {bytes, dataAt, dataBytes, sampleCode, ext: pvx ? 'pvx' : 'ana', paired, rate, channels, bins, points: 2 * (bins - 1), window, hop, originalSampleType, frames, frameRate, d: frames / frameRate};
 }
 function analysisSummary(a) {
   return (a.ext === 'pvx' ? 'PVOC-EX' : a.paired ? 'CDP analysis' : 'CDP value data') + ' · ' +
     a.points + ' FFT points · ' + a.bins + ' analysis channels · ' + a.frames + ' frames · ' + seconds(a.d) + ' · ' +
     a.window + ' sample window · ' + a.hop + ' sample hop · ' + a.rate + ' Hz source';
 }
+// The same frames in the other container. CDP writes identical frames to .ana and .pvx (float32 amplitude and frequency
+// pairs), so only the header is new; it equals the header CDP itself writes. A .ana holds at most 8192 points (BLUR-002).
+function convertAnalysis(a, ext) {
+  if (a.ext === ext) return a.bytes;
+  if (!a.paired || a.channels !== 1) throw Error('Only mono amplitude/frequency analysis can be converted.');
+  if (ext === 'ana' && a.points > 8192) throw Error('A CDP .ana file holds at most 8192 FFT points.');
+  const frames = a.bytes.subarray(a.dataAt, a.dataAt + a.dataBytes), chunks = [], ascii = t => new TextEncoder().encode(t);
+  const block = (size, fill) => { const b = new Uint8Array(size); fill(new DataView(b.buffer)); return b; };
+  const chunk = (id, body) => chunks.push(ascii(id), block(4, v => v.setUint32(0, body.length, true)), body);
+  if (ext === 'pvx') {
+    const bits = ({1: 32, 2: 8, 3: 32, 4: 24})[a.sampleCode] ?? 16;
+    chunk('fmt ', block(80, v => {
+      [65534, 1].forEach((x, i) => v.setUint16(i * 2, x, true));
+      v.setUint32(4, a.rate, true); v.setUint32(8, a.rate * 4, true);
+      [4, bits, 62, bits].forEach((x, i) => v.setUint16(12 + i * 2, x, true));
+      PVOCEX_GUID.forEach((x, i) => v.setUint8(24 + i, x));
+      v.setUint32(40, 1, true); v.setUint32(44, 32, true);                          // version, size of the PVOC-EX fields
+      v.setUint16(52, a.sampleCode === 1 ? 3 : 1, true); v.setUint16(54, 2, true);   // source format, window type as CDP writes it
+      [a.bins, a.window, a.hop, a.bins * 8].forEach((x, i) => v.setUint32(56 + i * 4, x, true));
+      v.setFloat32(72, a.frameRate, true);
+    }));
+  } else {
+    const rate = Math.trunc(a.frameRate), width = a.bins * 8;
+    const hex = (set, x) => Array.from(block(4, v => v[set](0, x, true)), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    const note = [['original sampsize', hex('setUint32', a.sampleCode ?? 0)], ['original sample rate', hex('setUint32', a.rate)],
+      ['arate', hex('setFloat32', a.frameRate)], ['analwinlen', hex('setUint32', a.window)], ['decfactor', hex('setUint32', a.hop)],
+      ['DATE', hex('setUint32', Math.floor(Date.now() / 1000))]].map(p => p.join('\n') + '\n').join('');
+    chunk('fmt ', block(18, v => {
+      v.setUint16(0, 3, true); v.setUint16(2, a.bins * 2, true); v.setUint32(4, rate, true); v.setUint32(8, rate * width, true);
+      v.setUint16(12, width, true); v.setUint16(14, 32, true);
+    }));
+    chunk('LIST', block(2016, v => {   // CDP reserves this size for the properties and pads it with line feeds
+      const b = new Uint8Array(v.buffer); b.fill(10); b.set(ascii('adtlnote')); v.setUint32(8, 2004, true); b.set(ascii('sfif' + note), 12);
+    }));
+  }
+  chunk('data', frames);
+  const size = chunks.reduce((n, c) => n + c.length, 12), out = new Uint8Array(size);
+  out.set(ascii('RIFF')); new DataView(out.buffer).setUint32(4, size - 8, true); out.set(ascii('WAVE'), 8);
+  chunks.reduce((at, c) => { out.set(c, at); return at + c.length; }, 12);
+  return out;
+}
+CDP.convertAnalysis = convertAnalysis;
 CDP.analysisSource = {
   label: 'Load analysis file', prompt: 'Load a .ana or .pvx file', accept: '.ana,.pvx',
   parse(bytes) {
@@ -3080,62 +3137,161 @@ CDP.analysisSource = {
   },
   summary: analysisSummary, path: file => '/in.' + file.ext
 };
-// The same source, which also accepts a mono WAV: the page analyses it with pvoc anal 1 (-c points, set by the page in
-// CDP.analysisSource.wav.points) and continues with the .ana file. source.wav keeps the WAV, source.analysedFrom its name.
-CDP.analysisSource.wav = {
-  ...CDP.analysisSource, label: 'Load WAV or analysis file', prompt: 'Load a mono WAV (analysed with pvoc anal 1) or a .ana or .pvx file',
-  accept: '.wav,.wave,.ana,.pvx', points: 1024,
-  converting: name => /\.wave?$/i.test(name) ? 'Analysing ' + name + ' with pvoc anal 1 -c' + CDP.analysisSource.wav.points + '…' : '',
-  async convert(bytes, name) {
-    if (!/\.wave?$/i.test(name)) return {bytes, name};
-    const wave = parseWave(bytes);
-    if (wave.channels !== 1) throw Error('Load a mono WAV: pvoc anal analyses one channel.');
-    const points = CDP.analysisSource.wav.points;
-    const out = (await CDP.batch(['pvoc'], [['anal', '1', '/in.wav', '/out.ana', '-c' + points]], {'/in.wav': bytes}, null, {outPattern: '^out\\.ana$'}).done)[0].bytes;
-    CDP.analysisSource.wav.last = {bytes, name, points, made: out};
-    return {bytes: out, name: name.replace(/\.wave?$/i, '') + '.ana'};
-  },
-  // The WAV these analysis bytes were made from on this page, or null (an analysis file loaded as such).
-  origin(analysis) { const l = CDP.analysisSource.wav.last; return l && l.made === analysis ? {name: l.name, bytes: l.bytes} : null; }
+
+// ---------------------------------------------------------------- MODULE: WAV as a spectral source
+// A spectral page takes a mono WAV wherever it takes a native file: the page runs the CDP programs that make that file.
+//   CDP.wavInput(source, kind) → the same sourceFile, which also accepts a WAV. CDP.analysisSource.wav is the usual one.
+//   CDP.wavAnalysis.slot(ctx, {…}) → the same for a second input with its own Load button (pitch data, formants …).
+// kind: analysis (.ana), pitch (.frq), formants (.for), oneform (one formant frame) or envelope (window loudness, .evl).
+// The page must load the engines the kind needs; without them wavInput returns the source unchanged.
+// The Source section shows the two pvoc anal settings (-c, -o). A second input always takes the settings of the source.
+// A WAV is told from a native file by its content: CDP also writes pitch and formant files with the extension .wav.
+const WAV_KINDS = {
+  analysis: {ext: 'ana', steps: []},
+  pitch: {ext: 'frq', steps: [['repitch', a => ['getpitch', '1', a.path, '/tone.ana', '/out.frq'], 'repitch getpitch 1']]},
+  envelope: {ext: 'evl', steps: [['repitch', a => ['analenv', a.path, '/out.evl'], 'repitch analenv']]},
+  formants: {ext: 'for', steps: [['formants', a => ['get', a.path, '/out.for', '-f' + Math.min(4, Math.floor((a.bins - 1) / 2))], 'formants get -f4']]},
 };
+WAV_KINDS.oneform = {ext: 'for', steps: [...WAV_KINDS.formants.steps,
+  ['oneform', a => ['get', '/in.for', '/out.for', cdpNumber(a.d / 2)], 'oneform get (middle of the sound)']]};
+const wavOrigins = new WeakMap();   // file made on the page → {name, bytes, kind, points, overlap, text} of its WAV
+CDP.wavAnalysis = {
+  points: 1024, overlap: 3,
+  available: kind => ['pvoc', ...WAV_KINDS[kind].steps.map(s => s[0])].every(n => window.CDP_ENGINE?.[n + '.wasm']),
+  origin: bytes => wavOrigins.get(bytes) || null,
+  isSound(bytes) {
+    if (bytes.length < 44) return false;
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), latin = new TextDecoder('latin1');
+    const tag = at => latin.decode(bytes.subarray(at, at + 4));
+    if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return false;
+    for (let at = 12; at + 8 <= bytes.length;) {
+      const size = v.getUint32(at + 4, true), body = bytes.subarray(at + 8, at + 8 + size);
+      if (tag(at) === 'fmt ' && size >= 80 && PVOCEX_GUID.every((x, i) => body[24 + i] === x)) return false;
+      if (tag(at) === 'LIST' && /\n?(original sample rate|analwinlen|is an? [a-z ]+|window size)\n[\da-f]{8}/i.test(latin.decode(body))) return false;
+      at += 8 + size + size % 2;
+    }
+    return true;
+  },
+  // The pvoc anal settings behind a loaded native file, for a second input that must match it.
+  settingsOf(source) {
+    const points = 2 * (source.bins - 1), overlap = Math.log2(points / source.hop);
+    if (!(points >= 2) || ![1, 2, 3, 4].includes(overlap)) throw Error('The source has analysis settings that pvoc anal cannot repeat for a WAV. Load a native file.');
+    return {points, overlap, ext: source.ext};
+  },
+  async make(kind, wave, name, settings = CDP.wavAnalysis) {
+    if (!CDP.wavAnalysis.available(kind)) throw Error('This page cannot analyse a WAV. Load a native file.');
+    if (parseWave(wave).channels !== 1) throw Error('Load a mono WAV: pvoc anal analyses one channel.');
+    const {points, overlap} = settings, flags = ['-c' + points, ...(overlap === 3 ? [] : ['-o' + overlap])];
+    let ext = settings.ext === 'pvx' || points > 8192 ? 'pvx' : 'ana', path = '/in.wav', bytes = wave;
+    const run = async (program, argv, out) => {
+      bytes = (await CDP.batch([program], [argv], {[path]: bytes}, null, {outPattern: '^out\\.' + out + '$'}).done)[0].bytes; path = '/in.' + out;
+    };
+    await run('pvoc', ['anal', '1', path, '/out.' + ext, ...flags], ext);
+    const {bins, d} = parseAnalysis(bytes);
+    for (const [program, argv] of WAV_KINDS[kind].steps) await run(program, argv({path, bins, d}), ext = WAV_KINDS[kind].ext);
+    wavOrigins.set(bytes, {name, bytes: wave, kind, points, overlap,
+      text: ['pvoc anal 1 ' + flags.join(' '), ...WAV_KINDS[kind].steps.map(s => s[2])].join(', then ')});
+    return {bytes, name: name.replace(/\.wave?$/i, '') + '.' + ext};
+  },
+  // A file made from a WAV must be made again when the source has other analysis settings.
+  stale(bytes, source) {
+    const o = wavOrigins.get(bytes); if (!o || !source) return false;
+    const s = CDP.wavAnalysis.settingsOf(source);
+    return s.points !== o.points || s.overlap !== o.overlap;
+  },
+  // CDP refuses inputs whose headers name different sample types of the original sounds (16 and 24 bit), although every
+  // analysis holds float32 frames. Files made from a WAV on the page take the type of the first native file, or of file 1.
+  // files: [{bytes, sampleCode or originalSampleType, ext}] → the bytes to give to CDP. A native file is never changed.
+  sameType(files) {
+    const code = f => f.sampleCode ?? f.originalSampleType, first = files.find(f => !wavOrigins.has(f.bytes)) || files[0];
+    return files.map(f => {
+      const want = code(first);
+      if (!wavOrigins.has(f.bytes) || want === undefined || code(f) === undefined || code(f) === want) return f.bytes;
+      const out = f.bytes.slice(), v = new DataView(out.buffer);
+      if (f.ext === 'pvx') {   // pvoc anal puts the fmt chunk first, at byte 12
+        const bits = ({1: 32, 2: 8, 3: 32, 4: 24})[want] ?? 16;
+        v.setUint16(34, bits, true); v.setUint16(38, bits, true); v.setUint16(72, want === 1 ? 3 : 1, true);
+      } else {
+        const head = new TextDecoder('latin1').decode(out), at = head.indexOf('original sampsize\n');
+        if (at >= 0) out.set(new TextEncoder().encode(want.toString(16).padStart(2, '0') + '000000'), at + 18);
+      }
+      return out;
+    });
+  },
+  // A second input with its own Load button. parse(bytes) reads the native file; use(info, name) stores it; say(text) shows
+  // its state. auto: when the source itself was made from a WAV, this input is made from the same WAV without a second load.
+  slot(ctx, {kind, parse, use, say, auto = false}) {
+    let request = 0, pending = '', current = null, mainWav = null;
+    async function take(job, busy, note = '') {
+      const n = ++request; if (busy) { pending = busy; say(busy); ctx.update(); }
+      try {
+        const {bytes, name} = await job(), info = parse(bytes);
+        if (n !== request) return;
+        current = bytes; use(info, name); say(name + note); pending = ''; ctx.markChanged(); ctx.update();
+      } catch (e) { if (n === request) { pending = ''; say(e.message); ctx.update(); } }
+    }
+    const busy = name => 'Analysing ' + name + '…', made = ' · made from the WAV: ' + WAV_KINDS[kind].steps.map(s => s[2]).join(', then ');
+    const settings = () => ctx.source ? CDP.wavAnalysis.settingsOf(ctx.source) : undefined;
+    return {
+      load: file => take(async () => {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!CDP.wavAnalysis.isSound(bytes)) return {bytes, name: file.name};
+        say(busy(file.name));
+        return CDP.wavAnalysis.make(kind, bytes, file.name, settings());
+      }),
+      sourceLoaded() {
+        const o = wavOrigins.get(ctx.source.bytes), wav = o?.bytes || null, fresh = wav !== mainWav; mainWav = wav;
+        if (auto && fresh && wav) return take(() => CDP.wavAnalysis.make(kind, wav, o.name, settings()), busy(o.name), made);
+        const own = current && wavOrigins.get(current);
+        if (auto && fresh && !wav && own) { request++; current = null; pending = ''; use(null, ''); say('Choose a file.'); ctx.markChanged(); ctx.update(); return; }
+        if (!own) return;
+        try { if (!CDP.wavAnalysis.stale(current, ctx.source)) return; } catch (e) { say(e.message); return; }
+        take(() => CDP.wavAnalysis.make(kind, own.bytes, own.name, settings()), busy(own.name), auto ? made : '');
+      },
+      get pending() { return pending; }
+    };
+  }
+};
+CDP.wavInput = (source, kind, label = source.label.replace(/^Load (native |binary )?/, 'Load WAV or ')) => !CDP.wavAnalysis.available(kind) ? source : {
+  ...source, label, wavKind: kind,
+  prompt: 'Load a mono WAV (' + ['pvoc anal 1', ...WAV_KINDS[kind].steps.map(s => s[2])].join(', then ') + '), or ' + source.prompt.replace(/^Load /, ''),
+  accept: ['.wav', '.wave', ...source.accept.split(',').filter(x => x !== '.wav')].join(','),
+  converting: (name, bytes) => CDP.wavAnalysis.isSound(bytes) ? 'Analysing ' + name + '…' : '',
+  convert: async (bytes, name) => CDP.wavAnalysis.isSound(bytes) ? CDP.wavAnalysis.make(kind, bytes, name) : {bytes, name}
+};
+CDP.analysisSource.wav = CDP.wavInput(CDP.analysisSource, 'analysis');
 
 // ---------------------------------------------------------------- MODULE: Binary pitch file
 // opts: {assetPath}. The loaded pitch bytes are staged as a second input alongside the analysis.
+// A source made from a WAV gets its pitch data from the same WAV.
 CDP.modules.specBarePitch = (ctx, opts) => {
-  let pitch, revision = 0;
+  let pitch, status;
+  const slot = CDP.wavAnalysis.slot(ctx, {kind: 'pitch', auto: true, say: text => { status.textContent = text; }, use: info => { pitch = info; },
+    parse(bytes) {
+      if (!bytes.length) throw Error('The pitch file is empty.');
+      const data = CDP_PITCH_DATA.parse(bytes);
+      if (data.transposition) throw Error('This is a transposition file. Load binary pitch data from REPITCH GETPITCH mode 1.');
+      return data;
+    }});
   return {
     mountSource(holder) {
       const label = document.createElement('label');
-      label.textContent = 'Binary pitch data (pitchfile, REPITCH GETPITCH mode 1) ';
+      label.textContent = 'Binary pitch data (pitchfile, REPITCH GETPITCH mode 1; made here when the source is a WAV) ';
       const picker = document.createElement('input');
       picker.type = 'file';
       picker.id = 'specPitchFile';
-      const status = document.createElement('span');
+      status = document.createElement('span');
       status.setAttribute('role', 'status');
-      picker.onchange = async () => {
-        const file = picker.files[0];
-        if (!file) return;
-        const request = ++revision;
-        try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          if (request !== revision) return;
-          if (!bytes.length) throw Error('The pitch file is empty.');
-          if (CDP_PITCH_DATA.parse(bytes).transposition) throw Error('This is a transposition file. Load binary pitch data from REPITCH GETPITCH mode 1.');
-          pitch = bytes;
-          status.textContent = file.name;
-          ctx.markChanged();
-          ctx.update();
-        } catch (error) {
-          if (request === revision) status.textContent = error.message;
-        }
-      };
+      picker.onchange = () => { if (picker.files[0]) slot.load(picker.files[0]); };
       label.append(picker);
       holder.append(label, status);
     },
-    earlyProblem: () => pitch ? '' : 'Load binary pitch data from REPITCH GETPITCH mode 1.',
+    sourceLoaded: slot.sourceLoaded,
+    earlyProblem: () => slot.pending || (pitch ? '' : 'Load binary pitch data from REPITCH GETPITCH mode 1.'),
     inputFiles() {
-      const inputs = {[CDP.analysisSource.path(ctx.source)]: ctx.source.bytes};
-      if (pitch) inputs[opts.assetPath || '/pitch.wav'] = pitch;
+      const [main, second] = CDP.wavAnalysis.sameType([ctx.source, ...(pitch ? [pitch] : [])]);
+      const inputs = {[CDP.analysisSource.path(ctx.source)]: main};
+      if (pitch) inputs[opts.assetPath || '/pitch.wav'] = second;
       return inputs;
     }
   };
@@ -3144,32 +3300,37 @@ CDP.modules.specBarePitch = (ctx, opts) => {
 // ---------------------------------------------------------------- MODULE: Analysis file result
 // Register as key: 'textResult' with textResult: true to use the file result slot. label(mode) names its data.
 CDP.modules.analysisResult = (ctx, opts) => {
-  // Listening: a page that loads the PVOC engine gets a player. The first Listen resynthesises the result once with
-  // pvoc synth; the WAV is kept, so the player replays and seeks it until the next render. The CDP command is unchanged.
-  let asset = null, label, info, save, listen, player, wavSave, note, wav = null, wavURL = '', synth = null;
+  // Saving: the file CDP wrote, unchanged, and the same frames in the other container (convertAnalysis).
+  // Listening: a page that loads the PVOC engine gets a player. The first Listen or Download WAV resynthesises the result
+  // once with pvoc synth; the WAV is kept, so the player replays and seeks it until the next render. The CDP command is unchanged.
+  let asset = null, label, info, save, other, listen, player, wavSave, note, wav = null, wavURL = '', synth = null;
   const canListen = () => opts.listen !== false && !!window.CDP_ENGINE?.['pvoc.wasm'];
+  const otherExt = () => asset.analysis.ext === 'ana' ? 'pvx' : 'ana', stem = () => asset.name.replace(/\.[^.]+$/, '');
+  const soundLength = bytes => { try { return parseWave(bytes, true).d; } catch { return 0; } };
   function forget() {
     synth?.cancel(); synth = null; wav = null;
     if (player) { player.pause(); player.removeAttribute('src'); player.load(); player.hidden = true; }
     if (wavURL) URL.revokeObjectURL(wavURL); wavURL = '';
-    if (wavSave) wavSave.disabled = true;
     if (note) note.textContent = '';
   }
-  async function resynth() {
-    if (!asset) return;
-    if (wav) { player.currentTime = 0; player.play().catch(() => {}); return; }
-    const a = asset, path = '/in.' + a.analysis.ext;
-    listen.disabled = true; note.textContent = 'Resynthesising with pvoc synth…';
+  async function resynth() {   // true when the WAV of the current result is ready
+    if (!asset || synth) return false;
+    if (wav) return true;
+    const a = asset, ext = a.analysis.ext, path = '/in.' + ext;
+    listen.disabled = wavSave.disabled = true; note.textContent = 'Resynthesising with pvoc synth…';
     try {
-      synth = CDP.batch(['pvoc'], [['synth', path, '/out.wav']], {[path]: a.analysis.bytes});
-      const bytes = (await synth.done)[0].bytes;
-      if (asset !== a) return;
+      // PVOC-004: -f selects a writable output format for PVOC-EX with float source samples.
+      const job = synth = CDP.batch(['pvoc'], [['synth', path, ext === 'pvx' ? '-f/out.wav' : '/out.wav']], {[path]: a.analysis.bytes});
+      const bytes = (await job.done)[0].bytes;
+      if (asset !== a) return false;
+      if (!soundLength(bytes)) throw Error('CDP wrote a WAV without sound' + (a.analysis.frames === 1 ? ': one analysis window is too short to resynthesise.' : '.'));
       wav = bytes; wavURL = blobURL([bytes], 'audio/wav'); player.src = wavURL; player.hidden = false;
-      wavSave.disabled = false; note.textContent = 'pvoc synth ' + a.name + ' · kept until the next render.';
-      player.play().catch(() => {});
+      note.textContent = 'pvoc synth ' + a.name + ' · kept until the next render.';
+      return true;
     } catch (err) {
-      if (!err.cancelled) note.textContent = 'pvoc synth failed: ' + err.message;
-    } finally { synth = null; listen.disabled = !asset; }
+      if (!err.cancelled && asset === a) note.textContent = 'pvoc synth failed: ' + err.message;
+      return false;
+    } finally { if (asset === a) { synth = null; listen.disabled = wavSave.disabled = false; } }
   }
   return {
     mountResult(holder) {
@@ -3177,11 +3338,16 @@ CDP.modules.analysisResult = (ctx, opts) => {
       info = el('p', {class: 'subtle', text: 'Analyse a source to see its frame information.'});
       save = el('button', {id: 'analysisSave', text: 'Download analysis file', disabled: true, onclick: () =>
         download(asset.name, asset.analysis.bytes, 'application/octet-stream')});
-      const box = el('div', {}, label, info, save);
+      other = el('button', {id: 'analysisSaveOther', hidden: true, onclick: () =>
+        download(stem() + '.' + otherExt(), convertAnalysis(asset.analysis, otherExt()), 'application/octet-stream')});
+      const box = el('div', {}, label, info, el('div', {class: 'controls'}, save, other));
       if (canListen()) {
-        listen = el('button', {id: 'analysisListen', type: 'button', text: 'Listen (pvoc synth)', disabled: true, onclick: resynth});
-        wavSave = el('button', {id: 'analysisWav', type: 'button', text: 'Download WAV', disabled: true, onclick: () =>
-          download(asset.name.replace(/\.[^.]+$/, '') + '.wav', wav, 'audio/wav')});
+        listen = el('button', {id: 'analysisListen', type: 'button', text: 'Listen (pvoc synth)', disabled: true, onclick: async () => {
+          const kept = !!wav; if (await resynth()) { if (kept) player.currentTime = 0; player.play().catch(() => {}); }
+        }});
+        wavSave = el('button', {id: 'analysisWav', type: 'button', text: 'Download WAV', disabled: true, onclick: async () => {
+          if (await resynth()) download(stem() + '.wav', wav, 'audio/wav');
+        }});
         player = el('audio', {id: 'analysisAudio', controls: true, hidden: true});
         note = el('span', {class: 'subtle', role: 'status'});
         box.append(el('div', {class: 'controls'}, listen, wavSave, note), player);
@@ -3190,11 +3356,14 @@ CDP.modules.analysisResult = (ctx, opts) => {
     },
     rendered(data) {
       forget();
-      const analysis = parseAnalysis(data.out), stem = ctx.source.name.replace(/\.[^.]+$/, '');
-      asset = {analysis, name: stem + '-' + (opts.suffix?.(ctx.mode) || 'analysis') + '.' + analysis.ext};
+      const analysis = parseAnalysis(data.out), source = ctx.source.name.replace(/\.[^.]+$/, '');
+      asset = {analysis, name: source + '-' + (opts.suffix?.(ctx.mode) || 'analysis') + '.' + analysis.ext};
       label.textContent = opts.label(ctx.mode); info.textContent = analysisSummary(analysis);
       save.disabled = false; save.textContent = 'Download ' + asset.name;
-      if (listen) listen.disabled = false;
+      const tooWide = analysis.ext === 'pvx' && analysis.points > 8192;
+      other.hidden = !analysis.paired; other.textContent = 'Download as .' + otherExt(); other.disabled = tooWide;
+      other.title = tooWide ? 'A CDP .ana file holds at most 8192 FFT points.' : 'The same frames in a ' + (otherExt() === 'pvx' ? 'PVOC-EX' : 'CDP analysis') + ' file';
+      if (listen) listen.disabled = wavSave.disabled = !analysis.paired;   // PVOC-003: value files cannot be resynthesised
       return 'Rendered · ' + analysis.frames + ' frames';
     },
     hasData: () => asset !== null,
@@ -3205,36 +3374,35 @@ CDP.modules.analysisResult = (ctx, opts) => {
 };
 
 // ---------------------------------------------------------------- MODULE: Formant reference
-// opts: {source: parser, label, missing, check(formants, primary)}. Stages the unchanged envelope at /in2.for.
+// opts: {source: parser, label, missing, check(formants, primary)}. Stages the envelope at /in2.for.
+// kind: what a WAV is turned into here ('formants', or 'oneform' for one frame).
 CDP.modules.formantReference = (ctx, opts) => {
-  let envelope, revision = 0;
+  let envelope, status;
+  const slot = CDP.wavAnalysis.slot(ctx, {kind: opts.kind || 'formants', say: text => { status.textContent = text; },
+    use: info => { envelope = info; }, parse: opts.source.parse});
+  const madeHere = () => [envelope, ctx.source].some(f => CDP.wavAnalysis.origin(f.bytes));
   return {
     mountSource(holder) {
       const picker = el('input', {id: 'formantReference', type: 'file', accept: opts.source.accept});
-      const status = el('span', {role: 'status'});
+      status = el('span', {role: 'status'});
       holder.append(el('div', {class: 'controls'},
         el('label', {for: picker.id}, opts.label), picker, status));
       picker.onchange = async () => {
-        const file = picker.files[0], request = ++revision;
+        const file = picker.files[0];
         if (!file) return;
         picker.value = '';
-        try {
-          const next = opts.source.parse(new Uint8Array(await file.arrayBuffer()));
-          if (request !== revision) return;
-          envelope = next;
-          status.textContent = file.name + ' · ' + opts.source.summary(next);
-          ctx.markChanged();
-          ctx.update();
-        } catch (error) {
-          if (request === revision) status.textContent = error.message;
-        }
+        const before = envelope; await slot.load(file);
+        if (envelope !== before) status.textContent = file.name + ' · ' + opts.source.summary(envelope);
       };
     },
-    earlyProblem: () => envelope ? opts.check(envelope, ctx.source) : opts.missing,
+    sourceLoaded: slot.sourceLoaded,
+    // The sample type of a file made from a WAV is set to match (CDP.wavAnalysis.sameType), so it is not compared.
+    earlyProblem: () => slot.pending || (envelope ? opts.check(ctx.source && madeHere() ? {...envelope, originalSampleType: ctx.source.originalSampleType} : envelope, ctx.source) : opts.missing),
     inputFiles() {
       if (!ctx.source) return {};
-      const inputs = {[opts.mainPath?.(ctx.source) || CDP.analysisSource.path(ctx.source)]: ctx.source.bytes};
-      if (envelope) inputs['/in2.for'] = envelope.bytes;
+      const [main, second] = CDP.wavAnalysis.sameType([ctx.source, ...(envelope ? [envelope] : [])]);
+      const inputs = {[opts.mainPath?.(ctx.source) || CDP.analysisSource.path(ctx.source)]: main};
+      if (envelope) inputs['/in2.for'] = second;
       return inputs;
     }
   };
@@ -3304,7 +3472,7 @@ CDP.package = {
   // The page's own name, as its index entry shows it.
   pageTitle: () => document.title.replace(/\s*·\s*CDP Toolbox\s*$/, ''),
   // The sound behind a source: the source itself, or the WAV a spectral page analysed; null when only an analysis was loaded.
-  soundOf: source => !source ? null : source.samples ? {name: source.name, bytes: source.bytes} : CDP.analysisSource.wav.origin(source.bytes),
+  soundOf: source => !source ? null : source.samples ? {name: source.name, bytes: source.bytes} : CDP.wavAnalysis.origin(source.bytes),
   make({from = {}, to, files, inputs, settings = {}, missing = []}) {
     const ids = new Set(files.map(f => f.id));
     if (ids.size !== files.length) throw Error('Two files in the package share an id.');
@@ -6200,13 +6368,14 @@ CDP.modules.printedResult = function (ctx, opts = {}) {
 // move them and remove them (MODIFY SAUSAGE, LOUDNESS 7–8). `swap` adds “Swap 1 and 2”, which exchanges the first two
 // sounds (the second one then shows in the Source player). `byMode` replaces these options in the listed modes
 // (LOUDNESS: two roles in mode 5, a list in modes 7–8). CDP receives /in.wav, /in2.wav, /in3.wav … in slot order.
-// With analysis: true, slots take mono analysis files and stage each one under its native suffix.
+// With analysis: true, slots take mono analysis files, or mono WAVs that the page analyses with the settings of source 1
+// (CDP.wavAnalysis), and stage each one under its native suffix.
 // The preset lists the slot names.
 CDP.modules.labelledSources = function (ctx, opts = {}) {
   const o = () => ({...opts, ...(opts.byMode?.[ctx.mode] || {})});
   const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   const roles = () => o().roles || ['Source (infile)'];
-  const analysis = opts.analysis ? CDP.analysisSource : null;
+  const analysis = opts.analysis ? CDP.analysisSource.wav : null;
   const accept = analysis?.accept || '.wav,.wave,audio/wav';
   const loadLabel = analysis?.label || 'Load WAV';
   const inputPath = (file, i) => '/in' + (i ? i + 1 : '') + '.' + (analysis ? file.ext : 'wav');
@@ -6219,9 +6388,32 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
   const mainEntry = () => analysis ? ctx.source : ctx.source ? {name: ctx.source.name, bytes: ctx.source.bytes, rate: ctx.source.rate, channels: ctx.source.channels, d: ctx.source.d} : null;
   async function entry(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (analysis) return {...analysis.parse(bytes), name: file.name};
+    if (analysis) {
+      if (!CDP.wavAnalysis.isSound(bytes)) return {...analysis.parse(bytes), name: file.name};
+      $('lsMsg').textContent = 'Analysing ' + file.name + '…';
+      const made = await CDP.wavAnalysis.make('analysis', bytes, file.name, ctx.source ? CDP.wavAnalysis.settingsOf(ctx.source) : undefined);
+      return {...analysis.parse(made.bytes), name: made.name};
+    }
     const w = parseWave(bytes);
     return {name: file.name, bytes, rate: w.rate, channels: w.channels, d: w.d};
+  }
+  // Source 1 has new analysis settings: the other sources made from a WAV follow.
+  let refreshing = false, refreshRequest = 0;
+  async function refresh(files) {
+    const n = ++refreshRequest; refreshing = true;
+    try {
+      for (const f of files) {
+        const o = CDP.wavAnalysis.origin(f.bytes), made = await CDP.wavAnalysis.make('analysis', o.bytes, o.name, CDP.wavAnalysis.settingsOf(ctx.source));
+        if (n !== refreshRequest) return;
+        if (extra.includes(f)) extra[extra.indexOf(f)] = {...analysis.parse(made.bytes), name: made.name};
+      }
+    } catch (err) { if (n === refreshRequest) $('lsMsg').textContent = err.message; }
+    if (n === refreshRequest) { refreshing = false; changed(); }
+  }
+  function sourceLoaded() {
+    try { const files = analysis ? extra.filter(f => f && CDP.wavAnalysis.stale(f.bytes, ctx.source)) : []; if (files.length) refresh(files); }
+    catch (err) { $('lsMsg').textContent = err.message; }
+    render();
   }
   const describe = f => f ? f.name + ' · ' + (analysis ? analysis.summary(f) : f.channels + ' ch · ' + f.rate + ' Hz · ' + fmt(f.d, 3) + ' s') : 'not loaded';
   function changed() { player.pause(); ctx.markChanged(); ctx.update(); render(); }
@@ -6286,6 +6478,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
   const list = () => [mainEntry(), ...extra.slice(0, used()).filter(Boolean)];
   function problem() {
     if (!on()) return '';
+    if (refreshing) return 'Analysing the other sources again…';
     const n = roles().length - 1; used();
     const missing = extra.slice(0, n).findIndex(f => !f);
     if (missing >= 0) return 'Load source ' + (missing + 2) + ': ' + label(missing + 1) + '.';
@@ -6294,8 +6487,10 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     if (analysis) {
       const first = all[0];
       // The containers encode original sample type differently. CDP checks mixed containers during render.
-      const badType = all.findIndex(f => f.ext === first.ext && f.originalSampleType !== undefined &&
-        first.originalSampleType !== undefined && f.originalSampleType !== first.originalSampleType);
+      // Files made from a WAV on the page are given a matching type (CDP.wavAnalysis.sameType).
+      const native = all.find(f => !CDP.wavAnalysis.origin(f.bytes));
+      const badType = all.findIndex(f => !CDP.wavAnalysis.origin(f.bytes) && f.ext === native.ext && f.originalSampleType !== undefined &&
+        native.originalSampleType !== undefined && f.originalSampleType !== native.originalSampleType);
       if (badType >= 0) return 'CDP: “Incompatible original-sample-type in input file ' + inputPath(all[badType], badType) + '.”';
       if (all.some(f => f.rate !== first.rate || f.bins !== first.bins || f.window !== first.window || f.hop !== first.hop)) {
         return 'Use analysis files with matching sample rate, FFT size, window size and frame hop.';
@@ -6304,9 +6499,13 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     if (!analysis && all.some(f => f.rate !== all[0].rate)) return 'Every input sound must have the same sample rate (source 1: ' + all[0].rate + ' Hz).';
     return opts.check?.(all, ctx) || '';
   }
-  return {mountSource, render, update: render, earlyProblem: problem, sourceLoaded: render,
+  return {mountSource, render, update: render, earlyProblem: problem, sourceLoaded,
     inputFiles() {
       if (!ctx.source) return {};
+      if (analysis) {
+        const all = on() ? list() : [ctx.source], bytes = CDP.wavAnalysis.sameType(all);
+        return Object.fromEntries(all.map((f, i) => [inputPath(f, i), bytes[i]]));
+      }
       const out = {[inputPath(ctx.source, 0)]: ctx.source.bytes};
       if (on()) list().slice(1).forEach((f, k) => { out[inputPath(f, k + 1)] = f.bytes; });
       return out;

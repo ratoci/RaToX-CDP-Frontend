@@ -43,7 +43,7 @@ const opt = (f, d) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] :
 // Files every page depends on. A change to any of them runs the full suite.
 const GLOBAL = [
   /^library\/cdp-lib\/cdp-lib\.(js|css)$/, /^library\/cdp-lib\/engines\/core\.js$/, /^library\/cdp-lib\/legal\.js$/,
-  /^library\/tests\/(equiv|render|run|pitch-windows|browser)\.js$/, /^library\/tests\/wav\//,
+  /^library\/tests\/(equiv|render|run|pitch-windows|browser|spectral-wav)\.js$/, /^library\/tests\/wav\//,
   /^library\/index\.html$/, /^library\/tools\/serve\.py$/, /^package(-lock)?\.json$/,
 ];
 // Files that no test reads: documentation, images, generated lint output, archives.

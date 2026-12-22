@@ -23,6 +23,7 @@
 // WAV with pvoc anal 1 and repitch getpitch 1; `outputFile` names the output to compare; `expectWindows` checks only the window
 // count of a binary pitch result (a fault-layer chain). `analysisSource` makes a .ana or .pvx from the fixture WAV
 // with PVOC ANAL mode 1. `analysisResult: true` compares the Analysis file result's native chunks.
+// Pages whose source can be a WAV also get the shared check in spectral-wav.js.
 const {launch} = require('./browser');
 const {checkPagePitches} = require('./pitch-windows');
 const fs = require('fs'), path = require('path');
@@ -395,6 +396,20 @@ function floats(bytes) { const d = chunks(bytes).data; return new Float32Array(d
     if (row.fail) failures++;
     console.log((row.fail ? 'FAIL ' : row.skipped ? 'skip ' : 'ok   ') + sc.name + (row.fail ? ' · ' + row.fail : row.skipped ? ' · ' + row.skipped : row.problem ? ' · “' + row.problem + '”' : ' · ' + (row.seconds ? row.seconds.toFixed(3) + ' s' : '') + (row.responseMaxErrorDb !== undefined ? ' · response within ' + row.responseMaxErrorDb + ' dB' : '')));
     report.push(row); await ctx.close();
+  }
+  // Every page whose source can be a WAV gets the shared check of spectral-wav.js (not in the smoke run).
+  if (!smoke && (!only || only.test('WAV source'))) {
+    const ctx = await browser.newContext(); await serve(ctx);
+    const pg = await ctx.newPage(), errors = []; pg.on('pageerror', e => errors.push(String(e)));
+    await pg.goto('http://localhost:8765/' + page + '.html'); await pg.waitForTimeout(150);
+    if (await pg.locator('#wavAnalysis').count()) {
+      const row = {name: 'WAV source, saving in both formats and resynthesis', errors};
+      try { const note = await require('./spectral-wav')(pg, cdpPlain, chunks); if (note) row.note = note; if (errors.length) throw Error('page errors: ' + errors.join(' | ')); }
+      catch (e) { row.fail = e.message; failures++; }
+      console.log((row.fail ? 'FAIL ' : 'ok   ') + row.name + (row.fail ? ' · ' + row.fail : row.note ? ' · ' + row.note : ''));
+      report.push(row);
+    }
+    await ctx.close();
   }
   await browser.close();
   if (outIdx > 0) fs.writeFileSync(process.argv[outIdx + 1], JSON.stringify({page, date: new Date().toISOString(), ...(smoke ? {smoke} : {}), failures, scenarios: report}, null, 1));

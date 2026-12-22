@@ -1,7 +1,7 @@
 (() => {
   const S = SPECTRAL;
   S.process('ONEFORM', 'oneformget', 'oneform', 'get', {
-    sourceFile: FORMANTS.source,
+    sourceFile: CDP.wavInput(FORMANTS.source, 'formants'),
     intro: 'Extract one envelope from a native FORMANTS GET file for ONEFORM PUT or COMBINE.',
     params: [S.number('time', 'Time of envelope', [0, d => d], d => d / 2, 's', {rangeText: '0 s to formant file duration'})],
     argv: ['time'],

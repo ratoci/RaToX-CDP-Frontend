@@ -6,7 +6,7 @@
     return data;
   }};
   const reference = (pitch = false) => ({
-    use: 'formantReference', source, label: 'Envelope (1f-infile, binary ONEFORM GET file)',
+    use: 'formantReference', kind: 'oneform', source, label: 'Envelope (1f-infile, binary ONEFORM GET file, or a mono WAV)',
     mainPath: pitch ? () => '/in.frq' : CDP.analysisSource.path,
     missing: 'Load a single-frame formant file from ONEFORM GET.',
     check(envelope, main) {
@@ -22,7 +22,7 @@
       return first ? 'CDP: “incompatible ' + first[2] + ' in the 2 files.”' : '';
     }
   });
-  const pitchSource = {
+  const pitchSource = CDP.wavInput({
     label: 'Load binary pitch file', prompt: 'Load pitch data from REPITCH GETPITCH mode 1', accept: '.frq,.wav',
     parse(bytes) {
       const data = CDP_PITCH_DATA.parse(bytes);
@@ -31,6 +31,6 @@
     },
     summary: data => data.frames + ' pitch frames · ' + CDP.util.seconds(data.d) + ' · ' + data.rate + ' Hz source',
     path: () => '/in.frq'
-  };
+  }, 'pitch');
   window.ONEFORM = {reference, pitchSource};
 })();

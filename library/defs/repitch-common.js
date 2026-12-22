@@ -29,11 +29,11 @@
     return (s.kind === 'pitch' ? 'CDP pitch data' : 'CDP transposition data') + ' · ' + s.frames + ' windows · ' + seconds(s.d) + ' · ' +
       fmt(s.frameRate, 5) + ' windows/s · ' + s.rate + ' Hz source' + (s.kind === 'pitch' ? ' · ' + c.pitched + ' pitched, ' + c.unpitched + ' no pitch, ' + c.silent + ' no sound' : '');
   }
-  const source = {
+  const source = CDP.wavInput({
     label: 'Load pitch file', prompt: 'Load a binary pitch file (.frq) from REPITCH GETPITCH or GENERATE', accept: '.frq',
     parse(bytes) { const s = parsePitchData(bytes); if (s.kind !== 'pitch') throw Error('This is a transposition file. Load a pitch file (.frq).'); return s; },
     summary, path: () => '/in.frq'
-  };
+  }, 'pitch');
 
   // ---- MODULE: Pitch view (REPITCH, process-specific to this family)
   // One pitch axis with note names for the input trace (grey), the rendered result (colour) and the controls that are

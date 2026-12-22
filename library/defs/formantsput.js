@@ -8,7 +8,7 @@
     params: [S.toggle('quick', '-i', 'Quick formant search'), ...F.limits(40)],
     argv: ['quick', ...F.limitArgs],
     check: state => state.hif <= state.lof ? 'CDP: “Frequency limits incompatible.” Set hif above lof.' : '',
-    modules: [...result.modules, {use: 'formantReference', source: F.source, label: 'Envelope (fmntfile, binary FORMANTS GET file)',
+    modules: [...result.modules, {use: 'formantReference', source: F.source, label: 'Envelope (fmntfile, binary FORMANTS GET file, or a mono WAV)',
       missing: 'Load a binary formant file from FORMANTS GET.',
       check: (envelope, analysis) => {
         if (envelope.rate !== analysis.rate) return 'CDP: “Incompatible original-sample-rate in input file /in2.for.”';

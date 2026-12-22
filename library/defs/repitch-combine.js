@@ -13,34 +13,37 @@
   const R = REPITCH, {el, fmt} = CDP.util;
   const needs = mode => mode === 1 ? ['pitch', 'pitch'] : mode === 2 ? ['pitch', 'transpos'] : ['transpos', 'transpos'];
   const kindName = k => k === 'pitch' ? 'pitch file' : 'transposition file';
-  const source = {
+  const source = CDP.wavInput({
     label: 'Load input 1', prompt: 'Load input 1: a binary pitch file (.frq) or transposition file (.trn) from REPITCH', accept: '.frq,.trn',
     parse: bytes => R.parsePitchData(bytes), summary: R.summary, path: () => '/in.frq'
-  };
+  }, 'pitch', 'Load WAV or input 1');
 
   // ---- MODULE: Second input (COMBINE, COMBINEB). A binary pitch or transposition file, or the drawn line (state.draw2).
   CDP.modules.combineInput2 = ctx => {
     let file = null, msg, wrap;
+    const slot = CDP.wavAnalysis.slot(ctx, {kind: 'pitch', parse: R.parsePitchData, use: data => { file = data; }, say: text => { msg.textContent = text; }});
     return {
       mount(holder) {
-        const input = el('input', {type: 'file', id: 'combineInput2', accept: '.frq,.trn'});
-        input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
-          try { file = R.parsePitchData(new Uint8Array(await f.arrayBuffer())); msg.textContent = f.name; ctx.markChanged(); ctx.update(); }
-          catch (e) { msg.textContent = e.message; } };
+        const input = el('input', {type: 'file', id: 'combineInput2', accept: '.wav,.wave,.frq,.trn'});
+        input.onchange = () => { const f = input.files[0]; input.value = ''; if (f) slot.load(f); };
         msg = el('span', {role: 'status', text: 'Choose a file, or switch on “Draw input 2”.'});
-        wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load input 2', input), msg);
+        wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load WAV or input 2', input), msg);
         holder.append(wrap);
       },
+      sourceLoaded: slot.sourceLoaded,
       update() { if (wrap) wrap.hidden = !!ctx.state.draw2; },
       inputFiles() {
-        const inputs = ctx.source ? {'/in.frq': ctx.source.bytes} : {};
-        if (!ctx.state.draw2 && file) inputs['/in2.frq'] = file.bytes;
+        if (!ctx.source) return {};
+        const second = !ctx.state.draw2 && file, [a, b] = CDP.wavAnalysis.sameType([ctx.source, ...(second ? [file] : [])]);
+        const inputs = {'/in.frq': a};
+        if (second) inputs['/in2.frq'] = b;
         return inputs;
       },
       earlyProblem() {
         const [k1, k2] = needs(ctx.mode);
         if (ctx.source && ctx.source.kind !== k1) return 'Mode ' + ctx.mode + ' needs a ' + kindName(k1) + ' as input 1.';
         if (ctx.state.draw2) return '';
+        if (slot.pending) return slot.pending;
         if (!file) return 'Load input 2, or switch on “Draw input 2”.';
         return file.kind !== k2 ? 'Mode ' + ctx.mode + ' needs a ' + kindName(k2) + ' as input 2.' : '';
       },
