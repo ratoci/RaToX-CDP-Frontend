@@ -13,8 +13,7 @@
   const base = c => (c.source?.name || 'voice').replace(/\.wav$/i, '');
   // Mode 1: the fofinfo file beside the fofbank in the Result player, saved as a pair or handed to FOFEX CONSTRUCT.
   CDP.modules.fofbankResult = ctx => {
-    let box, pre, bank = null, info = null;
-    const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+    let box, pre, openMsg, made = null, bank = null, info = null;
     function mountResult(holder) {
       pre = el('pre', {id: 'fofInfo', class: 'textresult'});
       box = el('div', {hidden: true}, el('h3', {text: 'fofinfo file (fofinf for FOFEX CONSTRUCT)'}),
@@ -23,15 +22,17 @@
           el('button', {id: 'fofInfoSave', text: 'Save fofinfo', onclick: () => download(base(ctx) + '-fofinfo.txt', info, 'text/plain')}),
           el('button', {id: 'fofZip', text: 'Download fofbank and fofinfo as ZIP', onclick: () => download(base(ctx) + '-fofbank.zip', zipFiles({[base(ctx) + '-fofbank.wav']: bank, [base(ctx) + '-fofinfo.txt']: new TextEncoder().encode(info)}), 'application/zip')}),
           el('button', {id: 'fofOpen', text: 'Open in FOFEX CONSTRUCT', onclick: () => {
-            const msg = CDP.handoff.send('FofexConstruct.html', {key: 'fofexconstruct', wav: b64(bank), wavName: base(ctx) + '-fofbank.wav', file: '/fofinf.txt', text: info, name: base(ctx) + '-fofinfo.txt', from: 'FOFEX EXTRACT'});
-            if (msg) pre.textContent = msg + '\n\n' + info;
-          }})));
+            CDP.package.open(CDP.package.make({from: {key: ctx.key, mode: made.mode, title: 'FOFEX EXTRACT'}, to: {page: 'FofexConstruct.html', mode: null},
+              files: [{id: 'f1', name: base(ctx) + '-fofbank.wav', type: 'sound', bytes: bank, madeBy: {key: ctx.key, mode: made.mode, preset: made, inputs: []}},
+                {id: 'f2', name: base(ctx) + '-fofinfo.txt', type: 'text', bytes: new TextEncoder().encode(info)}],
+              inputs: [{slot: 'source', file: 'f1'}, {slot: '/fofinf.txt', file: 'f2'}]}), openMsg, 'Opened in a new tab.');
+          }})), openMsg = el('div', {class: 'subtle openMsg', role: 'status'}));
       holder.append(box);
     }
     function rendered({outs}) {
       box.hidden = ctx.mode !== 1; if (ctx.mode !== 1) return;
       const b = outs.find(o => o.name === 'out.wav'), t = outs.find(o => o.name === 'out.wav.txt'); if (!b || !t) return 'Rendered · CDP did not write both files';
-      bank = b.bytes; info = new TextDecoder().decode(t.bytes); pre.textContent = info;
+      made = CDP.page.preset(); bank = b.bytes; info = new TextDecoder().decode(t.bytes); pre.textContent = info;
       const w = CDP.util.parseWave(bank), unit = P.fofUnit(bank), n = unit ? Math.floor(w.samples.length / unit) - 1 : 0;
       return 'Rendered · fofbank of ' + n + ' FOFs, each stored in ' + unit + ' samples · fofinfo of ' + info.split(/\n/).filter(l => l.trim()).length + ' semitone steps';
     }
