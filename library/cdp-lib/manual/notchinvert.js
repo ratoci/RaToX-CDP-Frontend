@@ -1,0 +1,2 @@
+window.CDP_MANUAL=window.CDP_MANUAL||{};
+CDP_MANUAL["notchinvert"]="<h2 id=\"NOTCHINVERT\">NOTCHINVERT &#150; Invert the notches of a spectrum</h2>\n<p><b>No entry in the CDP Release 8 manual.</b> The text below is the program’s own usage text (CDP8 source file <code>dev/science/notchinvert.c</code>).</p>\n<pre>USAGE: notchinvert datafile outdatafile srate [minnotch]\n\nInvert notches in a spectrum.\n\nDATAFILE     textfile of frq/amp pairs.\nOUTDATAFILE  inverted notches as frq/amp pairs.\nMINNOTCH     min depth of notch to qualify as true notch (Range 0-1).</pre>";
