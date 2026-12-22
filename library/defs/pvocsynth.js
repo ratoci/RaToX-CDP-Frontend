@@ -1,5 +1,5 @@
 PVOC_FIELDS.process('pvoc', 'synth', 'pvocsynth', {
-  sourceFile: CDP.analysisSource,
+  sourceFile: CDP.analysisSource.wav,
   intro: 'Resynthesize a mono WAV from a standard CDP .ana or PVOC-EX .pvx analysis file.',
   params: [],
   argv: [],

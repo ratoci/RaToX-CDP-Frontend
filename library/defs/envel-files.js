@@ -34,6 +34,8 @@
   CDP.envelopeInfo = envelopeInfo;
 
   // opts.files: {path, label, modes, accept, parse(bytes)}, with optional mainPath, preview and onEnvelope.
+  // wav: 'formants' or 'envelope' lets the slot take a mono WAV (CDP.wavAnalysis.slot). When the source was made from a WAV,
+  // the slot is filled from the same WAV.
   CDP.modules.envelInput = (ctx, {files, preview, onEnvelope, mainPath = '/in.wav'}) => {
     const assets = new Map();
     const fields = [];
@@ -55,8 +57,11 @@
             if (info) contour(graph, info);
           };
           if (graph) new ResizeObserver(draw).observe(graph);
+          const slot = spec.wav && CDP.wavAnalysis.available(spec.wav) && CDP.wavAnalysis.slot(ctx, {kind: spec.wav, auto: true,
+            parse: bytes => ({bytes, info: spec.parse ? spec.parse(bytes) : envelopeInfo(bytes)}), say: text => { message.textContent = text; },
+            use: asset => { if (asset) assets.set(spec.path, asset); else assets.delete(spec.path); }});
           let request = 0;
-          input.onchange = async () => {
+          input.onchange = slot ? () => { const file = input.files[0]; input.value = ''; if (file) slot.load(file); } : async () => {
             const file = input.files[0], sequence = ++request;
             input.value = '';
             if (!file) return;
@@ -79,19 +84,21 @@
             }
           };
           holder.append(wrap);
-          fields.push({spec, wrap});
+          fields.push({spec, wrap, slot});
         }
       },
       update() { for (const {spec, wrap} of fields) wrap.hidden = !active(spec); },
+      sourceLoaded() { for (const {slot} of fields) if (slot) slot.sourceLoaded(); },
       get: path => assets.get(path)?.info,
       inputFiles() {
-        const inputs = ctx.source ? {[mainPath]: ctx.source.bytes} : {};
-        for (const spec of files) {
-          if (active(spec) && assets.has(spec.path)) inputs[spec.path] = assets.get(spec.path).bytes;
-        }
+        const inputs = ctx.source ? {[mainPath]: ctx.source.bytes} : {}, used = files.filter(spec => active(spec) && assets.has(spec.path));
+        // Formants made from a WAV get the sample type of the source in their header, as CDP requires.
+        const typed = spec => spec.wav && ctx.source ? CDP.wavAnalysis.sameType([ctx.source, {...assets.get(spec.path).info, bytes: assets.get(spec.path).bytes}])[1] : assets.get(spec.path).bytes;
+        for (const spec of used) inputs[spec.path] = typed(spec);
         return inputs;
       },
       earlyProblem() {
+        for (const {slot} of fields) if (slot?.pending) return slot.pending;
         for (const spec of files) {
           if (active(spec) && !assets.has(spec.path)) return spec.label + ' before rendering.';
         }

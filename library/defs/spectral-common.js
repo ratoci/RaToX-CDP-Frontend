@@ -25,7 +25,7 @@
       ? {...cmd, argv: cmd.argv.map(arg => arg === '/out.ana' ? '/out.pvx' : arg)} : cmd
   });
   const preserveFormatNote = {id: 'BLUR-002', text:
-    'A wide PVOC-EX frame can overflow the block alignment in a legacy .ana header. The page asks CDP for .pvx output with .pvx input and .ana output with .ana input.'};
+    'A wide PVOC-EX frame can overflow the block alignment in a legacy .ana header. The page asks CDP for .pvx output with .pvx input and .ana output with .ana input. The result can be saved in either format; the frames are identical.'};
   const formants = [
     {id: 'spacing', type: 'choice', desc: 'Envelope spacing', label: 'Envelope spacing (-f frequency or -p pitch)',
       options: ['Frequency channels', 'Bands per octave'], init: 0},
@@ -58,7 +58,7 @@
     const notes = analysisResult ? [...(def.notes ?? []), preserveFormatNote] : def.notes;
     CDP.process({key, title, processId: 'cdp.' + program + (argv0 ? '.' + argv0 : ''), program, argv0, engine: [program],
       paths: {cdp: 'Spectral domain › ' + family + ' › ' + title, command: [program, argv0].filter(Boolean).join(' ')},
-      manual: key, sourceFile: CDP.analysisSource, refreshInitials: true, timeline,
+      manual: key, sourceFile: CDP.analysisSource.wav, refreshInitials: true, timeline,
       ...(curveParams.length > 1 ? {groups: {musical: groups}} : {}),
       dataPanel: curveParams.length > 0, ...def, params: parts, modules, notes});
   };

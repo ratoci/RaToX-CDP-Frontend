@@ -9,10 +9,11 @@
   const top = (d, rate, c, a) => (a?.rate || rate) / 2 / 8;
   // The second output: the analysis file of a tone at the detected pitch (process-specific).
   CDP.modules.getpitchTone = ctx => {
-    let asset = null, save;
+    const tone = CDP.modules.analysisResult(ctx, {label: () => 'Tone at the detected pitch (outfile)', suffix: () => 'getpitch-tone'});
     return {
-      mountResult(holder) { save = el('button', {text: 'Download the tone analysis file', disabled: true, onclick: () => CDP.util.download(asset.name, asset.bytes, 'application/octet-stream')}); holder.append(el('div', {class: 'controls'}, save, el('span', {class: 'subtle', text: 'outfile: an analysis file of a tone at the detected pitch. The Listen row above plays it (pvoc synth) with the original.'}))); },
-      rendered(data) { const o = (data.outs || []).find(x => /^out\.(ana|pvx)$/.test(x.name)); if (!o) return; asset = {bytes: o.bytes, name: ctx.source.name.replace(/\.[^.]+$/, '') + '-getpitch-tone.' + o.name.split('.').pop()}; save.disabled = false; save.textContent = 'Download ' + asset.name; }
+      mountResult: tone.mountResult,
+      rendered(data) { const o = (data.outs || []).find(x => /^out\.(ana|pvx)$/.test(x.name)); if (o) tone.rendered({out: o.bytes}); },   // the status line stays with the pitch result
+      get bytes() { return tone.bytes; }
     };
   };
   const el = CDP.util.el;
@@ -237,8 +238,8 @@
     };
   };
   R.process('repitchgetpitch', 'getpitch', {
-    sourceFile: CDP.analysisSource, modes: [{label: 'Binary pitch file (.frq)'}, {label: 'Breakpoint text file (time, Hz)'}],
-    intro: 'Find the pitch of each analysis window. Mode 1 writes a binary pitch file for the other REPITCH processes; mode 2 writes a text file of time and frequency pairs. Make the analysis file from a sound with PVOC ANAL mode 1.',
+    sourceFile: CDP.analysisSource.wav, modes: [{label: 'Binary pitch file (.frq)'}, {label: 'Breakpoint text file (time, Hz)'}],
+    intro: 'Find the pitch of each analysis window. Mode 1 writes a binary pitch file for the other REPITCH processes; mode 2 writes a text file of time and frequency pairs. Load a mono WAV, or an analysis file from PVOC ANAL mode 1.',
     params: [
       S.number('t', 'Tuning range within which harmonics count as in tune', [0, 6], 1, 'semitones', {flag: '-t', native: 'R'}),
       S.integer('g', 'Adjacent pitched windows needed to register a pitch', [0, S.frames], 2, 'windows', {flag: '-g', native: 'M'}),

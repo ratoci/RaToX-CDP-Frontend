@@ -1,6 +1,6 @@
 (() => {
   const S=SPECTRAL;
-  const source={
+  const source=CDP.wavInput({
     label:'Load native pitch file',prompt:'Load a binary pitch trace from REPITCH GETPITCH mode 1',accept:'.frq,.wav',
     parse(bytes) {
       const file=CDP_PITCH_DATA.parse(bytes);
@@ -9,13 +9,13 @@
     },
     summary:file=>file.frames+' pitch frames · '+CDP.util.seconds(file.d)+' · '+file.rate+' Hz source',
     path:()=>'/in.frq'
-  };
+  },'pitch');
   window.spectralMake=withEnvelope=>{
     const process=withEnvelope ? 'make2' : 'make';
     const result=S.result('Spectrum reconstructed from pitch and formants');
-    const files=[{path:'/in2.for',label:'Load formants (formantfile, native FORMANTS GET file)',accept:'.for,.wav',parse:FORMANTS.source.parse}];
+    const files=[{path:'/in2.for',label:'Load formants (formantfile, native FORMANTS GET file)',accept:'.for,.wav',parse:FORMANTS.source.parse,wav:'formants'}];
     if(withEnvelope) files.push({
-      path:'/in3.evl',label:'Load window loudness (envfile, native REPITCH ANALENV file)', accept:'.evl,.wav',
+      path:'/in3.evl',label:'Load window loudness (envfile, native REPITCH ANALENV file)', accept:'.evl,.wav',wav:'envelope',
       parse(bytes) {
         const header=new TextDecoder().decode(bytes.subarray(0,Math.min(4096,bytes.length)));
         if(!/window size\n[\da-f]{8}/i.test(header)) throw Error('Load a native CDP envelope made by REPITCH ANALENV.');
