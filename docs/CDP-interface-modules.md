@@ -144,6 +144,11 @@ Use these names in process specifications and in the HTML maintenance comments. 
 | **FOF map** | The grains (FOFs) PSOW finds with the current trace, drawn on the waveform and on their own lane with pan and zoom (Ctrl-wheel). Two finders, switched by a selector: **fast** runs `psowcuts.wasm` once (about 0.2 s; psow.c with one added loop that prints PSOW's cut list, `tools/psowcuts.patch`), **psow locate** runs the unchanged `psow locate` once per grain (slow, PSOW-003); when both have run on the same trace the map says whether they agree. The process groups the grains into chunks with its own rule (segcnt) and labels each chunk with its value (stretch, repeats, kept or deleted, copies). A grain lens shows the selected chunk at sample scale, and the Predicted output shows where each chunk lands in the output, computed with psow.c's rule. Blocks Render when segcnt is not below the number of grains found. A process can name the chunk it acts on (GRAB: the grabbed chunk; SUSTAIN: the held chunk; LOCATE: the grain it reports; CUTATGRAIN: the part kept), which is then selected and scrolled into view, and add checks that need the grains (a time before the first grain, after the last one). |
 | **Held grain** (process-specific, PSOW SUSTAIN2) | The grain SUSTAIN2 will hold, found as psow.c finds it: start and end each move to the nearer downward zero crossing, then both move by nudge crossings (port of next_down_zcross / last_down_zcross). Shaded on the source; a drag across the waveform selects start and end in one move (a press near an orange line moves only that end). A lens shows the grain with start and end as set, its length in samples and as a frequency, the number of copies, the hold time and the output length (vibrato shifts included). dur (the whole output) starts at source + 2 s and follows a longer source (`timeline.extend`, also on SUSTAIN). |
 | **Stack layers** | Process-specific (STACK). Each transposed copy of the source is drawn as a bar: transposition, level (brightness) and position in time, with the attacks lined up at atk-offset and the end of the output marked. Layer order and levels are a port of CDP's own calculation, including its incomplete sort of a transposition list. With a list, the values are typed here and written as the transposition file. |
+| **Time/value file plot** | Read-only plot of the numbered time/value files a process writes (pitch threads, envelopes, pan and gain curves), under the unchanged text and ZIP. One colour per group; stacked rows for envelopes. Values held past the duration are clipped. |
+| **Spectral text windows** | Text result with a plot of the shown analysis window and a slider over numbered window files. |
+| **Spectrum input/output overlay** | Text result with the input and output frequency/amplitude pairs drawn on one graph. |
+| **Generated analysis result** | Analysis file result for a page without a source sound; the download is named after the process. |
+| **Ordered pattern files** | Two or more event patterns (time, MIDI, level, position) as an ordered list of text files, with a plot of the resulting events. |
 
 ## Using a module in a definition
 
@@ -270,6 +275,11 @@ A definition is `CDP.process({...})` in `library/defs/<key>.js`. Parameters (`pa
 | **FOF map** | `cdp-lib.js` (`CDP.modules.fofMap`; worker jobs `psowcuts`, `psowlocate`; engine `PSOW_CMD` in `defs/psow-common.js`) | `PSOW_COMMON.modules({segcnt: 'segcnt', chunks(cuts, c) {…}, predict(list, c) {…}})`; `chunks` returns `{a, b, label}` in samples, `predict` returns the output position and length of each chunk; `select(list, c)` names the chunk the process acts on; `check(cuts, c)` returns a message that blocks Render `opts.source`, `prefix`, `title`, `trace`: the grains of another source (infile2), not drawn on the Source display. | PsowStretch, PsowDupl, PsowDelete, PsowStrtrans, PsowGrab, PsowSustain, PsowLocate, PsowCutatgrain, PsowChop, PsowFeatures, PsowSplit, PsowSpace, PsowReinforce, PsowSynth, PsowImpose, PsowInterleave (both sounds), PsowReplace (both sounds) |
 | **Held grain** | `defs/psowsustain2.js` (`CDP.modules.sustain2Grain`, process-specific) | `modules: [{use: 'sustain2Grain'}]`; start and end are markers | PsowSustain2 |
 | **Stack layers** | `defs/stack.js` (`stackLayers`, process-specific; model `STACK_MODEL`) | `modules: [{use: 'stackLayers'}]` and `'@module:stackLayers'` in `argv` (a number, or `/transpos.txt`) | Stack |
+| **Time/value file plot** | `defs/misc-common.js` (`miscTimeFiles`) | `{use: 'miscTimeFiles', key: 'textResult', plotLabel, groups: ctx => [3, 3], stacked, axes, duration, fileRole}`; wraps Text result with `set: true`. | Strands, Refocus, Spacedesign |
+| **Spectral text windows** | `defs/spectrum-text-common.js` (`spectralTextWindows`) | `{use: 'spectralTextWindows', key: 'textResult', modes: [1, 2, 3]}` | Specanal, Specav, Specvu |
+| **Spectrum input/output overlay** | `defs/spectrum-text-common.js` (`spectrumPairResult`) | `{use: 'spectrumPairResult', key: 'textResult', clipSummary: true}` | Cubicspline, Notchinvert, Peakiso |
+| **Generated analysis result** | `defs/spectrum-text-common.js` (`generatedAnalysis`) | `{use: 'generatedAnalysis', key: 'textResult', label, suffix}` | SpectrumFixed, SpectrumLines |
+| **Ordered pattern files** | `defs/unknot.js` (`unknotPatterns`, `unknotPlot`; process-specific) | `{use: 'unknotPatterns'}`, `{use: 'unknotPlot'}`; `'@module:unknotPatterns'` in argv gives all paths | Unknot |
 
 ### CDP help implementation
 
@@ -1427,3 +1437,42 @@ The M-C TOOLKIT definitions reuse the existing Multichannel monitor for output. 
 | MCTOOLKIT-ABF-001 | `dev/externals/mctools/abfpan.cpp` | The -o count affects the B-format route only. Native .amb output carries the Ambisonic header. |
 | MCTOOLKIT-ABF-002 | `dev/externals/mctools/fmdcode.c` | The -w flag retains the source format field. An AMB input may still give a generic WAVEX header. |
 | MCTOOLKIT-ABF-003 | `dev/externals/mctools/abfpan.cpp`, `abfpan2.cpp` | Orbit direction depends on endpos minus startpos. The usage text describes direction using the sign of endpos alone. |
+
+### MISC · Programs outside the CDP manuals
+
+Nineteen pages for the 16 CDP8 programs that neither manual describes (Abfdcode and Copysfx are listed under M-C TOOLKIT). Ranges and behaviour come from the CDP8 source and from runs of cdp-wasm 0.7.0 on 22 December 2026. The rows are engine faults, documentation differences and engine rules the pages follow.
+
+| ID | Engine behaviour and page handling |
+|---|---|
+| ITERFOF-001 | Usage prints [-depmin]; the actual flag is -d (iterfof.c:530–532). |
+| ITERFOF-002 | The interpolated modes convert each pitch timepoint into an integer delay in samples before interpolation (iterfof.c:1227–1255, 1381). Held modes read the last value at or before each packet start (1694–1708); all timepoints of Linear or Curved editors are therefore held by the engine. |
+| ITERFOF-003 | A single pitch value in modes 2 and 4 cannot be combined with breakpoint files for gainmin, gainmax, fade or separation (1260–1266). |
+| ITERFOF-004 | The random seed has no effect. CDP sets the seed and then calls initrand48(), which seeds again from the clock (iterfof.c:1357–1358, 1439–1440; sfsys/osbind.c:331–334). Renders with scatter, random amplitude, vibrato or gain ranges therefore differ from one second to the next, with any seed. |
+| STRANDS-001 | Mode 2 writes out0.wav, not out.wav. Modes 1 and 3 write numbered pitch files; -f adds two sets in order (strands.c:2615–2678). |
+| STRANDS-002 | Two successive zero twist values give laminar flow. A transition to or from zero is not twisted flow; positive turbulence is valid only between nonzero twist values (strands.c:2760–3008). |
+| REFOCUS-001 | Although usage calls -e optional, the default is 0 and the consistency check then refuses offset >= end (refocus.c:587–589, 1314–1317). The page always passes -e; with End follows output duration it uses the duration, capped at the engine limit of 32766 s. |
+| UNKNOT-001 | Mode 3 counts steps and writes no file (unknot.c:592–600); the page sends only -m and -c after the pattern files and shows printed output. |
+| UNKNOT-002 | The last row of each pattern is an end marker, not a sounding event (unknot.c:1130–1170). The engine warns when pattern end times differ. |
+| HFPERM-001 | DELPERM and DELPERM2 deliberately exit with “This program is currently malfunctioning” (dev/hfperm/hfperm.c:1865); omitted. |
+| HFPERM-002 | Text modes omit sample rate despite usage text (ap_hfperm.c:366–380); HFCHORDS swaps reversed pitch limits (358–364), then removes duplicate pitch classes. The estimate counts candidates before sorting and duplicate elimination. |
+| FRFRACTAL-001 | The executable is frfractal, even though usage says fractal (frfractal.c:995, 1052). |
+| FRFRACTAL-002 | The pattern doubles at each layer and uses 2^(layers−1) segments, so the approximate output length is source duration × 2^layers before splice overlaps and the tail. Pattern arrays grow as 2^(2×layers−1) (1120–1168). CDP also limits cuts according to source length and splice (968–990). The page refuses estimates above its browser limit. |
+| SPECTRUM-001 | Mode 2 requires sample rate immediately after the data file, although omitted in usage. The setup string retains the sample rate field (spectrum.c:754), and the page sends it. |
+| SPECTRUM-002 | SPECTRUM VARYING is omitted: specvary() returns FINISHED without writing any windows (spectrum.c:2615–2618). |
+| SPECTRUM-003 | FORMAT advances only one channel per incoming pair even if the pair jumps across several channel boundaries (2622–2705); FIXED requires exactly points/2 + 1 pairs (1799–1804). The page checks the expected count and never resamples silently. |
+| SPECTRUM-004 | PVOC synthesis can clip; use -a gain to attenuate. The analysis result supports listening and WAV download. |
+| SPECTRUM-005 | The unlisted -a switch is parsed (743), but specformat() never reads it; checked with and without the flag. |
+| SPECTRUM-006 | Types 1–5 without a peak-width file stop with “memory access out of bounds”: read_nearest_value_from_brktable() reads a table that was never loaded (spectrum.c:2788–2797). The page asks for the pairs first. |
+| SPACEDESIGN-001 | spacedesign.c:263–277 returns 1 for success, 0 for refusal. The worker expects 1; the result also checks the files and ERROR messages. |
+| SPECANAL-001 | Mode 10 refuses -D although usage lists it (science/specanal.c:640), so the page offers -d only. |
+| SPECANAL-002 | Mode 10 can stop with “ERROR IN OUT-OF-RANGE PITCH PROCESSING” when Lowest pitch is above 0. CDP drops the pitch strands that lie wholly outside the range, but the list of strands to drop is not moved when the first one goes, so it keeps a wrong one (science/specanal.c:3952–3963). Keep Lowest pitch at 0 or reduce Peak count. |
+| SPECANAL-003 | Mode 10 answers “OCTAVE DOWN TRANSPOSITION NOT POSSIBLE” to -d on short sounds even when there is room: the test reads a time value instead of the pitches (science/specanal.c:4021–4035). The output is then not transposed. |
+| SPECAV-001 | SPECAV mode 2 requires matching analysis inputs (specav.c:1003–1012). The native source picker converts a mono WAV via PVOC ANAL; additional source slots currently load .ana or .pvx. |
+| CUBICSPLINE-001 | science/cubicspline.c:430–435 prints an INFO for each clipped smoothed point. The page groups these messages into one count without changing the generated data. |
+| NOTCHINVERT-001 | science/notchinvert.c:76–98 accepts minnotch as an optional final value, not a flag; default 0. The page sends that value explicitly. |
+| PEAKISO-001 | science/peakiso.c:75–97 accepts minnotch as an optional final value, not a flag; default 0. The page sends that value explicitly. |
+| SPECVU-001 | new/specvu.c:620–622 sets the upper bound to the window count, but its seek in 1074–1089 uses a zero-based window offset. Neither the last value nor any value above a quarter of the count is a valid window (SPECVU-002). |
+| SPECVU-002 | Mode 1 extracts window 4 × windowno, not windowno. get_window() multiplies the seek by sizeof(float), but sndseekEx() already counts samples (new/specvu.c:1074–1079). Checked: 1 gives window 4, 10 gives window 40, 174 gives window 696 of a 698-window file, 175 stops the engine. Only every fourth window can be reached. |
+| ABFDCODE-001 | abfdcode2.cpp:98–120 checks 3 or 4 input channels and writes 4. With -x it writes the MC_QUAD WAVE_EX format. Usage identifies FMDCODE as its replacement. |
+| COPYSFX-001 | copysf.c:49,188–192,480–490 defines -t9 but caps the accepted flag at OPT_WAVEX_CUBE (8). Verified: -t9 exits 1 with “wave type out of range”. It is labelled but cannot render. |
+| COPYSFX-002 | copysf.c:425–438 warns for unknown B-format channel counts but continues; the page shows the warning before rendering. |

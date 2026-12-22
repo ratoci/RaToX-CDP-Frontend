@@ -1,0 +1,10 @@
+(() => {
+ const {N,I}=SPECTRUM_TEXT,avg=[1,2],hop=(_d,_r,_c,a)=>a?1/a.frameRate:128/44100,frames=(_d,_r,_c,a)=>a?.frames??690;
+ CDP.process({key:'specav',program:'specav',argv0:'specav',title:'SPECAV',manual:'specav',manualLabel:'CDP usage text',engine:['specav','pvoc'],sourceFile:CDP.analysisSource.wav,refreshInitials:true,paths:{cdp:'MISC › SPECAV',command:'specav specav'},intro:'Average one or more matching analyses, or extract successive averaged spectra. Load WAV or analysis for the first source; additional sources use matching analysis files.',
+ modes:[{label:'Average one source'},{label:'Average multiple sources'},{label:'Successive spectral groups'}],textResult:true,outputPath:m=>m===3?'/out':'/out.txt',outPattern:m=>m===3?'^out_[0-9]+\\.txt$':'^out\\.txt$',
+ params:[N('starttime','Start time',[hop,(d,r,c,a)=>Math.max(hop(d,r,c,a),d-hop(d,r,c,a))],hop,'s',{rangeText:'one analysis window to duration minus one window',modes:avg}),N('endtime','End time',[(d,r,c,a)=>2*hop(d,r,c,a),d=>d],d=>d,'s',{rangeText:'two analysis windows to duration',modes:avg}),I('groupcnt','Windows per averaged spectrum',[1,(d,r,c,a)=>Math.max(1,frames(d,r,c,a)-1)],1,{flag:'-g',rangeText:'1 to analysis window count minus one',modes:[3]}),{id:'normalize',type:'switch',desc:'Normalise peak to 1',flag:'-n'}],
+ modules:[{use:'labelledSources',analysis:true,modes:[2],roles:['Source analysis (inafil1)','Source analysis (inafil2)'],more:i=>'Additional source (inafil'+i+')',check(all){if(all.some(f=>f.ext!==all[0].ext))return 'Use analysis files of the same container type.';return '';}},{use:'spectralTextWindows',key:'textResult',modes:[1,2,3],label:'Average spectrum data'}],argv:['starttime','endtime','groupcnt','normalize'],
+ readout(s,c){if(c.mode===2){const all=c.module('labelledSources').list();if(all.some(f=>f&&s.endtime>f.d))return 'CDP clamps the time range to the shortest source.';}return '';},
+ notes:[{id:'SPECAV-001',text:'SPECAV mode 2 requires matching analysis inputs (specav.c:1003–1012). The native source picker converts a mono WAV via PVOC ANAL; additional source slots currently load .ana or .pvx.'}]
+ });
+})();
