@@ -25,7 +25,9 @@ async function openIn(page, button, {sound, files = {}, numbers = {}, curves = {
     assert.deepEqual(await values(tab, settings), await values(page, settings), 'shared settings');
     await tab.evaluate(() => {
       const post = Worker.prototype.postMessage;
-      Worker.prototype.postMessage = function (m, ...rest) { window.sent = m; return post.call(this, m, ...rest); };
+      // A page can also start a measuring run of its own (the grain map) after the render: keep the render's message,
+      // which alone carries trapAfter.
+      Worker.prototype.postMessage = function (m, ...rest) { if (!window.sent || 'trapAfter' in m) window.sent = m; return post.call(this, m, ...rest); };
       document.getElementById('render').click();
     });
     await tab.waitForFunction(() => /^Render(ed| failed)/.test(document.getElementById('status').textContent), null, {timeout: 120000});
