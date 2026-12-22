@@ -284,7 +284,7 @@
         el('button', {id: 'genUse', text: 'Use built-in cycle'}));
       holder.append(el('div', {html:
         '<div class="controls" id="regionControls"><label><input type="checkbox" id="useRegion"> Use a region as the table (editor)</label><label>Start frame <input id="regionStart" type="number" min="0" step="1" value="0" size="8"></label><label>Length (frames) <input id="regionLength" type="number" min="2" step="1" value="1024" size="8"></label><label><input type="checkbox" id="regionSnap" checked> Snap to rising zero crossings</label></div>' +
-        '<canvas id="table" class="canvas" aria-label="Wave table as CDP reads it"></canvas><div class="subtle mono" id="tableread"></div>'}));
+        '<canvas id="table" class="canvas paper-plot" aria-label="Wave table as CDP reads it"></canvas><div class="subtle mono" id="tableread"></div>'}));
       $('source').setAttribute('aria-label', 'Source waveform. Drag to select a table region');
       $('genUse').onclick = () => { const shape = $('genShape').value; try { region.use = false; ctx.setSource(builtIn(shape), 'Built-in ' + $('genShape').selectedOptions[0].textContent.toLowerCase() + ' cycle (2048 frames)'); } catch (err) { $('filemsg').textContent = err.message; } };
       $('useRegion').onchange = () => { region.use = $('useRegion').checked; if (region.use && source()) { region.length = Math.min(region.length, source().samples.length - region.start); snapRegion(); } regionChanged(); };
@@ -298,13 +298,13 @@
         '<div class="head"><h2>Event envelope (env)</h2><label>Shape <select id="envShape"><option value="">Choose…</option><option value="pluck">Pluck</option><option value="bell">Bell</option><option value="swell">Swell</option><option value="even">Even with short fades</option></select></label><button id="envSave">Save env text</button><label class="button">Load env text<input type="file" id="envLoad" accept=".txt,.brk,text/plain" aria-label="Load envelope text file"></label></div>' +
         '<p class="subtle">Time–level pairs applied to every event. Level 0–1. The first time is 0; the last time sets the length of every event.</p>' +
         '<div class="controls"><label>Event length (last env time, s) <input id="envDur" type="number" min="0.001" max="60" step="any" value="0.3"></label><label>Point time (s) <input id="envT" type="number" step="any" disabled></label><label>Level (0–1) <input id="envV" type="number" min="0" max="1" step="any" disabled></label><button id="envDel" disabled>Delete point</button></div>' +
-        '<canvas id="env" class="canvas" aria-label="Event envelope. Click to add a point, drag to move it"></canvas><div class="msg" id="envmsg" role="status"></div>'});
+        '<canvas id="env" class="canvas paper-plot" aria-label="Event envelope. Click to add a point, drag to move it"></canvas><div class="msg" id="envmsg" role="status"></div>'});
       holder.closest('section').after(envSection);
       const lanes = $('mainlanes').closest('section');
       lanes.id = 'curveSection';
       lanes.append(el('p', {class: 'subtle', text: 'CDP reads these values once per note set. Ticks mark set starts. Dots on the pitch lanes are predicted events.'}));
       lanes.after(el('section', {class: 'section', html:
-        '<div class="head"><h2>Predicted events</h2><output id="scoreread"></output></div><canvas id="score" class="canvas" aria-label="Predicted events: time against MIDI pitch"></canvas><canvas id="panstrip" class="canvas" aria-label="Predicted stereo positions" hidden></canvas><div class="axis"><span>0 s</span><span id="scoreend"></span></div><div class="subtle" id="rotorRead"></div>'}));
+        '<div class="head"><h2>Predicted events</h2><output id="scoreread"></output></div><canvas id="score" class="canvas paper-plot" aria-label="Predicted events: time against MIDI pitch"></canvas><canvas id="panstrip" class="canvas paper-plot" aria-label="Predicted stereo positions" hidden></canvas><div class="axis"><span>0 s</span><span id="scoreend"></span></div><div class="subtle" id="rotorRead"></div>'}));
       $('env').onpointerdown = e => {
         if (e.button !== 0) return; $('env').setPointerCapture(e.pointerId);
         const p = envPointer(e);
@@ -458,5 +458,5 @@ CDP.process({
     '<li>With -s, each event is panned by its position in the set, scaled by the cosine of the time-line angle.</li>' +
     '<li>The table’s last sample is followed by 0, not by its first sample. Tables that do not end near 0 click once per cycle; use -d or a region that starts and ends at a zero crossing.</li>' +
     '<li>Options are accepted only in the order -d, -s. Output louder than 0.95 is normalised to 0.95; quieter output is left as it is.</li></ul>',
-  css: '.help pre{white-space:pre-wrap;background:#e8ebe4;padding:6px}#rotorRead div{margin:2px 0}#curveSection>.subtle,#envSection>.subtle{margin:2px 0 4px;font-size:12px}#env{height:170px;cursor:crosshair}#table{height:90px}#score{height:240px}#panstrip{height:46px;margin-top:4px}#tableread{min-height:1.4em;margin:2px 0}#scoreread{font:12px ui-monospace,monospace}'
+  css: '.help pre{white-space:pre-wrap;background:var(--soft);padding:6px}#rotorRead div{margin:2px 0}#curveSection>.subtle,#envSection>.subtle{margin:2px 0 4px;font-size:12px}#env{height:170px;cursor:crosshair}#table{height:90px}#score{height:240px}#panstrip{height:46px;margin-top:4px}#tableread{min-height:1.4em;margin:2px 0}#scoreread{font:12px ui-monospace,monospace}'
 });

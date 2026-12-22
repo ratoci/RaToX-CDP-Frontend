@@ -26,9 +26,9 @@
         '<h3>Cycle phase editor</h3><div class="controls"><label>Output channels (chans) <select id="channels">' + [2, 4, 6, 8, 10, 12, 14, 16].map(n => '<option value="' + n + '"' + (n === 8 ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
         '<label>Routing type (type) <select id="routing"></select></label><button id="clearBank">Clear all</button>' +
         '<label>Cycle (cycledur, s) <input id="cycle" type="number" min=".00001" max="60" step="any" value="1"></label><label>Output (outdur, s) <input id="duration" type="number" min="1" max="7200" step="any" value="12"></label></div>' +
-        '<div class="phaseBox"><h3>Entries within one cycle</h3><canvas class="phase" id="entries" aria-label="Source entries in seconds"></canvas></div>' +
+        '<div class="phaseBox"><h3>Entries within one cycle</h3><canvas class="phase paper-plot" id="entries" aria-label="Source entries in seconds"></canvas></div>' +
         '<div class="controls"><label>Selected entry (s) <input id="entry" type="number" min="0" step="any"></label><label>Drifting cycles to reunion <input id="count" type="number" min="2" max="1024"></label></div>' +
-        '<div class="phaseBox"><h3>Successive cycles · selected source</h3><canvas class="phase" id="drift" aria-label="Reference and drifting attacks"></canvas></div><p id="routeInfo"></p><p id="phaseRead"></p>' +
+        '<div class="phaseBox"><h3>Successive cycles · selected source</h3><canvas class="phase paper-plot" id="drift" aria-label="Reference and drifting attacks"></canvas></div><p id="routeInfo"></p><p id="phaseRead"></p>' +
         '<p class="subtle">Drag an entry on its source row. Drag the square on the lower diagram to move the reunion by whole cycles. Both views also accept numeric edits.</p>'}));
       setRouting(0);
       const wire = (id, move) => { const c = $(id); c.onpointerdown = e => { if (!bank().length || e.button !== 0) return; c.setPointerCapture(e.pointerId); move(e, true); }; c.onpointermove = e => { if (c.hasPointerCapture(e.pointerId)) move(e, false); }; c.onlostpointercapture = () => { heldSpan = null; draw(); }; };

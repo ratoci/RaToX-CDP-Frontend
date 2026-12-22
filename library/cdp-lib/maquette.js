@@ -198,25 +198,25 @@
   const CSS = `main:has(.maquette){max-width:1440px}
 .maquette h3{font:600 14px system-ui,sans-serif;margin:10px 0 4px}.maquette .controls{flex-wrap:wrap}
 .mq-lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:10px;align-items:start;margin:6px 0}
-.mq-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}
+.mq-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
 .mq-list table{width:100%;border-collapse:collapse;font:12px ui-monospace,monospace}.mq-list caption{text-align:left;font:600 13px system-ui,sans-serif;padding:4px 6px}
-.mq-list th{text-align:left;font-weight:600;color:#5b6b66;padding:2px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fbfcf8}
-.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;overflow-wrap:anywhere;min-width:8em}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:#e8ebe4}
-.mq-list tr.on{background:#ffe3cc}.mq-list tr.muted td{color:#8a958f}.mq-list tr.missing td{color:var(--orange)}.mq-list button{font-size:11px;padding:0 5px}.mq-list .empty{padding:6px;color:#5b6b66}
+.mq-list th{text-align:left;font-weight:600;color:var(--d-muted,#5b6b66);padding:2px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+.mq-list td{padding:2px 6px;white-space:nowrap}.mq-list td.name{white-space:normal;overflow-wrap:anywhere;min-width:8em}.mq-list tbody tr{cursor:pointer}.mq-list tbody tr:hover{background:var(--soft)}
+.mq-list tr.on{background:var(--d-hot,#ffe3cc)}.mq-list tr.muted td{color:var(--d-faint,#8a958f)}.mq-list tr.missing td{color:var(--orange)}.mq-list button{font-size:11px;padding:0 5px}.mq-list .empty{padding:6px;color:var(--d-muted,#5b6b66)}
 .mq-canvas{display:block;width:100%;height:var(--mq-h,320px);background:#172e31;touch-action:none;cursor:default;border-radius:3px}
 .mq-canvas:focus-visible{outline:2px solid var(--blue)}
-#mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(#c8cdc4,#c8cdc4) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:#dbe2d5;outline:none}
-.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 380px;align-items:stretch}.mq-lists3 .mq-list{max-height:none;height:338px}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:#fbfcf8;padding:4px}
+#mqGrip{height:9px;margin:2px 0;cursor:ns-resize;touch-action:none;background:linear-gradient(var(--line),var(--line)) center/36px 3px no-repeat;border-radius:3px}#mqGrip:hover,#mqGrip:focus-visible{background-color:var(--sel);outline:none}
+.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 380px;align-items:stretch}.mq-lists3 .mq-list{max-height:none;height:338px}.mq-speakerbox{border:1px solid var(--line);border-radius:4px;background:var(--panel);padding:4px}
 .mq-speakers{display:block;width:100%;height:300px;touch-action:none;cursor:pointer}.mq-in{font-size:13px;display:flex;gap:8px;flex-wrap:wrap;min-height:1.4em}#mqOuts{width:4em}
 @media (max-width:1000px){.mq-lists.mq-lists3{grid-template-columns:minmax(0,1fr) 380px}.mq-lists3 .mq-list:nth-child(2){grid-column:1/-1;height:auto;max-height:260px}}
 @media (max-width:640px){.mq-lists.mq-lists3{grid-template-columns:1fr}.mq-lists3 .mq-list{height:auto;max-height:260px}}
 .mq-status{font:12px ui-monospace,monospace;min-height:1.4em;margin:2px 0}
-.mq-inspector{font-size:13px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fbfcf8}.mq-inspector input[type=text]{width:7em;font:12px ui-monospace,monospace}
+.mq-inspector{font-size:13px;margin:4px 0;padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}.mq-inspector input[type=text]{width:7em;font:12px ui-monospace,monospace}
 .mq-inspector .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:2px 0}
-.mq-text textarea{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,monospace;background:#fffef7;border:1px solid #cfd5c8;padding:6px;resize:vertical}
-.mq-errors{font-size:12px;color:var(--orange);white-space:pre-wrap}.mq-check{white-space:pre-wrap;font:12px ui-monospace,monospace;background:#e8ebe4;padding:4px 8px;margin:4px 0}
+.mq-text textarea{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,monospace;background:var(--field);border:1px solid var(--d-line,#cfd5c8);padding:6px;resize:vertical}
+.mq-errors{font-size:12px;color:var(--orange);white-space:pre-wrap}.mq-check{white-space:pre-wrap;font:12px ui-monospace,monospace;background:var(--soft);padding:4px 8px;margin:4px 0}
 .maquette [hidden]{display:none!important}.mq-list tr.in-range{box-shadow:inset 3px 0 #5f9a82}.mq-list tr.mq-drop{outline:2px solid #5f9a82;outline-offset:-2px}
-.mq-output{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}.mq-output textarea{background:#f5f7f1}.mq-dropped{white-space:pre-wrap;font:12px ui-monospace,monospace;color:#76533e}
+.mq-output{margin-top:12px;border-top:1px solid var(--line);padding-top:6px}.mq-output textarea{background:var(--d-panel,#f5f7f1)}.mq-dropped{white-space:pre-wrap;font:12px ui-monospace,monospace;color:var(--d-warm,#76533e)}
 .maquette.mq-full{position:fixed;inset:0;z-index:50;background:var(--paper);padding:10px 16px;overflow:auto}.maquette.mq-full .mq-canvas{height:calc(100vh - 160px)}`;
 
   // ------------------------------------------------------------ MODULE: maquette
@@ -1350,10 +1350,10 @@
           extrasList);
       }
       status = el('div', {class: 'mq-status', role: 'status', id: 'mqStatus'});
-      if (opts.clipReport) clipSummary = el('div', {id: 'mqClipSummary', class: 'mq-status', role: 'status', hidden: true, style: 'color:#a12727'});
+      if (opts.clipReport) clipSummary = el('div', {id: 'mqClipSummary', class: 'mq-status', role: 'status', hidden: true, style: 'color:var(--d-orange,#a12727)'});
       inspector = el('div', {class: 'mq-inspector', id: 'mqInspector'});
       if (MULTI) {
-        speakerCanvas = el('canvas', {class: 'mq-speakers', id: 'mqSpeakers', role: 'application', 'aria-label': 'Speakers: routes of the selected line'});
+        speakerCanvas = el('canvas', {class: 'mq-speakers paper-plot', id: 'mqSpeakers', role: 'application', 'aria-label': 'Speakers: routes of the selected line'});
         speakerCanvas.onpointerdown = onSpeakerDown; speakerCanvas.onpointermove = onSpeakerMove; speakerCanvas.onpointerup = onSpeakerUp; speakerCanvas.onlostpointercapture = onSpeakerUp;
         inBox = el('div', {class: 'mq-in', role: 'radiogroup', 'aria-label': 'Input channel to route'});
         speakerBox = el('div', {class: 'mq-speakerbox'}, inBox, speakerCanvas);

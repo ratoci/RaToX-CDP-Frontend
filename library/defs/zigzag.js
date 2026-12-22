@@ -25,7 +25,7 @@
         '<canvas class="ruler canvas" id="zzRuler" aria-label="Time ruler"></canvas>' +
         '<div id="ordered"><div class="lanehead"><strong>Marker sequence <small>timefile</small></strong><small>Source position (s)</small></div>' +
         '<div class="subtle">Click on the waveform to place a time marker. Markers play in the order you add them.</div>' +
-        '<canvas class="lane canvas graph" id="path" aria-label="Source position over travel time. Drag a visit vertically to move it."></canvas>' +
+        '<canvas class="lane canvas graph paper-plot" id="path" aria-label="Source position over travel time. Drag a visit vertically to move it."></canvas>' +
         '<div class="controls"><label>Marker <select id="visits" aria-label="Selected marker"></select></label><label>Source (s) <input type="number" id="position" min="0" step="any"></label><button id="insert">Insert at cursor</button><button id="earlier">Earlier</button><button id="later">Later</button><button id="remove">Remove</button></div>' +
         '<details class="subtle"><summary>Route text · import / export</summary><textarea id="textRoute" rows="3" aria-label="Source times, separated by spaces or newlines"></textarea><div class="controls"><button id="applyText">Apply text</button><label class="button">Load TXT<input id="textFile" type="file" accept=".txt,text/plain"></label><button id="export">Save TXT</button></div></details></div>' +
         '<div class="subtle" id="zzWarn"></div>'});
@@ -200,6 +200,6 @@ CDP.process({
     return '';
   },
   importPreset: (p, ctx) => ZIGZAG_IMPORT(p, ctx),
-  css: '#path{background:#e9ece2}#visits{font:13px ui-monospace,monospace;max-width:15em}#textRoute{display:block;width:min(100%,42em);font:13px ui-monospace,monospace;background:#fffef7;color:var(--ink)}.msg:empty{display:none}'
+  css: '#path{background:#e9ece2}#visits{font:13px ui-monospace,monospace;max-width:15em}#textRoute{display:block;width:min(100%,42em);font:13px ui-monospace,monospace;background:var(--field);color:var(--ink)}.msg:empty{display:none}'
 });
 function round7(v) { return Number(v.toFixed(7)); }

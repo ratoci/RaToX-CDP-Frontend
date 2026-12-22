@@ -11,7 +11,7 @@ Use these two terms consistently in code comments, commit messages and documenta
 
 ## Architecture
 
-All pages are thin pages on the shared library in `library/`. Do not build new single-file editors and do not copy the shell of an older page. A page loads, in order: `cdp-lib/cdp-lib.css`, `cdp-lib/engines/core.js`, the engine side module(s) in `cdp-lib/engines/`, `cdp-lib/manual/<key>.js`, `cdp-lib/legal.js`, `cdp-lib/cdp-lib.js`, then `defs/<key>.js`, which calls `CDP.process({...})` (or `CDP.score`).
+All pages are thin pages on the shared library in `library/`. Do not build new single-file editors and do not copy the shell of an older page. A page loads, in order: `cdp-lib/theme.js` and `cdp-lib/cdp-lib.css` (both in `<head>`), `cdp-lib/engines/core.js`, the engine side module(s) in `cdp-lib/engines/`, `cdp-lib/manual/<key>.js`, `cdp-lib/legal.js`, `cdp-lib/cdp-lib.js`, then `defs/<key>.js`, which calls `CDP.process({...})` (or `CDP.score`).
 
 - Process-specific behaviour goes in the definition (`defs/`): data first, small hooks where data cannot express it. Do not put process-specific code in `cdp-lib.js`.
 - New reusable behaviour goes into `cdp-lib.js` as a named interface module (see the next section). Exception (owner, 2026-12-20): the mixfile editor (`maquette`, with `CDP.mixfile`) lives in `cdp-lib/maquette.js`, which only the mixfile pages load, after `cdp-lib.js`. The Texture editor (`texture`, with `CDP.texture`) follows the same pattern in `cdp-lib/texture.js`, loaded only by the TEXTURE pages (owner decision 2026-12-21).
@@ -59,6 +59,16 @@ For note-pitch curves, provide an optional one-semitone vertical snap for drawin
 For editors with multiple time-varying parameters, offer a full overlay, vertically stacked individual lanes, and musically meaningful groups of superimposed curves. Group pitch with pitch variation where appropriate. Indicate the editable curve, retain the other traces and preserve independent Y scales. Recall the layout in presets. Apply this convention to older editors on revision.
 
 Old presets must keep loading. When a definition changes its preset format, extend its `importPreset` converter.
+
+## Dark and light theme
+
+Every page and the index open in the dark theme; the button in the page header switches to light, and the browser remembers the choice for all pages. The default is one constant (`DEFAULT` in `cdp-lib/theme.js`).
+
+- Every page loads `<script src="cdp-lib/theme.js"></script>` in `<head>`, directly before the stylesheet.
+- Page colours come from the variables at the top and bottom of `cdp-lib.css` (`--ink`, `--on-ink` for text on an ink or blue button, `--paper`, `--field`, `--panel`, `--soft`, `--sel`, `--muted`, `--line`, `--edge`, `--orange`, `--blue`, `--green`). Do not write a fixed text or background colour in a page's CSS.
+- A canvas drawn on the dark ground `#172e31` looks the same in both themes. A canvas drawn with dark ink on a light ground (or straight on the page) gets the class `paper-plot`: the dark theme inverts its lightness and keeps its hues. Drawing code never asks which theme is on.
+- RTX entries of the index stay red (`--orange`) in both themes.
+- After a change to colours, or for a new page, run `node library/tests/theme.js <Page> …`.
 
 ## Checks before you finish a change
 

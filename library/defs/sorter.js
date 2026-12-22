@@ -335,5 +335,5 @@ CDP.process({
     '<li>Sources over 131 072 frames: the second peak scan starts with the last buffer of the first scan, so early cuts follow the end of the file. The predicted cuts include this.</li>' +
     '<li>With esiz 0, modes 1 and 2 fail if the source ends without a final negative sample. The editor blocks that case.</li>' +
     '<li>Overlapping output (-o) is normalised to a 0.95 peak.</li></ul>',
-  css: '.help pre{white-space:pre-wrap;background:#e8ebe4;padding:6px}#sorterRead div{margin:2px 0}#locread{min-height:1.4em;margin:2px 0}#sourceSection .subtle,#outputSection .subtle{margin:2px 0 4px;font-size:12px}'
+  css: '.help pre{white-space:pre-wrap;background:var(--soft);padding:6px}#sorterRead div{margin:2px 0}#locread{min-height:1.4em;margin:2px 0}#sourceSection .subtle,#outputSection .subtle{margin:2px 0 4px;font-size:12px}'
 });

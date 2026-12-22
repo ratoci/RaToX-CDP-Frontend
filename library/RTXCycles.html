@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RTX Cycles · CDP Toolbox</title>
 <meta name="cdp-family" content="WAVETABLE">
+<script src="cdp-lib/theme.js"></script>
 <link rel="stylesheet" href="cdp-lib/cdp-lib.css">
 <style>
 .wt-row{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:8px 0}
@@ -18,7 +19,7 @@
 #bag li{display:flex;gap:9px;align-items:center;border-bottom:1px solid var(--line);padding:5px 0;flex-wrap:wrap}
 #bag li canvas{width:150px;height:40px;background:#172e31}
 #bag li .mono{min-width:210px}
-#bag li input[type=text]{width:120px;font:13px ui-monospace,monospace;border:1px solid #9ea99d;border-radius:4px;padding:4px 6px;background:#fffef7}
+#bag li input[type=text]{width:120px;font:13px ui-monospace,monospace;border:1px solid var(--edge);border-radius:4px;padding:4px 6px;background:var(--field)}
 #bag li button{padding:3px 7px}
 .readout{font:13px/1.5 ui-monospace,monospace}
 .two{display:grid;grid-template-columns:1fr;gap:6px}
@@ -75,7 +76,7 @@ Pitch detection and cutting are automatic (YIN, one period). For other detectors
   <canvas id="ov" class="canvas ov"></canvas>
   <div class="two">
     <canvas id="det" class="canvas det" tabindex="0"></canvas>
-    <canvas id="pit" class="canvas pit"></canvas>
+    <canvas id="pit" class="canvas pit paper-plot"></canvas>
   </div>
   <p class="subtle">Click to choose a moment. Shift-drag to select a passage for playback (no selection: Play selection plays the visible range). Drag to move the view, scroll (or the − + buttons) to zoom. Arrow keys step one cycle, A adds the cycle to the bag.
   Orange = the cycle that will be extracted, blue = selection. Small marks = cycles already in the bag.</p>
@@ -121,11 +122,11 @@ Pitch detection and cutting are automatic (YIN, one period). For other detectors
       <button id="playwt">Play ticked frames</button>
     </div>
   </div>
-  <canvas id="prev" class="canvas prev"></canvas>
+  <canvas id="prev" class="canvas prev paper-plot"></canvas>
   <p class="subtle">Ticked frames, in bag order, as they will appear in the wavetable (front = first frame).</p>
   <ul id="bag"></ul>
   <div class="wt-row">
-    <label>Name <input type="text" id="base" value="cycles" style="width:140px;font:13px ui-monospace,monospace;border:1px solid #9ea99d;border-radius:4px;padding:4px 6px;background:#fffef7"></label>
+    <label>Name <input type="text" id="base" value="cycles" style="width:140px;font:13px ui-monospace,monospace;border:1px solid var(--edge);border-radius:4px;padding:4px 6px;background:var(--field)"></label>
     <label>Format <select id="bits"><option value="16">16-bit</option><option value="24" selected>24-bit</option><option value="32">32-bit float</option></select></label>
     <label title="Only stored in the file header. A single-cycle file has no pitch of its own.">Sample rate <select id="osr"><option value="src">as source</option><option>44100</option><option>48000</option></select></label>
     <label title="Adds a 'clm ' chunk that tells Serum-compatible synths the frame length.">

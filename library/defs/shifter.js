@@ -263,10 +263,10 @@
         '<div class="subtle" id="countmsg" role="status"></div><div role="alert" class="msg" id="streamMsg"></div>'});
       const mapSection = el('section', {class: 'section', html:
         '<div class="head"><h2>Beat map</h2><label>View <select id="zoom"><option value="all">Whole output</option><option value="group">One focus (linger + transit)</option><option value="4">4 cycles</option><option value="1">1 cycle</option></select></label><input id="mapPos" type="range" min="0" max="1" step="any" value="0" aria-label="View position" disabled><output id="mapread"></output></div>' +
-        '<canvas id="beatmap" class="canvas" aria-label="Predicted beats per stream against time"></canvas><div class="axis"><span id="mapstart">0 s</span><span id="mapend"></span></div>' +
+        '<canvas id="beatmap" class="canvas paper-plot" aria-label="Predicted beats per stream against time"></canvas><div class="axis"><span id="mapstart">0 s</span><span id="mapend"></span></div>' +
         '<p class="subtle">One row per stream. Tall marks are focus beats, medium marks the next focus during a transit, × beats CDP skips. Yellow shows the focus and how it passes to the next stream.</p><div class="subtle" id="shiftRead"></div>'});
       const placeSection = el('section', {class: 'section', html:
-        '<div class="head"><h2>Placement in one cycle</h2><label>Focus on <select id="placeFocus" aria-label="Focus stream"></select></label></div><canvas id="placement" class="canvas" aria-label="Beat positions within one cycle for the chosen focus"></canvas><div class="subtle" id="placeread"></div>'});
+        '<div class="head"><h2>Placement in one cycle</h2><label>Focus on <select id="placeFocus" aria-label="Focus stream"></select></label></div><canvas id="placement" class="canvas paper-plot" aria-label="Beat positions within one cycle for the chosen focus"></canvas><div class="subtle" id="placeread"></div>'});
       holder.closest('section').after(streamsSection, mapSection, placeSection);
       $('addStream').onclick = () => { let c = Math.max(...streams.map(s => s.count), 1) + 1; while (streams.some(s => s.count === c)) c++; streams.push({count: c, src: null}); sortStreams(); streamsChanged(); };
       $('saveCounts').onclick = () => download(($('presetName').value.trim() || 'SHIFTER') + '-cycles.txt', streams.map(s => s.count).join('\n') + '\n', 'text/plain');
@@ -387,5 +387,5 @@ CDP.process({
     '<li>If cycdur is longer than dur, CDP stops with “Cycle duration is less than output duration”; the message is reversed.</li>' +
     '<li>Speakers: with as many streams as channels each stream has its own channel. With 2 channels, or with -l, streams are spread evenly from the first to the last channel. Otherwise they are spread around a ring.</li>' +
     '<li>Each stream has a fixed number of voices. A beat that arrives while all of its stream’s voices are still sounding is dropped. The beat map shows these as ×.</li></ul>',
-  css: '.help pre{white-space:pre-wrap;background:#e8ebe4;padding:6px}#shiftRead div{margin:2px 0}.section>.subtle{margin:2px 0 4px;font-size:12px}#beatmap{height:220px}#placement{height:170px}#mapread{font:12px ui-monospace,monospace}table.streams{border-collapse:collapse;margin:4px 0}table.streams th,table.streams td{text-align:left;padding:3px 10px 3px 0;font-size:13px}table.streams input{width:6em}#mapPos{width:180px}'
+  css: '.help pre{white-space:pre-wrap;background:var(--soft);padding:6px}#shiftRead div{margin:2px 0}.section>.subtle{margin:2px 0 4px;font-size:12px}#beatmap{height:220px}#placement{height:170px}#mapread{font:12px ui-monospace,monospace}table.streams{border-collapse:collapse;margin:4px 0}table.streams th,table.streams td{text-align:left;padding:3px 10px 3px 0;font-size:13px}table.streams input{width:6em}#mapPos{width:180px}'
 });

@@ -97,7 +97,7 @@
         '<button id="envDrawDel" disabled>Delete point</button><button id="envDrawClear" title="Remove every point between the first and the last">Clear points</button>' +
         '<label title="Draw a smooth curve through the points (monotone cubic, no overshoot) and write it as breakpoints"><input type="checkbox" id="envDrawSpline"> Spline</label>' +
         '<output id="envDrawRead" class="subtle"></output></div>' +
-        '<canvas id="envDraw" class="canvas" style="height:180px" tabindex="0" aria-label="User envelope. Click to add a point, drag to move it, double-click or press Delete to remove it"></canvas>' +
+        '<canvas id="envDraw" class="canvas paper-plot" style="height:180px" tabindex="0" aria-label="User envelope. Click to add a point, drag to move it, double-click or press Delete to remove it"></canvas>' +
         '<p class="subtle">Click to add a point. Drag a point to move it. Double-click a point, or select it and press Delete, to remove it. The first and last points stay at times 0 and 1.</p>'});
       holder.append(panel);
       const cv = $('envDraw');
