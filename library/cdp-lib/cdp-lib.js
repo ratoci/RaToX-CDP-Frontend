@@ -1783,7 +1783,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   for (const [id, p] of Object.entries(params)) {
     p.curve = false; p.points = [];
     const track = el('div', {class: 'track', html:
-      '<div class="lanehead"><div><select id="' + id + 'mode" aria-label="' + p.title + ' mode"><option value="fixed">Fixed</option><option value="curve">Curve</option></select> <input type="number" step="any" id="' + id + 'val" aria-label="' + p.title + ' value"> <small id="' + id + 'unit">' + p.unit + '</small> <button id="' + id + 'clear" title="Remove all points in this lane and keep the value at the cursor">Clear all points</button> <button id="' + id + 'del" hidden>Delete point</button></div></div><canvas class="canvas lane" id="' + id + '" aria-label="' + p.title + ' automation"></canvas>'});
+      '<div class="lanehead"><div><select id="' + id + 'mode" aria-label="' + p.title + ' mode"><option value="fixed">Fixed</option><option value="curve">Curve</option></select> <input type="number" step="any" id="' + id + 'val" aria-label="' + p.title + ' value"> <small id="' + id + 'unit">' + p.unit + '</small> <button id="' + id + 'clear" title="Remove all points in this lane and keep the value at the cursor">Clear all points</button> <button id="' + id + 'del" hidden>Delete point</button></div></div><canvas class="canvas lane paper-plot" id="' + id + '" aria-label="' + p.title + ' automation"></canvas>'});
     $(P + 'mainlanes').append(track); tracks[id] = track; setupAxis(id, track); curveControls(id, track.querySelector('.lanehead>div'));
     if (isPitch(id)) {
       const menu = $(id + 'mode'), label = el('label', {for: menu.id, text: 'Pitch editor '}); menu.parentNode.insertBefore(label, menu);
@@ -1798,7 +1798,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         const note = el('output', {id: id + 'noteReadout', class: 'pitch-note', for: id + 'val'});
         $(id + 'unit').after(note);
         $(id + 'val').oninput = e => { note.textContent = pitchReadout(id, e.target.valueAsNumber); };
-        $(id).setAttribute('class', 'canvas lane pitch-workspace');
+        $(id).setAttribute('class', 'canvas lane pitch-workspace paper-plot');
         const straighten = el('button', {id: id + 'straighten', text: 'Straighten segment', disabled: true});
         straighten.onclick = () => {
           const segment = currentSegment(p);
@@ -2823,7 +2823,7 @@ CDP.modules.spectrum = function (ctx, opts) {
         '<button id="' + P + 'copyTp" title="Copy the spectrum shown in the bars (Ctrl/⌘ + C on the strip, bars or heat map)">Copy spectrum</button>' +
         '<button id="' + P + 'pasteTp" title="Paste into the selected timepoint, or at the viewed time as a new timepoint (Ctrl/⌘ + V)">Paste spectrum</button>' +
         '<button id="' + P + 'clearTps" title="Remove every timepoint except the first (0 s), which keeps its spectrum">Clear timepoints</button></div>' +
-        '<canvas id="' + P + 'strip" class="canvas specstrip" tabindex="0" aria-label="Timepoints: drag to view, Shift-click to add or remove, drag a timepoint to move it"></canvas>' +
+        '<canvas id="' + P + 'strip" class="canvas specstrip paper-plot" tabindex="0" aria-label="Timepoints: drag to view, Shift-click to add or remove, drag a timepoint to move it"></canvas>' +
         '<div class="subtle">Timepoints (◆): click one to edit it, drag it to move it. Click or drag anywhere else (here or in the heat map) to view the spectrum CDP interpolates at that time; the view is read-only. Shift-click adds a timepoint (with the spectrum interpolated there), or removes the one you click on. The first timepoint stays at 0 s. Copy spectrum and Paste spectrum (Ctrl/⌘ + C and V after clicking the strip, bars or heat map) copy one spectrum to the selected timepoint, or to a new timepoint at the viewed time. Clear timepoints keeps only the timepoint at 0 s. Shaded: after the output duration. Orange line: timeline cursor; blue line: view.</div>' : '') +
       '<canvas id="' + P + 'bars" class="canvas specbars" tabindex="0" aria-label="Partial levels: drag a bar up or down"' + (opts.compact ? ' style="height:140px"' : '') + '></canvas>' +
       '<div class="subtle" id="' + P + 'barInfo"></div><div class="mono readout" id="' + P + 'read" role="status"></div>' +
@@ -4132,7 +4132,7 @@ CDP.modules.hoverWindow = function (ctx, opts) {
 // Nominal outer envelope and inner pulses at the timeline cursor. opts.peak: the field holding the envelope peak.
 CDP.modules.pulseDiagram = function (ctx, opts) {
   function mount(holder) {
-    holder.append(el('figure', {style: 'margin:.5em 0', html: '<figcaption>Nominal pulse shape at cursor</figcaption><canvas id="pulseDiagram" class="canvas" style="width:100%;height:92px"></canvas><small id="pulseRead"></small>'}));
+    holder.append(el('figure', {style: 'margin:.5em 0', html: '<figcaption>Nominal pulse shape at cursor</figcaption><canvas id="pulseDiagram" class="canvas paper-plot" style="width:100%;height:92px"></canvas><small id="pulseRead"></small>'}));
   }
   function update() {
     const box = surface('pulseDiagram'), curves = ctx.curves; if (!box || !curves) return;
@@ -7624,7 +7624,7 @@ CDP.score = function (def) {
     sections: ['<div class="head"><h2>Output timeline</h2><span id="extentInfo" class="subtle"></span></div>' +
       '<div class="controls timing"><label>Span <input id="span" type="number" min="0" step="any" value="4"></label><select id="unit" aria-label="Timeline units"><option value="s">Seconds</option><option value="b">Quarter-note beats</option></select><label>♩ BPM <input id="bpm" type="number" value="60" min="0" step="any"></label><label>Grid <select id="grid"></select></label><label><input id="snap" type="checkbox"> Snap time</label></div>' +
       '<div class="controls"><strong>Draw with</strong><span class="controls" role="group" aria-label="Drawing source" id="palette"></span></div>' +
-      '<div class="plot"><canvas class="canvas ruler" id="ruler" aria-label="Output time ruler"></canvas><canvas class="canvas" id="pitchLabels" aria-label="Target MIDI pitch"></canvas><canvas class="canvas" id="events" tabindex="0" aria-label="Time and pitch editor. Click to add an event. Drag its onset to move it in time and pitch."></canvas></div>' +
+      '<div class="plot"><canvas class="canvas ruler" id="ruler" aria-label="Output time ruler"></canvas><canvas class="canvas paper-plot" id="pitchLabels" aria-label="Target MIDI pitch"></canvas><canvas class="canvas paper-plot" id="events" tabindex="0" aria-label="Time and pitch editor. Click to add an event. Drag its onset to move it in time and pitch."></canvas></div>' +
       '<div class="controls"><span>Pitch view (MIDI)</span><label>Min <input id="pitchLow" type="number" min="0" max="127" step="any" value="48"></label><label>Max <input id="pitchHigh" type="number" min="0" max="127" step="any" value="72"></label><button id="setRange">Set</button><button id="scaleRange">Rescale pitches</button><label><input type="checkbox" id="pitchSnap"> Snap to semitone</label></div>' +
       '<p class="subtle">' + S.help + '</p>' +
       '<div class="controls"><label>Event <select id="eventSelect"></select></label><label>Event source <select id="eventSource"></select></label><label>Time <input id="eventTime" type="number" min="0" step="any" value="0"></label><label>Target MIDI pitch (0–127) <input id="pitch" type="number" min="0" max="127" step="any" value="60"></label><label>Gain (≥ 0) <input id="gain" type="number" min="0" step="any" value="1"></label><label>Limit to (s) <input id="limit" type="number" placeholder="Full length" title="Leave empty for the full transposed source. Enter seconds to shorten." min="0.002" step="any"></label><button id="add">Add event</button><button id="apply">Update selected</button><button id="remove">Remove</button><button id="clear">Clear all</button><button id="audition">Audition from event</button></div>' +

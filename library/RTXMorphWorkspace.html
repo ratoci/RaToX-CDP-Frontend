@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RTXMorphWorkspace · CDP Toolbox</title>
 <meta name="cdp-family" content="MORPH">
+<script src="cdp-lib/theme.js"></script>
 <link rel="stylesheet" href="cdp-lib/cdp-lib.css">
 <style>
 .mw-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0}
@@ -14,7 +15,7 @@
 .wave{height:44px;background:#172e31}
 .spec{height:260px;background:#fffef7;border:1px solid var(--line);cursor:crosshair}
 .readout{font:13px/1.5 ui-monospace,monospace}
-.tag-a{color:#0b7a8f;font-weight:600}.tag-b{color:#c2581b;font-weight:600}
+.tag-a{color:var(--d-a,#0b7a8f);font-weight:600}.tag-b{color:var(--d-b,#c2581b);font-weight:600}
 .hist{list-style:none;padding:0;margin:6px 0;font:12px/1.5 ui-monospace,monospace}
 .hist li{border-bottom:1px solid var(--line);padding:2px 0}
 fieldset.mw{border:1px solid var(--line);border-radius:6px;padding:4px 10px;margin:6px 0}
@@ -51,7 +52,7 @@ and listen to the result or download it. Every change is a CDP command, listed u
 
 <section class="section">
   <div class="head"><h2>Instant spectrum</h2></div>
-  <canvas id="spec" class="canvas spec"></canvas>
+  <canvas id="spec" class="canvas spec paper-plot"></canvas>
   <div class="readout" id="specInfo">Spectrum of each sound at its cursor (8192-point FFT). Vertical lines: measured frequency and its multiples.</div>
 </section>
 
@@ -77,7 +78,7 @@ and listen to the result or download it. Every change is a CDP command, listed u
   <p class="subtle">Sound A is infile, sound B is infile2. Drag the B bar to set when B enters (stagger); drag the start and end handles of the
   amplitude and frequency rows; the curve shows the interpolation from A (0) to B (1). Until you edit the map, the morph covers the whole overlap.
   The output is A until the morph starts, then the morph, then B; CDP ends the output with B. Both sounds need the same sample rate.</p>
-  <canvas id="map" class="canvas spec" style="height:230px;cursor:default"></canvas>
+  <canvas id="map" class="canvas spec paper-plot" style="height:230px;cursor:default"></canvas>
   <div class="mw-row">
     <label>Mode <select id="mMode"><option value="1" selected>1 · Linear or exponential curve</option><option value="2">2 · Cosinusoidal spline</option></select></label>
     <label><input type="checkbox" id="mLink"> Same times for amplitude and frequency</label>

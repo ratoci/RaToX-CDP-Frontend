@@ -12,30 +12,31 @@
      A page that matches none of these is listed under "Not grouped", so it is never hidden. -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Index · CDP Toolbox</title>
+<script src="cdp-lib/theme.js"></script>
 <link rel="stylesheet" href="cdp-lib/cdp-lib.css">
 <style>
   header{flex-wrap:wrap}
   .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0 4px}
-  .tools input{border:1px solid #9ea99d;border-radius:4px;background:#fffef7;padding:5px 8px;width:16em}
+  .tools input{border:1px solid var(--edge);border-radius:4px;background:var(--field);padding:5px 8px;width:16em}
   .family{margin-top:22px}
-  .family h2 small{font:12px ui-monospace,monospace;color:#53655d;margin-left:8px}
-  .domain{margin-top:30px;padding-bottom:3px;border-bottom:2px solid var(--line);font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#53655d}
+  .family h2 small{font:12px ui-monospace,monospace;color:var(--muted);margin-left:8px}
+  .domain{margin-top:30px;padding-bottom:3px;border-bottom:2px solid var(--line);font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
   #jump{display:block}
   #jump div{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 8px}
-  #jump b{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#53655d;flex-basis:100%}
+  #jump b{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);flex-basis:100%}
   .totop{display:block;font-size:12px;margin-top:6px;text-align:right}
   .family nav{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin:4px 0 0}
   ul.pages{list-style:none;padding:0;margin:8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px}
   ul.pages>li{border-top:1px solid var(--line);padding:5px 0}
   ul.pages a.page{font-weight:650;text-decoration:none}
   ul.pages a.page:hover{text-decoration:underline}
-  .cmd{font:11px ui-monospace,monospace;color:#53655d;margin-left:6px}
-  .desc{display:block;font-size:12px;color:#53655d}
+  .cmd{font:11px ui-monospace,monospace;color:var(--muted);margin-left:6px}
+  .desc{display:block;font-size:12px;color:var(--muted)}
   ul.rtx{list-style:none;margin:3px 0 0;padding:0 0 0 14px;border-left:3px solid var(--orange)}
   ul.rtx li{font-size:13px}
   ul.rtx a{color:var(--orange)}
   a.page.rtx{color:var(--orange)}   /* an RTX page with no CDP page to sit under (RTX Cycles, RTX Morph Workspace) */
-  #status{font-size:13px;color:#53655d;margin:8px 0}
+  #status{font-size:13px;color:var(--muted);margin:8px 0}
   #status.msg{color:var(--orange)}
 </style></head><body><main>
 <header><h1>CDP Toolbox</h1><span>INDEX BY FAMILY</span></header>
