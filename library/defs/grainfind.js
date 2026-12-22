@@ -9,7 +9,7 @@
     intro: 'Writes the onset time of every grain CDP finds to a text file (seconds, one per line). The file can be edited and used as the timefile of GRAIN REPOSITION.',
     params: G.flags(),
     modules: [G.map(), {use: 'textResult', label: 'Grain onsets written by CDP (out-textfile)', name: 'grain-onsets.txt',
-      openIn: [{label: 'Open in GRAIN REPOSITION', page: 'GrainReposition.html', key: 'grainreposition', file: '/times.txt'}]}],
+      openIn: [{label: 'Open in GRAIN REPOSITION', page: 'GrainReposition.html', file: '/times.txt', type: 'times', settings: G.FLAG_ORDER}]}],
     argv: G.FLAG_ORDER,
     notes: [...G.NOTES]
   });

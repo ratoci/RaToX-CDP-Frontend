@@ -606,15 +606,19 @@ CDP.process = function (def) {
     $('sourceSeek').max = source.d; $('sourceSeek').value = 0; $('sourceSeek').disabled = false; $('playread').textContent = seconds(0); $('playline').hidden = false; $('playline').style.left = '0%';
     $('filemsg').textContent = ''; markChanged(); syncFields();
   }
-  $('file').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return; const request = ++sourceRequest;
+  // One sound (or analysis file), from the file button or from another page. A later request replaces one still loading.
+  async function loadSource(bytes, name) {
+    const request = ++sourceRequest;
     try {
-      let bytes = new Uint8Array(await f.arrayBuffer()), name = f.name;
+      bytes = await bytes;
       // sourceFile.convert: a source that is made from the chosen file first (a WAV analysed with pvoc anal: CDP.analysisSource.wav).
       if (def.sourceFile?.convert) { $('filemsg').textContent = def.sourceFile.converting?.(name) || ''; ({bytes, name} = await def.sourceFile.convert(bytes, name)); $('filemsg').textContent = ''; }
       if (request === sourceRequest) { const had = !!source; setSource(bytes, name); for (const m of modules) m.sourceLoaded?.(had); }
-    }
-    catch (err) { if (request === sourceRequest) $('filemsg').textContent = err.message; }
+    } catch (err) { if (request === sourceRequest) throw err; }
+  }
+  $('file').onchange = e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    loadSource(f.arrayBuffer().then(b => new Uint8Array(b)), f.name).catch(err => { $('filemsg').textContent = err.message; });
   };
   function clearSource(text) {
     audio.pause(); audio.removeAttribute('src'); source = null; background = null; $('filename').textContent = text; $('srcinfo').textContent = ''; markChanged(); update();
@@ -859,19 +863,44 @@ CDP.process = function (def) {
   if (needs.generator) curves?.fresh();
   if (SOURCE_CLOCK) { $('fitLoc').textContent = 'Fit curve times to source'; $('keepLoc').textContent = 'Keep curve times in seconds'; }
   syncFields(); new ResizeObserver(draw).observe($('source'));
-  // A datafile handed over from another page (VFILTERS “Open in VARIBANK”): set the mode, then load it into the editor.
-  const handed = CDP.handoff.take(key);
-  if (handed) {
-    try {
-      if (handed.mode && def.modes) { $('mode').value = String(handed.mode); $('mode').onchange(); }
-      // handed.wav (base64): a sound for the Source player as well (FOFEX EXTRACT hands its fofbank to FOFEX CONSTRUCT).
-      if (handed.wav) { setSource(Uint8Array.from(atob(handed.wav), c => c.charCodeAt(0)), handed.wavName || 'handed.wav'); for (const m of modules) m.sourceLoaded?.(false); }
-      const r = modules.map(m => m.loadText?.(handed.file, handed.text)).find(x => typeof x === 'string');
-      if (r === undefined) throw Error('this page has no editor for ' + handed.file);
-      $('filemsg').textContent = 'Opened ' + (handed.wav ? (handed.wavName || 'a sound') + ' and ' : '') + handed.name + ' from ' + handed.from + (handed.wav ? '.' : ' · ' + r + '. Load a source to render.');
-    } catch (e) { $('filemsg').textContent = 'Could not open ' + handed.name + ' from ' + handed.from + ': ' + e.message; }
+  // Files handed over by another page's "Open in …" button (CDP.package): mode, sound, datafiles, then shared settings.
+  // The sound comes first, because editors check their data against it. A module with receivePackage takes the whole package.
+  async function receivePackage(id) {
+    const say = text => { $('filemsg').textContent = text; };
+    say('Receiving files from the other page…');
+    let p; try { p = await CDP.package.take(id); } catch (e) { say('Could not receive the files: ' + e.message + '.'); return; }
+    if (!p) { say('The files are no longer stored in the browser. Use the “Open in …” button on the first page again.'); return; }
+    say('');
+    const own = modules.find(m => m.receivePackage); if (own) return own.receivePackage(p);
+    const file = i => p.files.find(f => f.id === i.file), arrived = [], failed = [];
+    const attempt = async (name, use) => { try { const note = await use(); arrived.push(name + (note ? ' (' + note + ')' : '')); } catch (e) { failed.push(name + ' could not be used: ' + e.message); } };
+    if (p.to.mode && def.modes) { $('mode').value = String(p.to.mode); $('mode').onchange(); }
+    for (const i of p.inputs.filter(i => i.slot === 'source')) await attempt(file(i).name, async () => {
+      if (needs.generator || needs.bank) throw Error('this page has no single source.');
+      await loadSource(file(i).bytes, file(i).name);
+    });
+    for (const i of p.inputs.filter(i => i.slot !== 'source')) await attempt(file(i).name, () => {
+      const text = new TextDecoder().decode(file(i).bytes), r = modules.map(m => m.loadText?.(i.slot, text)).find(x => typeof x === 'string');
+      if (r === undefined) throw Error('this page has no editor for ' + i.slot + '.');
+      return r === file(i).name ? '' : r;
+    });
+    try { applySettings(p.settings || {}); } catch (e) { failed.push('Settings could not be used: ' + e.message); }
     markChanged(); update();
+    say([arrived.length ? 'From ' + p.from.title + ': ' + arrived.join(', ') + '.' : '', ...failed,
+      p.missing?.length ? p.from.title + ' did not have: ' + p.missing.join(', ') + '.' : '', haveSource() ? '' : 'Load a source to render.'].filter(Boolean).join(' '));
   }
+  function applySettings(settings) {
+    const doc = curves?.snapshot(); let curved = false;
+    for (const [id, value] of Object.entries(settings)) {
+      if (fieldDefs.some(f => f.id === id)) { state[id] = value; touched.add(id); }
+      else if (doc?.parameters[id]) { doc.parameters[id] = value; curved = true; }
+      else throw Error('this page has no parameter ' + id + '.');
+    }
+    if (curved) { if (!curves.valid(doc)) throw Error('the curves do not fit this page.'); curves.restore(doc); }
+    syncFields();
+  }
+  const handed = new URLSearchParams(location.search).get('package');
+  if (handed) receivePackage(handed);
   // Test hook: the equivalence tests read the command and drive presets through this object.
   CDP.page = {command, renderJob, preset, restore, fitPending, state, get mode() { return mode; }, get result() { return result; }, syncFields, problem, module: id => modules.find(m => m.id === id)};
 };
@@ -3063,9 +3092,11 @@ CDP.analysisSource.wav = {
     if (wave.channels !== 1) throw Error('Load a mono WAV: pvoc anal analyses one channel.');
     const points = CDP.analysisSource.wav.points;
     const out = (await CDP.batch(['pvoc'], [['anal', '1', '/in.wav', '/out.ana', '-c' + points]], {'/in.wav': bytes}, null, {outPattern: '^out\\.ana$'}).done)[0].bytes;
-    CDP.analysisSource.wav.last = {bytes, name, points};
+    CDP.analysisSource.wav.last = {bytes, name, points, made: out};
     return {bytes: out, name: name.replace(/\.wave?$/i, '') + '.ana'};
-  }
+  },
+  // The WAV these analysis bytes were made from on this page, or null (an analysis file loaded as such).
+  origin(analysis) { const l = CDP.analysisSource.wav.last; return l && l.made === analysis ? {name: l.name, bytes: l.bytes} : null; }
 };
 
 // ---------------------------------------------------------------- MODULE: Binary pitch file
@@ -3246,28 +3277,94 @@ CDP.modules.formantDisplay = (ctx, opts) => {
   };
 };
 
-// ---------------------------------------------------------------- Handoff between pages
-// One page gives a datafile to another (VFILTERS output → VARIBANK editor). The text goes through localStorage of the
-// same origin (served pages) and is taken once, within ten minutes, by the page with that key.
-CDP.handoff = {
-  send(page, payload) {
-    try { localStorage.setItem('cdp-handoff', JSON.stringify({...payload, at: Date.now()})); }
-    catch (e) { return 'The browser blocked storage, so the file cannot be handed over; save it and load it on the other page.'; }
-    window.open(page, '_blank'); return '';
+// ---------------------------------------------------------------- Files passed between pages
+// Every "Open in …" button hands one package to the page it opens: the files with their real names and exact bytes, the
+// place each one takes there, and which file refers to which (docs/proposals/page-package-design.md).
+//   files:    [{id, name, type, bytes, refs?: {name as written in the text: file id}, madeBy?: {key, mode, preset, inputs}}]
+//   inputs:   [{slot, file}]: slot 'source' (Source player), 'mixfile' (maquette) or the path of a datafile ('/times.txt')
+//   settings: {parameter id: value, or the whole curve of a curve parameter}, for values both pages must share
+//   missing:  names of files the target needs and the first page does not have
+// Rule: a package carries everything the first page has that the target needs. The user never loads a file twice.
+const PACKAGE_TYPES = ['sound', 'ambisonic', 'analysis', 'pitch', 'transposition', 'formants', 'mixfile', 'mixfile-multichannel', 'breakpoints', 'times', 'soundlist', 'text'];
+const PACKAGE_AGE = 24 * 3600000, PACKAGE_COUNT = 10;   // what the browser keeps, so that a reload finds its files again
+function packageStore(mode, use) {   // one IndexedDB transaction; resolves with the value `use` returns through its callback
+  return new Promise((ok, no) => {
+    const open = indexedDB.open('cdp-packages', 1); let value;
+    open.onupgradeneeded = () => open.result.createObjectStore('packages');
+    open.onerror = () => no(open.error);
+    open.onsuccess = () => {
+      const db = open.result, t = db.transaction('packages', mode);
+      t.oncomplete = () => { db.close(); ok(value); };
+      t.onabort = () => { db.close(); no(t.error || Error('browser storage failed')); };
+      use(t.objectStore('packages'), v => { value = v; });
+    };
+  });
+}
+CDP.package = {
+  // The page's own name, as its index entry shows it.
+  pageTitle: () => document.title.replace(/\s*·\s*CDP Toolbox\s*$/, ''),
+  // The sound behind a source: the source itself, or the WAV a spectral page analysed; null when only an analysis was loaded.
+  soundOf: source => !source ? null : source.samples ? {name: source.name, bytes: source.bytes} : CDP.analysisSource.wav.origin(source.bytes),
+  make({from = {}, to, files, inputs, settings = {}, missing = []}) {
+    const ids = new Set(files.map(f => f.id));
+    if (ids.size !== files.length) throw Error('Two files in the package share an id.');
+    for (const f of files) {
+      if (!f.name || !(f.bytes instanceof Uint8Array)) throw Error('A file in the package has no name or no content.');
+      if (!PACKAGE_TYPES.includes(f.type)) throw Error('Unknown file type ' + f.type + '.');
+      for (const id of Object.values(f.refs || {})) if (!ids.has(id)) throw Error(f.name + ' refers to a file that is not in the package.');
+    }
+    for (const i of inputs) if (!ids.has(i.file)) throw Error('The package has no file for ' + i.slot + '.');
+    const made = Date.now();
+    return {format: 'cdp-package', version: 1, id: made + '-' + Math.random().toString(36).slice(2, 10), made,
+      from: {title: CDP.package.pageTitle(), ...from}, to, inputs, settings, missing,
+      // A view into a larger buffer is copied, or the whole buffer would be stored with it.
+      files: files.map(f => ({...f, bytes: f.bytes.byteLength === f.bytes.buffer.byteLength ? f.bytes : f.bytes.slice()}))};
   },
-  take(key) {
+  // Opens the page with the package. Resolves with '' or the reason it failed. The tab opens first, inside the click
+  // (Safari can block a tab opened after a wait); the new page then waits for its package.
+  async send(pkg) {
+    const tab = window.open(pkg.to.page + '?package=' + pkg.id, '_blank');
+    if (!tab) return 'The browser blocked the new tab. Allow pop-ups for this page, then try again.';
     try {
-      const d = JSON.parse(localStorage.getItem('cdp-handoff') || 'null');
-      if (!d || d.key !== key) return null; localStorage.removeItem('cdp-handoff');
-      return Date.now() - d.at < 600000 ? d : null;
-    } catch (e) { return null; }
+      await packageStore('readwrite', store => {
+        const keys = store.getAllKeys();
+        keys.onsuccess = () => {
+          const old = keys.result.sort((a, b) => parseInt(b, 10) - parseInt(a, 10)).filter((k, i) => i >= PACKAGE_COUNT - 1 || Date.now() - parseInt(k, 10) > PACKAGE_AGE);
+          for (const k of old) store.delete(k);
+          store.put(pkg, pkg.id);
+        };
+      });
+      return '';
+    } catch (e) { tab.close(); return 'The files could not be handed over (' + (e?.message || 'browser storage failed') + ').'; }
+  },
+  // send, with the outcome written into `box`. When it fails, the same files are offered as a ZIP.
+  async open(pkg, box, done) {
+    const failed = await CDP.package.send(pkg);
+    box.textContent = failed || done || '';
+    if (failed) box.append(' ', el('button', {class: 'packageZip', text: 'Download the files (ZIP)', onclick: () => download(pkg.files[0].name.replace(/\.[^.]*$/, '') + '.zip', CDP.package.zip(pkg), 'application/zip')}));
+    return !failed;
+  },
+  zip(pkg) {   // a file that others refer to takes the name they use for it
+    const names = new Map(pkg.files.flatMap(f => Object.entries(f.refs || {}).map(([name, id]) => [id, name])));
+    return zipFiles(Object.fromEntries(pkg.files.map(f => [names.get(f.id) || f.name, f.bytes])));
+  },
+  // The package with this id; null when it does not arrive within 15 s. It stays stored, so a reload finds it again.
+  async take(id) {
+    for (const until = Date.now() + 15000; ; await new Promise(ok => setTimeout(ok, 100))) {
+      const p = await packageStore('readonly', (store, done) => { const g = store.get(id); g.onsuccess = () => done(g.result || null); });
+      if (p && (p.format !== 'cdp-package' || p.version !== 1)) throw Error('this page cannot read this kind of package');
+      if (p || Date.now() > until) return p;
+    }
   }
 };
 // ---------------------------------------------------------------- MODULE: Text result
-// opts: {label, name, summary(text), userbank, set, modes, openIn: [{label, page, key, file, mode}]}. The worker returns a text
-// file as its first output (all of them with set). openIn: buttons that hand the shown file to another page's editor.
+// opts: {label, name, summary(text), userbank, set, modes, from, openIn: [{label, page, file, mode, type, sound, settings, convert}]}.
+// The worker returns a text file as its first output (all of them with set). openIn: buttons that hand the shown file to
+// another page's editor (CDP.package), with the sound it was made from. type: the kind of text (default 'text'). sound: false
+// when the target takes no sound. settings: ids of parameters the target must share. convert(text, source) → {name, text}:
+// the file in the form the target reads. The package holds the sound and settings of the render, not later changes.
 CDP.modules.textResult = function (ctx, opts) {
-  let text = null, preview, save, box;
+  let text = null, preview, save, box, openMsg, made = null;
   function mountResult(holder) {
     preview = el('pre', {id: 'textOut', class: 'textresult', text: 'Render to see the file CDP writes.'});
     save = el('button', {id: 'textSave', text: 'Save text file', disabled: true,
@@ -3284,19 +3381,30 @@ CDP.modules.textResult = function (ctx, opts) {
     }
     for (const o of opts.openIn || []) buttons.append(el('button', {class: 'openIn', disabled: true, text: o.label, onclick: () => {
       const name = opts.set ? files[Number(menu.value) || 0].name : opts.name || 'out.txt';
-      const msg = CDP.handoff.send(o.page, {key: o.key, file: o.file, mode: o.mode, text, name, from: opts.from || 'another page'});
-      if (msg) preview.textContent = msg + '\n\n' + text;
+      CDP.package.open(packageFor(o, name), openMsg, 'Opened in a new tab.');
     }}));
     box = el('div', {}, el('h3', {text: opts.label || 'Text file written by CDP'}), preview, buttons);
+    if (opts.openIn) box.append(openMsg = el('div', {class: 'subtle openMsg', role: 'status'}));
     holder.append(box);
+  }
+  function packageFor(o, name) {
+    const {source, preset} = made, sound = o.sound === false ? null : CDP.package.soundOf(source), needsSound = o.sound !== false && source && !sound;
+    const out = o.convert ? o.convert(text, source) : {name, text};
+    const files = [{id: 'f1', name: out.name, type: o.type || 'text', bytes: new TextEncoder().encode(out.text), madeBy: {key: ctx.key, mode: preset.mode, preset, inputs: sound ? ['f2'] : []}}];
+    if (sound) files.push({id: 'f2', name: sound.name, type: 'sound', bytes: sound.bytes});
+    return CDP.package.make({from: {key: ctx.key, mode: preset.mode, ...(opts.from ? {title: opts.from} : {})}, to: {page: o.page, mode: o.mode ?? null}, files,
+      inputs: [...(sound ? [{slot: 'source', file: 'f2'}] : []), {slot: o.file, file: 'f1'}],
+      settings: Object.fromEntries((o.settings || []).map(id => [id, preset.automation?.parameters[id] ?? preset.parameters[id]])),
+      missing: needsSound ? ['the sound behind ' + source.name] : []});
   }
   // opts.modes: the modes that write a text file (the other modes write a sound).
   const update = () => { if (box && opts.modes) box.hidden = !opts.modes.includes(ctx.mode); };
   // opts.set: the process writes several text files (all outputs matching outPattern); a menu picks the one shown.
   let files = [], menu = null;
   function show(i) { const f = files[i]; text = new TextDecoder().decode(f.bytes); preview.textContent = text || '(empty file)'; if (opts.set) save.textContent = 'Save ' + f.name; }
-  function rendered(data) {
+  function rendered(data, source) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) return;   // a sound mode: the Result player shows the render
+    if (opts.openIn) made = {source, preset: CDP.page.preset()};
     files = (opts.set ? data.outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true})) : [{name: opts.name || 'out.txt', bytes: data.out}]);
     if (menu) { menu.replaceChildren(...files.map((f, i) => new Option(f.name, i))); menu.parentElement.hidden = files.length < 2; $('textZip').hidden = files.length < 2; $('textZip').textContent = 'Download all ' + files.length + ' files as ZIP'; }
     show(0);

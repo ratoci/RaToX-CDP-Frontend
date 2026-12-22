@@ -12,8 +12,8 @@ CDP.process({
   modules: [
     {use: 'textFile', file: '/pitches.txt', label: 'Pitch list (inpitchfile: one or more MIDI or Hz values per line; one output file per line). Type or paste here, or load a text file.', init: '48 55 60 64\n50 57 62 65\n', rows: 8},
     {use: 'textResult', label: 'VARIBANK datafiles written by CDP', name: 'out.txt', set: true, from: 'VFILTERS',
-      openIn: [{label: 'Open in VARIBANK as Hz (mode 1)', page: 'Varibank.html', key: 'varibank', file: '/bank.txt', mode: 1},
-        {label: 'Open in VARIBANK as MIDI (mode 2)', page: 'Varibank.html', key: 'varibank', file: '/bank.txt', mode: 2}],
+      openIn: [{label: 'Open in VARIBANK as Hz (mode 1)', page: 'Varibank.html', file: '/bank.txt', mode: 1},
+        {label: 'Open in VARIBANK as MIDI (mode 2)', page: 'Varibank.html', file: '/bank.txt', mode: 2}],
       summary: (_t, files) => 'Rendered · ' + files.length + ' datafile' + (files.length === 1 ? '' : 's')}
   ],
   argv: ['@module:textFile', '@out'],

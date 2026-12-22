@@ -26,7 +26,7 @@ window.MODIFY_COMMON = {
     rangeText: '−256 to 256, −1 = left speaker, 1 = right speaker', init: 0, view: [-1.5, 1.5], ...extra}),
   note: (id, text) => ({id, text}),
   // “Open in …” buttons for a pan file (SPACE 3, SPACEFORM).
-  panOpen: [{label: 'Open in SPACE (mode 1, PAN)', page: 'Space.html', key: 'space', file: '/pan.txt', mode: 1},
-    {label: 'Open in SCALEDPAN', page: 'Scaledpan.html', key: 'scaledpan', file: '/pan.txt'},
-    {label: 'Open in DSHIFT', page: 'Dshift.html', key: 'dshift', file: '/pan.txt'}]
+  panOpen: [{label: 'Open in SPACE (mode 1, PAN)', page: 'Space.html', file: '/pan.txt', mode: 1, type: 'breakpoints'},
+    {label: 'Open in SCALEDPAN', page: 'Scaledpan.html', file: '/pan.txt', type: 'breakpoints'},
+    {label: 'Open in DSHIFT', page: 'Dshift.html', file: '/pan.txt', type: 'breakpoints', sound: false}]
 };
