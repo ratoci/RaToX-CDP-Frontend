@@ -46,6 +46,8 @@ Give every supported parameter and option a named interface control. Generate th
 
 Every link from one page to another ("Open in …") uses `CDP.package` and carries everything the next page needs, sounds included. The user never loads a file twice. A brief for a new link lists exactly which files it carries, and the link gets an `openIn` test.
 
+Spectral pages (owner, 2026-12-18): every page that loads an analysis, pitch or formant file also takes a mono WAV (`CDP.wavInput`, and `CDP.wavAnalysis.slot` for a second input). Every page that writes an analysis file uses the Analysis file result, which saves .ana and .pvx and resynthesises to WAV. The page loads `engines/pvoc.js`, plus the engines its kind of source needs. `render.js` checks this on each such page (`tests/spectral-wav.js`).
+
 Use material-neutral terminology in editing controls.
 
 Recurring controls such as duration, channels, gain, splice length and random seed sit in the "Common settings" block, in the same position and relative order in every process that supports them. Preserve process-specific units and limits. The seed is labelled `Random seed` everywhere.
