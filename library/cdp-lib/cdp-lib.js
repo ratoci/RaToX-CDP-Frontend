@@ -3244,7 +3244,7 @@ CDP.wavAnalysis = {
         if (auto && fresh && wav) return take(() => CDP.wavAnalysis.make(kind, wav, o.name, settings()), busy(o.name), made);
         const own = current && wavOrigins.get(current);
         if (auto && fresh && !wav && own) { request++; current = null; pending = ''; use(null, ''); say('Choose a file.'); ctx.markChanged(); ctx.update(); return; }
-if (!own) return;
+        if (!own) return;
         try { if (!CDP.wavAnalysis.stale(current, ctx.source)) return; } catch (e) { say(e.message); return; }
         take(() => CDP.wavAnalysis.make(kind, own.bytes, own.name, settings()), busy(own.name), auto ? made : '');
       },
