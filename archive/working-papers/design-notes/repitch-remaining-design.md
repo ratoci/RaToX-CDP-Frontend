@@ -1,6 +1,6 @@
 # REPITCH: design for the remaining 21 pages
 
-Follows `docs/proposals/repitch-design.md` (approved 7 December 2026). That note set the shared base and six page groups; the pilot (GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF) is on main. This note says, page by page, what each remaining page shows and which existing module it uses, so a brief can be written from it. Approved by the owner on 10 December 2026 (answers in section 6).
+Follows `archive/working-papers/design-notes/repitch-design.md` (approved 7 December 2026). That note set the shared base and six page groups; the pilot (GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF) is on main. This note says, page by page, what each remaining page shows and which existing module it uses, so a brief can be written from it. Approved by the owner on 10 December 2026 (answers in section 6).
 
 Sources: modes from `get_maxmode` and ranges from `set_param_ranges` (`CDP8 dev/cdp2k/tklib1.c`), usage text from `dev/repitch/ap_repitch.c`, constants from `dev/include/speccon.h`. **V** = may vary over time (breakpoint file).
 

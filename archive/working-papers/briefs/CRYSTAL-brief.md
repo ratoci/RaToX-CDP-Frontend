@@ -1,6 +1,6 @@
 # TASK: Build CRYSTAL ROTATE (faithful page, all 10 modes)
 
-You are working in the git repository in the current folder (~/Documents/ChatGPT/CDP Frontend RATOX/RaToX-CDP-Frontend). Build the MULTICHANNEL page **CRYSTAL ROTATE** following the approved design `docs/proposals/crystal-design.md`. Where this brief and the design differ, this brief wins.
+You are working in the git repository in the current folder (~/Documents/ChatGPT/CDP Frontend RATOX/RaToX-CDP-Frontend). Build the MULTICHANNEL page **CRYSTAL ROTATE** following the approved design `archive/working-papers/design-notes/crystal-design.md`. Where this brief and the design differ, this brief wins.
 
 ## 1. Git rules
 
@@ -14,8 +14,8 @@ You are working in the git repository in the current folder (~/Documents/ChatGPT
 ## 2. Read first
 
 1. `AGENTS.md`, `README.md` ("Adding a transformation"), `library/PILOTS.md` (MULTICHANNEL section).
-2. `docs/proposals/crystal-design.md` (the design, owner decisions are fixed).
-3. `docs/briefs/spatial-usage-reference.md`, entry CRYSTAL: argument names and the `vdat` format.
+2. `archive/working-papers/design-notes/crystal-design.md` (the design, owner decisions are fixed).
+3. `archive/working-papers/briefs/spatial-usage-reference.md`, entry CRYSTAL: argument names and the `vdat` format.
 4. CDP source `dev/science/crystal.c` and `dev/include/science.h` (ratoci/CDP8): ranges, `vdat` reader, event formulas.
 5. Model code: `library/defs/mchanpan.js` (speaker layout view, monitor, native data file with editor), `CDP.modules.sourceRegions` and `library/defs/sfeditzcut.js` (region selection, zcut), `library/defs/combine-spectral-common.js` (several inputs), `zipFiles` in `cdp-lib.js` (Download all).
 

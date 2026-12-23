@@ -672,7 +672,7 @@ The five text programs of the SYSUTILS chapter: COLUMNS, GETCOL, PUTCOL, VECTORS
 
 - **Editor-only paste** (`def.dataPanel: 'editor'`; Mchanpan mode 1) applies pasted data through `loadText(name, text)` so the table, validation and render refer to the same file.
 - **Data files panel** (`def.dataPanel: true`; FILTER pages with data panels, Chirikov, Extspeak, Fractal, Newsynth, all REVERB and ENVNU pages, all HOUSEKEEP and ENVEL pages, and SubmixBalance): a collapsible section before Render that shows every file the command writes (datafiles, breakpoint files) exactly as CDP reads it. A pasted file can be loaded into the editor when a module reads that file (`loadText(name, text)`: `filterBank`, `timedBank`, `spectrum`, or `textFile` with `loadFromPanel: true`), or used for the render unchanged (`Use for the render`; the editors keep their values until `Discard pasted text`). Checked with the VARIBANK2 example from the CDP manual (MIDI pitches with dB levels and a `#` partials section): both paths render, and the pasted path is sample-identical to a direct CDP run.
-- **Files passed between pages** (`CDP.package`, design in `docs/proposals/page-package-design.md`): every "Open in …" button hands the next page one package with the files, their real names, the place each takes there, and which file refers to which. It goes through IndexedDB and stays stored for 24 hours, so a reload keeps the files.
+- **Files passed between pages** (`CDP.package`, design in `archive/working-papers/design-notes/page-package-design.md`): every "Open in …" button hands the next page one package with the files, their real names, the place each takes there, and which file refers to which. It goes through IndexedDB and stays stored for 24 hours, so a reload keeps the files.
   - `textResult` takes `openIn: [{label, page, file, mode, type, sound, settings, convert}]`. The sound behind the text goes along unless `sound: false`. `settings` lists the parameters both pages must share (the grain-detection settings of GRAIN FIND). `convert` writes the text in the form the target reads (GRAIN GREV mode 6 writes sample counts, mode 7 edits seconds).
   - A module with its own button builds the package itself: `CDP.package.make({from, to, files, inputs, settings, missing})`, then `CDP.package.open(pkg, messageElement, 'Opened …')`. See `fofexextract.js`, and `mixPackage` in `maquette.js`.
   - The page shell receives it: mode, sound, datafiles (`loadText`), settings. A module with `receivePackage(pkg)` takes the whole package instead (the maquette).
@@ -999,7 +999,7 @@ Later interface ideas (ChatGPT, 2026-12-11, not built): colour each MAX bin by t
 
 ### REPITCH engine observations
 
-Pilot pages (design note `docs/proposals/repitch-design.md`): GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF. Modes and ranges from CDP8 `dev/cdp2k/tklib1.c` (get_maxmode, set_param_ranges), `parstruct.c` and `dev/repitch/ap_repitch.c`.
+Pilot pages (design note `archive/working-papers/design-notes/repitch-design.md`): GETPITCH, SMOOTH, QUANTISE, GENERATE, TRANSPOSEF. Modes and ranges from CDP8 `dev/cdp2k/tklib1.c` (get_maxmode, set_param_ranges), `parstruct.c` and `dev/repitch/ap_repitch.c`.
 
 | ID | Engine behaviour and page handling |
 |---|---|
@@ -1189,7 +1189,7 @@ The WAV pages use the shared multichannel monitor. PANORAMA writes a native mixf
 
 ## EXTEND branch audit · 24 November 2026
 
-[CDP-EXTEND-audit.html](CDP-EXTEND-audit.html) inventories 31 entries in the CDP reference group and the MCHITER and MCHZIG counterparts. The report contains command forms, per-process bindings, source references, concrete test commands and Soundshaper 6.4.1 paths. The shipped Soundfile › EXTEND/SEGMENT menu includes SCRUB. Its older Soundshaper manual entry under Pitch remains a historical search alias.
+[CDP-EXTEND-audit.html](../archive/working-papers/notes/CDP-EXTEND-audit.html) inventories 31 entries in the CDP reference group and the MCHITER and MCHZIG counterparts. The report contains command forms, per-process bindings, source references, concrete test commands and Soundshaper 6.4.1 paths. The shipped Soundfile › EXTEND/SEGMENT menu includes SCRUB. Its older Soundshaper manual entry under Pitch remains a historical search alias.
 
 This table records the initial branch audit. The REPETITIONS prototype below implements the first output-event and source-clock bindings. The remaining extensions await process-by-process review.
 
@@ -1405,7 +1405,7 @@ The new pages use Labelled sources, the Multichannel monitor and the existing te
 
 ### SUBMIX MIX and NEWMIX MULTICHAN · mixfile editor
 
-Checked in CDP8 `dev/submix/setupmix.c`, `dev/cdp2k/tklib1.c`, `dev/standalone/newmix.c` and by runs of cdp-wasm 0.7.0 (December 2026). Design: `docs/proposals/mixfile-editor-design.md`.
+Checked in CDP8 `dev/submix/setupmix.c`, `dev/cdp2k/tklib1.c`, `dev/standalone/newmix.c` and by runs of cdp-wasm 0.7.0 (December 2026). Design: `archive/working-papers/design-notes/mixfile-editor-design.md`.
 
 | ID | Source | Engine behaviour and page handling |
 |---|---|---|

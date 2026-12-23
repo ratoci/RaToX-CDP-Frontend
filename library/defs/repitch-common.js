@@ -1,4 +1,4 @@
-// REPITCH pages · shared source, interface modules and settings (design: docs/proposals/repitch-design.md).
+// REPITCH pages · shared source, interface modules and settings (design: archive/working-papers/design-notes/repitch-design.md).
 // Pitch data in CDP8 is a float WAV with one value per analysis window: Hz, or −1 (no pitch, NOT_PITCH) and −2 (no sound,
 // NOT_SOUND) (include/globcon.h). A transposition file has the same layout with a frequency ratio per window. The header's
 // sfif properties give "is a pitch file" or "is a transpos file", "arate" (windows per second, float) and the original

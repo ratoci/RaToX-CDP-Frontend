@@ -1,5 +1,5 @@
 // Texture editor · loaded only by the TEXTURE pages, after cdp-lib.js (as maquette.js for the mixfile pages).
-// Design: docs/proposals/texture-design.md (approved 2026-12-21). Source: CDP8 dev/texture (texprepro.c, texture1-5.c).
+// Design: archive/working-papers/design-notes/texture-design.md (approved 2026-12-21). Source: CDP8 dev/texture (texprepro.c, texture1-5.c).
 //
 // CDP.texture: the notedata file of every TEXTURE program.
 //   write({pitches, lists}) -> text. Line 1: the assumed MIDI pitch of each input sound. Then each list as "#N" and N

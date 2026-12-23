@@ -84,7 +84,7 @@ Also loads:  texture-common.js (in 00-shared-definitions.txt)
 ----------------------------------------------------------------------------------------------------
 FILE library/defs/texturegrouped.js
 ----------------------------------------------------------------------------------------------------
-// TEXTURE GROUPED · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design docs/proposals/texture-design.md)
+// TEXTURE GROUPED · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design archive/working-papers/design-notes/texture-design.md)
 // CDP: texture grouped mode infile [infile2..] outfile notedata outdur packing scatter tgrid sndfirst sndlast mingain
 //      maxgain mindur maxdur minpitch maxpitch phgrid gpspace gpsprange amprise contour gpsizelo gpsizehi gppaklo
 //      gppakhi gpranglo gpranghi [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-d] [-i]
@@ -236,7 +236,7 @@ Also loads:  texture-common.js (in 00-shared-definitions.txt)
 ----------------------------------------------------------------------------------------------------
 FILE library/defs/texturesimple.js
 ----------------------------------------------------------------------------------------------------
-// TEXTURE SIMPLE · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design docs/proposals/texture-design.md)
+// TEXTURE SIMPLE · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design archive/working-papers/design-notes/texture-design.md)
 // CDP: texture simple mode infile [infile2...] outfile notedata outdur packing scatter tgrid sndfirst sndlast
 //      mingain maxgain mindur maxdur minpich maxpich omit [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-c] [-p]
 // parstruct.c SIMPLE_TEX "dDDDIIDDDDDDI": every parameter after outdur may be a breakpoint file.

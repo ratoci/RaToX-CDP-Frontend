@@ -12,7 +12,7 @@ The owner wants a serious, new effort on spatialization interfaces for two CDP f
       git pull
       git checkout -b chatgpt/spatial-design
 - Commit only on `chatgpt/spatial-design`. Never commit to main, never merge, never rebase, never force-push.
-- Your only output file: `docs/proposals/spatial-design.md`. Add nothing else.
+- Your only output file: `archive/working-papers/design-notes/spatial-design.md`. Add nothing else.
 - Push with `git push -u origin chatgpt/spatial-design` and open a pull request. If push or login fails, stop and tell the owner; they push with GitHub Desktop. Never merge. Claude reviews before merge.
 
 ## 2. Read first
@@ -20,7 +20,7 @@ The owner wants a serious, new effort on spatialization interfaces for two CDP f
 1. `AGENTS.md` (project rules; they win over older docs).
 2. `README.md` (page layout, how a definition becomes a page).
 3. `docs/CDP-interface-modules.md`: the "Named modules" table and "Using a module in a definition". Note especially: Type 1/2/3 curves, Output timeline, Ordered list, File or auxiliary table, Speaker sets, Pan lane, Labelled sources, Named file list, Output file list, Printed result, Event prediction, Delay tap editor, Engine-fault layer, Render record.
-4. `docs/briefs/spatial-usage-reference.md`: the verbatim CDP usage text of every process in both families, extracted from the CDP8 source. **This is your only source for parameter names, modes, ranges and data-file formats.** Do not invent parameters, flags, ranges or file formats. If the text is unclear, write it as an open question.
+4. `archive/working-papers/briefs/spatial-usage-reference.md`: the verbatim CDP usage text of every process in both families, extracted from the CDP8 source. **This is your only source for parameter names, modes, ranges and data-file formats.** Do not invent parameters, flags, ranges or file formats. If the text is unclear, write it as an open question.
 5. Model pages with a spatial or multi-file element, for how existing modules look: `library/defs/tapdelay.js` (Delay tap editor), `library/defs/newtex.js` and `library/defs/wrappage.js` (Speaker sets, multichannel output), `library/defs/space.js` (MODIFY SPACE, stereo), `library/Chord.html` + `library/RTXChord.html` (your earlier approved work: faithful page plus RTX page).
 
 ## 3. Project conventions you must respect
@@ -62,7 +62,7 @@ Ambiguities in the CDP text, engine-availability questions, and choices the owne
 
 ## 5. Size and form
 
-- One markdown file, `docs/proposals/spatial-design.md`. Aim for 600 to 1200 lines; tables over prose.
+- One markdown file, `archive/working-papers/design-notes/spatial-design.md`. Aim for 600 to 1200 lines; tables over prose.
 - Start with a one-paragraph summary and a short comparison table of the approaches (rows: speaker layout, path drawing, motion, editing, processes served, new modules, build effort).
 - End with your recommendation of one approach (or a combination) and why.
 

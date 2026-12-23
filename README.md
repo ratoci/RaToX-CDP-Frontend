@@ -2,9 +2,19 @@
 
 Browser editors for processes of the Composers Desktop Project (CDP Release 8). Each editor page loads a sound or generates one, exposes every parameter of one CDP process as a named control (fixed values, breakpoint curves, pitch rolls, event tables), builds the CDP command from those controls and renders the result in the browser with CDP compiled to WebAssembly. No server-side processing; everything runs in the page.
 
-There are 524 pages (522 thin pages on the shared library): 31 EXTEND-group processes, Scrub (MODIFY RADICAL 3), the 17 MODIFY processes (Brassage, Convolve, Dshift, Findpan, Loudness, Newdelay, Phase, Radical, Revecho, Sausage, Scaledpan, Shudder, Space, Spaceform, Speed, Stack and Verges; the Radical page links to Scrub for mode 3), the 33 SFEDIT processes (twenty Sfedit… pages for the `sfedit` program, plus Cantor, Constrict, Envcut, Isolate, Manysil, Packet, Partition, PrefixSilence, Rejoin, Retime, Silend, Subtract and Waveform), the 20 SNDINFO processes (seventeen Sndinfo… pages for the `sndinfo` program, plus Onset, Peakfind and SearchSigstart), fourteen FILTER pages (Userbank, Variable, Bank, Bankfrqs, Fixed, Lohi, Sweeping, Phasing, Varibank, Varibank2, Vfilters, Filtrage, Iterated and Phasor), all 18 entries in the CDP SYNTH chapter, three GENERATORS pages (Chirikov, Logistic and Extspeak), Fractal (DISTORT FRACTAL WAVE), all five REVERB and both ENVNU processes, the 23 DISTORT sub-processes of the `distort` program (DistortAverage … DistortTelescope), 14 pages for the other programs of the DISTORT chapter (Clip, Quirk, Distcut, Distmark, four DISTMORE pages, Distortt, Distrep, Distshift, WavesetScramble, Splinter and Distwarp), the 18 HOUSEKEEP utilities (Bakup … Tostereo; HousekeepExtract and HousekeepGate are HOUSEKEEP EXTRACT and HOUSEKEEP GATE), 27 ENVEL pages, 19 GRAIN pages, 23 PSOW pages, five SYSUTILS pages, seven RTX pages, four SUBMIX pilot pages (SubmixMerge, SubmixCrossfade, SubmixBalance and SubmixInterleave), the first MULTICHANNEL page (Mchanpan mode 1), and five PVOC pages (PvocAnal, PvocExtract, PvocSynth, FturanalAnal and FturanalSynth). The SPECINFO family adds 10 pages. The BLUR family adds 13 pages. The FOCUS family adds 9 pages. The HILITE family adds 9 pages. The STRETCH and STRANGE families add 4 pages each. The SPEC family adds 8 pages. The PITCHINFO family adds 5 pages. The FORMANTS family adds 6 pages. The REPITCH pilot adds 5 pages (RepitchGetpitch, RepitchSmooth, RepitchQuantise, RepitchGenerate, RepitchTransposef; design note `docs/proposals/repitch-design.md`). REPITCH Batch 1 adds APPROX, EXAG, INVERT, RANDOMISE, VIBRATO and PCHSHIFT. REPITCH also includes ANALENV, BRKTOPI, CUT, FIX, INSERTSIL, INSERTZEROS, INTERP, NOISETOSIL, PCHTOTEXT and PITCHTOSIL. ONEFORM adds GET, PUT and COMBINE. The PITCH chapter adds nine spectral pitch and tuning pages. The COMBINE chapter adds eleven spectral combination and reconstruction pages. The MORPH chapter adds five spectral transition pages. SPECFNU adds one faithful page with all 23 native modes. MULTICHANNEL adds ten faithful pages (Mton, Mchstereo, StransMulti, Mchanrev, Flutter, Mchiter, Mchshred, Mchzig mode 2, FrameShift modes 3–8 and Panorama). M-C TOOLKIT adds eight pages (Channelx, Chorder, Chxformat, Interlx, Njoin, Nmix, Rmsinfo and Sfprops). SYNFILT renders in the page with the corrected SYNFILT from cdp-wasm 0.8.0 (Oliver Larkin’s fixes, `defs/synfilt-kernel.js`). RTX Synfilt renders in the browser. MULTICHANNEL adds nine plain CASCADE, CRUMBLE, FRACTURE, SPIN and TANGENT pages. SPECNU adds ten faithful pages for FRACTAL SPECTRUM, CLEAN, MATRIX, RAND, REMOVE, SLICE, SPECGRIDS, SPECULATE, SQUEEZE and SUBTRACT. SUBMIX adds FADERS, INBETWEEN, INBETWEEN2 and MERGEMANY. M-C TOOLKIT adds ABFPAN, ABFPAN2 and FMDCODE. TEXTURE adds eight pages, one per manual heading (Simple, Grouped, Motifs with MOTIFSIN, Decorated with PREDECOR and POSTDECOR, Ornate with PREORNATE and POSTORNATE, Timed, Tgrouped, Tmotifs with TMOTIFSIN), and MULTICHANNEL adds Texmchan, all on a shared Texture editor (`cdp-lib/texture.js`, design note `docs/proposals/texture-design.md`). See `library/PILOTS.md` for test coverage and engine differences. The SUBMIX MIX pilot and 14 of the 15 new standard-mixfile pages share the maquette: TEST, GETLEVEL, FILEFORMAT (printed result, no input editor), DUMMY, ONGRID, ATSTEP, SYNC, SYNCATTACK, ATTENUATE, PAN, SHUFFLE, SPACEWARP, TIMEWARP, ADDTOMIX and MODEL. MISC adds seventeen pages for CDP8 programs that neither CDP manual describes: Iterfof, Strands, Refocus, Unknot, HfpermHfchords, HfpermHfchords2, Frfractal, SpectrumFixed, SpectrumFormat, SpectrumLines, Spacedesign, Specanal, Specav, Cubicspline, Notchinvert, Peakiso and Specvu; M-C TOOLKIT adds Abfdcode and Copysfx. Their help shows the program's own usage text (brief `docs/briefs/UNDOCUMENTED-programs-brief.md`, findings `docs/undocumented-programs-notes.md`).
+Version 1 (December 2026) has 524 pages. They cover 479 of the 486 processes in the two CDP manuals, 16 CDP programs that neither manual describes, and a few extensions marked RTX, which go beyond CDP and stand in red in the index. The pages are grouped by CDP's own families.
 
-Rules for contributors and coding assistants are in [AGENTS.md](AGENTS.md).
+## Documentation
+
+| Document | For |
+|---|---|
+| Student guide: [English](docs/student-guide/CDP-Toolbox-student-guide-EN.pdf), [Italian](docs/student-guide/CDP-Toolbox-guida-studenti-IT.pdf) | Using the pages: 50 processes with suggested settings |
+| [White book](docs/white-book/documents/CDP-Frontend-white-book.docx) (Word) | How the project is made and why: principles, structure, interfaces, faults, tests, how to repeat the work |
+| [Commented library](docs/white-book/documents/CDP-Frontend-commented-library.docx) (Word) and [commented process definitions](docs/white-book/documents/definitions/READ-ME-FIRST.txt) (text) | Reading the code |
+| [All documents](docs/README.md) | Process list, interface module catalogue, bug lists |
+
+The rest of this file is for people who run, test or extend the code. Contributors and coding assistants also read [AGENTS.md](AGENTS.md). The folder [`archive/`](archive/README.md) holds working papers from the time of building; they are not documentation.
+
 
 ## Layout
 
@@ -42,8 +52,8 @@ library/                 the application
   PILOTS.md              migration record and accepted differences
   DOC-LINT.md            latest doc-lint output
 reference/originals/     the original single-file editors (test reference, do not edit)
-docs/                    white book (docs/white-book/documents/), student guides, bug lists, interface module catalogue and map, process list, designs
-archive/                 superseded working files kept for the record
+docs/                    official documentation: white book, student guides, process list, interface module catalogue and map, bug lists
+archive/                 working papers and superseded files, kept for the record
 ```
 
 ## Architecture
@@ -118,7 +128,7 @@ python3 library/tools/build-home-edition.py --version 1.0 --engine-source /tmp/e
 
 It copies the pages, `index.html`, `cdp-lib/`, `defs/`, `test-sounds/` and `wavetable/` into `library/folder-edition/CDP-Toolbox/` (not committed) with the normal layout, so the shared engines are stored once (ZIP about 13 MB with the source). It adds `Open CDP Toolbox.html` (forwards to the index), a `README.txt` for the recipient, the student guides from `docs/student-guide/` (PDF exports of the two Claude Docs), and `LICENCES/` with the licence texts and the source code of the CDP engines, which the LGPL requires when the engines are given to other people. The copy gets the same two engine changes as the folder edition, plus: the index carries its page list inline (no `pages.json`), `wavetable/` moves inside `library/` (Safari does not let a `file://` page load from a parent folder), and RTX MORPH WORKSPACE's test sounds also come as `test-sounds/<name>.js`. The script stops if a patch no longer applies. Tested from a fresh unzip in Chromium (every page, compared with the served pages) and in Safari on macOS (index and 15 pages render).
 
-The ZIP is not committed. Each version given to students is a GitHub Release of this repository (tag `toolbox-v1.0` and so on) with the ZIP attached. The repository is private, so students cannot open the Release: send them the ZIP.
+The ZIP is not committed. Each version given to students is a GitHub Release of this repository (tag `toolbox-v1.0` and so on) with the ZIP attached. While the repository is private, students cannot open the Release: send them the ZIP.
 
 Pages do not work inside sandboxed file previews that block Workers (for example the Claude app's file preview).
 
@@ -179,13 +189,15 @@ Documentation lint: `node library/tools/doc-lint.js`.
 5. **Interface modules.** First look for an existing module in `docs/CDP-interface-modules.md` ("Using a module in a definition" has an example for each). If the page needs a new reusable editor, add it to `cdp-lib.js` and register it in the catalogue and in `docs/Interface-module-map.md`/`.html` in the same pull request (see AGENTS.md).
 6. **Checks.** Run `doc-lint.js`. `equiv.js` needs an original editor to compare with, so it does not cover a new page; check the generated commands and renders by hand (or against native CDP) and record the checks in `library/PILOTS.md`.
 
-## Licences
+## Credits and licences
+
+CDP, its programs and its manual are the work of Trevor Wishart, Richard Dobson and the other contributors of the [Composers Desktop Project](https://www.composersdesktop.com/). The programs run in the browser thanks to [cdp-wasm](https://github.com/cdp-wasm-suite/cdp-wasm) by Oliver Larkin. CDP Frontend is an independent, non-profit project by RaToX and is not a CDP product.
 
 The CDP Frontend code (the pages, `library/cdp-lib/cdp-lib.js` and the other shared code, `library/defs/`, `wavetable/`, tools and tests) is Copyright (c) 2026 RaToX and licensed under the GNU Lesser General Public License, version 2.1 or later. The full text is in [`LICENSE`](LICENSE). Some of this code is translated from the CDP8 C source, which has the same licence.
 
 This licence does not cover:
 
-- **The CDP manual texts**: `library/cdp-lib/manual/`, and the copies inside `reference/originals/`. They come from the CDP Release 8 documentation and belong to their authors. No licence for them was found, so ask the Composers Desktop Project before publishing them.
+- **The CDP manual texts**: `library/cdp-lib/manual/`, and the copies inside `reference/originals/`. They are copied from the CDP Release 8 documentation, are shown on the pages with a link to the original, and belong to the Composers Desktop Project and their authors. The LGPL does not apply to them, and no licence for them was found: anyone who wants to reuse them should ask the Composers Desktop Project.
 - **The test sounds**: `library/test-sounds/` and `library/tests/wav/`.
 - **The engines and their glue**, which keep their own licences:
 

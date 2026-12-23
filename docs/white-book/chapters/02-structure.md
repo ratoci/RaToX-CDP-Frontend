@@ -34,8 +34,8 @@ library/              the application
   test-sounds/        sounds for trying the pages
 wavetable/            code of the two RTX Cycles pages
 reference/originals/  the 36 first editors, kept for comparison
-docs/                 module catalogue, fault register, designs, briefs, this book
-archive/              superseded files and the versions of the note roll
+docs/                 this book, student guides, process list, module catalogue, bug lists
+archive/              working papers, superseded files, versions of the note roll
 AGENTS.md             rules for anyone who changes the project
 README.md             how to run, test and extend it
 ```

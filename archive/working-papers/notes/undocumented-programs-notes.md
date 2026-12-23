@@ -1,6 +1,6 @@
 # Undocumented CDP programs · build and test notes · 22 December 2026
 
-The CDP8 source holds 16 programs that neither CDP manual describes. They have 19 pages. ChatGPT drafted the definitions and scenarios on the Mac, where the test browser could not start; Claude tested, reviewed and corrected them against the CDP8 source and direct runs of cdp-wasm 0.7.0. The brief is `docs/briefs/UNDOCUMENTED-programs-brief.md`. Fault details are in `CDP-interface-modules.md`, "MISC · Programs outside the CDP manuals".
+The CDP8 source holds 16 programs that neither CDP manual describes. They have 19 pages. ChatGPT drafted the definitions and scenarios on the Mac, where the test browser could not start; Claude tested, reviewed and corrected them against the CDP8 source and direct runs of cdp-wasm 0.7.0. The brief is `archive/working-papers/briefs/UNDOCUMENTED-programs-brief.md`. Fault details are in `CDP-interface-modules.md`, "MISC · Programs outside the CDP manuals".
 
 | Page | Source in CDP8 `dev/` | What it does |
 |---|---|---|

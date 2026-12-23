@@ -1,4 +1,4 @@
-// TEXTURE SIMPLE · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design docs/proposals/texture-design.md)
+// TEXTURE SIMPLE · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design archive/working-papers/design-notes/texture-design.md)
 // CDP: texture simple mode infile [infile2...] outfile notedata outdur packing scatter tgrid sndfirst sndlast
 //      mingain maxgain mindur maxdur minpich maxpich omit [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-c] [-p]
 // parstruct.c SIMPLE_TEX "dDDDIIDDDDDDI": every parameter after outdur may be a breakpoint file.

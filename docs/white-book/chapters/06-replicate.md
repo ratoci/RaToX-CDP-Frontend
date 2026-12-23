@@ -126,7 +126,7 @@ These habits proved useful:
 - The dark appearance, the WAV input of the spectral pages and the last check of all pages were tested in Chromium. The hand test in Safari was still open on 23 December.
 - About 220 of the 524 pages are marked as checked by hand in the process list.
 - The bug lists have not been reviewed or sent.
-- The CDP manual text shown on the pages belongs to the Composers Desktop Project. Its licence must be clarified before the repository is made public.
+- The CDP manual text shown on the pages belongs to the Composers Desktop Project. No licence text for it was found, and the LGPL of the Frontend does not cover it.
 
 ## Version 2
 

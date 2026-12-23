@@ -1,4 +1,4 @@
-// SUBMIX MIX · the mixfile editor pilot (cdp-lib/maquette.js, docs/proposals/mixfile-editor-design.md).
+// SUBMIX MIX · the mixfile editor pilot (cdp-lib/maquette.js, archive/working-papers/design-notes/mixfile-editor-design.md).
 // submix mix mixfile outsndfile [-sSTART] [-eEND] [-gATTENUATION] [-a] (parstruct.c: "seg" ddd, "a"; tklib1.c: start and
 // end 0 to the mix duration, attenuation 0–1, default end = mix duration).
 (function () {

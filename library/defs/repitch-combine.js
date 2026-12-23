@@ -1,4 +1,4 @@
-// REPITCH COMBINE and COMBINEB · shared page builder (design: docs/proposals/repitch-remaining-design.md, section 2C).
+// REPITCH COMBINE and COMBINEB · shared page builder (design: archive/working-papers/design-notes/repitch-remaining-design.md, section 2C).
 // CDP: repitch combine  1 pitchfile    pitchfile2    outtransposfile
 //      repitch combine  2 pitchfile    transposfile  outpitchfile
 //      repitch combine  3 transposfile transposfile2 outtransposfile
