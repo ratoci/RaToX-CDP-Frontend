@@ -112,13 +112,19 @@ One problem per message is easiest to follow.
 programs. Read it first: report a fault only if it is not described there.
 
 Licences
-The CDP programs are free software (GNU LGPL 2.1 or later). Credits, licence texts and the
-source code of the programs are in the LICENCES folder. Keep that folder with the rest if
-you copy the Toolbox.
+The Toolbox and the CDP programs are free software (GNU LGPL 2.1 or later). The CDP manual
+texts, the test sounds and the student guides are not covered by that licence. Credits,
+licence texts and the source code of the programs are in the LICENCES folder. Keep that
+folder with the rest if you copy the Toolbox.
 '''
 
 CREDITS = '''CDP Toolbox {version}: credits and licences
 ============{line}======================
+
+CDP Toolbox pages and code (everything not listed below)
+  Copyright (c) 2026 RaToX. GNU Lesser General Public License 2.1 or later; full text below.
+  Some of this code is translated from the CDP8 C source. The files in library/ are the source code.
+  The build tools and tests are in the author's repository; ask for them if you need them.
 
 CDP programs (library/cdp-lib/engines/)
   Copyright (c) 1983-2023 Trevor Wishart, Richard Dobson, Martin Atkins and Composers Desktop
@@ -133,7 +139,11 @@ WebAssembly port and JavaScript glue (cdp-wasm)
 
 CDP manual texts (the "CDP manual" button on each page)
   From the CDP Release 8 documentation, Composers Desktop Project.
+  Not covered by the licences in this file. The texts belong to their authors.
   The complete documentation is at https://www.composersdesktop.com
+
+Test sounds (library/test-sounds/) and student guides (PDF)
+  Not covered by the licences in this file.
 
 The CDP Toolbox is an independent interface. It is not a product of the Composers Desktop Project.
 

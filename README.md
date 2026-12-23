@@ -181,4 +181,12 @@ Documentation lint: `node library/tools/doc-lint.js`.
 
 ## Licences
 
-The CDP programs (compiled to WebAssembly in `library/cdp-lib/engines/`) are licensed under the GNU LGPL 2.1 or later. The JavaScript glue around them comes from an MIT-licensed CDP WebAssembly package; its notices are in `library/cdp-lib/legal.js` and are shown in every page footer. This repository is private.
+The CDP Frontend code (the pages, `library/cdp-lib/cdp-lib.js` and the other shared code, `library/defs/`, `wavetable/`, tools and tests) is Copyright (c) 2026 RaToX and licensed under the GNU Lesser General Public License, version 2.1 or later. The full text is in [`LICENSE`](LICENSE). Some of this code is translated from the CDP8 C source, which has the same licence.
+
+This licence does not cover:
+
+- **The CDP manual texts**: `library/cdp-lib/manual/`, and the copies inside `reference/originals/`. They come from the CDP Release 8 documentation and belong to their authors. No licence for them was found, so ask the Composers Desktop Project before publishing them.
+- **The test sounds**: `library/test-sounds/` and `library/tests/wav/`.
+- **The engines and their glue**, which keep their own licences:
+
+The CDP programs (compiled to WebAssembly in `library/cdp-lib/engines/`) are licensed under the GNU LGPL 2.1 or later. The JavaScript glue around them comes from an MIT-licensed CDP WebAssembly package; its notices are in `library/cdp-lib/legal.js` and are shown in every page footer.
