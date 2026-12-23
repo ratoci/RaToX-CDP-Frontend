@@ -1,3 +1,5 @@
+{{part:Continuing the work:Practical instructions: how to run the project, add to it, or start a similar one, and which questions version 1 leaves open.}}
+
 # How to replicate the work
 
 This chapter gives the steps in order. Part A runs the existing project. Part B adds a page. Part C adds a new interface. Part D builds the engine. Part E starts the whole project again from nothing.
@@ -53,7 +55,7 @@ printf "window.CDP_ENGINE=window.CDP_ENGINE||{};\nCDP_ENGINE['%s.wasm']=\"%s\";\
 ```
 
 4. **Manual.** Make `library/cdp-lib/manual/<key>.js` with `library/tools/manual-group.py`.
-5. **Definition.** Write `library/defs/<key>.js`. Begin with a definition of the same family. Take the parts from the table in "The structure".
+5. **Definition.** Write `library/defs/<key>.js`. Begin with a definition of the same family. Take the parts from the table in [](#The parts of a definition).
 6. **Page.** Copy a page file of the same family and change the title, the engine, the manual and the definition.
 7. **Test.** Write `library/tests/render/<key>.js` with at least one scenario per mode, one with a curve and one for each error message.
 8. **Notes.** Enter each difference in `notes`, and in the register in `docs/CDP-interface-modules.md`.
@@ -62,7 +64,7 @@ printf "window.CDP_ENGINE=window.CDP_ENGINE||{};\nCDP_ENGINE['%s.wasm']=\"%s\";\
 
 ## C. Add a new interface module
 
-First look in the catalogue for a module that fits or almost fits. An option added to an existing module is better than a second module.
+First look in the catalogue ([](#Catalogue of the interface modules)) for a module that fits or almost fits. An option added to an existing module is better than a second module.
 
 If a new one is needed:
 
@@ -79,7 +81,11 @@ Keep the plain page. The new interface becomes a second page with the same `proc
 
 ## D. Build or correct an engine
 
-The commands are in "The structure", section "How an engine is compiled". To use a corrected CDP program:
+These are the commands with which the three programs missing from cdp-wasm were compiled.
+
+{{section:library/tools/build-engines.md:Build}}
+
+To use a corrected CDP program:
 
 1. Change the C source in a branch of CDP8.
 2. Compile the one program as a side module.
@@ -122,7 +128,7 @@ These habits proved useful:
 
 ## Known gaps in version 1
 
-- Seven processes of the manual have no page, as explained in the first chapter.
+- Seven processes of the manual have no page, as explained in [](#The project in brief).
 - The dark appearance, the WAV input of the spectral pages and the last check of all pages were tested in Chromium. The hand test in Safari was still open on 23 December.
 - About 220 of the 524 pages are marked as checked by hand in the process list.
 - The bug lists have not been reviewed or sent.

@@ -2,7 +2,7 @@
 """Builds the commented library volume (Word) from the source files in library/cdp-lib.
 
   pip install python-docx ; LibreOffice and poppler (pdftotext) for the page numbers of the contents
-  python3 docs/white-book/build/make-library.py [output.docx] [copy.pdf]
+  python3 docs/white-book/sources/build/make-library.py [output.docx] [copy.pdf]
 
 Comments that stand on their own lines become text; code lines stay code. No line of code is left out: the script checks
 this at the end.
@@ -14,7 +14,7 @@ from docx.shared import Cm, Pt
 sys.path.insert(0, str(Path(__file__).parent))
 import docx_tools as T
 
-ROOT = Path(__file__).resolve().parents[3]; LIB = ROOT / 'library/cdp-lib'
+ROOT = Path(__file__).resolve().parents[4]; LIB = ROOT / 'library/cdp-lib'
 FILES = [('cdp-lib.js', 'The shared library'), ('maquette.js', 'The mixfile editor (maquette)'), ('texture.js', 'The texture editor'), ('theme.js', 'Dark and light mode'), ('cdp-lib.css', 'The style sheet')]
 INTRO = (Path(__file__).parent / 'library-intro.md').read_text(encoding='utf-8')
 CSS = '''The source file puts many rules on one line. Here each rule has its own line; nothing else is changed. The first rule (`:root`) holds all the colours as variables, so that dark mode only has to replace them. The rules that follow it set the general page: text, header, buttons, sections, plots, players and tables. After them come the rules of single modules, in the order in which the modules were added. The dark theme is the last block.'''
@@ -120,5 +120,5 @@ def build(pages):
     T.contents(doc, anchor, pages); return doc
 
 
-out = sys.argv[1] if len(sys.argv) > 1 else ROOT / 'docs/white-book/out/CDP-Frontend-commented-library.docx'
+out = sys.argv[1] if len(sys.argv) > 1 else ROOT / 'docs/white-book/sources/out/CDP-Frontend-commented-library.docx'
 T.finish(build, out, sys.argv[2] if len(sys.argv) > 2 else None)

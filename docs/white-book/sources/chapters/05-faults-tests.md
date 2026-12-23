@@ -1,8 +1,10 @@
+{{part:Faults and tests:The project showed where the CDP programs differ from their manual, and where they fail. This part explains how such faults were found and treated, and how the pages themselves are tested.}}
+
 # The faults
 
 ## Why there is a register
 
-Each page was checked against the source code and the running program. Differences appeared in almost every family. The register collects them under a number, for example `BANK-001`. At the end of version 1 it had 554 numbers.
+Each page was checked against the source code and the running program. Differences appeared in almost every family. The register collects them under a number, for example `BANK-001`. At the end of version 1 it had 554 numbers. It is printed in [](#The fault register).
 
 A number does not always mean a bug. The entries are of four kinds:
 
@@ -18,7 +20,7 @@ A number does not always mean a bug. The entries are of four kinds:
 3. A decision is made about the page: explain it, block the setting, or go around it with a means CDP offers.
 4. A test scenario is written that contains the fault.
 
-The examples in this book show the third and fourth step.
+Example 4 in [](#Four commented examples) shows the third and fourth step.
 
 ## How the pages treat faults
 
@@ -36,11 +38,7 @@ At the end of version 1 the faults of the programs were tested again outside the
 
 The important result for the engine is that almost all faults are in the original programs and not in their translation to WebAssembly. One confirmed fault belongs to cdp-wasm itself: text files that a program leaves open come out empty.
 
-Both lists keep apart what was confirmed in the native build and what was not. An unconfirmed entry was seen in the browser engine and may have another explanation.
-
-{{bugs:docs/bug-lists/cdp-wasm-bug-list.md:List 1. cdp-wasm}}
-
-{{bugs:docs/bug-lists/CDP8-bug-list.md:List 2. The CDP8 programs}}
+Both lists keep apart what was confirmed in the native build and what was not. An unconfirmed entry was seen in the browser engine and may have another explanation. The lists are printed in full in [](#The two bug lists).
 
 # The tests
 

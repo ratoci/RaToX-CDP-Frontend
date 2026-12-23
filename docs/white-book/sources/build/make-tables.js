@@ -3,10 +3,10 @@
 // the shared library and the definitions are loaded into a small stand-in page, and CDP.process is replaced by a
 // function that only records the definition. Writes data/pages.json, which make-book.py uses for its tables.
 //
-//   node docs/white-book/build/make-tables.js
+//   node docs/white-book/sources/build/make-tables.js
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const root = path.resolve(__dirname, '../../..'), lib = path.join(root, 'library');
+const root = path.resolve(__dirname, '../../../..'), lib = path.join(root, 'library');
 const FAMILY = JSON.parse(fs.readFileSync(path.join(__dirname, 'families.json'), 'utf8'));
 const cache = {}, script = f => cache[f] ||= new vm.Script(fs.readFileSync(path.join(lib, f), 'utf8'), {filename: f});
 

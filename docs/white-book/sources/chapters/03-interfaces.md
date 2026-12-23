@@ -1,6 +1,6 @@
 # The interface modules
 
-A CDP process is a list of arguments. An interface module is a way to edit one of them, or several together. This chapter explains the main modules and why they have their form. The complete catalogue, with the way each one is used in a definition, is an appendix.
+A CDP process is a list of arguments. An interface module is a way to edit one of them, or several together. This chapter explains the main modules and why they have their form. The complete catalogue, with the way each one is used in a definition, is [](#Catalogue of the interface modules).
 
 ## The page
 
@@ -52,11 +52,18 @@ CDP has no notes. A held note must be written as breakpoints that change value w
 
 The roll with transitions changed five times in response to use. The versions are kept in `archive/roll-versions/` as a small library, each file being the whole curve editor of that day.
 
-{{section:archive/roll-versions/README.md:TABLE}}
+| Version | Behaviour |
+|---|---|
+| v0 | A note holds until the next one. The change happens within one sample. SPEED refuses this |
+| v1 | Every note can have a transition into the next: Step, Linear or Curved. Its shape and length are set in fields. A new note takes over the last settings |
+| v2 | A new note is always flat and joined by a step. Slides are made only through the fields |
+| v3 | A round handle at every change of note. Dragging it makes a slide |
+| v4 | No fields and no permanent handles. Option-click on a change of note makes a slide, whose end sets the length and whose middle sets the bend |
+| v5 | As v4. In addition a note can be moved by its head and shortened by its end |
 
 The final version, v5, was accepted. The differences between the versions are small in code and large in the hand. In v1 the settings of the last slide were applied to new notes. In v3 a handle was visible at every change of note, which filled the view with controls that were rarely needed. In v4 the handle is hidden until the user asks for a slide with Option-click.
 
-To compare the versions, copy one of the files over the `CDP.curveEditor` block of `cdp-lib.js`. Presets work in all of them.
+To compare the versions, copy one of the files over the `CDP.curveEditor` block of `cdp-lib.js`. Presets work in all of them. The code that changed from version to version is printed in [](#The versions of the note roll).
 
 {{fig:roll-speed.png:The monophonic roll on MODIFY SPEED, version 5: flat notes and one slide.}}
 
@@ -165,7 +172,7 @@ SUBMIX programs that change a mixfile show the result in the same editor, read-o
 
 TEXTURE makes a stream of events from a few sounds. Its eight kinds differ in what the user writes: nothing, a line, a rhythm, motifs, ornaments or groups. One editor serves all of them.
 
-{{fig:texture.png:The texture editor: rule diagram, line and harmony.}}
+{{fig:texture.png|13.8:The texture editor: rule diagram, line and harmony.}}
 
 - The **diagram** shows the rules of the texture: the pitch band, the density, the written line and its repetitions, the area in which decorations may fall.
 - The **line** is a roll with chords, a grid and MIDI file import.
@@ -190,7 +197,7 @@ CDP reads all this from one text file. The page writes it and also reads it back
 
 # The families
 
-CDP divides its manual into two parts: GROUCHO, for the time domain, and SPECTRAL, for analysis files. The Frontend keeps this division and the family names. This chapter says what each family is for and what was particular about building it. All pages with their commands are listed in an appendix.
+CDP divides its manual into two parts: GROUCHO, for the time domain, and SPECTRAL, for analysis files. The Frontend keeps this division and the family names. This chapter says what each family is for and what was particular about building it. All pages with their commands are listed in [](#The pages).
 
 ## Time domain
 

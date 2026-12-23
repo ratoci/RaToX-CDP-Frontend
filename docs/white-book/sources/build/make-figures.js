@@ -1,9 +1,9 @@
 // Takes the screenshots of the white book with a real browser.
-// Usage: node docs/white-book/build/make-figures.js [name …]   (writes docs/white-book/figures/<name>.png)
+// Usage: node docs/white-book/sources/build/make-figures.js [name …]   (writes docs/white-book/sources/figures/<name>.png)
 // Each scene opens a page, loads sounds from the test folders, applies settings through the page's own preset functions
 // and photographs a part of the page (`part`: first and last pixel row).
 const fs = require('fs'), path = require('path');
-const ROOT = path.resolve(__dirname, '../../..'), OUT = path.join(__dirname, '../figures');
+const ROOT = path.resolve(__dirname, '../../../..'), OUT = path.join(__dirname, '../figures');
 const {launch} = require(path.join(ROOT, 'library/tests/browser'));
 const TYPES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json'};
 const sound = n => [path.join(ROOT, 'library/tests/wav', n), path.join(ROOT, 'library/test-sounds', n)].find(f => fs.existsSync(f));

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Writes families.json (page file -> [family, index name]) from the pages and the process list.
 
-  python3 docs/white-book/build/make-data.py
+  python3 docs/white-book/sources/build/make-data.py
 """
 import json, re
 from pathlib import Path
 import openpyxl
 
-root = Path(__file__).resolve().parents[3]
+root = Path(__file__).resolve().parents[4]
 rows = list(openpyxl.load_workbook(root / 'docs/process-list/CDP-process-list.xlsx')['Processes'].iter_rows(values_only=True))[1:]
 key = lambda s: re.sub(r'[^a-z0-9+]', '', s.lower())
 result, left = {}, {(r[0], key(r[1])): r[1] for r in rows}
@@ -24,5 +24,5 @@ for page in sorted((root / 'library').glob('*.html')):
     if not hits: print('no match:', page.name, meta and meta.group(1)); continue
     result[page.name] = [hits[0][0], left.pop(hits[0])]
 if left: print('left over:', left)
-(root / 'docs/white-book/build/families.json').write_text(json.dumps(result, indent=0, ensure_ascii=False) + '\n', encoding='utf-8')
+(root / 'docs/white-book/sources/build/families.json').write_text(json.dumps(result, indent=0, ensure_ascii=False) + '\n', encoding='utf-8')
 print(len(result), 'pages')

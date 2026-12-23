@@ -1,3 +1,5 @@
+{{part:The project:What the CDP Frontend is, how it came about in one month, which rules it follows and how people and AI assistants worked together. These chapters need no knowledge of programming.}}
+
 # The project in brief
 
 ## What it is
@@ -34,7 +36,7 @@ The user must know the order of the arguments, their units and limits, and must 
 
 The seven manual processes without a page are ALIAS, DIRSF, LISTAUDEVS, PVPLAY and RECSF, which deal with files and audio devices of a desktop system and have no meaning in a browser, and PVOCEX2 and ANA2PVX, which are not in the version of cdp-wasm used here.
 
-Pages also exist for programs that are in the CDP source but in neither manual, for example ITERFOF, STRANDS and FRFRACTAL, and for a few extensions that are not CDP. Those are called RTX pages and are marked in red in the index.
+Pages also exist for programs that are in the CDP source but in neither manual, for example ITERFOF, STRANDS and FRFRACTAL, and for a few extensions that are not CDP. Those are called RTX pages and are marked in red in the index. All pages are listed in [](#The pages).
 
 ## What it is not
 
@@ -42,15 +44,23 @@ Pages also exist for programs that are in the CDP source but in neither manual, 
 - It is not a workstation. Version 1 has one page per process. Pages can pass files to each other in a limited number of cases. A system of connected objects is planned for version 2.
 - It does not hide CDP. Names, flags, ranges and modes are those of CDP.
 
-## The three documents
+## How to read this book
 
-| Document | Content |
+The book has four parts and a reference section. The parts can be read from beginning to end.
+
+| Part | Question it answers |
 |---|---|
-| This white book | The story, the rules, the structure, the interface modules, the faults, the tests and the instructions for replicating the work |
-| Commented library (Word) | The full shared code, with a comment on every functional block |
-| Commented process definitions (text files) | The definition of every page, one file per CDP family |
+| I. The project | What is it, how did it come about, which ideas guide it? |
+| II. How it is built | How does a page work, and what do its editors do? |
+| III. Faults and tests | Where does CDP not do what it says, and how do we know that the pages are correct? |
+| IV. Continuing the work | How can it be run, extended or rebuilt, and what is still open? |
+| Reference | Lists and tables to look things up in |
 
-The book can be read in order. A reader who only wants to rebuild the project can go to "How to replicate the work". A programmer can start with "The structure" and "Four commented examples".
+A composer or teacher can read Part I and [](#The interface modules). A programmer who wants to add a page needs [](#The structure), [](#Four commented examples) and [](#How to replicate the work).
+
+Words with a special meaning in this project are explained in [](#Glossary). Numbers such as SPEED-002 are entries of the fault register, printed in [](#The fault register).
+
+Two companion documents contain the code itself. The **commented library** (Word and PDF) prints the shared code with a comment on every functional block. The **commented process definitions** (text files, one per CDP family) print the definition of every page. The book can be understood without them.
 
 # The story of the work
 
@@ -120,7 +130,7 @@ The last days were spent on the whole set:
 - a dark appearance;
 - a final check of all pages against each other, which also removed the fault numbers from the interface.
 
-The final check was merged on 23 December. The complete list of pull requests is in an appendix.
+The final check was merged on 23 December. All changes are listed in [](#The pull requests).
 
 ## What the story shows
 
@@ -225,6 +235,5 @@ A brief is a page of instructions for building a group of pages. The later ones,
 | Copies of the same code drifted apart | One shared library |
 | A long session was lost before its work was saved | Smaller batches, each saved on its own branch |
 | Waiting for hand tests blocked the next step | Merge after automatic tests; corrections follow |
-| Two assistants changed the same file | One building job at a time on shared code |
 | A button passed the data but not the sound | One package for all links, with a test |
 | Descriptions of a process did not match its behaviour | Source code read first, differences numbered |

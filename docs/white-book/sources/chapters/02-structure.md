@@ -1,4 +1,8 @@
+{{part:How it is built:The way from a page on the screen to a CDP command and back to a sound. First the structure of the code, then the editors, the CDP families, and four pages shown in full.}}
+
 # The structure
+
+This chapter follows a sound through the project: which files a page consists of, what happens when the user renders, and where a programmer would change something.
 
 ## The parts
 
@@ -60,9 +64,20 @@ A new engine is started for each run. CDP programs were written to run once and 
 
 ## The definition
 
-A definition is an object with named parts. Most are data. Some may be functions, when a value depends on the mode or the source. These are the parts, as the library reads them:
+A definition is an object with named parts. Most are data. Some may be functions, when a value depends on the mode or the source. These are the parts that almost every definition has:
 
-{{keys}}
+| Part | Meaning |
+|---|---|
+| `title`, `intro`, `paths` | Name, one-sentence description and place in CDP |
+| `program`, `argv0`, `engine` | The CDP program, its first word and the engine file |
+| `modes` | The modes, with CDP's numbering |
+| `params` | The parameters |
+| `modules` | The special editors of the page |
+| `argv` | The order of the command |
+| `check` | Conditions that must be true before a render |
+| `notes` | What the user should know about the behaviour of the program |
+
+All other parts are listed in [](#The parts of a definition).
 
 ### Parameters
 
@@ -172,9 +187,7 @@ Exceptions to this rule:
 | `logistic`, `extspeak`, `distwarp` | Compiled for this project from the CDP8 source | CDP8 has the source but does not build them |
 | `psowcuts` | `psow` with a small addition | Prints the list of grains, for the map on the PSOW pages |
 
-### How an engine is compiled
-
-{{section:library/tools/build-engines.md:Build}}
+How the three programs were compiled is described in [](#How to replicate the work), section D.
 
 ### Replacing an engine
 
