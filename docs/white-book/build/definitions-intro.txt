@@ -1,0 +1,50 @@
+
+WHAT THIS IS
+This folder holds the commented definitions of all {{PAGES}} pages of the CDP Frontend, version 1, in
+{{FILES}} definition files. There is one text file per CDP family. The names of the families are CDP's own.
+
+A page of the CDP Frontend has three parts:
+  1. The page file, library/<Name>.html. It only names the files to load.
+  2. The definition, library/defs/<name>.js. It says which CDP process the page runs, its parameters, limits,
+     data files, special editor and known faults. These definitions are what this folder contains.
+  3. The shared library, library/cdp-lib/. It builds the page from the definition. It is printed in the
+     separate volume "Commented library".
+
+FILES
+00-shared-definitions.txt   files loaded by pages of several families
+{{LIST}}
+
+HOW TO READ A FILE
+Each family file starts with the files shared by several of its pages. Then every page follows, in
+alphabetical order, with the engines it loads and its own definition file. Search for the process name in
+capitals after the family name, for example "MULTICHANNEL · Crystal".
+
+Three kinds of comment appear in the code:
+  // …      written in the source. The first lines of a definition give the CDP command and, in most
+            files, the CDP source file that was read. The others explain functional blocks.
+  /* … */   the same.
+  //: …     added when these text files were made. It names a standard block (parameters, command, checks …)
+            from the key below. These lines are not in the source files.
+Numbers such as CRYSTAL-005 or SYNFILT-003 are entries of the fault register, which is printed in the
+white book. They are never shown on the pages.
+
+STANDARD BLOCKS OF A DEFINITION
+These names have the same meaning in every definition. The last group (mount, argument, problem …) belongs
+to interface modules that a definition brings with it.
+
+{{KEYS}}
+
+PARAMETER TYPES
+curve       a fixed value or a curve over time. CDP receives a number or a breakpoint file.
+number      one number.
+integer     one whole number.
+choice      a menu. `args` holds what CDP receives for each choice.
+switch      on or off. When on, the flag is added to the command.
+
+THE PAGE FILE
+All pages have the same form. This is library/Crystal.html. The scripts load in this order: the light or dark
+appearance, the engine loader, the CDP programs compiled to WebAssembly, the CDP manual text, the licence texts, the
+shared library and the definition. They are ordinary scripts, so a page also opens from disk without a server.
+
+{{SHELL}}
+

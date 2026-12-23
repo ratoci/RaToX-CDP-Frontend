@@ -1,0 +1,108 @@
+1	FILTER: USERBANK and VARIABLE pages, Filter-bank table and response plot modules	2026-11-26	2026-11-27	closed
+2	FILTER: BANK and BANKFRQS pages, VARIABLE note roll and glissando, new interface modules	2026-11-27	2026-11-27	closed
+3	Add SYNTH WAVE and reusable Glissando curve editor	2026-11-27	2026-11-27	closed
+4	Synth basics	2026-11-27	2026-11-27	closed
+5	FILTER: FIXED, LOHI, SWEEPING and PHASING pages	2026-11-27	2026-11-27	closed
+6	Complete the SYNTH family and address review findings	2026-11-27	2026-11-27	closed
+7	FILTER: VARIBANK, VARIBANK2, VFILTERS and FILTRAGE pages	2026-11-27	2026-11-28	closed
+8	FILTER: ITERATED and PHASOR pages	2026-11-28	2026-11-28	closed
+9	Index page: all pages grouped by CDP family	2026-11-28	2026-11-28	closed
+10	GENERATORS: CHIRIKOV, LOGISTIC, FRACTAL and EXTSPEAK pages	2026-11-28	2026-11-28	closed
+11	Index page: load in one request	2026-11-28	2026-11-28	closed
+12	Add chord input and RTX Chord sequences	2026-11-28	2026-11-28	closed
+13	Spectrum editor interface module, first used on NEWSYNTH	2026-11-28	2026-11-29	closed
+14	Add RTX Synfilt: SYNFILT editors with the page's own resonator bank	2026-11-28	2026-11-28	closed
+15	Add faithful REVERB and ENVNU editors	2026-11-28	2026-11-29	closed
+16	Add 27 faithful ENVEL and companion editors	2026-11-28	2026-11-29	closed
+17	Test runner: automatic tiers, smoke mode, parallel pages	2026-11-28	2026-11-29	closed
+18	DISTORT part 1: the 23 sub-processes of the distort program	2026-11-28	2026-11-29	closed
+19	DISTORT family part 2: 14 pages for the standalone DISTORT programs	2026-11-29	2026-11-29	closed
+20	Add the CDP HOUSEKEEP editor family	2026-11-29	2026-11-29	closed
+21	SYNFILT: render in the page with Oliver Larkin's corrected kernel	2026-11-29	2026-11-29	closed
+22	TAPDELAY: graphical tap editor (time, gain, pan, heard echoes)	2026-11-29	2026-11-29	closed
+23	Add bell test sound	2026-11-29	2026-11-29	closed
+24	MODIFY: 17 faithful pages	2026-11-29	2026-11-29	closed
+25	SFEDIT: 33 faithful pages	2026-11-29	2026-11-30	closed
+26	SNDINFO: 20 faithful pages, and Download all as ZIP	2026-11-30	2026-11-30	closed
+27	MODIFY revisions: Curved transposition curves and roll transitions	2026-11-30	2026-11-30	closed
+28	GRAIN family: 19 pages and the Grain map module	2026-11-30	2026-11-30	closed
+29	SYSUTILS: COLUMNS, GETCOL, PUTCOL, VECTORS and ASCIIGET pages	2026-11-30	2026-11-30	closed
+30	PSOW: all 23 pages (pilot + batches 2–5), Pitch trace and FOF map	2026-11-30	2026-11-30	closed
+31	Folder edition build: open chosen families from file://	2026-12-01	2026-12-02	closed
+32	Brief for the SUBMIX pilot (ChatGPT)	2026-12-02		closed
+33	Brief: spatialization design proposal for ChatGPT	2026-12-02	2026-12-02	closed
+34	Index: process name without family prefix	2026-12-02	2026-12-02	closed
+35	SUBMIX pilot: MERGE, CROSSFADE, BALANCE, INTERLEAVE	2026-12-02	2026-12-02	closed
+36	Propose MULTICHANNEL and M-C TOOLKIT spatial editors	2026-12-02	2026-12-02	closed
+37	Brief: MCHANPAN mode 1 build for ChatGPT	2026-12-02	2026-12-04	closed
+38	MULTICHANNEL: MCHANPAN mode 1 + shared speaker view, timepoint editor, monitor	2026-12-03	2026-12-04	closed
+39	Brief: MCHANPAN draw direction, spiral view, position curve	2026-12-04	2026-12-04	closed
+40	MULTICHANNEL: MCHANPAN draw direction, spiral view, position curve	2026-12-04	2026-12-05	closed
+41	MULTICHANNEL: MCHANPAN views + circle anticlockwise drag fix	2026-12-05	2026-12-05	closed
+42	PVOC: native analysis files, resynthesis and feature extraction	2026-12-05		closed
+43	Add SPECINFO spectral pages	2026-12-05		closed
+44	Add BLUR spectral pages	2026-12-05		closed
+45	Add FOCUS spectral pages	2026-12-05		closed
+46	Add HILITE spectral pages	2026-12-05		closed
+47	SPECTRAL: PVOC, SPECINFO, BLUR, FOCUS and HILITE pages (combines #42–#46)	2026-12-05	2026-12-07	closed
+48	HILITE BAND: action-bit checkboxes, gain/transposition controls, response overlay	2026-12-05	2026-12-07	closed
+49	SPECTRAL STRETCH: 4 faithful pages, plus brief for ChatGPT's next families	2026-12-06	2026-12-07	closed
+50	STRETCH: real CDP manual entries	2026-12-07	2026-12-07	closed
+51	REPITCH design note and 5-page pilot	2026-12-07	2026-12-09	closed
+52	Index: split time domain and spectral families, add Back-to-top links	2026-12-07	2026-12-09	closed
+53	AGENTS.md: new merge rule	2026-12-09	2026-12-09	closed
+54	STRANGE family: GLIS, INVERT, SHIFT, WAVER (ChatGPT)	2026-12-09	2026-12-09	closed
+55	SPEC family: ANALJOIN, BARE, CLEAN, CUT, GAIN, GATE, GRAB, MAGNIFY (ChatGPT)	2026-12-09	2026-12-09	closed
+56	PITCHINFO family: CONVERT, HEAR, INFO, SEE, ZEROS (ChatGPT)	2026-12-10	2026-12-10	closed
+57	REPITCH: design note for the remaining pages	2026-12-10	2026-12-10	closed
+58	One pitch-data reader for REPITCH, PITCHINFO, SPEC BARE	2026-12-10		closed
+59	Tests: use full headless Chromium so CDP wasm traps don't crash the tab	2026-12-10	2026-12-10	closed
+60	REPITCH batch 3: TRANSPOSE, SYNTH, VOWELS, COMBINE, COMBINEB	2026-12-10	2026-12-10	closed
+61	FORMANTS family: GET, GETSEE, PUT, SEE, VOCODE, SPECENV (ChatGPT)	2026-12-10	2026-12-10	closed
+62	REPITCH batch 1: APPROX, EXAG, INVERT, RANDOMISE, VIBRATO, PCHSHIFT	2026-12-10	2026-12-10	closed
+63	SPECTRAL interface evaluation + RTX MORPH prototype	2026-12-11	2026-12-14	closed
+64	Add the faithful MORPH, ONEFORM, PITCH and COMBINE pages	2026-12-11	2026-12-12	closed
+65	Wavetable cycle extractor (CYCLES): MVP	2026-12-12	2026-12-14	closed
+66	RTX MORPH WORKSPACE: prepare and morph two sounds on one page	2026-12-14	2026-12-14	closed
+67	MORPH pages: replayable result (pvoc synth once, kept)	2026-12-14	2026-12-14	closed
+68	Remove old RTX MORPH page; RTX MORPH WORKSPACE takes .ana/.pvx	2026-12-14	2026-12-14	closed
+69	Home edition: whole frontend as one ZIP that opens from disk	2026-12-15	2026-12-15	closed
+70	Index: show top-level RTX pages in orange	2026-12-15	2026-12-15	closed
+71	MULTICHANNEL: CRYSTAL ROTATE page (design, brief, build)	2026-12-15	2026-12-16	closed
+72	Brief: plain MULTICHANNEL and M-C TOOLKIT pages (ChatGPT)	2026-12-15	2026-12-16	closed
+73	CRYSTAL: zoomed cycle selection snapped to zero crossings	2026-12-16	2026-12-16	closed
+74	REPITCH GETPITCH spectrum view + RTX Getpitch (YIN, lowest partial, CDP; edit; .frq export)	2026-12-16	2026-12-16	closed
+75	CRYSTAL: rename "Write preset" to "Apply preset"	2026-12-16	2026-12-16	closed
+76	MULTICHANNEL + M-C TOOLKIT: 18 faithful pages (ChatGPT batches 1–3)	2026-12-16	2026-12-17	closed
+77	MULTICHANNEL: TRANSIT (six pages, one editor)	2026-12-17	2026-12-17	closed
+78	MULTICHANNEL: BROWNIAN with the computed walk	2026-12-17	2026-12-18	closed
+79	Curve lanes: drag to resize (saved in the preset); BROWNIAN lane groups	2026-12-18	2026-12-18	closed
+80	Brief: remaining faithful pages for ChatGPT	2026-12-18	2026-12-18	closed
+81	Brief: own-design processes stay with Claude	2026-12-18		closed
+82	SPECFNU+ pilot: Formant map page, SPECFNU-001 fault layer, WAV source	2026-12-18	2026-12-18	closed
+83	ChatGPT batches 6-8: MULTICHANNEL plain pages, missing modes, SPECFNU	2026-12-18	2026-12-18	closed
+84	SPECFNU+: all modes except 20	2026-12-18	2026-12-18	closed
+85	TANGENT: mix the mixfile in the page, ZIP with real sound names	2026-12-18	2026-12-18	closed
+86	Add Part 1 plain pages: REPITCH, SPECNU, SUBMIX, Ambisonic (27 pages)	2026-12-19	2026-12-19	closed
+87	Special interfaces batch 2: design note + Tangent+	2026-12-20	2026-12-20	closed
+88	Spin+: turntable view for SPIN STEREO and QUAD	2026-12-20	2026-12-20	closed
+89	Crumble+: breaking plate view	2026-12-20	2026-12-20	closed
+90	Mixfile editor (maquette): design + SUBMIX MIX pilot	2026-12-20	2026-12-20	closed
+91	Fracture+, Cascade+, Mchzig+, FrameShift+	2026-12-20	2026-12-20	closed
+92	Brief: the 15 SUBMIX mixfile pages for ChatGPT	2026-12-20	2026-12-21	closed
+93	NEWMIX MULTICHAN page (mixfile editor, multichannel)	2026-12-20	2026-12-20	closed
+94	NEWMIX MULTICHAN: layout and placing between speakers	2026-12-20	2026-12-20	closed
+95	MULTIMIX CREATE page (mixfile written by CDP, shown in the maquette)	2026-12-20	2026-12-21	closed
+96	TEXTURE design draft (discussion)	2026-12-21	2026-12-21	closed
+97	TEXTURE pilot: Simple and Decorated	2026-12-21	2026-12-21	closed
+98	TEXTURE: the other six headings and TEXMCHAN	2026-12-21	2026-12-21	closed
+99	SUBMIX mixfile pages (15) with the maquette	2026-12-21	2026-12-21	closed
+100	One common package for files between pages (CDP.package)	2026-12-22	2026-12-22	closed
+101	Open in SUBMIX MIX carries the sounds	2026-12-22	2026-12-22	closed
+102	Add 19 pages for the CDP programs outside both manuals	2026-12-22	2026-12-22	closed
+103	WAV input, .ana/.pvx saving and resynthesis on every spectral page	2026-12-22	2026-12-22	closed
+104	Dark theme on every page, with a light/dark switch	2026-12-22	2026-12-22	closed
+105	Final V1 check: consistent pages, no fault IDs in the interface	2026-12-22	2026-12-22	closed
+106	Add the process list (Excel)	2026-12-23	2026-12-23	closed
+107	Student release: licences, engine source and guide in the home edition ZIP	2026-12-23		open
+108	Student guides in English and Italian, and a 48 kHz voice test sound	2026-12-23		open
