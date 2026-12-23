@@ -90,7 +90,8 @@ How to start
    of the original CDP.
 3. Read the student guide, in this folder in English and Italian (PDF). It explains how a
    page works and suggests 50 processes to start with.
-   Test sounds are in library/test-sounds/.
+   Two test sounds are in library/test-sounds/: bellae48.wav (a bell) and vox48.wav (a voice),
+   both mono, 48000 Hz.
 
 Browser
 Use a current Chrome, Firefox, Edge or Safari on a computer (not a phone or tablet).
