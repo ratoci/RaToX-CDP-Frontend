@@ -14,6 +14,8 @@
   const TAU = 2 * Math.PI;
   const hue = (k, n) => `hsl(${Math.round(k / n * 360 + 20)} 65% 62%)`;
 
+  // MODULE: Crumble plate. Shows which channels share one image at each moment of the process, with draggable stage
+  // boundaries.
   CDP.modules.crumblePlate = function (ctx) {
     const S = ctx.state;
     let disc, ruler, out, readout, viewT = 0, drag = null, measured = null, playT = null, playRaf = 0;
@@ -30,6 +32,7 @@
     const length = () => measured ? Math.max(measured.T, bounds().at(-1)) : Math.max(ctx.curves?.duration || 0, ctx.source?.d || 0, bounds().at(-1) * 1.15, .1);   // after a render: the output's length
     const now = () => playT ?? viewT;
 
+    // Plate view: the channels as wedges, coloured by group at the current time.
     function drawDisc() {
       const s = surface(disc); if (!s) return; const {ctx: c, w, h} = s, n = chans(), cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 26;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -58,6 +61,7 @@
       disc.dataset.geom = JSON.stringify({cx, cy, R, handle});
     }
 
+    // Ruler: the stages in output time. Their boundaries can be dragged.
     function drawRuler() {
       const s = surface(ruler); if (!s) return; const {ctx: c, w, h} = s, L = 40, Rm = 12, T = length(), x = t => L + clamp(t / T, 0, 1) * (w - L - Rm), b = bounds(), n = chans();
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -96,6 +100,7 @@
       if (playT != null) { const X = L + clamp(playT / T, 0, 1) * (w - L - Rm); c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(X, 2); c.lineTo(X, h - 14); c.stroke(); }
       c.textAlign = 'start'; c.fillText('0 s', L, h - 2); c.textAlign = 'end'; c.fillText(fmt(T, 2) + ' s', w - Rm, h - 2);
     }
+    // Measures the RMS level of each output channel in 400 columns after a render.
     function measure(bytes) {
       const wav = parseWave(bytes, false, true), pcm = wav.pcm, frames = pcm[0].length, cols = 400, per = Math.max(1, Math.floor(frames / cols));
       const rms = pcm.map(ch => Array.from({length: cols}, (_, k) => { let a = 0, m = 0; for (let i = k * per; i < Math.min(frames, (k + 1) * per); i++, m++) a += ch[i] * ch[i]; return m ? Math.sqrt(a / m) : 0; }));
@@ -104,21 +109,25 @@
     function redraw() { drawDisc(); drawRuler(); drawOut(); readout.textContent = 'Stage boundaries (output time): ' + bounds().map((t, i) => ['STT', 'end of 2 groups', 'end of 4 groups', 'end of 8 groups'][i] + ' ' + fmt(t, 3) + ' s').join(' · '); }
 
     const pointer = (cv, e) => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, g: JSON.parse(cv.dataset.geom || '{}')}; };
+    // Grabs the orientation handle on the plate.
     function discDown(e) {
       const p = pointer(disc, e); if (!p.g.handle) return;
       if (Math.hypot(p.x - p.g.handle[0], p.y - p.g.handle[1]) < 16) { drag = 'orient'; disc.setPointerCapture(e.pointerId); }
     }
+    // Turns the plate: the first block starts at the nearest channel.
     function discMove(e) {
       if (drag !== 'orient') return;
       const p = pointer(disc, e), n = chans(), a = Math.atan2(p.y - p.g.cy, p.x - p.g.cx) + Math.PI / 2;   // the crack sits before its first channel
       const k = Math.floor((a / TAU) * n + 1 + n * 2) % n + 1;   // nearest crack: cracks sit at (k − 1.5) channel steps
       if (k !== Math.round(S.orient)) { S.orient = k; ctx.touch?.('orient'); ctx.sync(); redraw(); }
     }
+    // Grabs the nearest stage boundary; elsewhere on the ruler the click moves the viewed time.
     function rulerDown(e) {
       const p = pointer(ruler, e), b = p.g.bounds || []; let best = -1, d = 8;
       b.forEach((x, i) => { if (Math.abs(x - p.x) < d) { d = Math.abs(x - p.x); best = i; } });
       if (best >= 0) { drag = best; ruler.setPointerCapture(e.pointerId); } else rulerMove(e);
     }
+    // A dragged boundary changes the duration of the stage before it.
     function rulerMove(e) {
       const p = pointer(ruler, e), t = clamp((p.x - p.g.L) / Math.max(1, p.w - p.g.L - p.g.Rm), 0, 1) * p.g.T;
       if (typeof drag === 'number') {
@@ -127,9 +136,11 @@
       }
       if (playT == null) { viewT = t; drawDisc(); drawRuler(); }
     }
+    // Follows playback of the result: the plate shows the grouping at the playing time.
     function wirePlay() {
       const audio = document.getElementById('outAudio'); if (!audio || audio.dataset.crumble) return; audio.dataset.crumble = '1';
       let last = 0;
+      // One animation step, limited to about 30 redraws a second.
       const tick = ts => {
         if (audio.paused) { playT = null; redraw(); playRaf = 0; return; }
         if (ts - last > 33) { playT = audio.currentTime; drawDisc(); drawRuler(); drawOut(); last = ts; }

@@ -9,6 +9,7 @@ window.SYNTH_FIELDS = (() => {
   const toggle = (id, flag, desc, opts) => ({id, flag, type: 'switch', desc, ...opts});
   const duration = (range = [0, 32767], init = 1) => ({native: 'dur', desc: 'Output duration', range, init, unit: 's', commonDuration: true});
   const span = (init = 1) => ({init, range: [.001, 32767]});
+  // A pitch lane in MIDI or Hz with the piano-roll view.
   const pitch = (id, desc, range, init, unit, opts) => curve(id, desc, range, init, unit, {
     pitch: unit === 'MIDI' ? 'midi' : 'hz', glissando: true, group: 'Pitch',
     view: unit === 'MIDI' ? [Math.max(36, range[0]), Math.min(84, range[1])] : [Math.max(init / 4, range[0]), Math.min(init * 4, range[1])], ...opts
@@ -22,14 +23,17 @@ window.SYNTH_FIELDS = (() => {
     return text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith(';'));
   }
   function rowsIn(ctx, key) { return dataRows(ctx.module(key).text()); }
+  // Numbers of a data file, in order; a word that is not a number becomes NaN.
   function numberData(ctx, key) {
     return rowsIn(ctx, key).flatMap(line => line.split(/\s+/).map(v =>
       /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(v) ? Number(v) : NaN));
   }
+  // Checks the time series.
   function requireSeries(ctx) {
     const values = numberData(ctx, 'series');
     return values.length < 2 || values.some(v => !Number.isFinite(v)) ? 'Enter at least two finite time-series values.' : '';
   }
+  // Converts presets of the earlier SYNTH pages.
   function importLegacy(name, def) {
     return (old, _ctx, current) => {
       if (old?.process !== name || old.version !== 1) return old;
@@ -67,6 +71,7 @@ window.SYNTH_FIELDS = (() => {
       return def.convertLegacy ? def.convertLegacy(p, saved) : p;
     };
   }
+  // Registers one SYNTH page and groups its lanes.
   function process(name, program, argv0, def) {
     const key = name.toLowerCase(), lanes = def.params.filter(p => p.type === 'curve'), groups = {};
     for (const p of lanes) (groups[p.group || p.desc] ||= []).push(p.id);

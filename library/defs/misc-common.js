@@ -7,10 +7,12 @@ window.MISC_FIELDS = {
   curve(id, desc, range, init, unit = '', extra = {}) { return this.number(id, desc, range, init, unit, {type: 'curve', ...extra}); },
   rows(text) { return text.split(/\r?\n/).map(s => s.split(';')[0].trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number)); }
 };
+// MODULE: time files. Shows the text files of a process as text and as curves over time.
 CDP.modules.miscTimeFiles = (ctx, opts) => {
   const {el, surface, line} = CDP.util;
   const text = CDP.modules.textResult(ctx, {...opts, set: true});
   let canvas, info, panel, traces = [], duration = 1, axes = [0, 1], stacked = false;
+  // Draws the curves, on one pair of axes or stacked.
   function paint() {
     const box = surface(canvas.id); if (!box || !traces.length) return;
     const {ctx: g, w, h} = box, l = 40, top = 15, right = w - 12, bottom = h - 25;
@@ -40,6 +42,7 @@ CDP.modules.miscTimeFiles = (ctx, opts) => {
       holder.append(panel); new ResizeObserver(paint).observe(canvas);
     },
     update() { text.update(); if (panel) panel.hidden = !traces.length || !!opts.modes && !opts.modes.includes(ctx.mode); },
+    // Reads the files CDP wrote and groups them into traces.
     rendered(data) {
       if (opts.modes && !opts.modes.includes(ctx.mode)) return;
       const status = text.rendered(data), files = text.files(), groups = opts.groups(ctx), count = groups.reduce((a,b)=>a+b,0);
@@ -69,6 +72,7 @@ window.MISC_HFPERM = (second = false) => {
   const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),sound=[1,2],text=[3,4],process=second?'hfchords2':'hfchords',key='hfperm'+process;
   const values=c=>F.rows(c.module('notes').text()).flat();
   const bounds=s=>[60+s.bn+12*s.bo,60+s.tn+12*s.to].sort((a,b)=>a-b);
+  // How many times each pitch class fits in the chosen range; HFCHORDS2 uses each note once.
   function multiplicities(s,c) {
     const notes=values(c);
     if(second)return [...new Set(notes)].map(()=>1);

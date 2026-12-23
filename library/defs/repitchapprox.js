@@ -1,6 +1,7 @@
 (() => {
   const R = REPITCH;
   const hasTable = (ctx, id) => '/' + id + '.txt' in ctx.command().tables;
+  // One optional scan range with the minimum number of analysis windows CDP needs.
   const timeRange = (id, flag, desc, minWindows, value) => ({
     id, native: id, flag, type: 'curve', desc, unit: 'ms',
     range: [(...args) => minWindows * R.frameMs(...args), d => d * 1000],

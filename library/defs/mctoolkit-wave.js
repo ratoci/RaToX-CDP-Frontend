@@ -1,6 +1,7 @@
 // PORTSF identifies an extensible WAV by its subformat and recognised speaker layout.
 window.MCToolkitWave = (() => {
   const layouts = new Map([[0x4, 1], [0x3, 2], [0x33, 4], [0x107, 4], [0x3f, 6], [0x37, 5], [0x13f, 7], [0xff, 8], [0x2d033, 8]]);
+  // Reads the format of a WAV or AMB file: channels, rate, speaker mask and whether it is Ambisonic.
   function header(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     for (let offset = 12; offset + 8 <= bytes.length;) {

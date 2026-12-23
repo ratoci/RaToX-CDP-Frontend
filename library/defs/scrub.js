@@ -6,6 +6,7 @@
   const step = c => c.source.channels / c.source.rate;
   const maxDuration = c => Math.min(32767, Math.floor(2147483646 / c.source.channels) / c.source.rate);
   window.SCRUB_DURATION = (s, c) => s.forward ? Math.min(maxDuration(c), Math.ceil(c.source.d / Math.pow(2, s.low / 12)) + 1) : s.duration;
+  // Checks the turn boundaries and pitch limits.
   window.SCRUB_CHECK = (s, c) => {
     if (c.fitPending()) return 'Choose how to transfer the turn boundaries to this source.';
     const {early, late, low, high} = s, d = c.source.d, st = step(c);

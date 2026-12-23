@@ -11,11 +11,13 @@
   // ---- port of psow.c's zero-crossing search (on the whole file; CDP searches a buffer around start)
   function next(b, h) { const N = b.length; let v = b[h]; while (v <= 0) { if (++h >= N) return -1; v = b[h]; } while (v > 0) { if (++h >= N) return -1; v = b[h]; } return h; }
   function last(b, h) { let v = b[h]; while (v <= 0) { if (--h < 0) return -1; v = b[h]; } while (v >= 0) { if (--h < 0) return -1; v = b[h]; } while (v < 0) { if (--h < 0) return -1; v = b[h]; } return h + 1; }
+  // Moves a boundary by whole zero crossings, with CDP's error when it leaves the sound.
   function nudge(b, here, k) {
     for (; k > 0; k--) { here = next(b, here); if (here < 0) throw Error('nudge moves the grain past the end of the sound (CDP: “Nudged zero-cross not found”).'); }
     for (; k < 0; k++) { here = last(b, here); if (here < 0) throw Error('nudge moves the grain past the start of the sound (CDP: “Nudged zero-cross not found”).'); }
     return here;
   }
+  // Finds the grain between start and end, as CDP adjusts it to zero crossings.
   function grain(c) {
     const b = c.source.samples, r = c.source.rate, N = b.length, s = c.state, i0 = Math.round(s.start * r), i1 = Math.round(s.end * r);
     if (s.end <= s.start) throw Error('end must be after start (CDP: “Start and End times for grain are incompatible”).');
@@ -50,11 +52,13 @@
     }
     return {a, z, repets, out: Math.max(end, opos + N - z)};
   }
+  // MODULE: Sustain grain. Selects the grain on the waveform and shows it enlarged.
   CDP.modules.sustain2Grain = function (ctx) {
     let info = null, error = '', sel = null;
     // Drag across the waveform to select start–end in one move; a press within 6 px of an orange line moves only that line.
     const box = () => $('source').getBoundingClientRect(), tAt = e => { const b = box(); return clamp((e.clientX - b.left) / b.width, 0, 1) * ctx.source.d; };
     const r6 = t => Math.round(t * 1e6) / 1e6;
+    // Starts a selection. Within 6 px of a limit line the standard handler takes over and moves only that line.
     function pointerDown(e) {
       if (e.button !== 0 || !ctx.source || ctx.fitPending()) return false;
       const b = box(), px = t => b.left + t / ctx.source.d * b.width;
@@ -64,6 +68,7 @@
       ctx.state.start = r6(t); ctx.state.end = r6(Math.min(ctx.source.d, t + (len || .005)));   // a click keeps the grain length
       ctx.markChanged(); ctx.sync(); return true;
     }
+    // Dragging sets start and end.
     function pointerMove(e) {
       if (!sel || e.pointerId !== sel.id) return false;
       const t = tAt(e), b = box(); if (!sel.moved && Math.abs(t - sel.t0) / ctx.source.d * b.width < 3) return true;
@@ -71,10 +76,12 @@
     }
     function pointerLost(e) { if (!sel || e.pointerId !== sel.id) return false; sel = null; return true; }
     function compute() { info = null; error = ''; if (!ctx.source) return; try { info = grain(ctx); } catch (e) { error = e.message; } }
+    // Shades the adjusted grain on the source waveform.
     function drawSource(box) {
       if (!info || !ctx.source) return; const {ctx: c, w, h} = box, N = ctx.source.samples.length;
       c.fillStyle = '#ad4b2e55'; c.fillRect(info.a / N * w, 0, Math.max(2, (info.z - info.a) / N * w), h);
     }
+    // Enlarged view of the grain with some context on both sides.
     function paint() {
       const b = $('s2Lens') && surface('s2Lens'); if (!b) return; const {ctx: c, w, h} = b;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);

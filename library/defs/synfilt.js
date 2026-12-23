@@ -28,6 +28,7 @@
     argv: ['pitch', tableArg('bank'), 'sr', 'chans', 'Q', 'hcnt', 'rolloff', 'seed', 'double', 'overflow'],
     rollLookupRate: ({state}) => state.sr,
     check: (_s, ctx) => ctx.mode === 2 && rowsIn(ctx, 'bank').length < 2 ? 'Enter at least two filter-bank rows.' : '',
+    // Presets saved by the earlier page: the duration covers the last note.
     convertLegacy(p, {fields}) {
       if (p.mode === 1 && fields.data?.points?.length) {
         p.automation.duration = Math.max(.030001, p.automation.duration, fields.data.points.at(-1)[0]);

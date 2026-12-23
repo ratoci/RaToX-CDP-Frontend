@@ -9,6 +9,7 @@
 // spectrans and rand are read at the output time. spectrans resamples the chunk (the spectrum moves, the step does not).
 (function () {
   const P = window.PSOW_COMMON;
+  // The chunk at the chosen time, or null when it goes past the last grain.
   function grab(cuts, c) {
     const s = Math.round(c.state.time * c.source.rate), n = P.grainAt(cuts, s), j = c.state.segcnt, N = c.source.samples.length;
     if (n < 0 || n + j > cuts.length) return null;
@@ -51,6 +52,7 @@
         if (n + c.state.segcnt > cuts.length) return 'There are only ' + (cuts.length - n) + ' grains from the grain at time to the end of the sound; lower segcnt or choose an earlier time.';
         return '';
       },
+      // Predicted output: the copies of the grabbed chunk.
       predict: (list, c) => {
         if (!list.length) return {segments: [], caption: ''};
         const r = c.source.rate, cs = copies(list[0], c), end = Math.max(...cs.map(x => x.at + x.len));

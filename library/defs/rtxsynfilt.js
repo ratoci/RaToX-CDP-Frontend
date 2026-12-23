@@ -22,6 +22,8 @@
 // the noise the cdp-wasm build of SYNFILT would use.
 window.CDP_DEFS = window.CDP_DEFS || {};
 (function () {
+  // The synthesis engine. It runs in the render worker and is independent of CDP's program; it reads the same
+  // parameters.
   function rtxSynfiltEngine() {
     const MINFILTAMP = .001, FADE_MS = 15, CONTROL = 8, MINUS96DB = .000016, NOISE_LEVEL = .9;
     const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -145,6 +147,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       // Coefficients at the start and end of the current control block.
       const R0 = new Float64Array(F), C0 = new Float64Array(F), N0 = new Float64Array(F), G0 = new Float64Array(F);
       const R1 = new Float64Array(F), C1 = new Float64Array(F), N1 = new Float64Array(F), G1 = new Float64Array(F);
+      // Coefficients of all filters at sample n.
       const coeffs = (n, R, C, N, G) => {
         const Q = qAt(n);
         for (let f = 0; f < F; f++) {
@@ -274,17 +277,20 @@ window.CDP_DEFS = window.CDP_DEFS || {};
   // ------------------------------------------------------------ MODULE: render job (replaces the native script)
   CDP.modules.rtxSynfiltRender = function (ctx) {
     const {cdpNumber} = CDP.util;
+    // The settings that exist on the RTX page only.
     const rtx = () => {
       const s = ctx.state;
       return {level: s.level === 1 ? 'limit' : 'normalise', gainDb: Number(s.gain) || 0, tailMax: Number(s.tailMax), structure: s.structure === 1 ? 'direct' : 'coupled'};
     };
     return {
+      // The render job. The SYNFILT command is shown and read as data.
       renderJob() {
         const {argv, tables} = ctx.command(), settings = rtx();
         return {argv, tables, message: {custom: 'rtxSynfilt', argv, tables, rtx: settings},
           commandText: 'RTX Synfilt · rendered in the page, no CDP program. SYNFILT command read by the engine:\nsynfilt ' + argv.join(' ') +
             '\nlevel ' + settings.level + (settings.level === 'limit' ? ' ' + cdpNumber(settings.gainDb) + ' dB' : '') + ' · tail max ' + cdpNumber(settings.tailMax) + ' s · ' + settings.structure + ' form'};
       },
+      // Status text from the engine's report.
       rendered(data) {
         const i = data.info; if (!i) return;
         const s = v => Number((v / i.sr).toFixed(3)) + ' s';

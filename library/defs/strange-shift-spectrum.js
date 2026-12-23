@@ -56,6 +56,7 @@
     return [[0, topHz]];
   }
 
+  // Reads a shift lane as CDP will hear it.
   function sampler(curves, id, logarithmic) {
     if (!logarithmic || !curves.lane(id).curve) return time => curves.valueAt(id, time);
     // Evaluate the polyline the curve editor actually exports, including its sampling
@@ -78,6 +79,8 @@
     };
   }
 
+  // MODULE: Shift spectrum. The spectrum of the source with the shift lines; drag them to change the values at the
+  // cursor.
   CDP.modules.shiftSpectrum = ctx => {
     let plot, seek, readout, source, raster, drag, pending;
     const nyquist = () => ctx.rate / 2;
@@ -157,16 +160,19 @@
         (bounds.length ? ' · ' + bounds.join(' · ') : '') + (span.length ? '' : ' · No frequencies selected');
     }
 
+    // Redraws once per screen refresh at most.
     function redraw() {
       if (!plot || pending) return;
       pending = requestAnimationFrame(() => { pending = 0; draw(); });
     }
 
+    // Moves the cursor of the timeline.
     function setCursor(t) {
       ctx.curves.fromSource(t);
       redraw();
     }
 
+    // Pointer position in pixels.
     const coords = e => {
       const rect = plot.getBoundingClientRect();
       return [e.clientX - rect.left, e.clientY - rect.top];
@@ -183,6 +189,7 @@
           el('div', {class: 'controls'}, el('label', {for: seek.id, text: 'Analysis cursor'}), seek, readout),
           el('p', {class: 'subtle', text: 'Gold shading shows which frequencies are selected. The violet mark shows the shifted range at the cursor before CDP assigns partials to channels. Click to move the cursor or drag a boundary to edit its existing Fixed or Curve setting.'}));
         new ResizeObserver(redraw).observe(plot);
+        // Pointer down: moves the cursor to that time and grabs a shift line within 9 px.
         plot.onpointerdown = e => {
           if (e.button !== 0 || !ctx.source || ctx.fitPending()) return;
           const [px, py] = coords(e);
@@ -197,6 +204,7 @@
             plot.setPointerCapture(e.pointerId);
           }
         };
+        // Dragging sets the value at the cursor.
         plot.onpointermove = e => {
           if (!drag || drag.pointer !== e.pointerId) return;
           const [, py] = coords(e);

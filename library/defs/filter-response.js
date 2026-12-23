@@ -33,6 +33,8 @@
   }
   const tvars = g => { const g2 = g * g, p1 = 1 + g2, s = 2 * ROOT2OF2 * g; return [p1 + s, -2 * (1 - g2), p1 - s]; };
   const bilinear = (a, [t0, t1, t2], asq) => [t0 + a * t1 + asq * t2, 2 * a * (t0 + t2) + (1 + asq) * t1, asq * t0 + a * t1 + t2];
+  // Shelving filter coefficients (fltpcon.c). The high shelf is the low shelf with the signs of the middle terms
+  // changed.
   function shelve(cf, boost, high) {
     const {a, asq, A, F2, tmp} = establish(cf, boost);
     const gd = Math.abs(tmp) <= SPN ? 1 : ((F2 - 1) / tmp) ** .25, gn = Math.sqrt(A) * gd;
@@ -40,12 +42,14 @@
     const [a0, a1, a2] = bilinear(a, tn, asq), [b0, b1, b2] = bilinear(a, td, asq);
     return {a0: a0 / b0, a1: a1 / b0, a2: a2 / b0, b1: b1 / b0, b2: b2 / b0};
   }
+  // Bandwidth after the frequency warping of the bilinear transform.
   function bw2angle(a, bw) {
     const T = Math.tan(2 * PII * bw), a2 = a * a, a4 = a2 * a2; let d = 2 * a2 * T;
     const sn = (1 + a4) * T, cs = 1 - a4, mag = Math.hypot(sn, cs); d /= mag;
     const delta = Math.atan2(sn, cs), asnd = Math.asin(d); let theta = .5 * (PII - asnd - delta); const tmp = .5 * (asnd - delta);
     if (tmp > 0 && tmp < theta) theta = tmp; return theta / (2 * PII);
   }
+  // Presence (peak) filter coefficients.
   function presence(cf, boost, bw) {
     const {a, asq, A, F2, tmp} = establish(cf, boost), C = 1 / Math.tan(2 * PII * bw2angle(a, bw));
     const ad = Math.abs(tmp) <= SPN ? C : Math.sqrt(C * C * (F2 - 1) / tmp), an = A * ad;
@@ -83,6 +87,7 @@
 
   // ---- FILTER PHASING (filters0.c: allpass): H = (−g + z^−D) / (1 − g z^−D); mode 2 output = (prescale·H + 1) / 2
   window.PHASING_SAMPLES = (ms, rate) => Math.max(1, Math.round(ms / 1000 * rate));
+  // FILTER PHASING: gain at frequency f. Mode 1 is the allpass alone, mode 2 the mix of allpass and source.
   window.PHASING_RESPONSE = function (f, mode, gain, ms, prescale, rate) {
     const D = window.PHASING_SAMPLES(ms, rate), w = 2 * Math.PI * f / rate * D, cr = Math.cos(w), ci = -Math.sin(w);
     const nr = -gain + cr, ni = ci, dr = 1 - gain * cr, di = -gain * ci, den = dr * dr + di * di;
@@ -95,6 +100,7 @@
 // 2π·sweepfrq·128/srate. θ starts at (phase + 0.5)·2π, so phase 0 starts at lofrq and 0.5 at hifrq. Breakpoint
 // values move by a constant ratio per block (as in VARIABLE). sweepfrq 0 is replaced by FLT_MINSWEEP.
 (function () {
+  // Value of a lane at time t with a constant ratio between timepoints; a straight line where a value is 0.
   const geomAt = (rows, t) => {
     if (t <= rows[0].t) return rows[0].v;
     for (let i = 1; i < rows.length; i++) if (t <= rows[i].t) {

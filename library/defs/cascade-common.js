@@ -5,6 +5,8 @@
   const clips = [1,2,3,4,5], cuts = [6,7,8,9,10];
   const cutFile = '/cuts.txt';
   const paths = ['Preserve source channels','Pan mono echoes right (stereo output)','Alternate left and right (stereo output)','Step clockwise over eight channels (8-channel output)','Alternate direction over eight channels (8-channel output)'];
+  // One definition for the plain page and the Cascade+ page. The plus page adds the stairs view; command and render
+  // are the same.
   window.CASCADE_PAGE = plus => define(plus?'cascadeplus':'cascade','cascade','cascade',plus?'CASCADE+':'CASCADE', {
     ...(plus?{processId:'cdp.cascade.cascade',manual:'cascade',introSuffix:' Cascade+ page: the same command and render as the plain CASCADE page, with the echo staircase.'}:{}),
     intro: 'Repeat successive segments as superimposed echo sets. Choose a segment length or supply source cut times.',
@@ -31,6 +33,7 @@
       if (!inside.length || (inside.length===1 && ctx.d-inside[0]<.01)) return 'CDP: “Less than 2 valid clip times in file.”';
       return '';
     },
+    // Checks on automated lanes, with CDP's own error texts where CDP has one.
     curveCheck: ({values,highest,lowest,ctx}) => {
       const varying = id => ctx.curves.lane(id).curve;
       if (clips.includes(ctx.mode) && (values('clipmax').some(v=>v>0&&v<.005)||varying('clipmax')&&lowest('clipmax')<.005)) return 'CDP: “Clipmax value invalid (below 0.005 secs)”.';

@@ -26,6 +26,7 @@
   const ink = (i, z = 0, a = 1) => 'hsla(' + hue(i) + ',' + Math.round(z < 0 ? 70 + 50 * z : 70) + '%,' + Math.round(z < 0 ? 58 + 30 * z : 58 + 30 * z) + '%,' + a + ')';
   const SRC = ['The whole file is the cycle', 'A region of the file is the cycle (sfedit zcut)', 'One file per vertex', 'One region per vertex (sfedit zcut each)'];
   const NOTE = {c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11};
+  // MIDI value of a word: a number, or a note name such as C#4 (C4 = 60).
   function midiOf(word) {
     if (/^-?\d+(\.\d+)?$/.test(word)) return Number(word);
     const m = /^([a-gA-G])([#b]?)(-?\d)$/.exec(word); if (!m) return NaN;
@@ -48,6 +49,8 @@
     Icosahedron: () => [-1, 1].flatMap(a => [-1, 1].flatMap(b => [[0, a, b * PHI], [a, b * PHI, 0], [b * PHI, 0, a]])).map(unit)
   };
 
+  // MODULE: Crystal editor. Holds the vertices, the event envelope and the source regions, predicts every event, and
+  // links the 3-D view, front view, score, speaker ring and table.
   CDP.modules.crystal = function (ctx) {
     let verts = [[.5, .5, 0], [-.5, .2, .4], [.1, -.5, -.4], [-.2, -.1, .7]];
     let env = [[0, 0], [.01, 1], [.25, .3], [.5, 0]];
@@ -105,6 +108,8 @@
       return [[cy, 0, sy], [sp * sy, cp, -sp * cy], [-cp * sy, sp, cp * cy]];
     }
     const apply = (M, v) => M.map(r => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+    // Edges of the drawn solid: each vertex is joined to its nearest vertices (within 8 %). Drawing aid only; CDP has
+    // no edges.
     function edges(list) {
       const out = []; if (list.length < 2) return out;
       const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -114,6 +119,7 @@
       });
       return out;
     }
+    // 3-D view: sphere outline, edges and vertices at the cursor's rotation. Nearer vertices are drawn larger.
     function draw3d(sch) {
       const s = surface(q('3d')); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -137,18 +143,22 @@
       c.fillStyle = '#9db5b0'; c.fillText(cursor ? 'group ' + (groupAt(sch.groups, cursor) + 1) + ' (turned) · editing shows group 1' : 'group 1 (as written in vdat)', 8, h - 8);
     }
     function line(c, a, b, col) { c.strokeStyle = col; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+    // One vertex with its number. A vertex outside the sphere is red.
     function dot(c, x, y, i, z, on, bad) {
       const r = 6 + 3 * z;
       c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = bad ? '#e07a6a' : ink(i, z); c.fill();
       if (on) { c.lineWidth = 2; c.strokeStyle = '#ffffff'; c.stroke(); c.lineWidth = 1; }
       c.fillStyle = '#0d1b1d'; c.font = '600 10px system-ui'; c.textAlign = 'center'; c.fillText(String(i + 1), x, y + 3.5); c.textAlign = 'start';
     }
+    // Index of the item within 14 px of the pointer, with the pointer position.
     function pickScreen(canvas, e, list) {
       const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       let best = -1, bd = 14; list.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = i; } });
       return {x, y, i: best};
     }
+    // Pointer on the 3-D view: drag a vertex to move it, drag the background to turn the view.
     function wire3d(canvas) {
+      // Vertices can be dragged only at time 0. Later the display is rotated, so a drag turns the view.
       canvas.onpointerdown = e => {
         const M = viewMatrix(), s = canvas.getBoundingClientRect(), R = Math.min(s.width, s.height) / 2 - 26;
         const list = verts.map(v => { const p = apply(M, v); return [s.width / 2 + p[0] * R, s.height / 2 - p[1] * R]; });
@@ -158,6 +168,7 @@
         else drag = {kind: 'view', x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch};
         redraw();
       };
+      // Turns the view, or moves the vertex in the screen plane and converts the movement back to X, Y, Z.
       canvas.onpointermove = e => {
         if (!drag) return;
         if (drag.kind === 'view') {
@@ -191,13 +202,16 @@
       verts.map((v, i) => [v[2], i]).sort((a, b) => a[0] - b[0]).forEach(([, i]) => dot(c, cx + verts[i][0] * R, cy - verts[i][1] * R, i, verts[i][2], i === sel, len(verts[i]) > 1 + 1e-9));
       q('front').dataset.geom = JSON.stringify([cx, cy, R]);
     }
+    // Pointer on the front view (X = onset, Y = pitch). Z stays unchanged.
     function wireFront(canvas) {
       const at = e => { const [cx, cy, R] = JSON.parse(canvas.dataset.geom), r = canvas.getBoundingClientRect(); return {x: (e.clientX - r.left - cx) / R, y: -(e.clientY - r.top - cy) / R, px: e.clientX - r.left, py: e.clientY - r.top, cx, cy, R}; };
+      // Selects the vertex under the pointer and returns the cursor to time 0.
       canvas.onpointerdown = e => {
         const p = at(e), hit = pickScreen(canvas, e, verts.map(v => [p.cx + v[0] * p.R, p.cy - v[1] * p.R]));
         if (hit.i < 0) return;
         sel = hit.i; cursor = 0; remember(); drag = {kind: 'front'}; canvas.setPointerCapture(e.pointerId); redraw();
       };
+      // Hover reads X and Y as onset and pitch. A drag moves the vertex, limited to the sphere; Shift snaps to 0.05.
       canvas.onpointermove = e => {
         const p = at(e);
         if (!drag || drag.kind !== 'front') { q('read').textContent = Math.hypot(p.x, p.y) <= 1 ? 'X ' + fmt(p.x, 3) + ' · onset ' + fmt(V('twidth', 0) / 2 * (1 + p.x), 3) + ' s into the group · Y ' + fmt(p.y, 3) + ' · MIDI ' + fmt(V('plo', 0) + (V('phi', 0) - V('plo', 0)) / 2 * (1 + p.y), 2) : ''; return; }
@@ -207,6 +221,7 @@
         verts[sel] = [r3(x), r3(y), z]; changed(false);
       };
       canvas.onpointerup = canvas.onpointercancel = () => { if (drag) { drag = null; changed(false); } };
+      // Arrow keys move the selected vertex by 0.01, with Shift by 0.1.
       canvas.onkeydown = e => {
         const k = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key]; if (!k || !verts[sel]) return;
         e.preventDefault(); remember(); const st = e.shiftKey ? .1 : .01, v = verts[sel];
@@ -238,18 +253,22 @@
       line(c, [X(cursor), 0], [X(cursor), h], '#d8ffff');
       q('score').dataset.geom = JSON.stringify([L, w - L - 6, T, lo, hi, h - B - 12]);
     }
+    // Pointer on the score: a click selects an event's vertex and moves the cursor to its group.
     function wireScore(canvas) {
+      // Time and event under the pointer.
       const pick = e => {
         const [L, W, T, lo, hi, H] = JSON.parse(canvas.dataset.geom), r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const t = clamp((x - L) / W * T, 0, T), m = hi - (y - 6) / H * (hi - lo), sch = schedule();
         const hit = sch.events.find(ev => t >= ev.on - T * 4 / W && t <= ev.on + evLen() && Math.abs(ev.midi - m) < (hi - lo) * 6 / H);
         return {t, hit, sch};
       };
+      // Click or drag on the score sets the cursor time.
       canvas.onpointerdown = e => {
         stopSpin(); const {t, hit, sch} = pick(e);
         if (hit) { sel = hit.i; cursor = sch.groups[hit.k].t; } else cursor = t;
         canvas.setPointerCapture(e.pointerId); drag = {kind: 'score'}; redraw();
       };
+      // Dragging scrubs the cursor; hovering describes the event.
       canvas.onpointermove = e => {
         const {t, hit} = pick(e);
         if (drag?.kind === 'score') { cursor = t; redraw(); return; }
@@ -257,6 +276,7 @@
       };
       canvas.onpointerup = canvas.onpointercancel = () => { if (drag?.kind === 'score') drag = null; };
     }
+    // Speaker ring for the 8-channel modes: the pair of speakers used by the group at the cursor.
     function drawRing(sch) {
       const box = q('ringBox'); box.hidden = !(ctx.mode >= 3 && ctx.mode <= 9); if (box.hidden) return;
       const s = surface(q('ring')); if (!s) return; const {ctx: c, w, h} = s;
@@ -281,10 +301,12 @@
       env.forEach(([t, v], i) => { c.beginPath(); c.arc(X(t), Y(v), i === drag?.env ? 6 : 4, 0, TAU); c.fillStyle = i === 0 || i === env.length - 1 ? '#9db5b0' : '#ffb178'; c.fill(); });
       q('env').dataset.geom = JSON.stringify([T, w, h]);
     }
+    // Pointer on the event envelope: drag a point. The first and last points keep value 0, the first keeps time 0.
     function wireEnv(canvas) {
       const at = e => { const [T, w, h] = JSON.parse(canvas.dataset.geom), r = canvas.getBoundingClientRect(); return {t: (e.clientX - r.left - 8) / (w - 16) * T, v: (h - 8 - (e.clientY - r.top)) / (h - 16), T, w, h, px: e.clientX - r.left, py: e.clientY - r.top}; };
       const near = p => env.findIndex(([t, v]) => Math.hypot(8 + t / p.T * (p.w - 16) - p.px, p.h - 8 - v * (p.h - 16) - p.py) < 9);
       canvas.onpointerdown = e => { const p = at(e), i = near(p); if (i < 0) return; remember(); drag = {env: i}; canvas.setPointerCapture(e.pointerId); canvas.focus(); };
+      // A moved point stays between its neighbours. The last point sets the event length.
       canvas.onpointermove = e => {
         if (drag?.env === undefined) return; const p = at(e), i = drag.env, last = env.length - 1;
         const t = i === 0 ? 0 : i === last ? Math.max(env[i - 1][0] + .001, p.t) : clamp(p.t, env[i - 1][0] + .001, env[i + 1][0] - .001);
@@ -292,6 +314,7 @@
       };
       canvas.onpointerup = canvas.onpointercancel = () => { drag = null; drawEnv(); };
       canvas.ondblclick = e => { const p = at(e); if (near(p) >= 0 || p.t <= 0 || p.t >= evLen()) return; remember(); env.push([r3(p.t), r3(clamp(p.v, 0, 1))]); env.sort((a, b) => a[0] - b[0]); changed(false); };
+      // Delete removes the point before the last one; three points must remain.
       canvas.onkeydown = e => {
         if (!['Delete', 'Backspace'].includes(e.key) || drag?.env !== undefined) return;
         if (env.length > 3) { remember(); env.splice(env.length - 2, 1); changed(false); }
@@ -319,6 +342,7 @@
     }
     const rate = () => ctx.source?.rate || 48000;
     const toTime = i => (i + .25) / rate();
+    // Moves a time to the nearest zero crossing within 50 ms, unless snapping is off.
     function snapTime(t, mode = snapMode) {
       if (mode === 'off' || !ctx.source) return t;
       const c = t * rate(), span = rate() * .05, list = crossings(c - span, c + span, mode);
@@ -327,6 +351,7 @@
     }
     const target = () => src === 1 ? region : regionFor(sel);
     function fitZoom() { const [a, b] = target(), d = ctx.source?.d || 1, m = Math.max((b - a) * .25, 128 / rate()); zoom = [Math.max(0, a - m), Math.min(d, b + m)]; }
+    // Source view: waveform with the region of the cycle, or one region per vertex.
     function drawRegion() {
       const box = q('regionBox'); box.hidden = !(src === 1 || src === 3); if (box.hidden || !ctx.source) return;
       const s = surface(q('region')); if (!s) return; const {ctx: c, w, h} = s, a = ctx.source, d = a.d;
@@ -344,6 +369,8 @@
       q('regRead').textContent = (src === 3 ? 'Vertex ' + (sel + 1) + ': ' : '') + fmt(ms, 3) + ' ms · ' + Math.round((en - st) * rate()) + ' samples · ' +
         (snapMode === 'rising' ? (cyc + 1) + ' cycle' + (cyc ? 's' : '') + ' (rising to rising) · ≈ ' + fmt((cyc + 1) / (en - st), 1) + ' Hz' : cyc + ' rising crossing' + (cyc === 1 ? '' : 's') + ' inside');
     }
+    // Zoomed source view: samples, zero crossings and region edges, scaled so that the loudest sample fills the
+    // height.
     function drawZoom(all) {
       const s = surface(q('zoom')); if (!s) return; const {ctx: c, w, h} = s, x = samplesOf(), R = rate(), [t0, t1] = zoom;
       const a = Math.floor(t0 * R), b = Math.min(x.length, Math.ceil(t1 * R)), X = i => (i / R - t0) / (t1 - t0) * w;
@@ -360,6 +387,7 @@
       for (const [t, lab] of [[st, 'start'], [en, 'end']]) { const px = (t - t0) / (t1 - t0) * w; line(c, [px, 0], [px, h], '#ffb178'); c.fillStyle = '#ffb178'; c.font = '11px system-ui'; c.fillText(lab, Math.min(px + 3, w - 30), 12); }
       c.fillStyle = '#9db5b0'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(t0, 4) + ' s · display ×' + fmt(gain, 1), 3, h - 4); const r = fmt(t1, 4) + ' s'; c.fillText(r, w - c.measureText(r).width - 3, h - 4);
     }
+    // Sets the region of the cycle or of the selected vertex, in order and inside the source.
     function setRegion(st, en, snap = true) {
       const d = ctx.source?.d || 1;
       if (snap) { st = snapTime(st); en = snapTime(en); }
@@ -368,25 +396,30 @@
       if (src === 1) region = r; else { while (regions.length < verts.length) regions.push(region.slice()); regions[sel] = r; }
       ctx.markChanged(); ctx.update();
     }
+    // Makes the region one cycle longer or shorter, by rising zero crossings.
     function stepCycle(dir) {
       const [st, en] = target(), R = rate(), c = en * R;
       const list = dir > 0 ? crossings(c + 1, c + R * .2, 'rising') : crossings(Math.max(st * R + 1, c - R * .2), c - .5, 'rising');
       const i = dir > 0 ? list[0] : list.at(-1); if (i === undefined) return;
       setRegion(st, toTime(i), false); if (toTime(i) > zoom[1]) fitZoom();
     }
+    // Dragging on the source view selects a new region.
     function wireRegion(canvas) {
       const t = e => { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) / r.width * (ctx.source?.d || 1); };
       canvas.onpointerdown = e => { if (!ctx.source) return; drag = {region: t(e)}; canvas.setPointerCapture(e.pointerId); };
       canvas.onpointermove = e => { if (drag?.region !== undefined) { setRegion(drag.region, t(e)); fitZoom(); } };
       canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
     }
+    // Pointer on the zoomed view: drag a region edge or select a new region.
     function wireZoom(canvas) {
       const t = e => { const r = canvas.getBoundingClientRect(); return zoom[0] + (e.clientX - r.left) / r.width * (zoom[1] - zoom[0]); };
       const px = (e, tt) => { const r = canvas.getBoundingClientRect(); return Math.abs((tt - zoom[0]) / (zoom[1] - zoom[0]) * r.width - (e.clientX - r.left)); };
+      // Grabs an edge within 8 px, otherwise starts a new region.
       canvas.onpointerdown = e => {
         if (!ctx.source) return; const [st, en] = target(); canvas.setPointerCapture(e.pointerId);
         drag = px(e, st) < 8 ? {zoomEnd: 'start'} : px(e, en) < 8 ? {zoomEnd: 'end'} : {zoomNew: snapTime(t(e))};
       };
+      // Moves the grabbed edge to the nearest zero crossing.
       canvas.onpointermove = e => {
         if (!drag || (!drag.zoomEnd && drag.zoomNew === undefined)) { const [st, en] = target(); canvas.style.cursor = px(e, st) < 8 || px(e, en) < 8 ? 'ew-resize' : 'crosshair'; return; }
         const [st, en] = target(), now = t(e);
@@ -395,6 +428,7 @@
         else setRegion(drag.zoomNew, snapTime(now), false);
       };
       canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
+      // The wheel zooms around the pointer; the window is at least 32 samples wide.
       canvas.onwheel = e => {
         e.preventDefault(); const d = ctx.source?.d || 1, at = t(e), k = e.deltaY > 0 ? 1.25 : 0.8, minW = 32 / rate();
         let w = clamp((zoom[1] - zoom[0]) * k, minW, d), a = at - (at - zoom[0]) * w / (zoom[1] - zoom[0]);
@@ -421,6 +455,7 @@
       });
       syncTable();
     }
+    // Updates the vertex table without replacing the field that is being typed in.
     function syncTable() {
       const rows = q('rows')?.children || [];
       verts.forEach((v, i) => {
@@ -459,10 +494,12 @@
 
     // ---- Spin: real-time cursor; follows the result player while it plays
     function stopSpin() { if (spin) { cancelAnimationFrame(spin.raf); spin = null; q('spin').textContent = 'Spin'; } }
+    // Spin: plays the rotation in real time, or follows the rendered sound while it plays.
     function startSpin() {
       if (spin) { stopSpin(); redraw(); return; }
       const out = document.getElementById('outAudio'), t0 = performance.now(), c0 = cursor >= dur() ? 0 : cursor;
       spin = {}; q('spin').textContent = 'Stop';
+      // One animation step of Spin.
       const tick = () => {
         cursor = out && !out.paused ? out.currentTime : c0 + (performance.now() - t0) / 1000;
         if (cursor >= dur()) { cursor = 0; stopSpin(); redraw(); return; }
@@ -471,6 +508,7 @@
       tick();
     }
     function redraw() { const sch = schedule(); draw3d(sch); drawFront(sch); drawScore(sch); drawRing(sch); drawEnv(); drawRegion(); syncTable(); q('summary').textContent = summary(sch); }
+    // Text summary: vertices, groups, events and event length.
     function summary(sch) {
       const n = verts.length, g = sch.groups.length;
       return n + ' vertices · ' + g + ' groups · ' + n * g + ' events · event length ' + fmt(evLen(), 4) + ' s' + (ctx.mode === 10 ? ' · mode 10 writes ' + g + ' files' : '');
@@ -530,6 +568,7 @@
       q('evLen').onchange = e => { const n = Number(e.target.value), T = evLen(); if (!(n > 0)) return; remember(); env = env.map(([t, v]) => [r3(t * n / T * 1000) / 1000, v]); env[env.length - 1][0] = n; changed(false); };
       q('regStart').onchange = () => setRegion(Number(q('regStart').value), Number(q('regEnd').value));
       q('regEnd').onchange = () => setRegion(Number(q('regStart').value), Number(q('regEnd').value));
+      // Loads one WAV per vertex, sorted by file name with numbers in numeric order.
       q('files').onchange = async e => {
         const list = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
         files = []; filesNote = '';
@@ -555,6 +594,7 @@
     }
     // ---- vdat text, as CDP reads it
     function vdat() { return verts.map(v => v.map(cdpNumber).join(' ')).join('\n') + '\n' + env.map(([t, v]) => cdpNumber(t) + ' ' + cdpNumber(v)).join('\n') + '\n'; }
+    // Reads a vertex and envelope file made for CDP.
     function parse(text) {
       const vs = [], ev = [];
       text.split(/\r?\n/).forEach((raw, i) => {
@@ -608,11 +648,13 @@
       const names = inputNames(), main = ctx.source?.bytes;
       return Object.fromEntries(names.map((n, i) => [n, src === 2 ? files[i]?.bytes || main : main]));
     }
+    // The SFEDIT ZCUT commands that cut the picked regions out of the source before CRYSTAL runs.
     function zcuts() {
       if (src === 1) return [{out: '/cycle.wav', argv: ['zcut', '1', '/in.wav', '/cycle.wav', cdpNumber(region[0]), cdpNumber(region[1])]}];
       if (src === 3) return verts.map((_, i) => ({out: '/cycle' + (i + 1) + '.wav', argv: ['zcut', '1', '/in.wav', '/cycle' + (i + 1) + '.wav', cdpNumber(regionFor(i)[0]), cdpNumber(regionFor(i)[1])]}));
       return [];
     }
+    // The render job: the zero-crossing cuts, then CRYSTAL with the inputs that match the chosen source type.
     function renderJob() {
       const {argv, tables} = ctx.command(), cuts = zcuts();
       const inputs = src === 0 ? {'/in.wav': ctx.source.bytes} : src === 2 ? inputFiles() : {'/in.wav': ctx.source.bytes};

@@ -13,6 +13,7 @@
     const steps = beats ? [.125, 1 / 6, .25, 1 / 3, .5, 1, 4] : [.01, .05, .1, .25, .5, 1, 5];
     const oldGrid = old.grid * (beats ? bpm / 60 : 1);
     const grid = Number.isFinite(oldGrid) ? steps.reduce((a, b) => Math.abs(a - oldGrid) <= Math.abs(b - oldGrid) ? a : b) : q.automation.grid;
+    // Converts a saved field to a lane.
     function lane(field) {
       return {value: field.value, curve: field.kind !== 'Fixed', points: field.points,
         axis: field.axis ?? null, distribution: field.distribution ?? null};

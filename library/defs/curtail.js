@@ -2,6 +2,7 @@
 (() => {
   const {define, number, shape, timeType, timeValue} = ENVEL;
   const ends = [1, 4], lengths = [2, 5];
+  // Converts a time field to seconds for the current mode (seconds, samples, or start plus duration).
   const seconds = (s, id, ctx) => {
     if (ctx.mode <= 3) return timeValue(s, id, ctx);
     if (ctx.mode === 5 && id === 'duration') return Math.min(ctx.d, s.start + s.duration);

@@ -1,5 +1,6 @@
 // SYNTH CLICKS · preflight for unsafe score inputs in dev/synth/ap_synthesis.c.
 window.CLICKS_FAULTS = {
+  // Text added to CDP's error when the failure matches a known fault.
   errorHint(state, mode, error) {
     const offset = mode === 1 ? state.startTime > 0 : state.startLine > 1;
     const memoryTrap = /out of bounds|memory access|unreachable/i.test(error);

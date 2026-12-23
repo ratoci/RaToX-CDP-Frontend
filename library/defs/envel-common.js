@@ -12,6 +12,7 @@ const ENVEL = (() => {
     choice(id, desc + ' (' + native + ', 0 = linear, 1 = exponential)', ['Linear', 'Exponential'], 1, options);
   const timeType = choice('times', 'Time units (-t times, 0–2)', ['Seconds', 'Interleaved samples', 'Sample frames'],
     0, {args: ['-t0', '-t1', '-t2']});
+  // Converts seconds to the unit CDP reads: samples, frames or seconds.
   const timeValue = (s, id, ctx) => {
     const value = s[id];
     return value * (s.times === 1 ? ctx.rate * ctx.source.channels : s.times === 2 ? ctx.rate : 1);
@@ -26,6 +27,7 @@ const ENVEL = (() => {
   ]});
   const output = (name, binary, textModes, report) => ({use: 'envelOutput', key: 'textResult', name, binary, textModes, report});
   const textOutput = name => ({use: 'textResult', name: name + '.txt', label: 'Breakpoints written by CDP'});
+  // An envelope drawn as a lane and always sent to CDP as a breakpoint file, in dB or gain.
   const table = (id, native, decibels, options = {}) =>
     curve(id, native, decibels ? 'Envelope level' : 'Envelope gain', decibels ? [-96, 0] : [0, 1], decibels ? -6 : .7, {
       unit: decibels ? 'dB' : 'linear', group: 'Envelope', alwaysFile: true,
@@ -33,6 +35,7 @@ const ENVEL = (() => {
       ...options
     });
   const presentTable = (ctx, id) => ctx.command().tables['/' + id + '.txt'];
+  // Time of the last row of an envelope table.
   function tableDuration(ctx, id) {
     const rows = presentTable(ctx, id).split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean);
     return Number(rows.at(-1)?.split(/\s+/)[0]);
@@ -42,6 +45,7 @@ const ENVEL = (() => {
   const tableClock = {init: () => 2, label: () => 'Envelope authoring span (s)'};
   const waveOut = () => '-f/out.wav', textOut = () => '/out.txt', envOut = () => '/out.evl';
   const textPattern = '^out\\.txt$', envPattern = '^out\\.evl$';
+  // Registers one ENVEL page with the shared path line and engine.
   function define(key, config) {
     const {program = 'envel', argv0 = key, title = key.toUpperCase(), ...def} = config;
     CDP.process({

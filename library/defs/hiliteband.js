@@ -2,6 +2,7 @@
   const S = SPECTRAL;
   const {el, surface, line, clamp, cdpNumber} = CDP.util;
 
+  // Reads the band file and checks each line as CDP does. Returns an error text or the bands.
   function parseBands(raw, ctx) {
     const rows = raw.split(/\r?\n/).map((text, row) => ({text: text.trim(), row})).filter(line => line.text);
     if (!rows.length) return 'Enter at least one band.';
@@ -83,6 +84,7 @@
     const chosen = () => bands.find(b => b.row === selected);
     const bandAt = hz => bands.find(b => hz >= b.lo && hz <= b.hi);
 
+    // Shows the settings of the selected band in the controls.
     function showTreatment(band) {
       const off = !band;
       for (const name of ['gain', 'slope', 'shift', 'add']) { t[name].disabled = off; t[name].checked = !!band?.bits[name]; }
@@ -125,6 +127,7 @@
       rows[b.row] = tokens.join(' ');
       file.setText(rows.join('\n'));
     }
+    // Switches one treatment on or off; dependent bits change with it.
     const toggle = name => () => {
       const on = t[name].checked, bits = {[name]: on};
       if (name === 'slope' && on) bits.gain = true;              // amp2 needs amp1 (parser: "Cannot have amp2 when no amp1")
@@ -137,10 +140,12 @@
       if (bits.shift && !chosen()?.bits.shift) { change.plus = memo.plusLast ?? false; change.trans = null; }
       writeAction(change);
     };
+    // Writes one number to the selected band, rounded to four decimals.
     function setValue(field, value) {
       if (!Number.isFinite(value)) return;
       writeAction({[field]: Math.round(value * 10000) / 10000});
     }
+    // Switches between a frequency multiplier and an added shift in Hz; each keeps its own last value.
     function setMode() {
       const plus = t.mode.value === 'add';
       memo.plusLast = plus;
@@ -173,10 +178,12 @@
       }
       c.restore();
     }
+    // Predicted spectrum: the treatment of each band applied to the peaks of the source.
     function drawPredicted(c, w, end) {
       const maximum = Math.max(...peaks);
       if (!(maximum > 0)) return;
       const out = new Float32Array(peaks.length), n = peaks.length - 1, nyq = nyquist();
+      // Adds one partial to the predicted spectrum.
       const put = (hz, amp) => {
         if (!(hz >= 0 && hz < nyq)) return;
         const i = Math.round(frequencyPosition(hz, nyq) * n);
@@ -262,6 +269,7 @@
         }
       }
     }
+    // Moves a band edge, limited by the band's other edge and the next band.
     function setEdge(edge, hz) {
       const b = chosen();
       if (!b || !Number.isFinite(hz)) return;
@@ -273,6 +281,7 @@
       if (value !== b[edge]) file.setText(rows.join('\n'));
       low.value = chosen()?.lo ?? ''; high.value = chosen()?.hi ?? '';
     }
+    // Adds a band in the widest free part of the spectrum.
     function addBand() {
       const gaps = bands.map((b, i) => [bands[i - 1]?.hi ?? 0, b.lo]);
       gaps.push([bands.at(-1)?.hi ?? 0, nyquist()]);
@@ -284,6 +293,7 @@
       selected = text ? text.split(/\r?\n/).length : 0;
       file.setText((text ? text + '\n' : '') + lo + ' ' + hi + ' 1000 1\n');
     }
+    // Removes the selected band. One band must remain.
     function removeBand() {
       const b = chosen();
       if (!b || bands.length < 2) return;
@@ -292,11 +302,13 @@
       selected = null;
       file.setText(rows.join('\n'));
     }
+    // Builds the controls of the treatment panel.
     function treatmentControls() {
       const check = (name, text) => {
         t[name] = el('input', {type: 'checkbox', id: 'bandBit-' + name, onchange: toggle(name)});
         return el('label', {for: t[name].id, class: 'band-bit'}, t[name], ' ' + text);
       };
+      // One amplitude control: slider, number and its value in dB.
       const amp = name => {
         t[name] = el('input', {id: 'band-' + name, type: 'number', step: 'any', style: 'width: 7em', onchange: () => setValue(name, t[name].valueAsNumber)});
         t[name + 'Slider'] = el('input', {id: 'band-' + name + '-slider', type: 'range', min: 0, max: ampMax, step: .01,
@@ -348,6 +360,7 @@
           treatmentControls());
         file.mount(holder);
         new ResizeObserver(draw).observe(plot);
+        // Pointer down: grabs a band edge or selects a band.
         plot.onpointerdown = e => {
           if (e.button !== 0 || !ctx.source) return;
           const x = point(e), hit = edgeNear(x), hz = hzFor(x, plot.clientWidth);
@@ -356,6 +369,7 @@
           selected = band.row; draw();
           if (hit) { drag = hit.edge; plot.setPointerCapture(e.pointerId); }
         };
+        // Dragging moves the edge; the cursor shows where an edge can be grabbed.
         plot.onpointermove = e => {
           if (drag) setEdge(drag, Math.round(hzFor(point(e), plot.clientWidth) * 100) / 100);
           plot.style.cursor = ctx.source && (drag || edgeNear(point(e))) ? 'ew-resize' : 'default';

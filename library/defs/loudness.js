@@ -36,6 +36,7 @@
         8: {roles: ['Sound 1 (infile)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds to equalise'}}},
       {use: 'printedResult', modes: [7], name: 'loudest.txt'},
       {use: 'textResult', modes: [7], label: 'Text printed by CDP', name: 'loudest.txt',
+        // Status text for the mode that reports the loudest file.
         summary: text => {
           const m = /loudest file is (\S+) with level ([\d.]+) \(([-\d.]+) dB\)/.exec(text);
           const name = m && CDP.page.module('labelledSources').nameOf(m[1]);

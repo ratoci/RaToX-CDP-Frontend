@@ -12,6 +12,7 @@
     ['xx', 'Southern English hub'], ['n', 'mean, can, done'], ['oo', 'not in the usage text'], ['oa', 'not in the usage text'],
     ['m', 'not in the usage text'], ['r', '“r” on the neutral vowel'], ['th', 'not in the usage text']];
   const NAMES = VOWELS.map(v => v[0]);
+  // Reads the vowel text: one vowel or 'time vowel' pairs.
   const parse = text => {
     const words = text.split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).join(' ').split(/\s+/).filter(Boolean);
     if (words.length === 1) return {single: words[0], rows: [[0, words[0]]]};
@@ -48,6 +49,7 @@
         canvas = el('canvas', {class: 'canvas', style: 'width:100%;height:70px', 'aria-label': 'Vowel lane: vowel timepoints on the pitch file time axis'});
         pick = el('select', {id: 'vowelPick', 'aria-label': 'Vowel for new or selected timepoint'}, ...VOWELS.map(([v, w]) => el('option', {value: v, text: v + ' · ' + w})));
         pick.onchange = () => { const r = rows(); if (r[sel]) { r[sel][1] = pick.value; set(r); } };
+        // Click adds a vowel, drag moves one, Option-click removes one.
         canvas.onpointerdown = e => {
           const b = canvas.getBoundingClientRect(), px = e.clientX - b.left, i = near(px), r = rows();
           if (i >= 0 && e.altKey) { if (i > 0) { r.splice(i, 1); sel = Math.max(0, i - 1); set(r); } return; }
@@ -55,6 +57,7 @@
           const t = clamp(px / b.width * D(), 0, D()); r.push([r.length ? t : 0, pick.value]); set(r);
           sel = rows().findIndex(([u]) => Math.abs(u - (r.length > 1 ? t : 0)) < 1e-6); draw();
         };
+        // A moved vowel stays between its neighbours.
         canvas.onpointermove = e => {
           if (drag === null) return; const b = canvas.getBoundingClientRect(), r = rows();
           const lo = r[drag - 1][0] + .001, hi = drag + 1 < r.length ? r[drag + 1][0] - .001 : D();

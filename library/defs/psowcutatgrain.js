@@ -14,6 +14,7 @@
     params: [{id: 'time', native: 'time', type: 'number', desc: 'Time at which to cut', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2}],
     markers: [P.marker('time', 'time')],
     modules: P.modules({
+      // The two parts of the sound around the chosen grain; the mode decides which is kept.
       chunks: (cuts, c) => {
         const i = at(cuts, c), N = c.source.samples.length; if (i < 0) return [];
         const before = c.mode === 1;
@@ -22,6 +23,7 @@
       select: (list, c) => list.length ? (c.mode === 1 ? 0 : 1) : null,
       check: (cuts, c) => at(cuts, c) < 0 ? 'time is after the last grain start (' + P.secs(c, cuts.at(-1)) + '); CDP stops with “Cut Time is not within the input sound”.' : '',
       help: 'Grain starts found by CDP with the pitch trace above. CDP cuts at the first grain start at or after time; the part the mode keeps is shaded. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: the kept part.
       predict: (list, c) => {
         const k = list.find(ch => ch.kept); if (!k) return {segments: [], caption: ''};
         return {segments: [{t0: 0, t1: (k.b - k.a) / c.source.rate, chunk: k.i}], caption: 'Output ' + P.secs(c, k.b - k.a) + ' (' + (k.b - k.a) + ' samples), cut at ' + P.secs(c, list[1].a) + '.'};

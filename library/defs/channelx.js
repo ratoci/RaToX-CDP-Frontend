@@ -3,6 +3,7 @@
   const sourcePath = '/in.wav';
   const channels = ctx => Array.from({length: Math.min(ctx.source?.channels || 0, 16)}, (_, i) => i + 1);
   const selected = (state, ctx) => channels(ctx).filter(n => state['channel' + n]);
+  // MODULE: output base name. CHANNELX names its files from this text.
   CDP.modules.channelxBasename = (ctx) => {
     let input;
     return {

@@ -3,6 +3,7 @@
   const modes = ['First formant ascending', 'First formant descending', 'Second formant ascending', 'Second formant descending',
     'Third formant ascending', 'Third formant descending', 'Brightness ascending', 'Brightness descending',
     'Sum of formants ascending', 'Sum of formants descending'];
+  // Checks the feature data: five lists of equal length (times, three formants, brightness).
   function checkFeatures(text, ctx) {
     const words = text.split(/\r?\n/).flatMap(s => s.split(';')[0].trim().split(/\s+/).filter(Boolean));
     if (words.some(s => !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s))) return 'Feature data must be non-negative decimal values.';

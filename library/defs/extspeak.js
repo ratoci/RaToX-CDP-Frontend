@@ -67,6 +67,7 @@
     }
     return '';
   }
+  // Text for each mode: its parameters and what the new syllables do.
   const MODE_TEXT = m => {
     const params = (TARGET.includes(m) ? '' : 'offset, N, ') + 'gain' + (SEEDED.includes(m) ? ', seed' : '') + (PATTERN.includes(m) ? ', pattern' : '') + (TARGET.includes(m) ? ', targets' : '');
     const what = MIX.includes(m) ? 'New syllables are mixed into ' : 'New syllables replace ';

@@ -9,6 +9,7 @@
   const errors = {2: 'infile nchans incompatible with requested WAVE-EX format', 3: 'result must have four channels',
     4: 'result must have six channels', 6: 'result must have five channels.', 7: 'result must have  channels',
     8: 'result must have  channels', 9: 'result must have  channels'};
+  // MODULE: silences. One field per input file: the number of silent entries to put after it.
   CDP.modules.interlxSilence = ctx => {
     let rows, previous = [], counts = [];
     function update() {

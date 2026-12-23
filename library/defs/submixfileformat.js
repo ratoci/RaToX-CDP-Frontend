@@ -10,6 +10,7 @@
       mount(holder) {
         holder.append(CDP.util.el('p', {}, CDP.util.el('a', {href: 'SubmixMix.html', text: 'Open SUBMIX MIX to edit a mixfile', id: 'openSubmixMix'})));
       },
+      // This command prints its text and returns −1, so −1 counts as success.
       renderJob() {
         const job = printed.renderJob();
         return {...job, message: {...job.message, successCode: -1}};

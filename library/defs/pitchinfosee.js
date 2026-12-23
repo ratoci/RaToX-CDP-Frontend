@@ -1,5 +1,6 @@
 (() => {
   const {el, surface, parseWave, waveform, download, seconds} = CDP.util;
+  // MODULE: pitch display. Draws the pitch file that SEE writes as a waveform file.
   CDP.modules.pitchinfoSee = ctx => {
     let plot, caption, save, result;
     function draw() {
@@ -18,6 +19,7 @@
         holder.append(plot, caption, save);
         new ResizeObserver(draw).observe(plot);
       },
+      // Reads the written file. Values that are not finite are accepted only for a unity-scale input.
       rendered(data) {
         let wave;
         try {

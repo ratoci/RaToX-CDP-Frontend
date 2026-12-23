@@ -2,6 +2,7 @@
 (() => {
   const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),{el,surface,line}=CDP.util;
   const initial=['0 60 0.8 1\n0.4 62 0.8 2\n2.2 67 0.8 3\n4 60 0.8 4\n','0 64 0.8 5\n0.7 65 0.8 6\n3.1 64 0.8 7\n4 72 0.8 8\n'];
+  // MODULE: patterns. An ordered list of rhythm patterns as text files.
   CDP.modules.unknotPatterns=ctx=>{
     let patterns=initial.slice(), list;
     function change(){ctx.markChanged();ctx.update();}
@@ -20,6 +21,7 @@
       patterns:()=>patterns,save:()=>({patterns:patterns.slice()}),restore(p){if(!Array.isArray(p.patterns)||p.patterns.length<2||p.patterns.some(t=>typeof t!=='string'))throw Error('At least two pattern files required.');patterns=p.patterns.slice();draw();}
     };
   };
+  // MODULE: plot. Draws the MIDI events of the result.
   CDP.modules.unknotPlot=ctx=>{
     let canvas,rows=[];
     function draw(){const b=surface(canvas.id);if(!b||!rows.length)return;const {ctx:g,w,h}=b;

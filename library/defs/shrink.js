@@ -25,6 +25,7 @@
       $('peakDelete').onclick = () => { const times = numbers(); if (peakIndex < 0) return; times.splice(peakIndex, 1); peakIndex = -1; writePeaks(times); };
     }
     const pointerTime = e => { const b = $('source').getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * ctx.source.d; };
+    // Pointer on the source: sets the shrink point (mode 4) or edits the peak times (mode 6).
     function pointerDown(e) {
       const source = ctx.source; if (!source || e.button !== 0 || ![4, 6].includes(ctx.mode)) return false;
       const t = Math.round(pointerTime(e) * source.rate) / source.rate;
@@ -39,6 +40,7 @@
       }
       peakDrag = e.pointerId; $('source').setPointerCapture(e.pointerId); return true;
     }
+    // Moves the shrink point or a peak time.
     function pointerMove(e) {
       const source = ctx.source; if (peakDrag !== e.pointerId || !source) return false;
       const frame = Math.round(pointerTime(e) * source.rate);
@@ -53,6 +55,7 @@
       return true;
     }
     function pointerLost() { if (peakDrag === null) return false; peakDrag = null; return true; }
+    // Draws these times on the source waveform.
     function drawSource(box) {
       if (ctx.mode !== 4 && ctx.mode !== 6) return;
       const {ctx: c, w, h} = box, d = ctx.source.d, times = ctx.mode === 4 ? [ctx.state.point] : numbers();
@@ -74,11 +77,13 @@
       $('files').onchange = choose;
       $('bundle').onclick = () => { const a = el('a', {href: URL.createObjectURL(CDP.util.zipFiles(files)), download: base + '-shrink.zip'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
     }
+    // Shows the chosen output file as sound or, for the mixfile, as text.
     function choose() {
       const name = $('files').value, bytes = files[name], wav = /\.wav$/i.test(name);
       $('sidecar').textContent = wav ? '' : new TextDecoder().decode(bytes);
       ctx.showResult(bytes, {wav, filename: name === 'out.wav' ? base + '-shrink.wav' : name, downloadText: wav ? 'Download WAV' : 'Download mixfile'});
     }
+    // Fills the file menu after a render.
     function rendered(data, source) {
       const names = data.outs.map(o => o.name);
       if (!names.length || !names[0].endsWith('.wav')) throw Error('CDP returned no audio segments.');
@@ -164,6 +169,7 @@
         for (const {start, gain, pcm} of events) for (let c = 0; c < channels; c++) { let dst = start * channels + c; for (const sample of pcm[c]) { mix[dst] += sample * gain; dst += channels; } }
         return bytes;
       }
+      // Worker: runs SHRINK and, in the modes that write separate segments, also assembles the full mix.
       CUSTOM.shrink = async (data, run) => {
         const outs = await run(data.argv, data.inputs, data.tables, /^out/), files = Object.fromEntries(outs.map(o => [o.name, o.bytes]));
         let mixError = '';

@@ -2,6 +2,7 @@
   const S=SPECTRAL;
   const source=CDP.wavInput({
     label:'Load native pitch file',prompt:'Load a binary pitch trace from REPITCH GETPITCH mode 1',accept:'.frq,.wav',
+    // Accepts binary pitch data only. A transposition file has the same container and is refused.
     parse(bytes) {
       const file=CDP_PITCH_DATA.parse(bytes);
       if(file.transposition) throw Error('Load pitch data from REPITCH GETPITCH, rather than a transposition file.');
@@ -10,12 +11,14 @@
     summary:file=>file.frames+' pitch frames · '+CDP.util.seconds(file.d)+' · '+file.rate+' Hz source',
     path:()=>'/in.frq'
   },'pitch');
+  // One definition for MAKE and MAKE2. MAKE2 also takes the window-loudness file.
   window.spectralMake=withEnvelope=>{
     const process=withEnvelope ? 'make2' : 'make';
     const result=S.result('Spectrum reconstructed from pitch and formants');
     const files=[{path:'/in2.for',label:'Load formants (formantfile, native FORMANTS GET file)',accept:'.for,.wav',parse:FORMANTS.source.parse,wav:'formants'}];
     if(withEnvelope) files.push({
       path:'/in3.evl',label:'Load window loudness (envfile, native REPITCH ANALENV file)', accept:'.evl,.wav',wav:'envelope',
+      // Accepts a native CDP envelope only: its header states the window size.
       parse(bytes) {
         const header=new TextDecoder().decode(bytes.subarray(0,Math.min(4096,bytes.length)));
         if(!/window size\n[\da-f]{8}/i.test(header)) throw Error('Load a native CDP envelope made by REPITCH ANALENV.');

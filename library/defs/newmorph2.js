@@ -1,5 +1,6 @@
 (() => {
   const S=SPECTRAL,M=MORPH_BASIC,{el}=CDP.util;
+  // MODULE: peak morph result. Text for the peak-finding mode, analysis for the others.
   CDP.modules.peakMorphResult=ctx=>{
     const analysis=CDP.modules.analysisResult(ctx,{label:()=> 'Morphed analysis',suffix:()=> 'newmorph2'}),
       text=CDP.modules.textResult(ctx,{label:'Peak frequencies (Hz)',name:'newmorph2-peaks.txt'});

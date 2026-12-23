@@ -7,6 +7,7 @@
 // inside the first grain, or before it, makes psow.c read a grain start from before its list (PSOW-011).
 (function () {
   const P = window.PSOW_COMMON;
+  // Reads the 'time graincount' pairs.
   function pairs(text) {
     const rows = [];
     for (const line of text.split('\n')) {
@@ -44,6 +45,7 @@
       chunks: (cuts, c) => { try { const p = plan(cuts, c); return [...p.files.map((f, i) => ({...f, label: name(i)})), ...p.marks.map(m => ({...m, kept: false, label: m.n + (m.n > 1 ? ' grains' : ' grain') + ' meant to be skipped'}))].sort((x, y) => x.a - y.a); } catch (e) { return []; } },
       check: (cuts, c) => { try { plan(cuts, c); return ''; } catch (e) { return e.message; } },
       help: 'Grain starts found by CDP with the pitch trace above. The files CDP writes are shaded and named; the darker chunks are the grains named in each line. CDP skips only graincount samples there, not graincount grains. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: the pieces one after another. CDP writes each to its own file.
       predict: (list, c) => {
         const files = list.filter(ch => ch.kept !== false), r = c.source.rate; let t = 0; const segments = [];
         for (const f of files) { segments.push({t0: t, t1: t + (f.b - f.a) / r, chunk: f.i}); t += (f.b - f.a) / r; }

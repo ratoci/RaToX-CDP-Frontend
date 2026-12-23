@@ -21,6 +21,7 @@
         el('div', {class: 'controls'},
           el('button', {id: 'fofInfoSave', text: 'Save fofinfo', onclick: () => download(base(ctx) + '-fofinfo.txt', info, 'text/plain')}),
           el('button', {id: 'fofZip', text: 'Download fofbank and fofinfo as ZIP', onclick: () => download(base(ctx) + '-fofbank.zip', zipFiles({[base(ctx) + '-fofbank.wav']: bank, [base(ctx) + '-fofinfo.txt']: new TextEncoder().encode(info)}), 'application/zip')}),
+          // Opens the FOF bank and its fofinfo file in FOFEX CONSTRUCT as one package.
           el('button', {id: 'fofOpen', text: 'Open in FOFEX CONSTRUCT', onclick: () => {
             CDP.package.open(CDP.package.make({from: {key: ctx.key, mode: made.mode, title: 'FOFEX EXTRACT'}, to: {page: 'FofexConstruct.html', mode: null},
               files: [{id: 'f1', name: base(ctx) + '-fofbank.wav', type: 'sound', bytes: bank, madeBy: {key: ctx.key, mode: made.mode, preset: made, inputs: []}},
@@ -29,6 +30,7 @@
           }})), openMsg = el('div', {class: 'subtle openMsg', role: 'status'}));
       holder.append(box);
     }
+    // After mode 1: keeps both output files and counts the FOFs in the bank.
     function rendered({outs}) {
       box.hidden = ctx.mode !== 1; if (ctx.mode !== 1) return;
       const b = outs.find(o => o.name === 'out.wav'), t = outs.find(o => o.name === 'out.wav.txt'); if (!b || !t) return 'Rendered · CDP did not write both files';

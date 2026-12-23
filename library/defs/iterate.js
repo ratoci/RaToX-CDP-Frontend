@@ -3,6 +3,7 @@
 //      extend iterate 2 infile outfile count      [same options]
 //      mchiter iter 1|2 infile outfile outchans outduration|count [same options]   (mono source scattered over outchans)
 const ITERATE_FADE_NOTE = 'CDP 8 can reject a varying fade table with “No significant signal level found”. Fixed fade renders, and your fade curve can be saved.';
+// True when the fade lane changes within the output. CDP treats a changing fade differently (see the fault notes).
 function iterateFadeVaries(ctx) {
   const p = ctx.curves?.snapshot().parameters.fade; if (!p?.curve || !p.points.length) return false;
   const rows = p.points.filter(([t]) => t <= ctx.duration); return rows.some(([, v]) => v !== rows[0][1]);

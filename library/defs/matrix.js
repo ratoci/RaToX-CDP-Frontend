@@ -2,7 +2,9 @@
   const S = SPECTRAL;
   CDP.process({
     key: 'matrix', title: 'MATRIX', program: 'matrix', argv0: 'matrix', manual: 'matrix', processId: 'cdp.matrix.matrix', engine: ['matrix'],
+    // Code added to the render worker.
     workerCode: function (jobs) {
+      // Worker: returns both files of the matrix mode in reverse order, so that the sound comes first.
       jobs.matrix = async ({argv}, run) => {
         const files = await run(argv, undefined, undefined, /^out\.(txt|wav)$/);
         return {outs: [...files].reverse()};

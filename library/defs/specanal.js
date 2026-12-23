@@ -1,5 +1,6 @@
 (() => {
  const {N,I}=SPECTRUM_TEXT,windows=[2,3,4,5,6],txt=[2,3,4,5,6,7,8,9,10],pitch=[9,10],flag=(id,desc,f,modes)=>({id,type:'switch',desc,flag:f,modes});
+ // MODULE: SPECANAL results. An analysis file or text windows, according to the mode.
  CDP.modules.specanalResults=ctx=>{
    const a=CDP.modules.analysisResult(ctx,{label:()=> 'PVOC analysis',suffix:()=> 'specanal'}),t=CDP.modules.spectralTextWindows(ctx,{modes:txt});let ap,tp;
    return {mountResult(h){ap=CDP.util.el('div',{});tp=CDP.util.el('div',{});h.append(ap,tp);a.mountResult(ap);t.mountResult(tp);},update(){ap.hidden=ctx.mode!==1;tp.hidden=ctx.mode===1;t.update();},rendered(d){return ctx.mode===1?a.rendered(d):t.rendered(d);},get bytes(){return a.bytes;},get text(){return t.text;},files:t.files,hasData:()=>a.hasData()||t.hasData()};

@@ -9,6 +9,7 @@
   const exponent=(id,desc,opts={})=>S.number(id,desc,[.02,50],1,'',opts);
   const sources={use:'labelledSources',analysis:true,roles:['Starting analysis (infile1)','Destination analysis (infile2)']};
   const second=ctx=>ctx.module('labelledSources').list()[1];
+  // Registers one MORPH page with its two analysis inputs.
   const apply=(name,def)=>{
     const result=S.result('Interpolated analysis');
     S.process('MORPH','morph'+name,'morph',name,{...result,...def,modules:[...result.modules,sources]});

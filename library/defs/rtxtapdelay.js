@@ -8,6 +8,7 @@
 //   TAPDELAY-002 (no tap reaches one channel): a silent tap (amp 0.000001, pan 0) is added 1 ms after the last tap;
 //   TAPDELAY-004 and -005 (mono output): the page always writes pan values, so the output is stereo.
 (() => {
+  // Finds the mix argument that gives the wanted dry level, by bisection (formula in the header).
   const solveMix = (dry, n) => {
     const f = m => m * Math.sqrt(n / (1 - Math.fround(m)));
     if (dry <= 0) return 0;
@@ -33,6 +34,7 @@
         const mix = mixInput ? solveMix(ctx.state.dry, n) : 0, G = Math.sqrt(n / (mixInput ? 1 - Math.fround(mix) : 1));
         return {tapgain: G * Math.max(...sums, 0) / Math.max(n, 1), mix, feedback: ctx.state.feedback};
       },
+      // Adds one silent tap when no tap reaches one of the channels (TAPDELAY-002).
       extraRows(list, pancalc) {
         const sums = [0, 1].map(c => list.reduce((a, r) => a + Math.abs(r.a * pancalc(r.p)[c]), 0));
         if (sums.every(v => v > 0)) return [];

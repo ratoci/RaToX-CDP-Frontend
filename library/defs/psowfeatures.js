@@ -13,6 +13,7 @@
 // All parameters are read at the output time of the chunk.
 (function () {
   const P = window.PSOW_COMMON;
+  // Chunks and output positions, computed as CDP does, including vibrato and subharmonic.
   function plan(cuts, c) {
     const r = c.source.rate, j = c.state.segcnt, vib = P.vibrato(r), segments = [], writes = {};
     let opos = 0, here = 0, end = 0, cnt = 0, steps = 0;
@@ -55,6 +56,7 @@
       chunks: (cuts, c) => { const p = plan(cuts, c), list = P.chunks(cuts, c.state.segcnt), w = p.writes || {};
         return list.map((ch, i) => { const k = w[(i + 1) * c.state.segcnt - 1] || 0; return k > 1 ? {...ch, label: '×' + k} : ch; }); },
       check: (cuts, c) => plan(cuts, c).error || '',
+      // Predicted output with its length, compared with the source.
       predict: (list, c) => {
         const cuts = c.module('fofMap').cuts, p = plan(cuts, c), r = c.source.rate; if (p.error) return {segments: [], caption: p.error};
         const segs = p.segments.map(s => ({t0: s.t0, t1: s.t1, chunk: Math.max(0, list.findIndex(ch => ch.b >= s.src[1]))}));

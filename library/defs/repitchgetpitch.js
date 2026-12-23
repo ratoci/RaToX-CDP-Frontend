@@ -29,10 +29,12 @@
     let canvas, readout, topSel, harmonicsBox, image = null, imageKey = '', trace = null, drag = null, playing = null;
     const BOTTOM = 25, STRIP = 8, LEFT = 46, RIGHT = 34;
     const topHz = () => { const n = (ctx.source?.rate || 44100) / 2, v = topSel?.value || '4000'; return v === 'nyquist' ? n : Math.min(n, Number(v)); };
+    // Conversion between time and frequency and the pixels of the view.
     const geometry = (w, h) => {
       const lo = Math.log(BOTTOM), hi = Math.log(topHz()), ph = h - STRIP - 2, pw = w - LEFT - RIGHT;
       return {ph, pw, y: hz => ph - (Math.log(hz) - lo) / (hi - lo) * ph, hz: y => Math.exp(lo + (ph - y) / ph * (hi - lo)), x: t => LEFT + t / (ctx.source?.d || 1) * pw};
     };
+    // Byte position of the sample data in a RIFF file.
     function dataStart(bytes) {
       const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       for (let at = 12; at + 8 <= bytes.length;) { const n = v.getUint32(at + 4, true); if (v.getUint32(at) === 0x64617461) return at + 8; at += 8 + n + n % 2; }
@@ -97,6 +99,7 @@
         c.fillStyle = '#9cc2f5'; c.fillText(label + ' ' + fmt(hz, 5) + ' Hz', LEFT + 6, y < 14 ? y + 12 : y - 4);
       }
       if (trace) {
+        // Draws the pitch trace, or a multiple of it.
         const path = (mult, ink, width) => {
           c.strokeStyle = ink; c.lineWidth = width; c.beginPath(); let on = false;
           for (const [t, hz] of trace.points) { if (hz > 0) { const X = G.x(t), Y = G.y(hz * mult); if (on) c.lineTo(X, Y); else c.moveTo(X, Y); on = true; } else on = false; }
@@ -114,6 +117,7 @@
       }
       line(c, LEFT, h - STRIP - 1, w - RIGHT, h - STRIP - 1, '#3f5555');
     }
+    // Pitch found by CDP at time t.
     function valueAt(t) {
       if (!trace) return null;
       const p = trace.points; let lo = 0, hi = p.length - 1;
@@ -123,16 +127,19 @@
       while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p[m][0] > t) hi = m; else lo = m; }
       const [a, u] = p[lo], [b, v] = p[hi]; return u * Math.pow(v / u, (t - a) / (b - a));
     }
+    // Pointer position as time and frequency.
     function pointer(e) {
       const b = canvas.getBoundingClientRect(), G = geometry(b.width, b.height), X = e.clientX - b.left, Y = e.clientY - b.top;
       return {G, X, Y, t: clamp((X - LEFT) / G.pw, 0, 1) * (ctx.source?.d || 0), hz: G.hz(Y)};
     }
+    // Hover reads the cursor and CDP's pitch at that time.
     function hover(e) {
       if (!ctx.source) return;
       const {t, hz, Y, G} = pointer(e), p = valueAt(t);
       readout.textContent = fmt(t, 4) + ' s · cursor ' + (Y < G.ph ? fmt(hz, 5) + ' Hz (' + note(hz) + ')' : '—') +
         (trace ? ' · CDP pitch ' + (p > 0 ? fmt(p, 5) + ' Hz (' + note(p) + ')' : p === REPITCH.NOT_SOUND ? 'no sound (−2)' : 'no pitch (−1)') : '');
     }
+    // Grabs the low or high search limit.
     function down(e) {
       if (!ctx.source || e.button !== 0) return;
       const {G, Y} = pointer(e);
@@ -140,6 +147,7 @@
       if (!(near.d <= 8)) return;
       drag = {id: near.id, pointer: e.pointerId}; canvas.setPointerCapture(e.pointerId); e.preventDefault();
     }
+    // Writes the dragged limit into its field.
     function move(e) {
       if (drag?.pointer !== e.pointerId) return hover(e);
       const f = document.getElementById('f-' + drag.id), {hz} = pointer(e);
@@ -150,6 +158,7 @@
     // Listening aids only: the CDP command and the files are unchanged.
     let wavs = {}, synthJob = null, toneBytes = null, cursorT = null;
     const layers = {};
+    // Resynthesises an analysis file for listening and keeps the result.
     async function synth(key, bytes, ext) {
       if (wavs[key]) return wavs[key];
       const path = '/in.' + ext;
@@ -157,10 +166,12 @@
       try { wavs[key] = (await synthJob.done)[0].bytes; } finally { synthJob = null; }
       return wavs[key];
     }
+    // Stops playback.
     function stop() {
       if (playing) { playing.ac.close(); cancelAnimationFrame(playing.frame); playing = null; }
       cursorT = null; layers.play.textContent = 'Play'; draw();
     }
+    // Plays the original and the found pitch together.
     async function play() {
       if (playing) return stop();
       const s = ctx.source; if (!s) return;
@@ -193,6 +204,7 @@
       } catch (e) { if (!/cancelled/.test(e.message)) readout.textContent = 'Listening failed: ' + e.message; stop(); }
       finally { layers.play.disabled = false; }
     }
+    // Builds the two-layer mixer.
     function mixer() {
       const vol = (id, v) => { const r = el('input', {type: 'range', id, min: 0, max: 1, step: .01, value: v, style: 'width:110px', 'aria-label': id === 'getpitchOrigVol' ? 'Original level' : 'Pitch level'}); r.oninput = () => { const g = playing?.gains[id === 'getpitchOrigVol' ? 'orig' : 'pitch']; if (g) g.gain.value = Number(r.value); }; return r; };
       layers.origOn = el('input', {type: 'checkbox', id: 'getpitchOrigOn', checked: true});
@@ -220,6 +232,7 @@
       },
       sourceLoaded() { stop(); synthJob?.cancel(); trace = null; toneBytes = null; wavs = {}; imageKey = ''; draw(); },
       update: draw, render: draw,
+      // Reads the outputs of the mode: tone file, binary pitch file or breakpoint text.
       rendered(data) {
         stop(); trace = null; delete wavs.tone;
         const tone = (data.outs || []).find(o => /^out\.(ana|pvx)$/.test(o.name));

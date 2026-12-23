@@ -65,11 +65,15 @@
   // the previous frames: the event is heard at the position modulo N, as on a circle (N–1 pairs speakers N and 1).
   const heard = (pos, N) => ((pos % N) + N) % N;
 
+  // MODULE: Brownian editor. Predicts every event of the walk for the current seed, draws speaker ring, pitch
+  // corridor and level, and writes drags back to the parameters.
   CDP.modules.brownian = function (ctx) {
     const S = ctx.state, P = 'br', q = id => document.getElementById(P + id);
     let src = 0, display = 'Time', model = {events: [], end: {why: 'dur'}}, sig = '', playT = null, playRaf = 0, drag = null, hover = -1;
     let galleryTimer = 0, gallerySig = '';
     const pick = CDP.cyclePicker(ctx, {prefix: 'brc'});
+    // Value of a parameter at time t: from its lane when there is one, otherwise from the fixed field or CDP's
+    // fallback.
     const V = (id, t) => {
       if (id === 'att' || id === 'dec' || id === 'arange' || id === 'minamp') { if (!ctx.curves?.lane(id)) return id === 'att' ? .02 : id === 'dec' ? .5 : 0; }
       return ctx.curves.valueAt(id, t);
@@ -79,11 +83,14 @@
     const dur = () => ctx.duration || 20;
     const opts = (seed = S.seed) => ({mode: ctx.mode, chans: N(), linear: linear(), dur: dur(), seed: Math.round(seed ?? 1), pstart: Number(S.pstart ?? 60), sstart: Number(S.sstart ?? 1),
       rate: ctx.source?.rate || 48000, insams: ctx.mode === 2 ? Math.round((ctx.source?.d || 1) * (ctx.source?.rate || 48000)) : 0});
+    // Recomputes the walk only when an option or a curve has changed; sig is the signature of the last inputs.
     function compute() {
       if (!ctx.curves) return;
       const o = opts(), s = JSON.stringify([o, ctx.curves.snapshot().parameters]);
       if (s === sig) return; sig = s; model = walk(o, V);
     }
+    // Vertical range of the pitch view: the corridor limits sampled over the duration, plus all events, with one
+    // semitone of margin.
     const pitchBounds = () => {
       let lo = Infinity, hi = -Infinity, T = dur();
       for (let i = 0; i <= 100; i++) { const t = T * i / 100; lo = Math.min(lo, V('plo', t)); hi = Math.max(hi, V('phi', t)); }
@@ -104,6 +111,8 @@
       const r = display === 'Flat' ? g.R : display === 'Spiral' ? g.R * Math.max(.3, 1 - .08 * travelled[i] / n) : g.R * (1 - .7 * e.t / T);
       const a = e.pos / n * TAU; return [g.cx + r * Math.sin(a), g.cy - r * Math.cos(a)];
     }
+    // Speaker ring: the walk between the output channels. In a linear layout the ring becomes a row. Hidden with one
+    // channel.
     function drawRing() {
       const box = q('ringBox'); box.hidden = N() < 2; if (box.hidden) return;
       const s = surface(q('ring')); if (!s) return; const {ctx: c, w, h} = s, n = N(), g = ringGeom(w, h), ev = model.events, [lo, hi] = pitchBounds();
@@ -132,6 +141,7 @@
       const k = cur >= 0 ? cur : hover; if (k >= 0 && pts[k]) { c.strokeStyle = '#ffffff'; c.lineWidth = 2; c.beginPath(); c.arc(pts[k][0], pts[k][1], 9, 0, TAU); c.stroke(); c.lineWidth = 1; }
       q('ring').dataset.geom = JSON.stringify(g);
     }
+    // Pointer on the ring: drag the start marker to set the first position, or its step handle to set the step size.
     function wireRing(cv) {
       const at = e => { const r = cv.getBoundingClientRect(), g = JSON.parse(cv.dataset.geom || '{}'); return {x: e.clientX - r.left - g.cx, y: e.clientY - r.top - g.cy, g}; };
       const angle = p => ((Math.atan2(p.x, -p.y) / TAU) % 1 + 1) % 1 * N();   // position 0…N in speaker steps
@@ -144,6 +154,7 @@
         if (drag === 'sstep' && ctx.curves.lane('sstep').curve) { drag = null; return; }
         cv.setPointerCapture(e.pointerId); cv.onpointermove(e);
       };
+      // Hover shows the nearest event. A drag writes the start position or the spatial step.
       cv.onpointermove = e => {
         if (!drag) { hover = nearestOnRing(cv, e); drawRing(); readout(hover); return; }
         const pos = angle(at(e)), n = N();
@@ -154,6 +165,7 @@
       cv.onpointerup = cv.onpointercancel = () => { drag = null; };
       cv.onpointerleave = () => { if (!drag) { hover = -1; drawRing(); drawPitch(); } };
     }
+    // Index of the event drawn within 8 px of the pointer, or -1.
     function nearestOnRing(cv, e) {
       const s = cv.getBoundingClientRect(), w = cv.clientWidth, h = cv.clientHeight, g = ringGeom(w, h), ev = model.events, n = N();
       const travelled = []; let acc = 0; ev.forEach((x, i) => { if (i) { let d = Math.abs(x.pos - ev[i - 1].pos); if (!linear()) d = Math.min(d, n - d); acc += d; } travelled.push(acc); });
@@ -164,6 +176,7 @@
     // ---- B. pitch view: the corridor (plo, phi), the events, pstart; C. level lane
     function pitchGeom(w, h) { const [lo, hi] = pitchBounds(); return {L: 34, W: w - 40, T: dur(), lo, hi, H: h - 22}; }
     const PX = (g, t) => g.L + t / g.T * g.W, PY = (g, m) => 6 + (g.hi - m) / (g.hi - g.lo) * (g.H - 6);
+    // Pitch view: the corridor between the two pitch limits, the grid in semitones and the predicted events.
     function drawPitch() {
       const s = surface(q('pitch')); if (!s) return; const {ctx: c, w, h} = s, g = pitchGeom(w, h), ev = model.events, n = N();
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -195,9 +208,11 @@
       q('pitch').dataset.geom = JSON.stringify(g);
       drawLevel(g);
     }
+    // Pointer on the pitch view: drag the start pitch, a fixed limit or a timepoint of a curved limit.
     function wirePitch(cv) {
       const at = e => { const r = cv.getBoundingClientRect(), g = JSON.parse(cv.dataset.geom); return {x: e.clientX - r.left, y: e.clientY - r.top, g}; };
       const valueAtY = (g, y) => g.hi - (y - 6) / (g.H - 6) * (g.hi - g.lo);
+      // What the pointer is over: the start pitch, a timepoint of a limit, or a whole limit line.
       function grab(p) {
         const t = clamp((p.x - p.g.L) / p.g.W * p.g.T, 0, p.g.T);
         if (Math.hypot(p.x - p.g.L, p.y - PY(p.g, Number(S.pstart))) < 9) return {id: 'pstart'};
@@ -209,6 +224,7 @@
         return null;
       }
       cv.onpointerdown = e => { const p = at(e); drag = grab(p); if (drag) { cv.setPointerCapture(e.pointerId); drawPitch(); } };
+      // Hover shows the nearest event; a drag moves the grabbed item to the pitch under the pointer.
       cv.onpointermove = e => {
         const p = at(e);
         if (!drag) {
@@ -228,6 +244,7 @@
       cv.onpointerup = cv.onpointercancel = () => { drag = null; drawPitch(); };
       cv.onpointerleave = () => { if (!drag && hover >= 0) { hover = -1; drawRing(); drawPitch(); } };
     }
+    // Level view: the level walk in dB. Shown only when the level can change.
     function drawLevel(g) {
       const box = q('levelBox'), on = model.events.some(e => e.g < 1) || V('arange', 0) > 0; box.hidden = !on; if (!on) return;
       const s = surface(q('level')); if (!s) return; const {ctx: c, w, h} = s, ev = model.events, low = -Math.max(24, ...[0, .5, 1].map(f => V('minamp', g.T * f)), ...ev.map(e => -20 * Math.log10(Math.max(e.g, 1e-5))));
@@ -265,10 +282,12 @@
       clearTimeout(galleryTimer);
       galleryTimer = setTimeout(() => { gallerySig = key; buildGallery(seed); }, 400);
     }
+    // Gallery of twelve neighbouring seeds. Each thumbnail runs the prediction with that seed.
     function buildGallery(seed) {
       const holder = q('thumbs'); holder.replaceChildren();
       const first = clamp(seed - 5, 0, 255 - 11), seeds = Array.from({length: 12}, (_, i) => first + i), [lo, hi] = pitchBounds(), n = N();
       let i = 0;
+      // Draws one thumbnail and schedules the next one, so that the page stays responsive while the gallery fills.
       const next = () => {
         if (i >= seeds.length || !q('gallery').open) return;
         const s = seeds[i++], m = walk(opts(s), V, 4000);
@@ -289,6 +308,7 @@
     function wirePlay() {
       const out = document.getElementById('outAudio'); if (!out || out.dataset.brownian) return; out.dataset.brownian = '1';
       let last = 0;
+      // Playback cursor: redraws the views about 30 times a second while the result plays.
       const tick = ts => {
         if (out.paused) { playT = null; drawRing(); drawPitch(); playRaf = 0; return; }
         if (ts - last > 33) { playT = out.currentTime; drawRing(); drawPitch(); last = ts; }
@@ -297,6 +317,7 @@
       out.addEventListener('play', () => { if (!playRaf) playRaf = requestAnimationFrame(tick); });
     }
 
+    // Text under the views: number of events, length, mean pitch and why the walk ends.
     function summary() {
       const ev = model.events, n = ev.length; if (!n) return '';
       const mean = ev.reduce((a, e) => a + e.p, 0) / n, len = Math.max(...ev.map(evEnd)), up = ev.slice(1).filter((e, i) => e.p > ev[i].p).length, down = ev.slice(1).filter((e, i) => e.p < ev[i].p).length;
@@ -331,6 +352,7 @@
       showSrc();
       new ResizeObserver(() => redraw()).observe(q('pitch'));
     }
+    // Shows the controls that belong to the chosen cycle source (whole file or picked region).
     function showSrc() {
       if (!q('src')) return;
       q('srcBox').hidden = ctx.mode !== 1; q('src2').hidden = ctx.mode !== 2;
@@ -353,11 +375,13 @@
       return '';
     }
     function inputFiles() { return {[ctx.mode === 1 && src === 1 ? '/cycle.wav' : '/in.wav']: ctx.source?.bytes}; }
+    // The render job. With a picked region, SFEDIT ZCUT cuts the cycle first and BROWNIAN reads the cut file.
     function renderJob() {
       const {argv, tables} = ctx.command(), cut = ctx.mode === 1 && src === 1 ? pick.zcut('/cycle.wav') : null;
       const text = (cut ? 'sfedit ' + cut.join(' ') + '\n' : '') + 'brownian ' + argv.join(' ');
       return {message: {custom: 'brownian', argv, tables, inputs: {'/in.wav': ctx.source.bytes}, zcut: cut}, commandText: text, tables};
     }
+    // After a render: reports when CDP's file ended in a partial frame that the page trimmed.
     function rendered(data) {
       if (q('trimRead')) q('trimRead').remove();
       if (data?.trimmed) q('summary').after(el('div', {class: 'mono readout', id: P + 'trimRead', text: 'CDP’s file ended in a partial frame; ' + data.trimmed + ' sample' + (data.trimmed > 1 ? 's' : '') + ' trimmed.'}));

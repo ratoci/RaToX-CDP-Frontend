@@ -3,6 +3,7 @@
   const step = [2, 4], pitchIds = ['trans', 'transStep', 'midi', 'midiStep'];
   const curve = (id, flag, desc, range, init = 0, unit = '', extra = {}) =>
     ({id, native: id, flag: '-' + flag, type: 'curve', desc, range, init, unit, ...extra});
+  // One pitch lane. The modes differ in unit (MIDI or semitones) and in whether notes are held.
   const pitch = (id, mode, midi, held) => ({
     id, native: 'linedata', desc: midi ? 'Pitch' : 'Transposition', type: 'curve',
     unit: midi ? 'MIDI' : 'semitones', range: midi ? [24, 96] : [-24, 12], init: midi ? 60 : 0,

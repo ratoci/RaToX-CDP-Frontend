@@ -34,6 +34,7 @@
       }
       return '';
     },
+    // Converts a preset of the earlier page.
     convertLegacy(p, {fields}) {
       p.parameters.useTimes = !!fields['-f']?.enabled;
       return p;

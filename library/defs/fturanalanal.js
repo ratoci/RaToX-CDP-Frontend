@@ -1,5 +1,6 @@
 (() => {
   const P = PVOC_FIELDS;
+  // Checks the mark list: increasing decimal times, at least four inside the analysis.
   function checkMarks(text, ctx) {
     const times = text.split(/\r?\n/).flatMap(s => s.split(';')[0].trim().split(/\s+/).filter(Boolean));
     const values = times.map(Number);

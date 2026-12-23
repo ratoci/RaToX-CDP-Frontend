@@ -15,6 +15,7 @@ CDP.process({
     {id: 'gain', native: 'gain', type: 'number', desc: 'Frozen segment gain', range: [.25, 4], init: 1, common: 'gain'},
     {id: 'seed', native: 'seed', flag: '-s', type: 'integer', desc: 'Random seed', range: [0, 32767], note: '0 = fresh draw', init: 0, common: 'seed'},
     {id: 'spacing', native: 'delay', type: 'curve', desc: 'Delay', unit: 's', range: [.000002, 100], init: d => Math.min(.1, d * .25), view: d => [.000002, Math.min(100, Math.max(.2, d))],
+      // Checks on the delay lane against CDP's minimum and the frozen interval.
       laneCheck: (v, c) => {
         const r = c.rate, s = c.state;
         if (Math.round(c.curves.valueAt('spacing', s.start) * r) < 512) return 'At the start of the frozen interval, allow at least 512 frames of delay (' + CDP.util.fmt(512 / r, 7) + ' s) for CDP’s splice.';

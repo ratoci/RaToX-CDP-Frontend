@@ -13,6 +13,7 @@
 (function () {
   const P = window.PSOW_COMMON;
   const bank = c => { const s = c.source; if (!s) return null; const unit = P.fofUnit(s.bytes); return unit ? {unit, count: Math.floor(s.samples.length / unit) - 1} : {unit: 0, count: 0}; };
+  // Checks the fofinfo text: pairs of FOF number and period, inside the loaded FOF bank.
   function checkInfo(text) {
     const v = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).join(' ').split(/\s+/).filter(Boolean).map(Number);
     if (!v.length) return 'Load the fofinfo file that FOFEX EXTRACT wrote with this fofbank.';

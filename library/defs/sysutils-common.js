@@ -14,6 +14,7 @@ window.SYSUTILS = (() => {
   const note = (id, text) => ({id, text});
   // Worker job: one CDP run, streams flushed, then the output file (data.out) or, with no output file, what CDP printed.
   function workerCode(CUSTOM) {
+    // Worker: runs a program that never closes its output file, flushes it and returns the text (SYSUTILS-001).
     CUSTOM.flushedText = async (data, _run, stdout) => {
       if (!coreModule) coreModule = await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
       const printed = [];
@@ -43,6 +44,7 @@ window.SYSUTILS = (() => {
   // Module: replaces the plain run with the flushedText job. opts: {name (download name), out ('/out.txt', or null when
   // the result is printed), successCode}.
   CDP.modules.flushedText = (ctx, opts = {}) => ({
+    // The render job for the worker function above.
     renderJob() {
       const {argv, tables} = ctx.command();
       return {message: {custom: 'flushedText', argv, tables, out: opts.out === undefined ? '/out.txt' : opts.out, name: opts.name || 'out.txt', successCode: opts.successCode},
@@ -54,6 +56,7 @@ window.SYSUTILS = (() => {
     return {use: 'textFile', key, file, rows: 6, label, init, loadFromPanel: true,
       check: extra.check || (t => t.trim() ? '' : key + ': enter some text.'), ...extra};
   }
+  // Registers one SYSUTILS page.
   function define(key, def) {
     const program = def.program || key;
     CDP.process({key, ...SYSUTILS_CMD(program), title: key.toUpperCase(), processId: 'cdp.sysutils.' + key, manual: key,

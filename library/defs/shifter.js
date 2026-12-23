@@ -91,11 +91,13 @@
     for (let i = 0; i < n; i++) v.setFloat32(44 + i * 4, samples[i], true);
     return new Uint8Array(buf);
   }
+  // A built-in click sound, for a first render without a source.
   function builtInClick() {
     const sr = 48000, n = Math.round(.04 * sr), s = new Float32Array(n); let x = 12345;
     for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) % 2147483648; s[i] = ((x / 1073741824) - 1) * Math.exp(-i / (.004 * sr)) * .9; }
     return floatWave(s, sr);
   }
+  // A built-in tap sound; each stream gets its own pitch.
   function builtInTap(index) {
     const sr = 48000, n = Math.round(.18 * sr), s = new Float32Array(n), f = 220 * Math.pow(2, [0, 4, 7, 12, 16, 19, 24, 28][index % 8] / 12);
     for (let i = 0; i < n; i++) { const t = i / sr; s[i] = .8 * Math.sin(2 * Math.PI * f * t) * Math.exp(-t / .04) * Math.min(1, i / 48); }
@@ -103,6 +105,7 @@
   }
   const STREAM_COLORS = ['#315e91', '#ad502a', '#55711c', '#8c4085', '#317576', '#ba434b', '#855d1b', '#4e4b86', '#2f804e', '#8a5c4c'];
 
+  // MODULE: Shifter streams. The beat counts, their sources and the predicted beats.
   CDP.modules.shifterStreams = function (ctx) {
     const state = ctx.state, audio = () => $('sourceAudio');
     let model = null, view = {zoom: 'all', start: 0};
@@ -111,22 +114,26 @@
 
     // Streams table. Rows stay in CDP's order (fewest beats first) so each source stays with its count.
     function sortStreams() { streams.sort((a, b) => a.count - b.count); }
+    // Checks the counts, with CDP's rules.
     function countsProblem() {
       if (streams.length < 2) return 'Add at least two streams.';
       for (const s of streams) if (!Number.isInteger(s.count) || s.count < 2 || s.count > 32767) return 'Each count must be a whole number from 2 to 32767.';
       if (new Set(streams.map(s => s.count)).size !== streams.length) return 'Two streams have the same count. CDP rejects repeated counts.';
       return '';
     }
+    // The speakers and levels of one stream.
     function speakerText(n) {
       if (!model?.lmost) return '';
       const a = model.lmost[n], b = model.rmost[n], l = model.llev[n], r = model.rlev[n];
       if (r === 0) return 'ch ' + (a + 1); if (l === 0) return 'ch ' + (b + 1);
       return 'ch ' + (a + 1) + ' ' + fmt(l, 2) + ' · ch ' + (b + 1) + ' ' + fmt(r, 2);
     }
+    // Reads a source; only mono files are accepted.
     function readSource(bytes, name) {
       const s = parseWave(bytes); if (s.channels !== 1) throw Error('SHIFTER requires mono sources. ' + name + ' has ' + s.channels + ' channels.');
       s.name = name; s.bytes = bytes; s.url = blobURL([bytes], 'audio/wav'); return s;
     }
+    // Builds the table of streams.
     function drawStreams() {
       const body = $('streamRows'); body.replaceChildren();
       streams.forEach((s, i) => {
@@ -150,6 +157,7 @@
       $('srcHead').hidden = ctx.mode !== 2;
     }
     function streamsChanged() { ctx.markChanged(); ctx.update(); drawStreams(); }
+    // Checks the sources for the current mode.
     function sourcesProblem() {
       if (ctx.mode === 1) return ctx.source ? '' : 'Load a source to render.';
       if (streams.some(s => !s.src)) return 'Mode 2 needs a source for every stream.';
@@ -169,12 +177,14 @@
       if (!(o.cycdur >= .01 && o.dur >= o.cycdur && o.linger + o.transit >= 1 && Number.isInteger(o.ochans) && o.ochans >= 1 && o.ochans <= 16)) return null;
       const m = shifterSchedule(o); m.rate = rate; m.preview = preview; return m;
     }
+    // The visible part of the beat map in seconds.
     function viewRange() {
       if (!model) return [0, 1];
       const total = model.frames / model.rate, cyc = model.CYC / model.rate;
       const span = view.zoom === 'all' ? total : view.zoom === 'group' ? cyc * (state.linger + state.transit) : view.zoom === '4' ? cyc * 4 : cyc;
       const s = Math.min(view.start, Math.max(0, total - span)); return [s, Math.min(total, s + span)];
     }
+    // Beat map: the predicted beats of every stream, the streams in focus, and the beats CDP skips.
     function drawMap() {
       const box = surface('beatmap'); if (!box) return; const {ctx: c, w, h} = box;
       c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h);
@@ -218,6 +228,7 @@
       }
       return out;
     }
+    // Placement view: the beats of one cycle for the chosen focus.
     function drawPlacement() {
       const box = surface('placement'); if (!box) return; const {ctx: c, w, h} = box; c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h);
       if (!model || model.error) return;
@@ -238,6 +249,7 @@
       const skipped = pl.reduce((s, r) => s + r.filter(b => !b.ok).length, 0);
       $('placeread').textContent = 'Focus ' + model.cycle[f] + ': red lines are its beats, grey lines the subdiv grid. ' + (skipped ? skipped + ' beat' + (skipped > 1 ? 's are' : ' is') + ' skipped by CDP (×).' : 'No beats are skipped.');
     }
+    // Text about the prediction.
     function readoutLines() {
       const lines = []; if (!model || model.error) return lines;
       const rate = model.rate, names = model.cycle;
@@ -270,6 +282,7 @@
       holder.closest('section').after(streamsSection, mapSection, placeSection);
       $('addStream').onclick = () => { let c = Math.max(...streams.map(s => s.count), 1) + 1; while (streams.some(s => s.count === c)) c++; streams.push({count: c, src: null}); sortStreams(); streamsChanged(); };
       $('saveCounts').onclick = () => download(($('presetName').value.trim() || 'SHIFTER') + '-cycles.txt', streams.map(s => s.count).join('\n') + '\n', 'text/plain');
+      // Loads the counts from a text file and keeps the sources of counts that remain.
       $('loadCounts').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         try {
           const nums = []; for (const raw of (await f.text()).split(/\r?\n/)) { const t = raw.trim(); if (!t || t[0] === ';') continue; for (const m of t.match(/[-+]?(\d+\.?\d*|\.\d+)/g) || []) nums.push(Math.round(Number(m))); }
@@ -279,6 +292,7 @@
         } catch (err) { $('countmsg').textContent = err.message; } };
       $('zoom').onchange = () => { view.zoom = $('zoom').value; syncView(); drawMap(); };
       $('mapPos').oninput = () => { const total = model ? model.frames / model.rate : 1, [a, b] = viewRange(); view.start = Number($('mapPos').value) * Math.max(0, total - (b - a)); drawMap(); };
+      // Hover on the beat map describes the nearest beat.
       $('beatmap').onpointermove = e => {
         if (!model || model.error || state.order === RND) return;
         const r = $('beatmap').getBoundingClientRect(), [a, b] = viewRange(), t = a + (e.clientX - r.left) / r.width * (b - a), N = model.cycle.length, top = 16, rowH = (r.height - top - 4) / N, n = Math.floor((e.clientY - r.top - top) / rowH);
@@ -319,6 +333,7 @@
         return 'CDP would write a broken file (silent, or invalid samples after dur): with transit 0 and boost above 0, dur ends exactly on a focus change while the focus stream is still sounding. Change dur slightly, set transit to 1 or more, or set boost to 0.';
       return '';
     }
+    // Status text: rendered length compared with the predicted length.
     function rendered(data) {
       const out = parseWave(data.out, true);
       const predicted = model && !model.capped && state.order !== RND ? ' · predicted ' + seconds(model.frames / model.rate) : '';

@@ -3,6 +3,7 @@
   const baseName = name => name.replace(/\.[^.]+$/, '');
   const extension = name => name.slice(baseName(name).length);
   const output = name => (baseName(name) ? baseName(name) : 'source') + '_copy' + (extension(name) || '.txt');
+  // Output file pattern: one copy with the same name in mode 1, numbered copies in the other mode.
   function parameters(mode, files) {
     if (!files.length) return '';
     return mode === 1 ? '^' + escapePattern(output(files[0].name)) + '$' :

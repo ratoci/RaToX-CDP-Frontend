@@ -7,6 +7,7 @@
   const toggle = (id, flag, desc, opts = {}) => ({id, flag, desc, type: 'switch', ...opts});
   const modes = (...labels) => labels.map(label => ({label}));
   const text = (key, label, init, modes) => ({use: 'textFile', key, file: '/' + key + '.txt', label, init, modes, loadFromPanel: true});
+  // Reads rows of numbers from text. Reading of a row stops at the first word that is not a number, as in CDP.
   const rows = text => text.split(/\r?\n/).map(row => row.trim()).filter(row => row && !row.startsWith(';')).map(row => {
     const values = [];
     for (const token of row.split(/\s+/)) {
@@ -19,6 +20,7 @@
   const sourceSlots = (count, channels) => ({use: 'labelledSources', roles: Array.from({length: count}, (_, i) =>
     'Sound ' + (i + 1) + ' (infile' + (i + 1) + ', ' + (channels === 1 ? 'mono' : 'stereo') + ')'),
     check: sources => sources.some(s => s.channels !== channels) ? 'CDP: “Input sounds must be ' + (channels === 1 ? 'mono' : 'stereo') + '.”' : ''});
+  // Registers one MULTICHANNEL page and groups its automated lanes.
   function define(key, program, argv0, title, def) {
     const groups = {};
     for (const p of def.params.filter(p => p.type === 'curve')) (groups[p.group || 'Other parameters'] ??= []).push(p.id);

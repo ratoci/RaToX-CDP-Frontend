@@ -16,6 +16,7 @@ window.ENVSPEAK_FAULTS = {
     if (id !== 'repet' || !(bm === 5 || bm === 6) || !env.repetVaries()) return v;
     return i === off ? 1 : Math.min(v, val(b[i]));
   },
+  // Note shown when automation meets a known fault in this mode.
   note(env, bm) {
     if ((bm === 5 || bm === 6) && env.repetVaries()) return ' CDP fault with a repet curve in this mode: the first processed syllable is not repeated, and each repeat is shortened by the repet value of the previous syllable, so where repet rises a syllable repeats only as many times as the one before. The bars show the repeats you will hear. A fixed repet value works as described. RTX EnvSpeak avoids this fault.';
     if ((bm === 8 || bm === 9) && env.curveVaries('ratio')) return ' CDP fault: ratio takes effect one syllable late, so ratio points snap to the start of each syllable. RTX EnvSpeak applies ratio to the syllable it is set on.';

@@ -6,6 +6,7 @@
 // CDP_PITCH_DATA.parse(bytes) → {bytes, kind 'pitch'|'transpos', transposition, values (Float32Array), frames,
 //   frameRate, d, rate, channels: 1, window, hop, negative, pitched, unity}. Throws a plain-language error.
 (() => {
+  // Reads CDP's binary pitch and transposition files: a mono float WAV whose header holds CDP properties.
   function parse(bytes) {
     const bad = () => Error('Choose a CDP binary pitch file (.frq) from REPITCH GETPITCH or GENERATE, or a transposition file from REPITCH COMBINE.');
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

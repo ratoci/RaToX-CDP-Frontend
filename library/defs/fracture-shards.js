@@ -20,10 +20,12 @@
   const num = v => String(Math.round(v * 10000) / 10000);
   const serialise = rows => rows.map(r => r.map(num).join(' ')).join('\n') + '\n';
 
+  // MODULE: Fracture shards. Draws each row of the ETAB data as an envelope card and writes edits back to that text.
   CDP.modules.fractureShards = function (ctx) {
     const S = ctx.state;
     let cards, editor, ring, info, delBtn, rows = null, sel = 0, last = '', drag = null, viewT = 0, measured = null;
     const etab = () => ctx.module('etab');
+    // Reads the ETAB text again when it has changed.
     function read() {
       const text = etab()?.text() ?? ''; if (text === last && rows) return;
       const r = parse(text); rows = valid(r) ? r : null; last = text; if (rows) sel = Math.min(sel, rows.length - 1);
@@ -32,6 +34,7 @@
     const T = () => Math.max(ctx.curves?.duration || 0, ctx.source?.d || 0, rows ? rows.at(-1)[0] * 1.1 : 0, .1);
     const pts = r => Array.from({length: 7}, (_, i) => [r[1 + 2 * i], r[2 + 2 * i]]);
 
+    // Draws one fragment envelope.
     function drawEnv(c, x0, y0, w, h, r, big) {
       const p = pts(r), X = t => x0 + t * w, Y = v => y0 + h - v * h;
       c.strokeStyle = '#2f4a4c'; c.strokeRect(x0, y0, w, h);
@@ -40,6 +43,7 @@
       c.beginPath(); p.forEach(([t, v], i) => i ? c.lineTo(X(t), Y(v)) : c.moveTo(X(t), Y(v))); c.strokeStyle = '#ffb178'; c.lineWidth = big ? 2 : 1.5; c.stroke(); c.lineWidth = 1;
       if (big) p.forEach(([t, v], i) => { const fixed = i === 0 || i === 6; c.fillStyle = fixed ? '#6f8e8a' : v === 1 ? '#ffd54f' : '#e8efe7'; c.beginPath(); c.arc(X(t), Y(v), fixed ? 4 : 6, 0, TAU); c.fill(); });
     }
+    // Card strip: one envelope per row, placed at the row's time.
     function drawCards() {
       const s = surface(cards); if (!s) return; const {ctx: c, w, h} = s, L = 12, Rm = 70, x = t => L + clamp(t / T(), 0, 1) * (w - L - Rm);
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -57,6 +61,7 @@
       c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(x(viewT), h - 26); c.lineTo(x(viewT), h - 16); c.stroke();
       cards.dataset.geom = JSON.stringify({L, Rm, T: T(), boxes});
     }
+    // Large view of the selected envelope with its editable points.
     function drawEditor() {
       const s = surface(editor); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -75,6 +80,7 @@
       if (m === n) return Array.from({length: m}, (_, k) => k);
       return Array.from({length: m}, (_, k) => linear ? (n - 1) * k / (m - 1) : n * k / m);
     }
+    // Speaker view: the possible positions of the fragments and, after a render, the measured level per channel.
     function drawRing() {
       const s = surface(ring); if (!s) return; const {ctx: c, w, h} = s, n = Math.round(S.chns), cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 52;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace'; c.textAlign = 'center';
@@ -113,6 +119,7 @@
       c.textAlign = 'start'; c.fillStyle = '#e8efe7'; c.fillText(Math.round(S.strms) + ' streams on ' + n + ' channels' + (measured ? ' · green: measured level per speaker' : ''), 8, 16);
       ring.dataset.geom = JSON.stringify({cx, cy, R});
     }
+    // Status line: the active card and the envelope depth and stack at the viewed time.
     function say() {
       if (!rows) { info.textContent = ''; return; }
       const e = ctx.curves?.lane('edpth') ? ctx.curves.valueAt('edpth', viewT) : Number(S.edpth);
@@ -125,11 +132,13 @@
 
     const pointer = (cv, e) => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, g: JSON.parse(cv.dataset.geom || '{}')}; };
     const timeAt = p => clamp((p.x - p.g.L) / Math.max(1, p.w - p.g.L - p.g.Rm), 0, 1) * p.g.T;
+    // Selects a card; every card except the first can then be dragged in time.
     function cardsDown(e) {
       const p = pointer(cards, e); if (!p.g.boxes) return;
       const hit = p.g.boxes.slice().reverse().find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
       if (hit) { sel = hit.i; if (hit.i > 0) { drag = {card: hit.i, dx: p.x - hit.x}; cards.setPointerCapture(e.pointerId); } redraw(); }
     }
+    // A dragged card stays between its neighbours. Without a card the pointer moves the viewed time.
     function cardsMove(e) {
       const p = pointer(cards, e); if (!p.g.boxes) return;
       if (drag?.card) {
@@ -138,18 +147,21 @@
       }
       viewT = timeAt(p); drawCards(); drawRing(); say();
     }
+    // Double-click adds a copy of the previous card at that time.
     function cardsDouble(e) {
       const p = pointer(cards, e); if (!rows || p.g.boxes?.some(b => p.x >= b.x && p.x <= b.x + b.w)) return;
       const t = Math.round(timeAt(p) * 1000) / 1000; if (rows.some(r => Math.abs(r[0] - t) < .001)) return;
       const k = rows.reduce((m, r, i) => r[0] < t ? i : m, 0), copy = rows[k].slice(); copy[0] = t;
       rows.splice(k + 1, 0, copy); sel = k + 1; write();
     }
+    // Grabs an envelope point; the first and last points are fixed.
     function editorDown(e) {
       const p = pointer(editor, e), g = p.g; if (!g.w) return;
       const ps = pts(rows[sel]); let best = -1, d = 14;
       ps.forEach(([t, v], i) => { if (i === 0 || i === 6) return; const dd = Math.hypot(g.x0 + t * g.w - p.x, g.y0 + g.h - v * g.h - p.y); if (dd < d) { d = dd; best = i; } });
       if (best > 0) { drag = {point: best}; editor.setPointerCapture(e.pointerId); }
     }
+    // Moves the point between its neighbours. CDP needs one point at full level.
     function editorMove(e) {
       if (!drag?.point) return;
       const p = pointer(editor, e), g = p.g, i = drag.point, r = rows[sel], ps = pts(r);
@@ -178,6 +190,7 @@
       },
       sourceLoaded() { measured = null; redraw(); },
       update() { redraw(); },
+      // After a render: the level of each output channel.
       rendered(data) {
         if (!data?.out) return;
         const pcm = parseWave(data.out, false, true).pcm; measured = pcm.map(ch => { let a = 0; for (let i = 0; i < ch.length; i++) a += ch[i] * ch[i]; return Math.sqrt(a / Math.max(1, ch.length)); });

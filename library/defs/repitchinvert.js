@@ -59,11 +59,13 @@
         c.fill();
       });
     }
+    // Pointer position in pixels.
     function position(e) {
       const box = canvas.getBoundingClientRect();
       return [e.clientX - box.left, e.clientY - box.top];
     }
     const values = ([x, y]) => [round((x - inset) * 192 / geometry.width - 96), round(96 - (y - inset) * 192 / geometry.height)];
+    // Selects, adds or (with Option) removes a pair of the interval map.
     function start(e) {
       const pairs = readMap(file().text());
       if (e.button !== 0 || !geometry || !pairs) return;
@@ -83,12 +85,14 @@
         canvas = el('canvas', {id: 'invertMapPlot', class: 'canvas', style: 'width:100%;height:230px;touch-action:none',
           'aria-label': 'Interval map: input semitones horizontally, output semitones vertically'});
         canvas.onpointerdown = start;
+        // Dragging moves the pair.
         canvas.onpointermove = e => {
           if (gesture?.pointer !== e.pointerId) return;
           gesture.pairs[gesture.index] = values(position(e));
           gesture.moved = true;
           draw();
         };
+        // Writes the sorted pairs back to the text file.
         canvas.onpointerup = e => {
           if (gesture?.pointer !== e.pointerId) return;
           const {pairs, added, moved} = gesture;

@@ -6,6 +6,7 @@
   const {$, el, clamp, line, surface} = CDP.util;
   const round = v => Number(v.toFixed(7));
   const seconds = v => Number.isFinite(v) ? v.toFixed(3) + ' s' : '—';
+  // MODULE: Zigzag route. The turning times in the source, as a path that can be dragged and as text.
   CDP.modules.zigzagRoute = function (ctx) {
     let route = [], selected = -1, unit = 's', bpm = 60, diagram = [], drag = null, graphDrag = null;
     const S = ctx.state, on2 = () => ctx.mode === 2, splice = () => S.splice ?? 15;
@@ -13,6 +14,7 @@
     const travel = () => { let t = 0; return route.map((v, i) => { if (i) t += Math.abs(v - route[i - 1]); return t; }); };
     const total = () => on2() ? (travel().at(-1) || 0) : S.duration;
     function changed() { ctx.markChanged(); ctx.sync(); }
+    // Fills the grid menu for seconds or beats.
     function gridOptions(value) {
       const values = unit === 's' ? [.01, .05, .1, .25, .5, 1, 5] : [.125, .25, .5, 1, 2, 4];
       $('zzGrid').replaceChildren(...values.map(n => new Option(n + (unit === 's' ? ' s' : ' beat'), String(n))));
@@ -43,6 +45,7 @@
       $('applyText').onclick = () => applyText($('textRoute').value);
       $('textFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { try { applyText(await f.text()); } catch (err) { $('status').textContent = err.message; } } };
       $('export').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob([route.join('\n') + '\n'], {type: 'text/plain'})), download: 'zigzag-route.txt'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+      // Selects the nearest corner of the path.
       $('path').onpointerdown = e => {
         if (!ctx.source || e.button !== 0 || !$('sourceChoice').hidden) return;
         const box = $('path').getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
@@ -50,6 +53,7 @@
         if (hit < 0) return; selected = hit; graphDrag = {extent: route.reduce((m, t) => Math.max(m, t), ctx.source.d)};
         $('path').setPointerCapture(e.pointerId); render();
       };
+      // Dragging moves the corner in source time.
       $('path').onpointermove = e => {
         if (!graphDrag) return; const box = $('path').getBoundingClientRect();
         route[selected] = round(clamp((box.height - 10 - (e.clientY - box.top)) / (box.height - 20) * graphDrag.extent, 0, ctx.source.d)); changed();
@@ -57,6 +61,7 @@
       $('path').onlostpointercapture = () => { graphDrag = null; };
       new ResizeObserver(() => draw()).observe($('path'));
     }
+    // Reads the route from the text field.
     function applyText(text) {
       const words = text.trim() ? text.trim().split(/\s+/) : [], next = words.map(Number);
       if (next.some((v, i) => !Number.isFinite(v) || !/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(words[i]))) { $('status').textContent = 'Route text contains a non-numeric entry.'; return; }
@@ -114,8 +119,10 @@
       diagram.forEach((v, i) => { if (i) line(g, diagram[i - 1].x, diagram[i - 1].y, v.x, v.y, '#416957', 1.8); });
       diagram.forEach((v, i) => { g.fillStyle = i === selected ? '#ad4b2e' : '#416957'; g.beginPath(); g.arc(v.x, v.y, i === selected ? 5 : 3, 0, Math.PI * 2); g.fill(); });
     }
+    // Draws the route times, or start and end, on the source waveform.
     function drawSource(box) {
       const {ctx: g, w, h} = box, d = ctx.source.d, toX = t => clamp(t / d * w, 1, w - 1), ink = '#ffb178';
+      // One labelled line.
       const mark = (t, label, active) => {
         if (!Number.isFinite(t) || t < 0 || t > d) return;
         const x = toX(t); line(g, x, 0, x, h, ink, active ? 2.5 : 1); g.font = 'bold 12px sans-serif';
@@ -129,6 +136,7 @@
     }
     const sourceTime = e => { const r = $('source').getBoundingClientRect(); return round(clamp((e.clientX - r.left) / r.width, 0, 1) * ctx.source.d); };
     function editAt(t) { if (on2()) route[selected] = t; else { S[drag] = t; ctx.touch(drag); } changed(); }
+    // Pointer on the source: moves start or end (mode 1), or selects, adds and moves a route time (mode 2).
     function pointerDown(e) {
       if (e.button !== 0 || !ctx.source || !$('sourceChoice').hidden) return true;
       const t = sourceTime(e), radius = ctx.source.d * 8 / $('source').clientWidth;

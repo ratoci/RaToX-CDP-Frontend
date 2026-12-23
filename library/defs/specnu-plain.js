@@ -3,11 +3,13 @@
   const {el, download, zipFiles} = CDP.util;
   const rows = text => (text || '').split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean)
     .map(line => line.split(/\s+/).map(Number));
+  // Lowest or highest value of a parameter, over its table or its fixed value.
   function extreme(ctx, id, operation) {
     const table = ctx.command().tables['/' + id + '.txt'];
     return table ? rows(table).reduce((a, [, v]) => operation(a, v), operation === Math.min ? Infinity : -Infinity) :
       ctx.curves.valueAt(id, 0);
   }
+  // One definition for CLEAN and SUBTRACT.
   function clean(process) {
     const result = S.result(process === 'clean' ? 'Cleaned analysis' : 'Noise-subtracted analysis');
     S.process('SPECNU', 'specnu' + process, 'specnu', process, {
@@ -33,6 +35,7 @@
     let files = [], select, controls, zip;
     let selected = 'analysis';
     const result = CDP.modules.analysisResult(ctx, {label: () => opts.label, suffix: () => selected});
+    // Shows the file chosen in the menu.
     function show() {
       const file = files[Number(select.value)];
       selected = file.name.replace(/\.[^.]+$/, '');
@@ -48,6 +51,7 @@
         holder.append(controls);
         result.mountResult(holder);
       },
+      // Fills the file menu after a render.
       rendered({outs}) {
         files = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
         select.replaceChildren(...files.map((file, i) => new Option(file.name, i)));
@@ -61,6 +65,7 @@
   function analysisSet(label, outPattern) {
     return {...S.result(label), outPattern, modules: [{use: 'specnuAnalysisSet', key: 'textResult', label}]};
   }
+  // MODULE: matrix result. The generated matrix as text, together with the sound.
   CDP.modules.specnuMatrixResult = (ctx) => {
     const matrix = CDP.modules.textResult(ctx, {modes: [1], name: 'matrix.txt', label: 'Generated matrix'});
     let files, all;
@@ -76,11 +81,13 @@
         matrix.update();
         all.hidden = ctx.mode !== 1 || !files;
       },
+      // The render job for the worker function in defs/matrix.js.
       renderJob() {
         const {argv, tables} = ctx.command();
         return {message: {custom: 'matrix', argv, tables, inputs: ctx.inputFiles()},
           commandText: 'matrix ' + argv.join(' '), tables};
       },
+      // Shows the matrix file and keeps both outputs.
       rendered(data) {
         if (ctx.mode !== 1) return;
         const file = data.outs.find(f => f.name.endsWith('.txt'));

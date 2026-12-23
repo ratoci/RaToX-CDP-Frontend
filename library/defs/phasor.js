@@ -53,6 +53,7 @@
     const {$, surface, line, fmt, seconds, el} = CDP.util;
     const INK = ['#d8ffff', '#f0a050', '#9cc5d6', '#c4e08a', '#e08ac4', '#e0d68a', '#8ae0c4', '#b0a0ff'];
     let cacheKey = '', cache = null;
+    // The predicted packet at the cursor. Computed again only when a value has changed.
     function packet() {
       if (!ctx.curves) return null;
       const s = ctx.state, frq = ctx.curves.atCursor('phasfrq'), shift = ctx.curves.atCursor('shift');

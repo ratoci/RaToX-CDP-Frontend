@@ -60,6 +60,7 @@ window.MODIFY_GRAINS = (() => {
     }
     return '';
   }
+  // With a velocity of 0 the reading does not advance, so a maximum output length is required.
   function velocityCheck(s, c) {
     const lane = c.curves?.lane('velocity');
     if (!lane) return '';

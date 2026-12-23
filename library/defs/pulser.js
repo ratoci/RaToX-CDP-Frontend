@@ -5,6 +5,7 @@
 //      MULTI takes several mono infiles and adds -r.
 // Both pages call CDP.process(CDP_DEFS.pulser(multi)).
 window.CDP_DEFS = window.CDP_DEFS || {};
+// One definition for PULSER and PULSER MULTI; multi adds the inputs and limits of the second process.
 CDP_DEFS.pulser = function (multi) {
   const susMax = multi ? .2 : 1;
   const envelope = (id, desc, init, lo, hi, extra = {}) => ({id, native: id, type: 'number', desc, unit: 's', range: [lo, hi], init, ...extra});
@@ -75,6 +76,7 @@ CDP_DEFS.pulser = function (multi) {
     for (const p of def.params.filter(q => q.type === 'curve')) doc.automation.parameters[p.id] = {value: p.init, curve: false, points: [], axis: null, distribution: null};
     const order = ['dur', ...(m === 1 ? ['pitch'] : []), 'minrise', 'maxrise', 'minsus', 'maxsus', 'mindecay', 'maxdecay', 'speed', 'scatter'];
     const defaults = [2, ...(m === 1 ? [60] : []), .01, .05, .01, .05, .03, .1, .15, 0];
+    // Reads one parameter from a legacy text preset.
     function assign(id, text) {
       if (id === 'independent') { doc.parameters[id] = !!text; return; }
       const nums = String(text).trim().split(/\s+/).map(Number);

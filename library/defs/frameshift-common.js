@@ -4,10 +4,12 @@
   const reorient = '/reorient.txt', chaninfo = '/chaninfo.txt';
   const channel = text => /^\s*\d+\s*$/.test(text) ? text.trim() : null;
   const words = text => text.split(/\r?\n/).map(row => row.trim()).filter(row => row && !row.startsWith(';')).flatMap(row => row.split(/\s+/));
+  // Reads a channel number the way CDP rounds it.
   const readChannel = token => {
     const value = Number(token);
     return Number.isFinite(value) ? (value < 0 ? -Math.round(-value) : Math.round(value)) : NaN;
   };
+  // Checks one line of channel numbers, with CDP's own error texts.
   function checkChannels(text, file, count, permutation) {
     const tokens = words(text);
     if (!tokens.length) return 'CDP: “No data in file ' + file + '”';
@@ -22,6 +24,7 @@
     return '';
   }
 
+  // One definition for the plain page and FrameShift+. Modes 1 and 2 live on the plus page only.
   window.FRAMESHIFT_PAGE = plus => CDP.process({
     key: plus ? 'frameshiftplus' : 'frameshift', ...(plus ? {processId: 'cdp.frame.frameshift', onlyModes: [1, 2]} : {}),
     program: 'frame', argv0: 'shift', engine: ['frame'], title: plus ? 'FRAME SHIFT+' : 'FRAME SHIFT',

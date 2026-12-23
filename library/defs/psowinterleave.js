@@ -56,6 +56,7 @@
       check: list => CDP.util.parseWave(list[1].bytes).channels !== 1 ? 'infile2 must be mono.' : ''},
       ...P.modules2({segcnt: 'grplen', chunks: mark(1),
         help: 'Grains of infile1 in chunks of grplen; the chunks CDP takes from this sound are marked “used”. Drag to pan; Ctrl-wheel zooms.',
+        // Predicted output: groups of grains taken in turn from both sounds.
         predict: (list, c) => {
           const p = plan(c), r = c.source.rate; if (!p) return {segments: [], caption: 'The prediction needs the grains of both sounds.'};
           return {segments: p.segments.map((s, i) => ({t0: s.t0, t1: s.t1, chunk: s.file === 1 ? i : -1})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.from[0] + ' chunks from infile1, ' + p.from[1] + ' from infile2 (light and dark).' + (p.broken ? ' The last chunk of infile1 ends at the wrong end cut and is left empty.' : '') + ' CDP then removes very short events and smooths bad grain edges.'};

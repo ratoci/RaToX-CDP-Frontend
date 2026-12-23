@@ -2,6 +2,7 @@
   const {el, $} = CDP.util;
   const inspect = 1, preview = 2, edit = 3, masks = 4;
   const reportName = 'wave-format.txt';
+  // MODULE: speaker mask. The channel mask to write in the edit mode, and a file picker that accepts .amb.
   CDP.modules.chxformatMask = ctx => {
     let input, row;
     return {
@@ -19,6 +20,7 @@
       restore: p => { input.value = typeof p.mask === 'string' ? p.mask : ''; }
     };
   };
+  // MODULE: result name. Saves the edited file as .amb or .wav, according to the header CDP wrote.
   CDP.modules.chxformatResultName = ctx => ({
     rendered({out}) {
       if (ctx.mode !== edit) return;

@@ -12,6 +12,7 @@ window.HOUSEKEEP = (() => {
     id, native, type: 'choice', desc, options: values.map(String), optionValues: values, init, rangeText, ...extra
   });
   const wavPattern = '^out\\.wav$';
+  // Registers one HOUSEKEEP page with the shared path line and engine.
   function define(key, settings) {
     const {program = 'housekeep', process = key, ...def} = settings;
     CDP.process({
@@ -23,6 +24,7 @@ window.HOUSEKEEP = (() => {
   }
 
   const {el, download} = CDP.util;
+  // MODULE: ordered input list. Shows the loaded files in the order CDP receives them.
   CDP.modules.housekeepBankList = (ctx, opts) => {
     let list;
     return {
@@ -52,6 +54,7 @@ window.HOUSEKEEP = (() => {
       update() { panel.hidden = !active(); }
     };
   };
+  // MODULE: output list. One download button for each file CDP wrote.
   CDP.modules.housekeepOutputList = (ctx, opts) => {
     let list, holder;
     return {
@@ -60,6 +63,7 @@ window.HOUSEKEEP = (() => {
         holder = el('div', {hidden: true}, list);
         target.append(holder);
       },
+      // Fills the list, in numeric order. Hidden when there is one file.
       rendered({outs}) {
         if (opts.modes && !opts.modes.includes(ctx.mode)) { holder.hidden = true; return; }
         holder.hidden = outs.length < 2 && !opts.always;
@@ -74,6 +78,7 @@ window.HOUSEKEEP = (() => {
   return {define, modes, field, integer, toggle, text, choice, wavSet, textSet, wavPattern};
 })();
 
+// MODULE: split source. In the chosen modes the source is given to CDP as slice-x.wav instead of in.wav.
 CDP.modules.housekeepSplitSource = (ctx, opts) => ({
   inputFiles() {
     if (!ctx.source) return {};

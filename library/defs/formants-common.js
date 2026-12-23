@@ -1,6 +1,7 @@
 (() => {
   const S = SPECTRAL;
   const {el, download, seconds} = CDP.util;
+  // The frequency limits and output gain that the FORMANTS processes share.
   const limits = maxGain => [
     S.number('lof', 'Low frequency cutoff', [5, S.nyq], 5, 'Hz', {flag: '-l', rangeText: '5 Hz to Nyquist'}),
     S.number('hif', 'High frequency cutoff', [5, S.nyq], S.nyq, 'Hz', {flag: '-h', rangeText: '5 Hz to Nyquist'}),
@@ -9,6 +10,7 @@
   const limitArgs = ['lof', 'hif', 'gain'];
   const roles = (first, second) => ({use: 'labelledSources', analysis: true, roles: [first, second]});
 
+  // Reads the header of a binary formant file and checks it before CDP does.
   function parseFormants(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const u32 = at => view.getUint32(at, true);
@@ -59,6 +61,7 @@
     parse: parseFormants, path: () => '/in.for',
     summary: f => f.bands + ' formant bands · ' + f.frames + ' frames · ' + seconds(f.d) + ' · ' + f.rate + ' Hz source'
   };
+  // MODULE: formant file result. Describes the binary formant file and offers it for download.
   CDP.modules.formantFileResult = (ctx, opts) => {
     let result, caption, save;
     return {
@@ -68,6 +71,7 @@
           download(result.name, result.bytes, 'application/octet-stream')});
         holder.append(caption, save);
       },
+      // Checks and describes the file CDP wrote.
       rendered(data) {
         const info = source.parse(data.out);
         result = {bytes: data.out, name: ctx.source.name.replace(/\.[^.]+$/, '') + '-' + opts.suffix + '.for'};
@@ -80,6 +84,7 @@
     };
   };
 
+  // Settings for a process whose result is a drawing of formants instead of sound.
   function display(suffix) {
     return {textResult: true, resultTitle: 'Formant display', outputPath: () => '/out.wav', outPattern: '^out\\.wav$',
       modules: [{use: 'formantDisplay', key: 'textResult', suffix}]};

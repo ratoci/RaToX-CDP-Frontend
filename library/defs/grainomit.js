@@ -11,6 +11,7 @@
       {id: 'keep', native: 'keep', type: 'curve', integer: true, desc: 'Grains to keep in each set', range: [1, 63], rangeText: '1–63, below out-of', init: 1, view: [1, 8]},
       {id: 'outof', native: 'out-of', type: 'integer', desc: 'Size of each set of grains', range: [2, 64], rangeText: '2–64', init: 2},
       ...G.flags()],
+    // Marks each grain on the grain map as kept or omitted: the first 'keep' grains of every 'outof'.
     modules: [G.map({mark: (i, n, c) => {
       const onset = c.module('grainMap').onsets[i], keep = Math.round(c.curves.valueAt('keep', onset));
       return i % c.state.outof < keep ? 'kept' : 'omitted';

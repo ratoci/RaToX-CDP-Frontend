@@ -97,6 +97,7 @@
     add(r.ol[n], l * comp); add(r.or[n], rr * comp);
     return g;
   }
+  // Position of the frame at time t: the last record at or before it, moved on by its step.
   const at = (m, t) => {
     const f = t * m.srate, rec = m.records;
     let lo = 0, hi = rec.length - 1;
@@ -116,6 +117,7 @@
   const writeSnake = rows => rows.length ? rows.map(r => String(Number(r.time.toFixed(6))) + ' ' + r.route.join(' ')).join('\n') + '\n' : '0';
   window.FRAME_SNAKE = {model, gains, at, levels, parseSnake, writeSnake};
 
+  // MODULE: Frame snake. Shows the route the channels take round the speaker ring and edits the snake text.
   CDP.modules.frameSnake = function (ctx) {
     const S = ctx.state;
     let ring, out, times, which, list, status, slider, readout, m = null, key = '', measured = null, picking = null, selected = 0, drag = false;
@@ -124,6 +126,7 @@
     const snakeText = () => ctx.module('snake')?.text() ?? '0';
     const rows = () => parseSnake(snakeText(), chans());
     const setRows = r => { ctx.module('snake').setText(writeSnake(r)); };
+    // Rotation speed as [time, value] rows, taken from the table the page sends to CDP.
     function rotRows(id) {
       let table; try { table = ctx.command().tables['/' + id + '.txt']; } catch { table = undefined; }
       if (table) {
@@ -133,6 +136,7 @@
       }
       return [[0, ctx.curves?.lane(id) ? ctx.curves.valueAt(id, 0) : Number(S[id]) || 0]];
     }
+    // Recomputes the prediction when an input has changed.
     function compute() {
       const n = chans(); if (n < 2) { m = null; return; }
       const r = rows(), rate = ctx.source.rate, frames = Math.round(D() * rate);
@@ -147,6 +151,7 @@
     const now = () => Number(slider.value) * D();
     const speakerXY = (k, n, cx, cy, rad) => { const a = k / n * TAU; return [cx + rad * Math.sin(a), cy - rad * Math.cos(a)]; };
     const colour = (n, N) => `hsl(${Math.round(n / N * 360)} 70% 66%)`;
+    // The route in force at the viewed time, or the one being edited.
     function routeNow() {
       const r = rows(); if (!r?.length) return null;
       const t = now(); let k = 0; r.forEach((x, i) => { if (x.time <= t) k = i; });
@@ -198,6 +203,7 @@
       c.fillText(picking ? 'click speakers in route order: ' + picking.length + ' of ' + n : fmt(now(), 2) + ' s' + (m?.two ? ' · orange: odd entries (channels 1, 3, 5…) · blue: even entries' : ''), 8, 14);
       ring.dataset.geom = JSON.stringify({spk});
     }
+    // Time map: which speaker each input channel is on.
     function drawTimes() {
       const s = surface(times); if (!s) return; const {ctx: c, w, h} = s, n = chans();
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -218,6 +224,7 @@
       (rows() || []).forEach(x => { if (x.time > 0) { const X = L + x.time / d * (w - L); c.strokeStyle = '#ffd54f'; c.beginPath(); c.moveTo(X, 0); c.lineTo(X, h); c.stroke(); } });
       const X = L + now() / d * (w - L); c.strokeStyle = '#e8efe7'; c.beginPath(); c.moveTo(X, 0); c.lineTo(X, h); c.stroke();
     }
+    // Level per speaker, measured from the rendered file.
     function drawOut() {
       const s = surface(out); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace'; c.fillStyle = '#9db5b0';
@@ -230,6 +237,7 @@
         c.globalAlpha = 1;
       });
     }
+    // List of route changes with their times.
     function drawList() {
       const r = rows(), n = chans();
       if (r === null) { list.replaceChildren(el('p', {class: 'subtle', text: 'The snake text is not a complete route list; edit it in the data panel.'})); return; }
@@ -240,6 +248,7 @@
         el('span', {text: fmt(x.time, 3) + ' s : ' + x.route.join(' ')}),
         ...(i ? [el('button', {type: 'button', text: 'Delete', onclick: () => { const all = rows(); all.splice(i, 1); selected = 0; setRows(all); }})] : []))));
     }
+    // Status line with the faults that apply to the current settings.
     function say() {
       const flags = [];
       const anti = id => orientation(rotRows(id)) < 0;
@@ -249,6 +258,7 @@
       status.replaceChildren(...flags.map(t => el('p', {style: 'color:#ffb4a8', text: t})));
       readout.textContent = m ? fmt(now(), 2) + ' s' : '';
     }
+    // Fills the channel menu with the channels of the source.
     function fillWhich() {
       const n = chans(), keep = which.value;
       which.replaceChildren(el('option', {value: '0', text: 'all input channels'}), ...Array.from({length: n}, (_, i) => el('option', {value: String(i + 1), text: 'input channel ' + (i + 1)})));
@@ -256,6 +266,7 @@
     }
     function redraw() { compute(); draw(); drawTimes(); drawOut(); drawList(); say(); }
 
+    // While a route is being picked, each click on a speaker adds it to the route.
     function click(e) {
       if (!picking) return;
       const r = ring.getBoundingClientRect(), g = JSON.parse(ring.dataset.geom || '{}'), px = e.clientX - r.left, py = e.clientY - r.top;
@@ -282,6 +293,7 @@
         which.append(el('option', {value: '1', text: 'input channel 1'}));
         status = el('div', {id: 'fsStatus', role: 'status'});
         const draw1 = el('button', {type: 'button', id: 'fsDraw', text: 'Click speakers to draw the route', onclick: () => { picking = []; draw(); }});
+        // Adds a route change at the viewed time, starting from the route before it.
         const add = el('button', {type: 'button', id: 'fsAdd', text: 'Add a route change here', onclick: () => {
           const all = rows() || [], t = Math.round(now() * 1000) / 1000, n = chans();
           if (!all.length) all.push({time: 0, route: Array.from({length: n}, (_, i) => i + 1)});
@@ -303,6 +315,7 @@
       },
       sourceLoaded() { measured = null; key = ''; picking = null; selected = 0; fillWhich(); redraw(); },
       update() { redraw(); },
+      // After a render: RMS level per channel.
       rendered(data) {
         if (!data?.out) return;
         const wav = parseWave(data.out, false, true), cols = 300, frames = wav.pcm[0].length, per = Math.max(1, Math.floor(frames / cols));

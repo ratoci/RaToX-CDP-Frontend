@@ -4,6 +4,7 @@
 // the waveform and segdur is written as a time/length table derived from them.
 (function () {
   const {$, line} = CDP.util;
+  // MODULE: Doublet markers. Marks on the waveform that define the segments, instead of a segment duration.
   CDP.modules.doubletMarkers = function (ctx) {
     let markers = [];
     const state = ctx.state, on = () => !!state.markers;
@@ -19,6 +20,7 @@
       return rows;
     }
     const pointerTime = e => { const b = $('source').getBoundingClientRect(); return CDP.util.clamp((e.clientX - b.left) / b.width, 0, 1) * ctx.source.d; };
+    // Click adds a marker on a sample frame; Shift-click removes the nearest one.
     function pointerDown(e) {
       const source = ctx.source;
       if (!on() || e.button !== 0 || !source || CDP.page.fitPending()) return false;

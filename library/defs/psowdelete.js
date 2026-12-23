@@ -5,6 +5,7 @@
 // with propkeep read at the start of the chunk just written, keeps the next j grains, and so on. The rest is dropped.
 (function () {
   const P = window.PSOW_COMMON;
+  // Kept and skipped chunks, computed with the same steps as CDP.
   function plan(cuts, c) {
     const j = c.state.segcnt, out = []; let here = 0, end = 0;
     for (let n = j; n < cuts.length; n += j) {
@@ -27,6 +28,7 @@
       P.segcnt(256)],
     modules: P.modules({
       chunks: (cuts, c) => plan(cuts, c),
+      // Predicted output: the kept chunks joined together.
       predict: (list, c) => {
         const segments = []; let t = 0;
         for (const ch of list) if (ch.kept) { const len = (ch.b - ch.a) / c.source.rate; segments.push({t0: t, t1: t + len, chunk: ch.i}); t += len; }

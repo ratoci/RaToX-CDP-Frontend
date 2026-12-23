@@ -6,10 +6,12 @@
   const waveName = name => /\.wav$/i.test(name);
   const escapePattern = name => name.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
 
+  // MODULE: file assets. Files of any type for the processes that work on names and lists.
   CDP.modules.housekeepAssets = (ctx, opts) => {
     let entries = [], select, list, input, firstName, message, request = 0;
     const taken = new Set(opts.reserved || []);
     const valid = name => safeName(name) && !taken.has(name);
+    // A safe and unique file name for the engine.
     function assignName(original, names) {
       let name = original.replace(/[^A-Za-z0-9_.-]/g, '_');
       if (!valid(name)) name = 'file_' + name;
@@ -25,6 +27,7 @@
         const later = el('button', {text: 'Later', disabled: i === entries.length - 1, 'aria-label': 'Move ' + entry.name + ' later',
           onclick: () => { [entries[i + 1], entries[i]] = [entries[i], entries[i + 1]]; changed(); }});
         const name = el('input', {type: 'text', value: entry.name, 'aria-label': 'CDP name for ' + entry.original});
+        // Renames a file, if the new name is valid and free.
         name.onchange = () => {
           const next = name.value.trim();
           if (next === entry.name) return;
@@ -54,6 +57,7 @@
         holder.append(el('label', {}, opts.target + ' ', firstName));
         firstName.oninput = () => { ctx.markChanged(); ctx.update(); };
       }
+      // Loads files. A newer choice cancels an older one.
       input.onchange = async () => {
         const files = [...input.files]; input.value = '';
         const ticket = ++request;
@@ -87,6 +91,7 @@
   // Native process exit closes buffered streams. callMain stays alive in a
   // Worker, so SORT 1/2 need the same flush before the result files are read.
   function fileWorker(CUSTOM) {
+    // Worker: runs a HOUSEKEEP command on a set of files and returns every file it leaves, not one fixed output.
     CUSTOM.housekeepFiles = async (data, _run, stdout) => {
       if (!coreModule) coreModule = await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
       const engine = await createCDPCore({
@@ -110,7 +115,9 @@
     };
   }
 
+  // MODULE: file job. Sends all loaded files to the worker function above.
   CDP.modules.housekeepFileJob = (ctx, opts) => ({
+    // The render job: arguments, files and the pattern of the outputs to return.
     renderJob() {
       const {argv, tables} = ctx.command();
       const entries = ctx.module('housekeepAssets').entries();
@@ -128,6 +135,7 @@
   // player handles WAVs and every output retains the engine's filename.
   CDP.modules.housekeepCopies = ctx => {
     let list, files = [];
+    // Plays a file if it is a readable WAV; otherwise the player stays hidden.
     function playback(file) {
       let wave = false;
       if (waveName(file.name)) {
@@ -143,6 +151,7 @@
         list = el('ol', {'aria-label': 'Output files', id: 'housekeepCopyResults'});
         holder.append(list);
       },
+      // Lists the returned files with audition and download buttons.
       rendered(data) {
         files = data.logOnly ? [] : data.outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
         list.replaceChildren(...files.map(file => el('li', {}, el('span', {text: file.name + ' · '}),

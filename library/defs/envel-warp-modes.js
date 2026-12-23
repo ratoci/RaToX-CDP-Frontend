@@ -31,6 +31,7 @@ const ENVEL_WARP_MODES = (() => {
     ['gate', 'mirror'], ['limit', 'threshold'], ['trough', 'separation'], ['gate', 'threshold', 'smooth'],
     ['gate', 'rise', 'trigtime'], [], ['gate', 'threshold'], ['separation']
   ];
+  // Window size and duration in milliseconds for the page's input type: envelope file, breakpoint text or sound.
   const timing = (kind, ctx) => {
     if (kind === 'reshape') {
       const evl = ctx.module('envelInput').get('/in.evl');
@@ -39,6 +40,8 @@ const ENVEL_WARP_MODES = (() => {
     const duration = kind === 'replot' ? tableDuration(ctx, 'shape') : ctx.d;
     return {window: ctx.state.window, duration: duration * 1000};
   };
+  // One definition for WARP, RESHAPE and REPLOT: the same transformations on a sound, a binary envelope and a
+  // breakpoint text.
   function definition(kind) {
     const audio = kind === 'warp', binary = kind === 'reshape', text = kind === 'replot';
     return {
@@ -62,6 +65,7 @@ const ENVEL_WARP_MODES = (() => {
       modules: [
         ...(binary ? [{
           ...input('binary envelope'), preview: true,
+          // A loaded envelope sets the length of the timeline.
           onEnvelope(info, ctx) {
             ctx.curves.transfer(false, info.duration);
             ctx.curves.sync();

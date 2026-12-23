@@ -4,7 +4,9 @@
 // The splice must be shorter than half the shortest traversal, so its limit follows the highest frequency.
 (function () {
   const {$, el, fmt, clamp, line} = CDP.util;
+  // MODULE: splice limit. The splice cannot be longer than one traverse at the highest rate.
   CDP.modules.hoverSplice = function (ctx) {
+    // Longest splice in samples and milliseconds, for the current source and rate.
     function limit() {
       const s = ctx.source, peak = ctx.curves.highest('frq');
       const traverse = clamp(Math.round(s.rate / peak), 4, s.samples.length * 2), maxSamples = Math.floor((traverse - 1) / 2);

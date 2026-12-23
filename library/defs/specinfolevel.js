@@ -10,6 +10,7 @@ CDP.modules.spectralLevel = (ctx) => {
         download(filename, bytes, 'audio/wav')});
       holder.append(plot, caption, save);
     },
+    // Draws the level file and offers it for download. It is made for inspection, not listening.
     rendered(data) {
       const level = parseWave(data.out), box = surface(plot.id);
       if (box) { box.ctx.fillStyle = '#283334'; box.ctx.fillRect(0, 0, box.w, box.h); waveform(box, level); }

@@ -2,6 +2,7 @@
 (() => {
   const {el, download, fmt, seconds, parseWave, surface, line} = CDP.util;
 
+  // Reads CDP's binary envelope: a WAV container whose header states the window size.
   function envelopeInfo(bytes) {
     const wave = parseWave(bytes, true);
     const header = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 4096)));
@@ -15,6 +16,7 @@
     return {wave, milliseconds, duration: wave.samples.length * milliseconds / 1000};
   }
 
+  // Draws an envelope as a contour.
   function contour(graph, info) {
     const g = surface(graph);
     if (!g) return;
@@ -139,6 +141,7 @@
         // The shell handles player visibility. Give its non-audio heading the native result type.
         if (!panel.hidden) document.getElementById('resultTitle').textContent = binary() ? 'Binary envelope result' : 'Peak count';
       },
+      // Shows CDP's text report in the report modes; the other modes use the normal result.
       rendered(data) {
         if (reportMode()) {
           countText = new TextDecoder().decode(data.out);

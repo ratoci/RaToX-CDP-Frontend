@@ -62,6 +62,7 @@
     }
     spkr[0] = s1; spkr[1] = s2;
     const next = () => { s1 = s2; if (s1 > 8) s1 -= 8; if (++s2 > 8) s2 -= 8; };
+    // Position of event n on the path of this mode, in speaker steps.
     function getPos(n) {
       let a, tp;
       switch (M) {
@@ -123,6 +124,7 @@
       }
     } else {
       const atSpk = M % 2 === 0;
+      // Speaker number mirrored about the focus, for the approach half of the path.
       const mirror = (v, secondOfPair) => {
         let r;
         if (atSpk) { let d = v - ifocus; if (secondOfPair ? d > 0 : d > 4) d -= 8; r = ifocus - d; }
@@ -169,6 +171,7 @@
         const a = spkr[i * 2], b = spkr[i * 2 + 1]; spkr[i * 2] = spkr[j * 2]; spkr[i * 2 + 1] = spkr[j * 2 + 1]; spkr[j * 2] = a; spkr[j * 2 + 1] = b;
       }
     }
+    // CDP's stereo pan law, extended beyond the speaker pair.
     function pancalc(x) {
       const r = Math.abs(x);
       if (r <= 1) { const rd = ROOT2 / Math.sqrt(1 + r * r), t = (x + 1) / 2; return [(1 - t) * rd, t * rd]; }
@@ -184,6 +187,7 @@
       else [L, R] = pancalc(tp * 2 - 1);
       const hasF = cmd === 'filtered' || (cmd === 'doplfilt' && s < doplbas), b = hasF ? bal[i] : 1;
       const ev = {i, t: time[i], level: level[i], pos: tp, l: ls, r: rs, snd: s, bal: hasF ? b : null, parts: [], side: Math.sign(i - centre)};
+      // Writes one mixfile line; a side below the minimum level is left out.
       const line = (sn, lg, rg) => {
         if (!(lg > MIN || rg > MIN)) return;
         let t = names[sn] + ' ' + f6(time[i]);
@@ -214,6 +218,7 @@
   const spkAngle = k => (k - 1) * PI / 4;
   const squash = r => r <= 1 ? r : 1 + .8 * (1 - 1 / r);   // far part of the path drawn compressed
 
+  // MODULE: Transit editor. Shared by the six TRANSIT pages: top view of the path, level curve and the extra sounds.
   CDP.modules.transit = function (ctx, opts) {
     const cmd = opts.cmd, S = ctx.state, P = 'tr';
     const q = id => document.getElementById(P + id);
@@ -259,6 +264,7 @@
         thresh: S.tail ? S.thresh : 0, declim: S.tail ? S.declim : 0, minlev: S.tail ? S.minlev : 0, maxdur: S.tail ? S.maxdur : 0, left: !!S.left};
     }
     let cache = {key: '', r: null, err: ''};
+    // The predicted mixfile; computed again only when an input has changed.
     function model() {
       const p = params(), key = JSON.stringify([ctx.mode, p, names()]);
       if (cache.key !== key) {
@@ -324,10 +330,12 @@
     }
     // ---- drawing: level and time
     const LT = {l: 34, r: 10, t: 12, b: 22};
+    // Scales of the level view.
     function ltScale(r, w, h) {
       const end = Math.max(...r.events.map(e => e.t)) + (srcDur(0) || 0), T = Math.max(end, 1e-3);
       return {x: t => LT.l + t / T * (w - LT.l - LT.r), y: v => h - LT.b - v * (h - LT.t - LT.b), t: x => (x - LT.l) / (w - LT.l - LT.r) * T, v: y => (h - LT.b - y) / (h - LT.t - LT.b), T};
     }
+    // Level view: the level of each event, with draggable limits.
     function drawLevel() {
       const s = surface(q('level')); if (!s) return; const {ctx: c, w, h} = s, {r, err} = model();
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -357,11 +365,13 @@
       if (d1) { c.strokeStyle = '#fff'; c.lineWidth = 2; c.strokeRect(sc.x(d1.t) - 6, sc.y(d1.level) - 6, 12, 12); c.lineWidth = 1; c.fillStyle = '#fff'; c.fillText('DEC', sc.x(d1.t) + 9, sc.y(d1.level) - 6); }
       if (playT !== null) vline(playT, '#ffffff');
     }
+    // Length of sound k; a made sound changes length with its transposition.
     function srcDur(k) {
       const f = inputs()[k]; if (!f) return 0;
       if (f.bytes) return f.file ? f.file.d : ctx.source?.d || 0;
       return (ctx.source?.d || 0) / 2 ** ((f.st ?? (f.make === 'dep' ? shift : 0)) / 12);
     }
+    // The event that is playing now.
     function activeEvent(r) {
       if (playT === null) return null;
       let best = null; for (const ev of r.events) if (ev.t <= playT + 1e-9 && (!best || ev.t >= best.t)) best = ev;
@@ -378,8 +388,10 @@
       if (m === 3 && S.maxa < 45) S.maxa = 45; if (m === 4 && S.maxa < 67.5) S.maxa = 67.5;
       ctx.setMode(m);
     }
+    // Pointer on the top view: choose a path and its focus.
     function wireTop(cv) {
       const at = e => { const b = cv.getBoundingClientRect(), R = Math.min(b.width, b.height) * .3; return [(e.clientX - b.left - b.width / 2) / R, (e.clientY - b.top - b.height / 2) / R]; };
+      // The path (mode) and focus nearest to the pointer.
       const pick = ([x, y]) => {
         const rad = Math.hypot(x, y), ang = Math.atan2(x, -y), f = ((ang / (PI / 4)) % 8 + 8) % 8 + 1;
         if (rad < (DIST[3]) / 2) return {m: 5, f: ((Math.round(f) - 1) % 8) + 1};
@@ -390,6 +402,7 @@
         }
         return best;
       };
+      // Applies the chosen path and focus.
       const apply = p => {
         if (p.m !== ctx.mode) setMode(p.m);
         if (p.m % 2) S.focus = p.f; else S.focush = p.f;
@@ -401,6 +414,7 @@
     }
     // ---- interaction: level and time (DUR, DEC, THRESH, TLIM, MAXDUR)
     function wireLevel(cv) {
+      // What the pointer can drag in the level view.
       const grab = e => {
         const {r} = model(); if (!r) return null;
         const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, sc = ltScale(r, b.width, b.height), ct = r.events[r.centre].t;
@@ -416,6 +430,7 @@
         return null;
       };
       cv.onpointerdown = e => { const g = grab(e); if (!g) return; cv.setPointerCapture(e.pointerId); drag = {level: g}; };
+      // Drags a level or time limit.
       cv.onpointermove = e => {
         if (!drag?.level) { const g = grab(e); cv.style.cursor = g ? (g.k === 'dec' || g.k === 'thresh' || g.k === 'minlev' ? 'ns-resize' : 'ew-resize') : 'default'; return; }
         const g = drag.level, b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
@@ -434,6 +449,7 @@
     function wirePlay() {
       const out = document.getElementById('outAudio'); if (!out || out.dataset.transit) return; out.dataset.transit = '1';
       let last = 0;
+      // One animation step, limited to about 30 redraws a second.
       const tick = ts => {
         if (out.paused) { playT = null; redraw(); playRaf = 0; return; }
         if (ts - last > 33) { playT = out.currentTime; drawTop(); drawLevel(); last = ts; }
@@ -448,7 +464,9 @@
       const rot = m % 2 ? 0 : 22.5;
       return '<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor">' + pts + '</g><g transform="rotate(' + rot + ' 20 20)"><line x1="1" x2="39" y1="' + (20 - d).toFixed(1) + '" y2="' + (20 - d).toFixed(1) + '" stroke="currentColor" stroke-width="1.6"/><path d="M39 ' + (20 - d).toFixed(1) + 'l-4 -2.5v5z" fill="currentColor"/></g></svg>';
     }
+    // HTML of the rows for the extra sounds.
     function rolesHTML() {
+      // One extra sound: made from the source by CDP, or loaded.
       const fileBox = (key, label) => '<div class="controls" id="' + P + key + 'Row"><strong style="min-width:11em">' + label + '</strong>' +
         '<label><input type="radio" name="' + P + key + '" value="make" id="' + P + key + 'Make"> <span id="' + P + key + 'MakeText"></span></label>' +
         '<label><input type="radio" name="' + P + key + '" value="file" id="' + P + key + 'Own"> my own file</label>' +
@@ -479,6 +497,7 @@
         '<details id="' + P + 'mixBox"><summary>Mixfile CDP will write (preview)</summary><div class="controls"><button id="' + P + 'saveMix">Download CDP’s mixfile (.mmx)</button><span class="subtle" id="' + P + 'mixMsg" role="status"></span></div><pre id="' + P + 'mix"></pre></details>'}));
       q('modes').onclick = e => { const b = e.target.closest('button[data-mode]'); if (!b) return; setMode(Number(b.dataset.mode)); ctx.sync(); ctx.markChanged(); ctx.update(); };
       wireTop(q('top')); wireLevel(q('level'));
+      // Connects one of these rows.
       const wireRole = key => {
         if (!q(key + 'Make')) return;
         q(key + 'Make').onchange = () => { roles[key].make = true; changed(); };
@@ -502,12 +521,14 @@
       new ResizeObserver(() => redraw()).observe(q('top'));
       wirePlay(); syncRoles();
     }
+    // Reads a WAV and reports an error in words.
     async function readWav(f) {
       if (!f) return null;
       try { const bytes = new Uint8Array(await f.arrayBuffer()), w = parseWave(bytes); return {name: f.name, bytes, channels: w.channels, d: w.d, rate: w.rate}; }
       catch (err) { msg = f.name + ': ' + err.message; return null; }
     }
     function changed() { cache.key = ''; syncRoles(); ctx.markChanged(); ctx.update(); }
+    // Updates these rows.
     function syncRoles() {
       for (const key of ['far', 'dep', 'depfar']) {
         if (!q(key + 'Make')) continue;
@@ -520,6 +541,7 @@
       if (q('pass')) { q('pass').value = pass; q('stop').value = stop; }
       if (q('cards')) drawCards();
     }
+    // Cards for the ordered sounds of the sequence modes.
     function drawCards() {
       const box = q('cards'), list = inputs(), mid = (list.length - 1) / 2;
       box.replaceChildren(...list.map((f, i) => {
@@ -530,12 +552,14 @@
         return c;
       }));
     }
+    // Cards can be reordered by dragging.
     function wireCards(box) {
       let from = null;
       box.ondragstart = e => { from = Number(e.target.closest('.trcard')?.dataset.i); };
       box.ondragover = e => e.preventDefault();
       box.ondrop = e => { e.preventDefault(); const to = Number(e.target.closest('.trcard')?.dataset.i); if (from === null || !Number.isInteger(to) || to === from) return; const [c] = cards.splice(from, 1); cards.splice(to, 0, c); from = null; changed(); };
     }
+    // Text about the prediction.
     function summary() {
       const {r, err} = model(), out = q('summary'); if (!out) return;
       if (!r) { out.textContent = err; return; }
@@ -565,6 +589,7 @@
       if (FILT(cmd) && list.some(f => f.make === 'far' || f.make === 'depfar') && !(stop > pass && pass > 0)) return 'For a low-pass copy the stop-band must be above the pass-band.';
       return '';
     }
+    // The render job: the made sounds first, then TRANSIT, then the multichannel mix.
     function renderJob() {
       const {argv, tables} = ctx.command(), prep = prepSteps(), list = inputs();
       const inputsOut = {}; for (const f of list) if (f.bytes) inputsOut[f.name] = f.bytes;
@@ -573,6 +598,7 @@
       const text = prep.map(s => s.prog + ' ' + s.argv.join(' ')).concat('transit ' + argv.join(' '), (repair ? '(page adds the missing channel counts)\n' : '') + 'newmix multichan /out.mmx /out.wav').join('\n');
       return {message: {custom: 'transit', argv, tables, inputs: inputsOut, prep, repair}, commandText: text, tables};
     }
+    // Keeps the mixfile CDP wrote and the number of repaired lines.
     function rendered(data) {
       if (typeof data.mmx !== 'string') return;
       lastMix = data.mmx; lastRepaired = data.repaired || 0; summary();
@@ -609,6 +635,7 @@
   };
   const ENGINES = {simple: ['transit', 'newmix'], filtered: ['transit', 'newmix', 'filter'], doppler: ['transit', 'newmix', 'modify'], doplfilt: ['transit', 'newmix', 'modify', 'filter'], sequence: ['transit', 'newmix', 'modify'], list: ['transit', 'newmix', 'modify']};
   const tail = SEQ;
+  // Registers one of the six TRANSIT pages.
   window.TRANSIT_PAGE = cmd => {
     const seq = SEQ(cmd), ext = !tail(cmd);
     CDP.process({

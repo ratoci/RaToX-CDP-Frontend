@@ -3,6 +3,7 @@
 (function () {
   const active = m => m.doc.items.filter(i => i.kind === 'entry').map(i => i.entry);
   const maxLine = () => Math.max(1, CDP.page?.module('maquette') ? active(CDP.page.module('maquette')).length : 32767);
+  // Optional first and last line of the mixfile to change.
   const lines = modes => [
     {id: 'start', flag: '-s', native: 'STARTLINE', desc: 'First sound line', type: 'integer', range: [1, maxLine],
       rangeText: '1 to active sound-line count; 1 = first, comments and muted lines excluded', init: 1, modes,
@@ -15,6 +16,7 @@
   const transformCommand = (cmd, ctx) => {
     const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
   };
+  // Settings shared by the pages that rewrite a mixfile as text.
   const page = (name, options = {}) => {
     const key = 'submix' + name.toLowerCase(), S = window.SUBMIX_COMMON;
     return {key, ...SUBMIX_CMD('submix', name.toLowerCase()), title: 'SUBMIX ' + name,

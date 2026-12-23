@@ -4,6 +4,8 @@
   const {number,integer,curve,toggle,modes,text,rows,define,checkMono}=MCHAN_OWN;
   const file='/etab.txt', both=[1,2], second=[2];
   const opt=(id,desc,range,init,flag,opts={})=>curve(id,desc,range,init,{flag,group:'Randomisation',...opts});
+  // One definition for the plain page and the Fracture+ page, which adds the shard editor. Command and render are the
+  // same.
   window.FRACTURE_PAGE = plus => define(plus?'fractureplus':'fracture','fracture','fracture',plus?'FRACTURE+':'FRACTURE',{
     ...(plus?{processId:'cdp.fracture.fracture',manual:'fracture',introSuffix:' Fracture+ page: the same command and render as the plain FRACTURE page, with envelope cards and the stream view.'}:{}),
     intro:'Disperse enveloped fragments of a mono source over an output space.',modes:modes('Multichannel dispersal','Moving stereo image in surround space'),
