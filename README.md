@@ -9,8 +9,8 @@ Version 1 (December 2026) has 524 pages. They cover 479 of the 486 processes in 
 | Document | For |
 |---|---|
 | Student guide: [English](docs/student-guide/CDP-Toolbox-student-guide-EN.pdf), [Italian](docs/student-guide/CDP-Toolbox-guida-studenti-IT.pdf) | Using the pages: 50 processes with suggested settings |
-| [White book](docs/white-book/documents/CDP-Frontend-white-book.docx) (Word) | How the project is made and why: principles, structure, interfaces, faults, tests, how to repeat the work |
-| [Commented library](docs/white-book/documents/CDP-Frontend-commented-library.docx) (Word) and [commented process definitions](docs/white-book/documents/definitions/READ-ME-FIRST.txt) (text) | Reading the code |
+| [**White book**](docs/CDP-Frontend-white-book.pdf) (PDF) | How the project is made and why: principles, structure, interfaces, faults, tests, how to repeat the work |
+| [Commented library](docs/white-book/CDP-Frontend-commented-library.pdf) (PDF) and [commented process definitions](docs/white-book/definitions/READ-ME-FIRST.txt) (text) | Reading the code |
 | [All documents](docs/README.md) | Process list, interface module catalogue, bug lists |
 
 The rest of this file is for people who run, test or extend the code. Contributors and coding assistants also read [AGENTS.md](AGENTS.md). The folder [`archive/`](archive/README.md) holds working papers from the time of building; they are not documentation.

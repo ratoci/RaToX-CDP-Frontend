@@ -1,6 +1,6 @@
 # Four commented examples
 
-These examples show the complete path from a CDP command to a page. They are printed as they are in the repository. The commented versions of all other files are in the two companion documents.
+These examples show the complete path from a CDP command to a page. The code is printed as it is in the repository, followed by an explanation. Readers who do not program can go on to [](#The faults). All other files are printed with comments in the two companion documents.
 
 ## Example 1: a process with plain parameters (Bounce)
 

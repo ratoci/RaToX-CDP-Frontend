@@ -1,23 +1,10 @@
-# White book
+# White book: other formats and companion documents
 
-Sources and build scripts of the three documents about version 1:
+**To read the book, open [CDP-Frontend-white-book.pdf](../CDP-Frontend-white-book.pdf)** in the folder above.
 
-1. **CDP-Frontend-white-book.docx**: story, rules, structure, interface modules, faults, tests, how to repeat the work.
-2. **CDP-Frontend-commented-library.docx**: the shared code of `library/cdp-lib/`, with a comment on every functional block.
-3. **definitions/**: the process definitions as text files, one per CDP family. Start with `READ-ME-FIRST.txt`.
-
-The finished documents are in `documents/`. The scripts write to `out/`, which is not in Git; copy the result to `documents/` when it is ready. To build them (Python with `python-docx` and `pillow`, LibreOffice, poppler, Node with `acorn`):
-
-```
-python3 docs/white-book/build/make-data.py                 # families of the pages, from the process list
-node docs/white-book/build/make-tables.js                  # data/pages.json
-ACORN=<path to acorn> node docs/white-book/build/make-families.js
-python3 docs/white-book/build/make-library.py
-python3 library/tools/serve.py &                           # for the picture of the index
-node docs/white-book/build/make-figures.js                 # screenshots
-python3 docs/white-book/build/make-book.py
-```
-
-- `chapters/`, `appendices/`: the text. `data/`: facts about the pages and the list of pull requests. The bug lists are read from `docs/bug-lists/`.
-- The comments in the library volume and in the definitions come from the source files. Edit them there.
-- `make-library.py` and `make-families.js` stop if a line of code is missing from the result.
+| File | Content |
+|---|---|
+| [CDP-Frontend-white-book.docx](CDP-Frontend-white-book.docx) | The same book as a Word file |
+| [CDP-Frontend-commented-library.pdf](CDP-Frontend-commented-library.pdf), [Word](CDP-Frontend-commented-library.docx) | The shared code, with a comment on every functional block |
+| [definitions/](definitions/) | The definition of every page, one text file per CDP family. Start with [READ-ME-FIRST.txt](definitions/READ-ME-FIRST.txt) |
+| [sources/](sources/README.md) | Text, pictures and scripts from which these documents are built. Not needed for reading |

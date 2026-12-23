@@ -2,13 +2,14 @@
 """Builds the white book (Word) from chapters/, appendices/, data/, figures/ and the repository itself.
 
   pip install python-docx pillow ; LibreOffice and poppler (pdftotext) for the page numbers of the contents
-  python3 docs/white-book/build/make-book.py [output.docx] [copy.pdf]
+  python3 docs/white-book/sources/build/make-book.py [output.docx] [copy.pdf]
 
 The chapters are Markdown. A line {{…}} is replaced:
   {{file:path}}              the whole file as code            {{lines:path:a:b}}        lines a to b
   {{section:path:Heading}}   a section of a Markdown file      {{section:path:TABLE}}    its first table
-  {{keys}}                   the parts of a definition         {{fig:name.png:caption}}  a picture from figures/
-  {{bugs:path:Title}}        a bug list, one heading level down
+  {{keys}}                   the parts of a definition         {{fig:name.png:caption}}  a picture from figures/, {{fig:name.png|12:caption}} at most 12 cm wide
+  {{part:Title:Text}}        a page that opens a part of the book
+A link [](#Title) becomes the number and title of that chapter or appendix, and leads to it.
 """
 import difflib, json, re, sys
 from pathlib import Path
@@ -21,24 +22,52 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parent))
 import docx_tools as T
 
-HERE = Path(__file__).resolve().parents[1]; ROOT = HERE.parents[1]
+HERE = Path(__file__).resolve().parents[1]; ROOT = HERE.parents[2]
 read = lambda p: Path(p).read_text(encoding='utf-8')
 small = [False]                    # appendices: 9.5 pt text
 figures = [0]
+LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+REFERENCE = ['The pages', 'The parts of a definition', 'Parts of the shared library', 'Catalogue of the interface modules', 'The fault register', 'The two bug lists', 'The versions of the note roll', 'The pull requests']
+chapters = sorted((HERE / 'chapters').glob('*.md'))
+titles = lambda text: [m for m in re.findall(r'^# (.+)$', re.sub(r'^```.*?^```', '', text, flags=re.M | re.S), re.M)]
+# Number and bookmark of every chapter and appendix: title -> (number as printed in the heading, words of a reference, bookmark).
+PLACES = {}
+for t in [t for f in chapters for t in titles(read(f))]: n = len(PLACES) + 1; PLACES[t] = ('%d  ' % n, 'chapter %d, “%s”' % (n, t), 'place%02d' % n)
+for a, t in zip(LETTERS, REFERENCE + titles(read(HERE / 'appendices/end.md'))): PLACES[t] = ('Appendix %s. ' % a, 'Appendix %s, “%s”' % (a, t), 'place' + a)
+parts = [0]
+
+
+def trim(doc):
+    """Drops the empty line after a table when a new page follows; it could end up alone on a page."""
+    if doc.paragraphs and not doc.paragraphs[-1].text and doc.paragraphs[-1]._p.getprevious().tag == qn('w:tbl'): doc.paragraphs[-1]._p.getparent().remove(doc.paragraphs[-1]._p)
+
+
+def chapter(doc, title):
+    """A numbered chapter or appendix heading, with the bookmark that references lead to."""
+    trim(doc); number, _, mark = PLACES[title]; h = doc.add_heading(number + title, 1); a, b = OxmlElement('w:bookmarkStart'), OxmlElement('w:bookmarkEnd')
+    i = str(100 + list(PLACES).index(title)); a.set(qn('w:id'), i); a.set(qn('w:name'), mark); b.set(qn('w:id'), i); h._p.find(qn('w:r')).addprevious(a); h._p.append(b)
+
+
+def part(doc, title, text):
+    trim(doc); parts[0] += 1; n = ['I', 'II', 'III', 'IV'][parts[0] - 1] if parts[0] < 5 else ''
+    doc.add_paragraph('Part %s. %s' % (n, title) if n else title, style='Part Title'); doc.add_paragraph(text, style='Front Text')
 
 
 # ---------------------------------------------------------------- Markdown to Word
-TOKEN = re.compile(r'(``[^`]+``|`[^`]+`|\*\*.+?\*\*|(?<![\w*])\*[^*\s][^*]*\*(?![\w*])|\[[^\]]+\]\([^)\s]+\))')
+TOKEN = re.compile(r'(``[^`]+``|`[^`]+`|\*\*.+?\*\*|(?<![\w*])\*[^*\s][^*]*\*(?![\w*])|\[[^\]]+\]\([^)\s]+\)|\[\]\(#[^)]+\))')
 
 def link(p, text, url):
-    a = OxmlElement('w:hyperlink'); a.set(qn('r:id'), p.part.relate_to(url, 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink', is_external=True))
-    r = p.add_run(text); r.font.color.rgb = T.BLUE; r.font.underline = True; a.append(r._r); p._p.append(a); return r
+    a = OxmlElement('w:hyperlink')
+    if url[0] == '#': a.set(qn('w:anchor'), url[1:])
+    else: a.set(qn('r:id'), p.part.relate_to(url, 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink', is_external=True))
+    r = p.add_run(text); r.font.color.rgb = T.BLUE; r.font.underline = url[0] != '#'; a.append(r._r); p._p.append(a); return r
 
 
 def rich(p, text, bold=False, size=None):
     for bit in TOKEN.split(text):
         if not bit: continue
         clean = lambda s: re.sub(r'\\([\\`*_{}\[\]()#+.!|<>~-])', r'\1', s)
+        if bit.startswith('[](#'): _, words, mark = PLACES[bit[4:-1]]; r = link(p, words, '#' + mark); continue
         m = re.fullmatch(r'\[([^\]]+)\]\(([^)\s]+)\)', bit)
         if m:
             t = m[1].strip('`')
@@ -103,7 +132,7 @@ def code(doc, text):
 
 
 def picture(doc, name, caption):
-    f = HERE / 'figures' / name; w, h = Image.open(f).size; width = min(16, 17.5 * w / h); figures[0] += 1
+    name, _, most = name.partition('|'); f = HERE / 'figures' / name; w, h = Image.open(f).size; width = min(float(most or 16), 17.5 * w / h); figures[0] += 1
     p = doc.add_paragraph(); p.alignment = 1; p.paragraph_format.keep_with_next = True; p.paragraph_format.space_before = Pt(4); p.paragraph_format.space_after = Pt(3)
     p.add_run().add_picture(str(f), width=Cm(width)); d = p._p.find('.//' + qn('wp:docPr')); d.set('descr', caption); d.set('name', name)
     c = doc.add_paragraph('Figure %d. ' % figures[0] + caption, style='Caption Text'); c.alignment = 1
@@ -119,9 +148,7 @@ def special(doc, text, shift):
         f, name = rest.split(':'); src = read(ROOT / f)
         if name == 'TABLE': md(doc, re.search(r'(?:^\|.*\n?)+', src, re.M)[0], shift)
         else: md(doc, re.search(r'^## ' + re.escape(name) + r'\n(.*?)(?=^## |\Z)', src, re.M | re.S)[1], shift + 1)
-    elif kind == 'bugs':
-        f, title = rest.split(':', 1); src = read(ROOT / f); src = re.sub(r'^# .*\n+(?:Dec \d+, 2026.*\n+)?', '', src)      # title and byline of the original
-        doc.add_heading(title, 2); md(doc, src, 1)
+    elif kind == 'part': part(doc, *rest.split(':', 1))
     else: raise SystemExit('unknown: ' + text)
 
 
@@ -136,6 +163,7 @@ def md(doc, text, shift=0, level=None):
         if not l.strip(): i += 1; continue
         m = re.match(r'(#{1,6}) +(.*)', l)
         if m:
+            if len(m[1]) + shift == 1 and not level: chapter(doc, m[2]); i += 1; continue
             n = level(len(m[1]), m[2]) if level else min(len(m[1]) + shift, 4); h = doc.add_heading('', n); rich(h, re.sub(r'[`*]', '', m[2])); i += 1; counter = 0; continue
         if l.startswith('{{'): special(doc, l.strip()[2:-2], shift); i += 1; continue
         if l.startswith('```'):
@@ -168,7 +196,7 @@ def md(doc, text, shift=0, level=None):
 def pages(doc):
     data = json.loads(read(HERE / 'data/pages.json')); index = read(ROOT / 'library/index.html'); fam = {}
     for p in data: fam.setdefault(p['family'], []).append(p)
-    doc.add_heading('Appendix A. The pages', 1)
+    chapter(doc, 'The pages')
     para(doc, 'All %d pages, by family in alphabetical order. "Modes" is the number of modes offered on the page, 1 if the process has none. "Controls" counts the parameters, with those that can be drawn as curves in brackets. The text is the first sentence shown on the page.' % len(data))
     for f in sorted(fam):
         doc.add_heading('%s (%d)' % (f, len(fam[f])), 3)
@@ -181,7 +209,7 @@ def pages(doc):
 
 def functions(doc):
     """Reference of the shared code: every marked part with the text that explains it and the public names it defines."""
-    doc.add_heading('Appendix B. Parts of the shared library', 1)
+    chapter(doc, 'Parts of the shared library')
     para(doc, 'The parts of the shared code in the order of the files, with the comment that opens each part and the public names it defines. The code itself, with a comment on every block, is in the companion volume "Commented library".')
     for name in ('cdp-lib.js', 'maquette.js', 'texture.js'):
         doc.add_heading(name, 2); L = read(ROOT / 'library/cdp-lib' / name).split('\n')
@@ -216,7 +244,7 @@ def catalogue(doc, src):
     use = {}
     for r in re.search(r'^## Using a module in a definition\n(.*?)^### ', src, re.M | re.S)[1].split('\n'):
         if r.startswith('| **'): c = cells(r); use[c[0]] = c[1:]
-    doc.add_heading('Appendix C. Catalogue of the interface modules', 1)
+    chapter(doc, 'Catalogue of the interface modules')
     para(doc, 'For each module: what it shows and how it is handled, then how a definition uses it. The text comes from the working document `docs/CDP-interface-modules.md`, which also lists the processes that use each module.')
     key = lambda s: re.sub(r'[*`]', '', s)
     for k in list(named) + [k for k in use if k not in named]:
@@ -228,15 +256,27 @@ def catalogue(doc, src):
 
 
 def register(doc, src):
-    doc.add_heading('Appendix D. The fault register', 1)
+    chapter(doc, 'The fault register')
     para(doc, 'The complete register as it stood on 23 December 2026, copied from `docs/CDP-interface-modules.md`. It is a working document: entries were written at different times, by different authors and in different detail. Later entries can correct earlier ones. An entry says that something was observed, not that it is an error of CDP. The number is the search key.')
     body = src[src.index('## Frontend bug report'):]
-    def level(n, title): return 4 if re.match(r'[A-Z0-9]+(?:-[A-Z]+)*-\d+', title) else 2 if n <= 2 or n == 3 else 4
+    def level(n, title): return 4 if re.match(r'[A-Z0-9]+(?:-[A-Z]+)*-\d+', title) else 3
     md(doc, body, level=level)
 
 
+def keys(doc):
+    chapter(doc, 'The parts of a definition')
+    para(doc, 'Every name that a definition can contain, as the shared library reads it. A definition uses only the parts it needs.'); special(doc, 'keys', 0)
+
+
+def bugs(doc):
+    chapter(doc, 'The two bug lists')
+    para(doc, 'The lists as they stood on 23 December 2026, one for each project. They had not been reviewed by RaToX or sent to the authors at that time. [](#The faults) explains how they were made.')
+    for f, title in (('cdp-wasm-bug-list.md', 'List 1. cdp-wasm'), ('CDP8-bug-list.md', 'List 2. The CDP8 programs')):
+        doc.add_heading(title, 2); md(doc, re.sub(r'^# .*\n+(?:Dec \d+, 2026.*\n+)?', '', read(ROOT / 'docs/bug-lists' / f)), 1)
+
+
 def rolls(doc):
-    doc.add_heading('Appendix E. The versions of the note roll', 1); md(doc, read(HERE / 'appendices/roll-intro.md')); R = ROOT / 'archive/roll-versions'
+    chapter(doc, 'The versions of the note roll'); md(doc, read(HERE / 'appendices/roll-intro.md')); R = ROOT / 'archive/roll-versions'
     for s in json.loads(read(HERE / 'appendices/roll-steps.json')):
         doc.add_heading(s['title'], 2); para(doc, s['text'])
         for l in list(difflib.unified_diff(read(R / s['from']).split('\n'), read(R / s['to']).split('\n'), lineterm='', n=0))[2:]:
@@ -248,7 +288,7 @@ def rolls(doc):
 
 
 def pulls(doc):
-    doc.add_heading('Appendix F. The pull requests', 1)
+    chapter(doc, 'The pull requests')
     para(doc, 'Every change to the repository went through a pull request. The list shows the course of the work. "Closed" means that the change was replaced or taken over by another one.')
     rows = [['No.', 'Title', 'Opened', 'Merged']]
     for l in read(HERE / 'data/pulls.tsv').rstrip('\n').split('\n'): n, t, o, m, s = l.split('\t'); rows.append([n, t.replace('*', '\\*'), o, m or ('open' if s == 'open' else 'closed')])
@@ -256,14 +296,15 @@ def pulls(doc):
 
 
 def build(pages_):
-    figures[0] = 0; small[0] = False; doc = Document(); T.setup(doc, 'CDP Frontend · White book')
+    figures[0] = parts[0] = 0; small[0] = False; doc = Document(); T.setup(doc, 'CDP Frontend · White book')
     for n in ('List Bullet', 'List Bullet 2'): doc.styles[n].paragraph_format.space_after = Pt(3)
-    doc.add_paragraph('CDP Frontend', style='Front Title'); doc.add_paragraph('White book', style='Front Text'); doc.add_paragraph('Structure, principles, interfaces, faults, and how to repeat the work', style='Front Text'); doc.add_paragraph('Version 1 · 23 December 2026 · RaToX', style='Front Text')
+    doc.add_paragraph('CDP Frontend', style='Front Title'); doc.add_paragraph('White book', style='Front Text'); doc.add_paragraph('The browser frontend for the Composers Desktop Project: story, principles, structure, interfaces, faults, and how to repeat the work', style='Front Text'); doc.add_paragraph('Version 1 · 23 December 2026 · RaToX', style='Front Text')
     p = doc.add_paragraph('Contents'); p.runs[0].bold = True; p.runs[0].font.size = Pt(18); p.paragraph_format.page_break_before = True
     anchor = doc.add_paragraph()
-    for f in sorted((HERE / 'chapters').glob('*.md')): md(doc, read(f))
+    for f in chapters: md(doc, read(f))
+    part(doc, 'Reference', 'Lists and tables to look things up in: the pages and their commands, the parts of the code, the complete fault register, the bug lists, a glossary and the credits.')
     small[0] = True; src = read(ROOT / 'docs/CDP-interface-modules.md')
-    pages(doc); functions(doc); catalogue(doc, src); register(doc, src); rolls(doc); pulls(doc); md(doc, read(HERE / 'appendices/end.md'))
+    pages(doc); keys(doc); functions(doc); catalogue(doc, src); register(doc, src); bugs(doc); rolls(doc); pulls(doc); md(doc, read(HERE / 'appendices/end.md'))
     T.contents(doc, anchor, pages_); return doc
 
 

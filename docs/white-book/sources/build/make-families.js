@@ -2,7 +2,7 @@
 // Writes the commented process definitions as text files, one per CDP family.
 //
 //   npm install --no-save acorn
-//   node docs/white-book/build/make-families.js [output folder]
+//   node docs/white-book/sources/build/make-families.js [output folder]
 //
 // Each file holds, for every page of the family, the page data, the scripts it loads and its definition. The
 // comments written in the definitions are kept. Where a definition has a property block of several lines with no comment above
@@ -12,8 +12,8 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const acorn = require(process.env.ACORN || 'acorn');
-const root = path.resolve(__dirname, '../../..'), lib = path.join(root, 'library');
-const out = path.resolve(process.argv[2] || path.join(root, 'docs/white-book/out/definitions'));
+const root = path.resolve(__dirname, '../../../..'), lib = path.join(root, 'library');
+const out = path.resolve(process.argv[2] || path.join(root, 'docs/white-book/sources/out/definitions'));
 const KEYS = JSON.parse(fs.readFileSync(path.join(__dirname, 'keys.json'), 'utf8'));
 const FAMILY = JSON.parse(fs.readFileSync(path.join(__dirname, 'families.json'), 'utf8'));   // {page file name: [family, index name]}
 const BAR = '='.repeat(100), THIN = '-'.repeat(100);

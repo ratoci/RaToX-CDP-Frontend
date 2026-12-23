@@ -1,6 +1,6 @@
 """Shared Word helpers for the white book and the library volume: page, styles, header, footer and a contents list whose
 page numbers are taken from a LibreOffice rendering (Word can update it later with F9)."""
-import re, subprocess, tempfile
+import json, re, subprocess, tempfile
 from pathlib import Path
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
@@ -55,6 +55,8 @@ def setup(doc, title, author='RaToX'):
     c = add('Table Text'); font(c, BODY, 9.5, INK); c.paragraph_format.space_after = Pt(1); c.paragraph_format.line_spacing = 1.0
     c = add('Caption Text'); font(c, BODY, 9.5, GREY); c.paragraph_format.space_after = Pt(8)
     c = add('Front Title'); font(c, BODY, 32, INK, True); c.paragraph_format.space_before = Pt(170); c.paragraph_format.space_after = Pt(6)
+    c = add('Part Title'); font(c, BODY, 28, GREEN, True); f = c.paragraph_format; f.page_break_before = True; f.space_before, f.space_after = Pt(200), Pt(14)
+    o = OxmlElement('w:outlineLvl'); o.set(qn('w:val'), '0'); c.element.get_or_add_pPr().append(o)
     c = add('Front Text'); font(c, BODY, 13, GREY); c.paragraph_format.space_after = Pt(4)
     for i in (1, 2):
         t = add('TOC %d' % i) if ('TOC %d' % i) not in [x.name for x in st] else st['TOC %d' % i]
@@ -79,7 +81,7 @@ def field(par, code, result, size=None):
 
 
 def headings(doc):
-    return [(int(p.style.name[-1]), p.text, p) for p in doc.paragraphs if re.match(r'Heading [12]$', p.style.name)]
+    return [(1 if p.style.name == 'Part Title' else int(p.style.name[-1]), p.text, p) for p in doc.paragraphs if re.match(r'Heading [12]$|Part Title$', p.style.name)]
 
 
 def contents(doc, anchor, pages):
@@ -104,9 +106,15 @@ def contents(doc, anchor, pages):
             r = q.add_run()._r; c = OxmlElement('w:fldChar'); c.set(qn('w:fldCharType'), 'end'); r.append(c)
 
 
+# Bookmarks open beside the text; pictures at 220 dpi, so that the file stays small enough for GitHub's viewer.
+PDF = 'pdf:writer_pdf_Export:' + json.dumps({k: {'type': t, 'value': v} for k, t, v in (
+    ('ExportBookmarks', 'boolean', 'true'), ('InitialView', 'long', '1'), ('ReduceImageResolution', 'boolean', 'true'),
+    ('MaxImageResolution', 'long', '300'), ('Quality', 'long', '92'))})
+
+
 def to_pdf(path, folder):
     with tempfile.TemporaryDirectory() as prof:
-        subprocess.run(['soffice', '-env:UserInstallation=file://' + prof, '--headless', '--convert-to', 'pdf', '--outdir', str(folder), str(path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(['soffice', '-env:UserInstallation=file://' + prof, '--headless', '--convert-to', PDF, '--outdir', str(folder), str(path)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return Path(folder) / (Path(path).stem + '.pdf')
 
 
@@ -158,5 +166,5 @@ def finish(build, target, keep_pdf=None):
             doc = build(pages); doc.save(draft); pdf = to_pdf(draft, tmp); again, total = heading_pages(pdf, headings(doc))
             if again != pages: print('warning: page numbers still moved')
         tidy(doc); doc.save(target)
-        if keep_pdf: Path(keep_pdf).write_bytes(pdf.read_bytes())
+        if keep_pdf: Path(keep_pdf).parent.mkdir(parents=True, exist_ok=True); Path(keep_pdf).write_bytes(pdf.read_bytes())
     print(target.name, total, 'pages')

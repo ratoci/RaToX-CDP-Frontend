@@ -1,4 +1,4 @@
-# Appendix G. Documents in the repository
+# Documents in the repository
 
 | File | Content |
 |---|---|
@@ -6,7 +6,8 @@
 | `README.md` | Short introduction and how to start |
 | `docs/README.md` | List of the official documents |
 | `docs/student-guide/` | Student guides in English and Italian |
-| `docs/white-book/` | This book, the commented library and the commented definitions in `documents/`, with their source text and build scripts |
+| `docs/CDP-Frontend-white-book.pdf` | This book |
+| `docs/white-book/` | This book as a Word file, the commented library and the commented definitions. Their source text and build scripts are in `sources/` |
 | `docs/process-list/CDP-process-list.xlsx` | List of processes with completion date and hand check |
 | `docs/CDP-interface-modules.md` | Catalogue of modules and fault register |
 | `docs/Interface-module-map.html` | Drawing of the modules and the processes that use them |
@@ -25,7 +26,7 @@ The folder `archive/` is not documentation. It keeps working papers and supersed
 | `archive/roll-versions/` | The versions of the note roll |
 | `archive/screenshots/`, `archive/inventory/`, `archive/envspeak-modules/` | Material from the first weeks |
 
-# Appendix H. Glossary
+# Glossary
 
 | Term | Meaning in this project |
 |---|---|
@@ -63,7 +64,7 @@ The folder `archive/` is not documentation. It keeps working papers and supersed
 | Waveset | The part of a wave between two zero crossings in the same direction |
 | Worker | A second thread of the browser, in which CDP runs |
 
-# Appendix I. Credits and licences
+# Credits and licences
 
 - **CDP8**: Trevor Wishart and the contributors of the Composers Desktop Project. Licence: LGPL 2.1 or later. The source used is commit 28bc42c.
 - **cdp-wasm**: Oliver Larkin. Licence: MIT. It contains the compiled CDP programs. The pages use version 0.7.0.
