@@ -25,6 +25,7 @@
   const PATH = '/notedata.txt';
 
   // ------------------------------------------------------------ CDP.texture (notedata)
+  // Pitch as text and back.
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   function noteName(m) {
     const n = Math.round(m), c = Math.round((m - n) * 100);
@@ -39,6 +40,7 @@
     const acc = {'#': 1, b: -1, x: 2, bb: -2}[m[2]] || 0;
     return LETTER[m[1].toUpperCase()] + acc + 12 * (Number(m[3]) + 1) + (m[4] ? Number(m[4]) / 100 : 0);
   }
+  // Numbers for the file: at most six decimals, no exponent.
   const num = v => cdpNumber(Number(Number(v).toFixed(6)));
   function write({pitches, lists}) {
     let text = pitches.map(num).join(' ') + '\n';
@@ -75,6 +77,7 @@
     if (division & 0x8000) throw Error('SMPTE time in MIDI files is not supported');
     const tracks = [], tempos = [{tick: 0, us: 500000}];
     let p = 8 + dv.getUint32(4);
+    // One pass per track: delta times, tempo events, note-ons and note-offs.
     for (let k = 0; k < ntracks && p + 8 <= bytes.length; k++) {
       if (tag(p) !== 'MTrk') break;
       const end = p + 8 + dv.getUint32(p + 4); let q = p + 8, tick = 0, status = 0, name = '';
@@ -92,6 +95,7 @@
       tracks.push({name: name || 'Track ' + (k + 1), notes}); p = end;
     }
     tempos.sort((a, b) => a.tick - b.tick);
+    // Ticks to seconds, through all tempo changes before them.
     const seconds = tick => { let s = 0, last = 0, us = 500000; for (const t of tempos) { if (t.tick > tick) break; s += (t.tick - last) * us / division / 1e6; last = t.tick; us = t.us; } return s + (tick - last) * us / division / 1e6; };
     return tracks.filter(t => t.notes.length).map(t => ({name: t.name, notes: t.notes.map(n => ({t: seconds(n.tick), p: n.p, vel: n.vel, dur: n.end === null ? .25 : Math.max(.001, seconds(n.end) - seconds(n.tick))}))}));
   }
@@ -108,9 +112,11 @@
   CDP.texture.library = library;
 
   // ------------------------------------------------------------ the interface module
+  // What each CDP mode needs: field or set, fixed or changing, or no harmony.
   const MODE = m => ({field: m === 1 || m === 2, set: m === 3 || m === 4, changing: m === 2 || m === 4, none: m === 5});
   const validNotes = a => Array.isArray(a) && a.every(n => Number.isFinite(n?.t) && Number.isFinite(n?.p));
   let audioCtx = null;
+  // Short test tone for the keyboards.
   function tone(midi, dur = .45) {
     try {
       audioCtx = audioCtx || new AudioContext();
@@ -122,6 +128,7 @@
   }
 
   CDP.modules.texture = function (ctx, opts = {}) {
+    // What this page's program reads: a line or a rhythm, motifs or ornaments, groups.
     const S = ctx.state, P = 'tx', q = id => document.getElementById(P + id);
     // line: 'pitch' (a written line: DECORATED, ORNATE), 'rhythm' (only its times: TIMED, TGROUPED, TMOTIFS) or none.
     // motifs: 'motifs' (MOTIFS, TMOTIFS) or 'ornaments' (ORNATE): fully written note lists (time, pitch, level, length).
@@ -142,14 +149,17 @@
     const setCur = a => { if (tab === 'motifs') motifs[mi] = a; else line = a; };
     const mode = () => MODE(ctx.mode);
     const dur = () => ctx.duration || 10;
+    // Parameter values at a time, from the page's curves.
     const V = (id, t) => ctx.curves?.lane(id) ? ctx.curves.valueAt(id, t) : NaN;
     const has = id => !!ctx.curves?.lane(id);
 
     // ---- data
     const sortNotes = a => a.sort((x, y) => x.t - y.t || x.p - y.p);
     const chordsSorted = () => [...harmony].sort((a, b) => a.t - b.t);
+    // Chords in force: one at time 0 in the fixed modes, all of them in the changing modes.
     function activeChords() { const m = mode(); if (m.none) return []; const c = chordsSorted(); return m.changing ? c : c.slice(0, 1).map(x => ({...x, t: 0})); }
     function chordAt(t) { const c = activeChords(); let k = c[0]; for (const x of c) if (x.t <= t + 1e-9) k = x; return k; }
+    // Pitches available between two limits: a field repeats in every octave, a set does not.
     function harmonyPitches(t, lo, hi) {
       const c = chordAt(t); if (!c) return [];
       if (!mode().field) return c.notes.filter(p => p >= lo && p <= hi);
@@ -158,6 +168,7 @@
     }
     const bankCount = () => Math.max(1, ctx.bank?.length || 0);
     function pitchesLine() { const n = bankCount(); while (refs.length < n) refs.push(60); return refs.slice(0, n); }
+    // The note lists in the order CDP reads them: line, harmony, motifs.
     function lists() {
       const out = [];
       if (LINE) out.push(sortNotes([...line]).map(n => ({t: n.t, p: n.p})));
@@ -167,6 +178,7 @@
       return out;
     }
     const text = () => write({pitches: pitchesLine(), lists: lists()});
+    // Undo stores the whole editor state.
     function remember() { undo.push(JSON.stringify({line, harmony, refs, motifs, mi})); if (undo.length > 100) undo.shift(); }
     // Repeats of a line or rhythm (texprepro.c extend_timeset): after the last note the next repeat starts skiptime
     // later, so one repeat lasts (last − first) + skiptime (verified by render).
@@ -176,6 +188,7 @@
       for (let r = 0; r < 2000 && out.length < max; r++) { const base = r * per; if (n[0].t + base > T) break; for (const x of n) { const t = x.t + base; if (t <= T) out.push({t, p: x.p, r, src: x}); } }
       return out;
     }
+    // Average event onsets, from the packing curve.
     function packOnsets(T) { const out = []; let t = 0, k = 0; while (t < T && k < 4000) { out.push(t); t += Math.max(V('packing', t), 1e-3); k++; } return out; }
     function changed() { ctx.markChanged(); ctx.update(); }
 
@@ -191,6 +204,7 @@
 
     // ---- geometry diagram
     let dview = null, ddrag = null, dhover = null;
+    // Pitch range of the diagram, from the band, the line, the ornaments and the harmony.
     function pitchRange() {
       let lo = Infinity, hi = -Infinity; const T = dur();
       const take = v => { if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } };
@@ -224,6 +238,7 @@
       if (v !== 2) out.push({alpha: v ? 1 : .6, notes: m.map(o => ({t: t - (m.at(-1).t - o.t) * mult, p: n.p + o.p - m.at(-1).p, dur: o.dur * mult}))});
       return out;
     }
+    // The diagram shows the rules of the texture, not the random events of a render.
     function drawDiagram() {
       const cv = q('diagram'), s = surface(cv); if (!s) return; const {ctx: c, w, h} = s;
       const T = dur(), [lo, hi] = pitchRange(), M = {l: 46, r: 10, t: 10, b: 28};
@@ -240,6 +255,7 @@
       const step = [.1, .25, .5, 1, 2, 5, 10, 20, 30, 60, 120, 300].find(s => T / s <= 12) || 600;
       for (let t = 0; t <= T + 1e-9; t += step) { c.fillText(fmt(t, 2) + ' s', X(t), h - 8); c.strokeStyle = '#21393b'; c.beginPath(); c.moveTo(X(t), M.t); c.lineTo(X(t), h - M.b); c.stroke(); }
       c.save(); c.beginPath(); c.rect(M.l, M.t, w - M.l - M.r, h - M.t); c.clip();
+      // Harmony lines: strong for the chosen pitches, faint for their octaves.
       // harmony guide lines
       const ch = activeChords();
       ch.forEach((x, i) => {
@@ -320,6 +336,7 @@
       c.restore();
       if (playT !== null) { c.strokeStyle = '#ffffff'; c.beginPath(); c.moveTo(X(playT), M.t); c.lineTo(X(playT), h - M.b); c.stroke(); }
     }
+    // Two handles on the first line note, for the longest gap and the widest range.
     function handles() {
       if (LINE !== 'pitch' || !dview || !line.length || !has('gppakhi')) return [];
       const n = sortNotes([...line])[0], b = decorBoxes(n, n.t), {X, Y} = dview, out = [];
@@ -335,6 +352,7 @@
       if (has('minpich')) { const t = dview.tOf(x); for (const id of ['maxpich', 'minpich']) if (Math.abs(dview.Y(V(id, t)) - y) < 6) return id; }
       return null;
     }
+    // Pointer on the diagram: drags a band edge or a handle, which changes the parameter.
     function wireDiagram(cv) {
       const at = e => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top}; };
       cv.onpointerdown = e => {
@@ -359,6 +377,7 @@
       cv.onlostpointercapture = () => { ddrag = null; drawDiagram(); };
       cv.onpointerleave = () => { if (!ddrag) { dhover = null; q('dread').textContent = ''; drawDiagram(); } };
     }
+    // Values under the pointer.
     function readout(x, y) {
       if (!dview) return; const t = dview.tOf(x), p = dview.pOf(y);
       let s = fmt(t, 3) + ' s · ' + noteName(Math.round(p * 2) / 2) + ' (MIDI ' + fmt(p, 1) + ')';
@@ -385,6 +404,7 @@
       const T = k === 'motif' ? Math.max(1, last + .2) * 1.1 : Math.max(period() + (sortNotes([...line])[0]?.t || 0), last + .5, 1) * 1.1;
       return {lo: clamp(lo, 0, 104), hi: clamp(hi, 24, 128), T};
     }
+    // Note roll. The rhythm form has one row, because CDP reads only the times.
     function drawRoll() {
       const cv = q('roll'); if (!cv || q('tabroll').hidden) return; const s = surface(cv); if (!s) return; const {ctx: c, w, h} = s;
       const kind = rollKind(), RH = kind === 'rhythm';
@@ -410,6 +430,7 @@
         const rep = (notes[0]?.t || 0) + period();
         if (rep <= T) { c.strokeStyle = '#ffb178'; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(X(rep), M.t); c.lineTo(X(rep), h - M.b); c.stroke(); c.setLineDash([]); c.fillStyle = '#ffb178'; const lbl = 'repeat (last note + skiptime)', right = X(rep) + 4 + c.measureText(lbl).width < w; c.textAlign = right ? 'left' : 'right'; c.fillText(lbl, X(rep) + (right ? 4 : -4), M.t + 12); }
       }
+      // Ring around the note that CDP will decorate.
       // the decorated note of each chord: the first listed (the page lists chord notes from low to high), the top (-h) or all (-e)
       const marked = n => { if (kind !== 'pitch' || !has('gppakhi') && MOTIFS !== 'ornaments') return false; if (S.everyNote) return true; const group = notes.filter(m => m.t === n.t); return S.topNote ? n === group.at(-1) : n === group[0]; };
       for (const n of notes) {
@@ -429,6 +450,7 @@
         if (cents && !RH) { c.fillStyle = '#ffd2a8'; c.textAlign = 'left'; c.fillText((cents > 0 ? '+' : '−') + Math.abs(cents) + '¢', x + 9, y - 6); }
       }
     }
+    // Note under the pointer, or the right end of a motif note.
     function rollHit(x, y) {
       if (!rview) return null; let best = null, bd = 9;
       for (const n of cur()) { const d = Math.hypot(rview.X(n.t) - x, rview.Y(n.p) - y); if (d < bd) { bd = d; best = {n, part: 'head'}; } }
@@ -439,6 +461,7 @@
       }
       return null;
     }
+    // Pointer and keys on the roll: add, select, drag, change length, remove, transpose.
     function wireRoll(cv) {
       const at = e => { const r = cv.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top}; };
       cv.tabIndex = 0;
@@ -480,7 +503,9 @@
         if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && rollKind() !== 'rhythm') { if (!sel.size) return; e.preventDefault(); remember(); const d = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 12 : snap === 'quarter' ? .5 : 1); for (const m of sel) m.p = clamp(m.p + d, 1, 127); changed(); showSel(); }
       };
     }
+    // Undo restores the state and refreshes every tab.
     function undoStep() { const u = undo.pop(); if (!u) return; const o = JSON.parse(u); line = o.line; harmony = o.harmony; refs = o.refs; motifs = o.motifs || motifs; mi = Math.min(o.mi ?? 0, Math.max(0, motifs.length - 1)); sel.clear(); changed(); showSel(); showChord(); showSounds(); motifBar(); }
+    // Fields of the selected note.
     function showSel() {
       if (!q('selT')) return; const one = sel.size === 1 ? [...sel][0] : null, kind = rollKind(), list = cur();
       for (const id of ['selT', 'selP', 'selA', 'selD', 'selDel']) q(id).disabled = !sel.size;
@@ -494,6 +519,7 @@
       q('lineInfo').textContent = list.length + ' note' + (list.length === 1 ? '' : 's') + (kind === 'motif' ? ' in ' + ONE + ' ' + (mi + 1) : kind === 'rhythm' ? ' in the rhythm' : ' in the line, ' + nt + ' time' + (nt === 1 ? '' : 's')) + (kind !== 'motif' ? '; one repeat lasts ' + fmt(period(), 3) + ' s' : '');
       q('clear').textContent = kind === 'motif' ? 'Clear ' + ONE : kind === 'rhythm' ? 'Clear rhythm' : 'Clear line';
     }
+    // Menu of motifs.
     function motifBar() {
       if (!q('motifSel')) return;
       q('motifSel').replaceChildren(...motifs.map((m, i) => new Option(ONE[0].toUpperCase() + ONE.slice(1) + ' ' + (i + 1) + ' · ' + m.length + ' notes', i)));
@@ -501,6 +527,7 @@
     }
 
     // ---- harmony: chords on a time strip, keyboard and typed pitches
+    // Chords on the time strip.
     let kview = null;
     function drawChords() {
       const cv = q('chords'); if (!cv || q('tabharmony').hidden) return; const s = surface(cv); if (!s) return; const {ctx: c, w, h} = s, T = dur();
@@ -514,6 +541,7 @@
       });
       cv.dataset.T = T;
     }
+    // Keyboard from C1 to C8; in a harmonic field the octaves of the chosen notes are shown faintly.
     function drawKeys() {
       const cv = q('keys'); if (!cv || q('tabharmony').hidden) return; const s = surface(cv); if (!s) return; const {ctx: c, w, h} = s;
       const lo = 24, hi = 108, cur = harmony[chord] || {notes: []}, m = mode();
@@ -531,6 +559,7 @@
       }
     }
     function keyAt(x, y) { if (!kview) return null; let best = null; for (const black of [true, false]) for (let p = kview.lo; p <= kview.hi; p++) { const k = kview.xs[p]; if (k.black === black && x >= k.x && x < k.x + k.w && (!black || y < kview.h * .6)) return p; } return best; }
+    // Fields and views of the selected chord.
     function showChord() {
       if (!q('chordT')) return; const m = mode();
       if (!m.changing) chord = Math.max(0, harmony.indexOf(chordsSorted()[0]));
@@ -545,6 +574,7 @@
     }
 
     // ---- sounds: the assumed pitch of each bank slot
+    // One row per sound of the bank, with the pitch CDP should assume for it.
     function showSounds() {
       const box = q('sounds'); if (!box) return; pitchesLine();
       const bank = ctx.bank || [];
@@ -565,6 +595,7 @@
       const sel2 = q('libList'), kind = libKind(), items = library.all().filter(x => x.kind === kind), [one, many] = KIND_NAME[kind];
       sel2.replaceChildren(new Option(items.length ? 'Load a saved ' + one + '…' : 'No saved ' + many + ' yet', ''), ...items.map(x => new Option(x.name + ' · ' + (x.page || ''), x.name)));
     }
+    // Save and load in the shared library. A line loaded on a rhythm page keeps only its times.
     function saveItem() {
       const name = q('libName').value.trim(); if (!name) { q('libMsg').textContent = 'Give the item a name.'; return; }
       const kind = libKind();
@@ -581,6 +612,7 @@
       q('libMsg').textContent = 'Loaded “' + name + '”' + (kind === 'motif' ? ' into ' + ONE + ' ' + (mi + 1) : '') + '.'; changed(); showSel(); showChord();
     }
     let midiTracks = [];
+    // MIDI import: read the tracks, then use one of them.
     async function importMidi(file) {
       try {
         midiTracks = readMidi(new Uint8Array(await file.arrayBuffer()));
@@ -589,6 +621,7 @@
         q('libMsg').textContent = 'MIDI file read: choose a track and “Use track”.';
       } catch (err) { q('libMsg').textContent = 'MIDI import: ' + err.message; }
     }
+    // The chosen track becomes a line, a motif or chords, depending on the open tab. The first onset moves to 0.
     function useTrack() {
       const tr = midiTracks[Number(q('midiTrack').value)]; if (!tr) return; remember();
       const t0 = Math.min(...tr.notes.map(n => n.t)), rt = n => Math.round((n.t - t0) * 1000) / 1000;
@@ -600,11 +633,13 @@
       q('libMsg').textContent = 'Track “' + tr.name + '” loaded (' + tr.notes.length + ' notes, first onset moved to 0 s' + (tab === 'motifs' ? '; velocity → level, note length → length' : '') + ').'; changed(); showSel(); showChord();
     }
 
+    // Help texts for the three forms of the roll.
     const ROLL_HELP = {
       pitch: 'The line' + (MOTIFS === 'ornaments' ? ' to ornament' : ' to decorate') + ' (CDP reads only its times and pitches). Click to add a note, drag to move (Shift-click: add to the nearest chord, or add to the selection), Option-click or Delete to remove, ↑↓ to transpose (Shift: octave), ⌘Z to undo. Click a key to hear it. A ring marks the note CDP ' + (MOTIFS === 'ornaments' ? 'ornaments' : 'decorates') + ' in each chord. Highlighted rows: the harmony at 0 s.',
       rhythm: 'The rhythm: CDP reads only the times of these notes (verified: pitch and length change nothing). Click to add an onset, drag to move it, Option-click or Delete to remove, ⌘Z to undo. After the last onset the rhythm starts again skiptime later.',
       motif: 'The ' + ONE + 's: CDP reads every field, time, pitch, level and length. Click to add a note, drag to move, drag the right end of a bar to change its length (the bar height shows its level), Shift-click to add to the selection, Option-click or Delete to remove, ↑↓ to transpose, ⌘Z to undo. With several ' + ONE + 's CDP picks one at random for each ' + (MOTIFS === 'ornaments' ? 'line note' : 'event') + '.'
     };
+    // Changes tab and shows the controls that belong to it.
     function setTab(t) {
       tab = t; sel.clear();
       for (const k of ['line', 'motifs', 'harmony', 'sounds']) { if (q('btn' + k)) q('btn' + k).classList.toggle('active', k === t); }
@@ -617,6 +652,7 @@
     }
     function redraw() { drawDiagram(); drawRoll(); drawChords(); drawKeys(); }
 
+    // Help text of the diagram, for the parts this page has.
     const geoHelp = () => [
       has('minpich') ? 'Events fall between minpich and maxpich (orange band; drag its edges, Shift: no semitone snap), on the harmony’s pitches when a mode uses one (bright dots).' : '',
       has('packing') ? 'The ticks below show the average onset gap (packing) and how far scatter can pull each onset earlier.' : '',
@@ -627,6 +663,7 @@
       MOTIFS === 'motifs' ? 'Violet: the first motif at each onset, at the band’s centre, its times × multlo; the line above it reaches to multhi. MOTIFS places only the first note on the band or the harmony (the rest keeps the motif’s intervals); MOTIFSIN puts every note on the harmony.' : '',
       MOTIFS === 'ornaments' ? 'Violet: the first ornament on each line note, its times × multlo: after the note (starting on it), before it (ending on it), or either at random.' : ''
     ].filter(Boolean).join(' ');
+    // Builds the editor and connects its controls.
     function mount(holder) {
       const tabs = (LINE ? '<button id="' + P + 'btnline">' + (LINE === 'rhythm' ? 'Rhythm' : 'Line') + '</button>' : '') + (MOTIFS ? '<button id="' + P + 'btnmotifs">' + (MOTIFS === 'ornaments' ? 'Ornaments' : 'Motifs') + '</button>' : '') + '<button id="' + P + 'btnharmony">Harmony</button><button id="' + P + 'btnsounds">Sounds</button>';
 
@@ -720,6 +757,7 @@
       q('libDrop').onclick = () => { const name = q('libName').value.trim(), kind = tab === 'harmony' ? 'chords' : 'line'; if (!name) { q('libMsg').textContent = 'Type the name of the item to remove.'; return; } library.drop(name, kind); q('libMsg').textContent = 'Removed “' + name + '”.'; libraryUI(); };
       q('midi').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importMidi(f); };
       q('midiUse').onclick = useTrack;
+      // The playback cursor in the diagram follows the result player.
       { const out = document.getElementById('outAudio'); let raf = 0, last = 0;
         const tick = ts => { if (out.paused) { playT = null; drawDiagram(); raf = 0; return; } if (ts - last > 33) { playT = out.currentTime; drawDiagram(); last = ts; } raf = requestAnimationFrame(tick); };
         out?.addEventListener('play', () => { if (!raf) raf = requestAnimationFrame(tick); }); }
@@ -728,6 +766,7 @@
     }
     function update() { if (!q('diagram')) return; q('geoHelp').textContent = geoHelp() + ' Teal lines: the harmonic field or set. This is a diagram of the rules, not of the random events.'; showChord(); showSel(); redraw(); }
 
+    // First reason why CDP would refuse the notedata, or ''.
     function problem() {
       const n = bankCount(), m = mode(), LN = LINE === 'rhythm' ? 'rhythm (Rhythm tab)' : 'line (Line tab)';
       if (LINE && !line.length) return 'Write at least one note in the ' + LN + '.';
@@ -746,6 +785,7 @@
       return '';
     }
     function argument(tables) { tables[PATH] = text(); return PATH; }
+    // Reads a pasted notedata file; the number of lists must fit the mode.
     function loadText(name, value) {
       if (name !== PATH) return undefined;
       const d = parse(value), m = mode(), want = (LINE ? 1 : 0) + (m.none ? 0 : 1) + (MOTIFS ? 1 : 0);
@@ -758,6 +798,7 @@
       sel.clear(); showSounds(); showSel(); showChord();
       return d.pitches.length + ' sound pitch' + (d.pitches.length > 1 ? 'es' : '') + (LINE ? ', ' + line.length + (LINE === 'rhythm' ? ' rhythm onsets' : ' line notes') : '') + (m.none ? '' : ', ' + harmony.length + ' chord' + (harmony.length > 1 ? 's' : '')) + (MOTIFS ? ', ' + motifs.length + ' ' + ONE + (motifs.length > 1 ? 's' : '') : '');
     }
+    // Presets. On loading, each part is checked separately and an invalid part is left as it was.
     const save = () => ({texture: {refs: [...refs], line: line.map(n => ({t: n.t, p: n.p})), motifs: motifs.map(l => l.map(n => ({t: n.t, p: n.p, amp: n.amp, dur: n.dur}))), harmony: harmony.map(c => ({t: c.t, notes: [...c.notes]})), snap, grid, diagramH, tab}});
     function restore(p) {
       const t = p.texture; if (!t) return;
@@ -772,6 +813,8 @@
       const okTab = x => x === 'harmony' || x === 'sounds' || (x === 'line' && LINE) || (x === 'motifs' && MOTIFS);
       if (q('diagram')) { q('diagram').style.height = diagramH + 'px'; if (q('snap')) { q('snap').value = snap; q('grid').value = String(grid); } if (okTab(t.tab)) setTab(t.tab); motifBar(); showSounds(); }
     }
+    // Interface: page methods, hooks that keep the assumed pitches with their sounds when the bank changes, and
+    // access for the tests.
     return {mount, update, problem, argument, loadText, save, restore,
       slotChange: () => { pitchesLine(); showSounds(); },
       bankMove: (i, j) => { pitchesLine(); [refs[i], refs[j]] = [refs[j], refs[i]]; },
