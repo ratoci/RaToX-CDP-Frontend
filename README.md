@@ -31,6 +31,7 @@ library/                 the application
   tools/build-single.py  builds library/single/ (self-contained copies; not committed)
   tools/build-folder-edition.py  builds a file:// folder edition of chosen families (not committed)
   tools/build-home-edition.py    builds the whole frontend as one file:// folder + ZIP (not committed)
+  tools/make-engine-source.py    collects the source code of the CDP engines into the ZIP the home edition includes
   tools/doc-lint.js      checks labels and notes on every page, writes DOC-LINT.md
   tools/extract.py       one-off: extracted the shared assets from the original pages
   tools/manual-filter.py writes cdp-lib/manual/<key>.js for FILTER pages from the CDP manual (cgrofilt.htm)
@@ -111,10 +112,13 @@ It writes self-contained copies of every page in those families (grouped as `lib
 To hand out every page at once, as one folder that works from disk:
 
 ```
-python3 library/tools/build-home-edition.py --zip ~/Desktop/CDP-Toolbox.zip
+python3 library/tools/make-engine-source.py /tmp/engine-source.zip
+python3 library/tools/build-home-edition.py --version 1.0 --engine-source /tmp/engine-source.zip --zip ~/Desktop/CDP-Toolbox-1.0.zip
 ```
 
-It copies the pages, `index.html`, `cdp-lib/`, `defs/`, `test-sounds/` and `wavetable/` into `library/folder-edition/CDP-Toolbox/` (not committed) with the normal layout, so the shared engines are stored once (ZIP about 6 MB). It adds `Open CDP Toolbox.html` (forwards to the index) and a `README.txt` for the recipient. The copy gets the same two engine changes as the folder edition, plus: the index carries its page list inline (no `pages.json`), `wavetable/` moves inside `library/` (Safari does not let a `file://` page load from a parent folder), and RTX MORPH WORKSPACE's test sounds also come as `test-sounds/<name>.js`. The script stops if a patch no longer applies. Tested from a fresh unzip in Chromium (every page, compared with the served pages) and in Safari on macOS (index and 15 pages render).
+It copies the pages, `index.html`, `cdp-lib/`, `defs/`, `test-sounds/` and `wavetable/` into `library/folder-edition/CDP-Toolbox/` (not committed) with the normal layout, so the shared engines are stored once (ZIP about 13 MB with the source). It adds `Open CDP Toolbox.html` (forwards to the index), a `README.txt` for the recipient, the student guides from `docs/student-guide/` (PDF exports of the two Claude Docs), and `LICENCES/` with the licence texts and the source code of the CDP engines, which the LGPL requires when the engines are given to other people. The copy gets the same two engine changes as the folder edition, plus: the index carries its page list inline (no `pages.json`), `wavetable/` moves inside `library/` (Safari does not let a `file://` page load from a parent folder), and RTX MORPH WORKSPACE's test sounds also come as `test-sounds/<name>.js`. The script stops if a patch no longer applies. Tested from a fresh unzip in Chromium (every page, compared with the served pages) and in Safari on macOS (index and 15 pages render).
+
+The ZIP is not committed. Each version given to students is a GitHub Release of this repository (tag `toolbox-v1.0` and so on) with the ZIP attached. The repository is private, so students cannot open the Release: send them the ZIP.
 
 Pages do not work inside sandboxed file previews that block Workers (for example the Claude app's file preview).
 
@@ -177,4 +181,12 @@ Documentation lint: `node library/tools/doc-lint.js`.
 
 ## Licences
 
-The CDP programs (compiled to WebAssembly in `library/cdp-lib/engines/`) are licensed under the GNU LGPL 2.1 or later. The JavaScript glue around them comes from an MIT-licensed CDP WebAssembly package; its notices are in `library/cdp-lib/legal.js` and are shown in every page footer. This repository is private.
+The CDP Frontend code (the pages, `library/cdp-lib/cdp-lib.js` and the other shared code, `library/defs/`, `wavetable/`, tools and tests) is Copyright (c) 2026 RaToX and licensed under the GNU Lesser General Public License, version 2.1 or later. The full text is in [`LICENSE`](LICENSE). Some of this code is translated from the CDP8 C source, which has the same licence.
+
+This licence does not cover:
+
+- **The CDP manual texts**: `library/cdp-lib/manual/`, and the copies inside `reference/originals/`. They come from the CDP Release 8 documentation and belong to their authors. No licence for them was found, so ask the Composers Desktop Project before publishing them.
+- **The test sounds**: `library/test-sounds/` and `library/tests/wav/`.
+- **The engines and their glue**, which keep their own licences:
+
+The CDP programs (compiled to WebAssembly in `library/cdp-lib/engines/`) are licensed under the GNU LGPL 2.1 or later. The JavaScript glue around them comes from an MIT-licensed CDP WebAssembly package; its notices are in `library/cdp-lib/legal.js` and are shown in every page footer.

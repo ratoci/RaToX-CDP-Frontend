@@ -2,7 +2,10 @@
 """Build the home edition: the whole frontend as one folder (and ZIP) that opens from file://, with no server.
 
 Usage (from the repository root):
-  python3 library/tools/build-home-edition.py [--out DIR] [--name NAME] [--zip FILE]
+  python3 library/tools/make-engine-source.py /tmp/engine-source.zip          (once; needs the network)
+  python3 library/tools/build-home-edition.py --version 1.0 --engine-source /tmp/engine-source.zip --zip FILE
+Without --engine-source the folder is for your own tests only: the engines' licence (LGPL) asks for their source code
+when they are given to other people, so --zip needs it.
 
 Unlike build-folder-edition.py (one self-contained copy per page, for a few families), this keeps the normal
 layout, so the shared engine files are stored once and the ZIP stays small. Output (default
@@ -10,6 +13,8 @@ library/folder-edition/<NAME>/, git-ignored):
 
   <NAME>/Open CDP Toolbox.html   double-click: forwards to library/index.html
   <NAME>/README.txt              for the person who receives the folder
+  <NAME>/*.pdf                   the student guides in docs/student-guide/
+  <NAME>/LICENCES/               LICENCES.txt (credits, then the texts of cdp-lib/legal.js) and engine-source.zip
   <NAME>/library/                every page, index.html, cdp-lib/, defs/, test-sounds/, wavetable/ (RTX Cycles)
 
 Changes made only in the copy, so every page runs from file://:
@@ -67,8 +72,8 @@ START = '''<!doctype html>
 </body></html>
 '''
 
-README = '''CDP Toolbox, home edition
-=========================
+README = '''CDP Toolbox {version}
+============{line}
 
 Built {date} from the CDP Frontend ({count} pages).
 
@@ -77,15 +82,16 @@ Everything runs on your own computer. No internet connection is needed and no so
 your computer.
 
 How to start
-1. Unzip the ZIP file (double-click it). Keep the folder together: do not move single files
-   out of it.
+1. Unzip the ZIP file (double-click it; on Windows, right-click it and choose Extract All).
+   Keep the folder together: do not move single files out of it.
 2. Open the folder and double-click "Open CDP Toolbox.html".
    The index lists every page by CDP family. Click a page to open it.
    Pages listed in orange (RTX) are extensions written for this frontend; they are not part
    of the original CDP.
-3. On a page: choose a sound file (WAV) as the source, set the parameters, press Render.
-   Play the result in the page, or download it.
-   A test sound is in library/test-sounds/ (bellae48.wav).
+3. Read the student guide, in this folder in English and Italian (PDF). It explains how a
+   page works and suggests 50 processes to start with.
+   Two test sounds are in library/test-sounds/: bellae48.wav (a bell) and vox48.wav (a voice),
+   both mono, 48000 Hz.
 
 Browser
 Use a current Chrome, Firefox, Edge or Safari on a computer (not a phone or tablet).
@@ -96,15 +102,53 @@ for local files. If nothing opens, save the file and load it on the other page.
 
 Reporting a problem
 Send your teacher a short message with:
-- the page name (for example FILTER BANK) and the browser you used;
+- the version of this folder ({version}), the page name (for example FILTER BANK) and the
+  browser you used;
 - what you did, step by step, and what you expected;
 - what happened instead: copy the text of the status line and of any error box;
 - if possible, the preset (Save preset button) and the source WAV, or a screenshot.
 One problem per message is easiest to follow.
+"Engine notes", at the bottom of many pages, lists known faults of the original CDP
+programs. Read it first: report a fault only if it is not described there.
 
-This is a test copy. Some pages show "Engine notes" with IDs such as BANK-001: these are known
-faults of the original CDP programs, documented on purpose. Report them only if the page
-behaves differently from what the note says.
+Licences
+The Toolbox and the CDP programs are free software (GNU LGPL 2.1 or later). The CDP manual
+texts, the test sounds and the student guides are not covered by that licence. Credits,
+licence texts and the source code of the programs are in the LICENCES folder. Keep that
+folder with the rest if you copy the Toolbox.
+'''
+
+CREDITS = '''CDP Toolbox {version}: credits and licences
+============{line}======================
+
+CDP Toolbox pages and code (everything not listed below)
+  Copyright (c) 2026 RaToX. GNU Lesser General Public License 2.1 or later; full text below.
+  Some of this code is translated from the CDP8 C source. The files in library/ are the source code.
+  The build tools and tests are in the author's repository; ask for them if you need them.
+
+CDP programs (library/cdp-lib/engines/)
+  Copyright (c) 1983-2023 Trevor Wishart, Richard Dobson, Martin Atkins and Composers Desktop
+  Project Ltd. GNU Lesser General Public License 2.1 or later; full text below.
+  Compiled to WebAssembly. {source}
+  You may replace an engine with your own build: each file in library/cdp-lib/engines/ holds one
+  program as base64 text.
+
+WebAssembly port and JavaScript glue (cdp-wasm)
+  Copyright (c) 2026 Oliver Larkin. MIT licence; full text below.
+  https://github.com/cdp-wasm-suite/cdp-wasm
+
+CDP manual texts (the "CDP manual" button on each page)
+  From the CDP Release 8 documentation, Composers Desktop Project.
+  Not covered by the licences in this file. The texts belong to their authors.
+  The complete documentation is at https://www.composersdesktop.com
+
+Test sounds (library/test-sounds/) and student guides (PDF)
+  Not covered by the licences in this file.
+
+The CDP Toolbox is an independent interface. It is not a product of the Composers Desktop Project.
+
+----------------------------------------------------------------------
+
 '''
 
 def main():
@@ -112,7 +156,11 @@ def main():
     ap.add_argument('--out', help='output folder (default library/folder-edition/<name>)')
     ap.add_argument('--name', default='CDP-Toolbox', help='folder name, also inside the ZIP (default CDP-Toolbox)')
     ap.add_argument('--zip', help='also write this ZIP file')
+    ap.add_argument('--version', default='test copy', help='version shown in README.txt, for example 1.0')
+    ap.add_argument('--engine-source', help='ZIP written by make-engine-source.py; required with --zip')
     a = ap.parse_args()
+    if a.zip and not a.engine_source:
+        ap.error('--zip needs --engine-source (run make-engine-source.py first): the engines are LGPL')
     out = pathlib.Path(a.out) if a.out else LIB / 'folder-edition' / a.name
     if out.exists():
         shutil.rmtree(out)
@@ -161,7 +209,20 @@ def main():
 
     (out / 'Open CDP Toolbox.html').write_text(START, encoding='utf-8')
     count = len(pages) - 1
-    (out / 'README.txt').write_text(README.format(date=datetime.date.today().isoformat(), count=count), encoding='utf-8')
+    (out / 'README.txt').write_text(README.format(version=a.version, line='=' * len(a.version), date=datetime.date.today().isoformat(), count=count), encoding='utf-8')
+    guides = sorted((REPO / 'docs' / 'student-guide').glob('*.pdf'))
+    if not guides:
+        sys.exit('No student guide in docs/student-guide/, but README.txt points to it.')
+    for g in guides:
+        shutil.copy2(g, out / g.name)
+    lic = out / 'LICENCES'
+    lic.mkdir()
+    legal = (LIB / 'cdp-lib' / 'legal.js').read_text(encoding='utf-8')
+    legal = json.loads(legal[legal.index('"'):legal.rindex('"') + 1])
+    source = 'The source code is in engine-source.zip, in this folder.' if a.engine_source else 'Test copy without source code: do not pass it on.'
+    (lic / 'LICENCES.txt').write_text(CREDITS.format(version=a.version, line='=' * len(a.version), source=source) + legal, encoding='utf-8')
+    if a.engine_source:
+        shutil.copy2(a.engine_source, lic / 'engine-source.zip')
 
     # ---- checks
     problems = []
