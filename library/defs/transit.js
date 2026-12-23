@@ -5,7 +5,7 @@
 //      transit doplfilt 1-5 infil1 infil2 infil3 infil4 [infil5 …] outmixfile focus dur steps max dec fdec [-t -d -e -m] [-l]
 //      transit sequence 1-5 infile infile2 infile3 [infile4 …] outmixfile focus dur max dec [-l]
 //      transit list     1-5 intextfile outmixfile focus dur max dec [-l]
-// Source: CDP8 dev/new/transit.c. Design: docs/proposals/transit-design.md.
+// Source: CDP8 dev/new/transit.c. Design: archive/working-papers/design-notes/transit-design.md.
 // Facts used by the editor (transit.c):
 //   The path is a straight line at right angles to the FOCUS direction, at distance 1, cos 22.5°, cos 45°, cos 67.5°
 //   or 0 from the centre (modes 1–5; ring radius 1). STEPS events lead from the closest point outward, DUR/STEPS apart;

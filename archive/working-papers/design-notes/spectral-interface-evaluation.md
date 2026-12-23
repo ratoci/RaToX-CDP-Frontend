@@ -1,6 +1,6 @@
 # Remaining SPECTRAL families: do they need their own interface?
 
-Evaluation note, 10 December 2026, for the owner's decision. Nothing here is built. ChatGPT is building the plain ONEFORM, PITCH, COMBINE and basic MORPH pages from `docs/briefs/SPECTRAL-next-families-brief.md`; this note says what should come after those plain pages.
+Evaluation note, 10 December 2026, for the owner's decision. Nothing here is built. ChatGPT is building the plain ONEFORM, PITCH, COMBINE and basic MORPH pages from `archive/working-papers/briefs/SPECTRAL-next-families-brief.md`; this note says what should come after those plain pages.
 
 Sources: modes and usage text from CDP8 (`dev/science/specfnu.c`, `dev/morph/ap_morph.c`, `dev/new/newmorph.c`, `dev/standalone/specnu.c`, `dev/standnew/unitary_matrix.c`), the process list in `groucho/CDP-complete-process-list.md`, and the Named modules table in `docs/CDP-interface-modules.md`.
 

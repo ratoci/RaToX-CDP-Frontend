@@ -1,5 +1,5 @@
 // Mixfile editor (maquette) · loaded only by the mixfile pages, after cdp-lib.js (owner decision 2026-12-20,
-// docs/proposals/mixfile-editor-design.md). Two parts:
+// archive/working-papers/design-notes/mixfile-editor-design.md). Two parts:
 //
 // CDP.mixfile: parse and write CDP mixfiles line by line, keeping the exact text of every line that is not edited.
 //   parse(text, format) -> doc {format: 'standard' | 'multichannel', outChans, eol, finalEol, items: [item]}

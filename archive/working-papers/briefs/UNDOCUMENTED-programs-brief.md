@@ -16,10 +16,10 @@ You build and test the pages in this folder. Claude collects the files, reviews 
    - `library/defs/<key>.js`, plus family helpers `library/defs/misc-common.js` or `library/defs/spectrum-text-common.js` if several pages share code
    - `library/tests/render/<key>.js`
    - `library/tests/report-<key>.json`, if the test runner writes one
-   - `docs/undocumented-programs-notes.md` (progress and notes, see rule 5)
+   - `archive/working-papers/notes/undocumented-programs-notes.md` (progress and notes, see rule 5)
 3. **Do not edit any existing file.** That includes `cdp-lib.js`, `cdp-lib.css`, `core.js`, `legal.js`, `maquette.js`, `texture.js`, `render.js`, `run.js`, `index.html`, `serve.py`, `README.md`, `AGENTS.md`, `docs/CDP-interface-modules.md`, `docs/Interface-module-map.*`, `library/DOC-LINT.md` and every existing page and definition. Another thread is changing the shared code at the same time. If a page needs a shared change, apply the stop rule.
 4. **One program at a time, in the order below.** Build, test, write the notes entry, then start the next one. If the session stops, the finished pages stay usable.
-5. **Progress file.** Keep `docs/undocumented-programs-notes.md` up to date after every page: status (done / left out), modes and flags, tests run with the last lines of the output, faults (ID, one line, source file and line), interface modules used, what the owner should try by hand, and links to other pages that would help (rule 7). At the start of a session, read it and continue after the last finished page.
+5. **Progress file.** Keep `archive/working-papers/notes/undocumented-programs-notes.md` up to date after every page: status (done / left out), modes and flags, tests run with the last lines of the output, faults (ID, one line, source file and line), interface modules used, what the owner should try by hand, and links to other pages that would help (rule 7). At the start of a session, read it and continue after the last finished page.
 6. **Stop rule.** If a page cannot be built without editing an existing file, or a program does not behave as this brief says, leave that page out, write the command and CDP's message in the notes, and go on. Remove a half-built page's HTML file so that it does not appear in the index. Never weaken or skip a test to get a pass.
 7. **No "Open in …" buttons.** The owner's rule is that such a button must carry everything the next page needs, sounds included. The shared code for that is being built now. Offer downloads, and list the useful links in the notes.
 
@@ -202,4 +202,4 @@ Repeats a mono sound packet along a pitch line. The owner's first priority.
 
 ## At the end
 
-Finish `docs/undocumented-programs-notes.md` with: the pages done, the pages left out and why, the fault list, the last lines of the final test run, the output of `git status --short`, and the hand tests you suggest. Then tell the owner that the work is ready for Claude to collect.
+Finish `archive/working-papers/notes/undocumented-programs-notes.md` with: the pages done, the pages left out and why, the fault list, the last lines of the final test run, the output of `git status --short`, and the hand tests you suggest. Then tell the owner that the work is ready for Claude to collect.

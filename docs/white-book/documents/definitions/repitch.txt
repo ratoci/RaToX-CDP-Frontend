@@ -15,7 +15,7 @@ FILES SHARED BY SEVERAL PAGES OF REPITCH
 FILE library/defs/repitch-combine.js
 Used by 2 pages: Combine, Combineb
 ----------------------------------------------------------------------------------------------------
-// REPITCH COMBINE and COMBINEB · shared page builder (design: docs/proposals/repitch-remaining-design.md, section 2C).
+// REPITCH COMBINE and COMBINEB · shared page builder (design: archive/working-papers/design-notes/repitch-remaining-design.md, section 2C).
 // CDP: repitch combine  1 pitchfile    pitchfile2    outtransposfile
 //      repitch combine  2 pitchfile    transposfile  outpitchfile
 //      repitch combine  3 transposfile transposfile2 outtransposfile
@@ -113,7 +113,7 @@ Used by 2 pages: Combine, Combineb
 FILE library/defs/repitch-common.js
 Used by 26 pages: Brktopi, Analenv, Approx, Combine, Combineb, Cut, Exag, Fix, Generate, Getpitch, Insertsil, Insertzeros, Interp, Invert, Noisetosil, Pchshift, Pchtotext, Pitchtosil, Quantise, Randomise, Smooth, Synth, Transpose, Transposef, Vibrato, Vowels
 ----------------------------------------------------------------------------------------------------
-// REPITCH pages · shared source, interface modules and settings (design: docs/proposals/repitch-design.md).
+// REPITCH pages · shared source, interface modules and settings (design: archive/working-papers/design-notes/repitch-design.md).
 // Pitch data in CDP8 is a float WAV with one value per analysis window: Hz, or −1 (no pitch, NOT_PITCH) and −2 (no sound,
 // NOT_SOUND) (include/globcon.h). A transposition file has the same layout with a frequency ratio per window. The header's
 // sfif properties give "is a pitch file" or "is a transpos file", "arate" (windows per second, float) and the original

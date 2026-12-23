@@ -1,7 +1,7 @@
 // BROWNIAN MOTION · definition for cdp-lib
 // CDP: brownian motion 1 fi fo chans dur att dec plo phi pstart sstart step sstep tick seed [-aarange] [-mminamp] [-saslope] [-ddslope] [-l]
 //      brownian motion 2 fi fo chans dur plo phi pstart sstart step sstep tick seed [-aarange] [-mminamp] [-l]
-// Source: CDP8 dev/science/brownian.c. Design: docs/proposals/brownian-design.md.
+// Source: CDP8 dev/science/brownian.c. Design: archive/working-papers/design-notes/brownian-design.md.
 // Facts used by the editor (brownian.c, do_brownian and the get_* functions):
 //   One event at time 0, then after each event: pitch step (get_next_pitch), level step if arange > 0 (get_gain),
 //   position step if chans > 1 (get_position), time step (get_timestep). Each step draws one random number,

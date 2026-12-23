@@ -1,6 +1,6 @@
 # TASK: Build MCHANPAN mode 1 (faithful page) and the shared spatial tools
 
-You are working in the git repository in the current folder (~/Documents/ChatGPT/CDP Frontend RATOX/RaToX-CDP-Frontend). Build the first MULTICHANNEL page: **MCHANPAN mode 1, "Timed path"**, following the merged design in `docs/proposals/spatial-design.md` (section F, "Shared MCHANPAN page" and "Mode 1 · Timed path"). This is a faithful CDP page. No RTX page in this task.
+You are working in the git repository in the current folder (~/Documents/ChatGPT/CDP Frontend RATOX/RaToX-CDP-Frontend). Build the first MULTICHANNEL page: **MCHANPAN mode 1, "Timed path"**, following the merged design in `archive/working-papers/design-notes/spatial-design.md` (section F, "Shared MCHANPAN page" and "Mode 1 · Timed path"). This is a faithful CDP page. No RTX page in this task.
 
 ## 1. Git rules
 
@@ -14,8 +14,8 @@ You are working in the git repository in the current folder (~/Documents/ChatGPT
 ## 2. Read first
 
 1. `AGENTS.md`, `README.md` (especially "Adding a transformation"), `library/PILOTS.md`.
-2. `docs/proposals/spatial-design.md`: sections B ("Shared base"), C, E and F (MCHANPAN, Mode 1). Where this brief differs, this brief wins.
-3. `docs/briefs/spatial-usage-reference.md`, entry MCHANPAN: the only source for argument names and the `panfile` format.
+2. `archive/working-papers/design-notes/spatial-design.md`: sections B ("Shared base"), C, E and F (MCHANPAN, Mode 1). Where this brief differs, this brief wins.
+3. `archive/working-papers/briefs/spatial-usage-reference.md`, entry MCHANPAN: the only source for argument names and the `panfile` format.
 4. `docs/CDP-interface-modules.md`: Type 1 curve, Output timeline, File or auxiliary table, Result player, Render record, Speaker sets.
 5. A model page with a native data file and a graphical editor: `library/defs/tapdelay.js` (Delay tap editor) and its test.
 

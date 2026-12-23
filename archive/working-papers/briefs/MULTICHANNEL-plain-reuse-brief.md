@@ -65,7 +65,7 @@ Do this batch only if all eight programs are in cdp-wasm 0.7.0 and each can be r
 
 ## How a page is built
 
-- Read `AGENTS.md`, `README.md` ("Adding a transformation"), `docs/CDP-interface-modules.md` (Named modules), then this brief and `docs/briefs/spatial-usage-reference.md` (the usage text of every process above).
+- Read `AGENTS.md`, `README.md` ("Adding a transformation"), `docs/CDP-interface-modules.md` (Named modules), then this brief and `archive/working-papers/briefs/spatial-usage-reference.md` (the usage text of every process above).
 - Model pages: `Mchanpan` (multichannel output, `multichannelMonitor`), `SubmixMerge` / `SubmixInterleave` (several inputs with Labelled sources), `Speed` (STRANS curves), `SpecinfoChannel` (printed result), `BlurShuffle` (text data file), `HousekeepExtract` (several output files).
 - Every page with a multichannel output adds `modules: [{use: 'multichannelMonitor'}]`. The downloaded WAV is always CDP's native output.
 - Arguments, ranges and defaults: the program's own source in CDP8 (`dev/standalone/<program>.c`, `dev/new/panorama.c`, `dev/externals/mctools/*.c`). Where the usage text and the source differ, follow the source and add a fault ID.

@@ -216,7 +216,7 @@ Until 9 December the hand test came before the merge. It was then moved after it
 
 ## What the briefs contain
 
-A brief is a page of instructions for building a group of pages. The later ones, which worked best, have the same parts: the goal, what must not be touched, the rules, a table with one line per pull request, and stop rules. The most useful stop rule was: if a page needs a change in the shared code, leave it out, finish the rest and report it. The briefs are in `docs/briefs/`.
+A brief is a page of instructions for building a group of pages. The later ones, which worked best, have the same parts: the goal, what must not be touched, the rules, a table with one line per pull request, and stop rules. The most useful stop rule was: if a page needs a change in the shared code, leave it out, finish the rest and report it. The briefs are in `archive/working-papers/briefs/`.
 
 ## What went wrong, and what changed
 

@@ -4,23 +4,26 @@
 |---|---|
 | `AGENTS.md` | Rules for everybody who works on the code, people and assistants |
 | `README.md` | Short introduction and how to start |
-| `docs/CDP-interface-modules.md` | Catalogue of modules and fault register, the main working document |
-| `docs/Interface-module-map.html` | Drawing of the modules and the processes that use them |
-| `docs/CDP-process-topology.html` | Map of the CDP processes |
-| `docs/CDP-EXTEND-audit.html` | Comparison of the first editors, November 2026 |
-| `docs/Hover-interface-reference.md` | Detailed description of an early editor |
-| `docs/STATUS-2026-11-26.md` | State of the project when the repository was made |
-| `docs/undocumented-programs-notes.md` | What was found in the source about programs without a manual entry |
-| `docs/process-list/CDP-process-list.xlsx` | List of processes with completion date and hand check |
-| `docs/briefs/` | Instructions for single jobs |
-| `docs/proposals/` | Design notes of the special interfaces |
-| `docs/white-book/` | This book, the commented library and the commented definitions in `documents/`, with their source text and build scripts |
-| `docs/bug-lists/` | The two bug lists, for cdp-wasm and for CDP8 |
+| `docs/README.md` | List of the official documents |
 | `docs/student-guide/` | Student guides in English and Italian |
+| `docs/white-book/` | This book, the commented library and the commented definitions in `documents/`, with their source text and build scripts |
+| `docs/process-list/CDP-process-list.xlsx` | List of processes with completion date and hand check |
+| `docs/CDP-interface-modules.md` | Catalogue of modules and fault register |
+| `docs/Interface-module-map.html` | Drawing of the modules and the processes that use them |
+| `docs/bug-lists/` | The two bug lists, for cdp-wasm and for CDP8 |
 | `library/tools/build-engines.md` | How the engine files are made |
+| `library/PILOTS.md` | Test coverage and accepted differences |
 | `library/DOC-LINT.md` | Last automatic check of labels and notes |
+
+The folder `archive/` is not documentation. It keeps working papers and superseded files:
+
+| Folder | Content |
+|---|---|
+| `archive/working-papers/briefs/` | Instructions for single jobs |
+| `archive/working-papers/design-notes/` | Design notes of the special interfaces |
+| `archive/working-papers/notes/` | Early audits and maps, a status report, and notes on the programs without a manual entry |
 | `archive/roll-versions/` | The versions of the note roll |
-| `archive/screenshots/`, `archive/inventory/` | Material from the first weeks |
+| `archive/screenshots/`, `archive/inventory/`, `archive/envspeak-modules/` | Material from the first weeks |
 
 # Appendix H. Glossary
 

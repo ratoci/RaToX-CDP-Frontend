@@ -242,7 +242,7 @@ Source: [CDP8 MCHANPAN](https://github.com/ratoci/CDP8/blob/main/dev/standalone/
 
 ## MULTICHANNEL · CRYSTAL ROTATE (December 2026)
 
-Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp-wasm 0.7.0, unchanged) and `sfedit.js`. Design: `docs/proposals/crystal-design.md`. Checks (scenarios in `tests/render/crystal.js`):
+Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp-wasm 0.7.0, unchanged) and `sfedit.js`. Design: `archive/working-papers/design-notes/crystal-design.md`. Checks (scenarios in `tests/render/crystal.js`):
 
 1. **Score against render.** One vertex (0.5, 0.2, 0), rota = rotb = 0.1, tstep = twidth = 1: the page's computed onsets of groups 1–3 match the first audible sample of the render within 2 ms (crystal.c formulas: onset = start + twidth/2·(1+X), rotation summed over earlier groups).
 2. **vdat round trip.** The command table equals the editor values (`0.5 0.2 0 / 0 0 / 0.005 1 / 0.1 0`); the Data files panel loads a pasted vdat into the editor.
@@ -253,7 +253,7 @@ Page `Crystal.html`, definition `defs/crystal.js`, engines `crystal.js` (npm cdp
 
 ## MULTICHANNEL · BROWNIAN (December 2026)
 
-One page, both modes: `Brownian.html`. Definition `defs/brownian.js` (process-specific module `brownian`); engines `brownian.js` (npm cdp-wasm 0.7.0, unchanged) and `sfedit.js` (zcut for a region used as the cycle). New shared sub-editor `CDP.cyclePicker` in `cdp-lib.js` (additive; no existing page uses it yet). Design: `docs/proposals/brownian-design.md`. Checks (scenarios in `tests/render/brownian.js`):
+One page, both modes: `Brownian.html`. Definition `defs/brownian.js` (process-specific module `brownian`); engines `brownian.js` (npm cdp-wasm 0.7.0, unchanged) and `sfedit.js` (zcut for a region used as the cycle). New shared sub-editor `CDP.cyclePicker` in `cdp-lib.js` (additive; no existing page uses it yet). Design: `archive/working-papers/design-notes/brownian-design.md`. Checks (scenarios in `tests/render/brownian.js`):
 
 1. **Walk against CDP.** After every render the page's computed walk must give CDP's output length exactly (start frame of the last event + its length, after the BROWNIAN-003 trim); this checks every gap of the walk and, in mode 2, the last pitch. With isolated events, each event's two loudest channels must be its computed speaker pair.
 2. **Chain against a direct run.** The direct Node run does the optional `sfedit zcut`, `brownian motion` and the trim; every scenario is byte-identical.
@@ -262,7 +262,7 @@ One page, both modes: `Brownian.html`. Definition `defs/brownian.js` (process-sp
 
 ## MULTICHANNEL · TRANSIT (December 2026)
 
-Six pages, one editor: `TransitSimple.html`, `TransitFiltered.html`, `TransitDoppler.html`, `TransitDoplfilt.html`, `TransitSequence.html`, `TransitList.html`. Definition `defs/transit.js` (shared) plus `defs/transit<command>.js`; engines `transit.js` and `newmix.js` (npm cdp-wasm 0.7.0, unchanged), with `modify.js` and/or `filter.js` where the page makes sounds. Design: `docs/proposals/transit-design.md`. Checks (scenarios in `tests/render/transit*.js`):
+Six pages, one editor: `TransitSimple.html`, `TransitFiltered.html`, `TransitDoppler.html`, `TransitDoplfilt.html`, `TransitSequence.html`, `TransitList.html`. Definition `defs/transit.js` (shared) plus `defs/transit<command>.js`; engines `transit.js` and `newmix.js` (npm cdp-wasm 0.7.0, unchanged), with `modify.js` and/or `filter.js` where the page makes sounds. Design: `archive/working-papers/design-notes/transit-design.md`. Checks (scenarios in `tests/render/transit*.js`):
 
 1. **Mixfile preview against CDP.** The page's port of transit.c (`TRANSIT_MODEL`) gives CDP's mixfile in 1,494 random settings run in Node (all commands and modes), and after every scenario render the page confirms that CDP's mixfile matches its preview.
 2. **Chain against a direct run.** Each scenario lists its preparation steps by hand (`modify speed 2`, `filter lohi 1`); the direct Node run does those steps, `transit`, the TRANSIT-002 repair and `newmix multichan`. Every scenario is byte-identical to it, and the page's command lists the same steps.
@@ -316,7 +316,7 @@ ANA2PVX and PVOCEX2 are listed in the CDP8 reference and have desktop executable
 
 ## REPITCH pilot (5 pages)
 
-GETPITCH, SMOOTH, QUANTISE, GENERATE and TRANSPOSEF, built from the approved design note `docs/proposals/repitch-design.md`. Shared modules in `defs/repitch-common.js`: Pitch file source (`.frq`), Pitch view (input trace, result, pitch set, mean pitch, transposition on one note axis) and Pitch data result. Render tests compare the page's binary pitch file, transposition file, text file or analysis file with a direct cdp-wasm run; `pitchSource` in a scenario makes the input `.frq` from `vox01.wav` with pvoc anal 1 and repitch getpitch 1.
+GETPITCH, SMOOTH, QUANTISE, GENERATE and TRANSPOSEF, built from the approved design note `archive/working-papers/design-notes/repitch-design.md`. Shared modules in `defs/repitch-common.js`: Pitch file source (`.frq`), Pitch view (input trace, result, pitch set, mean pitch, transposition on one note axis) and Pitch data result. Render tests compare the page's binary pitch file, transposition file, text file or analysis file with a direct cdp-wasm run; `pitchSource` in a scenario makes the input `.frq` from `vox01.wav` with pvoc anal 1 and repitch getpitch 1.
 
 - REPITCH-001 (GENERATE writes srate seconds of windows): the fault layer cuts the file with `repitch cut 2`; its scenario checks the window count (`expectWindows`).
 - REPITCH-002 (SMOOTH time-frame curve always fails): the scenario expects the render error.
@@ -382,7 +382,7 @@ ABFPAN offers decoded quad WAV, tagged quad WAVEX and first-order B-format. ABFP
 
 ## TEXTURE pilot · Simple and Decorated
 
-`TextureSimple.html` and `TextureDecorated.html` (DECORATED, PREDECOR, POSTDECOR by a choice) use the Texture editor (`cdp-lib/texture.js`) and `defs/texture-common.js`; design note `docs/proposals/texture-design.md`. Each scenario renders with seed 1 twice and requires identical output. SIMPLE: all five modes (fields, changing fields, sets, changing sets with quarter tones, none with -c -p and a packing curve), the notedata text and command, a drag on the MAXPICH edge of the diagram, a harmony key click and typed pitches (`C4 Eb4+50 G4` must give 60, 63.5, 67), refusals for an empty harmony, a set outside the pitch band and SNDLAST above the bank; pasted notedata rendered as is, and loaded into the editor. DECORATED: mode 1 with roll gestures (add, ArrowUp, Delete, undo), a drag of the GPPAKHI handle, save and load of a named line; PREDECOR with chords, -e and -k; POSTDECOR mode 2 with a GPPAKHI curve and -h; a quarter-tone line; refusal of an empty line. The diagram draws rules, not the seeded events; a view of the actual events is a later step (design note, section 8).
+`TextureSimple.html` and `TextureDecorated.html` (DECORATED, PREDECOR, POSTDECOR by a choice) use the Texture editor (`cdp-lib/texture.js`) and `defs/texture-common.js`; design note `archive/working-papers/design-notes/texture-design.md`. Each scenario renders with seed 1 twice and requires identical output. SIMPLE: all five modes (fields, changing fields, sets, changing sets with quarter tones, none with -c -p and a packing curve), the notedata text and command, a drag on the MAXPICH edge of the diagram, a harmony key click and typed pitches (`C4 Eb4+50 G4` must give 60, 63.5, 67), refusals for an empty harmony, a set outside the pitch band and SNDLAST above the bank; pasted notedata rendered as is, and loaded into the editor. DECORATED: mode 1 with roll gestures (add, ArrowUp, Delete, undo), a drag of the GPPAKHI handle, save and load of a named line; PREDECOR with chords, -e and -k; POSTDECOR mode 2 with a GPPAKHI curve and -h; a quarter-tone line; refusal of an empty line. The diagram draws rules, not the seeded events; a view of the actual events is a later step (design note, section 8).
 
 ## TEXTURE · the other six headings and TEXMCHAN
 

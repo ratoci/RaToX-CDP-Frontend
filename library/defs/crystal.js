@@ -1,7 +1,7 @@
 // CRYSTAL ROTATE · definition for cdp-lib
 // CDP: crystal rotate 1-10 fi [fi2 fi3 …] fo vdat rota rotb twidth tstep dur plo phi
 //      [-ppass -sstop] [-afatt] [-Pfpresc] [-Ffslope] [-Ssslope]
-// Source: CDP8 dev/science/crystal.c, dev/include/science.h. Design: docs/proposals/crystal-design.md.
+// Source: CDP8 dev/science/crystal.c, dev/include/science.h. Design: archive/working-papers/design-notes/crystal-design.md.
 // Facts used by the editor (crystal.c):
 //   vdat: lines of X Y Z (each −1..1, length ≤ 1) first, then time–value pairs of the event envelope
 //         (first time 0, increasing, values 0..1, first and last value 0; last time = event length).

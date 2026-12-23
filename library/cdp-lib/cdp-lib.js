@@ -3752,7 +3752,7 @@ CDP.modules.formantDisplay = (ctx, opts) => {
 
 // ---------------------------------------------------------------- Files passed between pages
 // Every "Open in …" button hands one package to the page it opens: the files with their real names and exact bytes, the
-// place each one takes there, and which file refers to which (docs/proposals/page-package-design.md).
+// place each one takes there, and which file refers to which (archive/working-papers/design-notes/page-package-design.md).
 //   files:    [{id, name, type, bytes, refs?: {name as written in the text: file id}, madeBy?: {key, mode, preset, inputs}}]
 //   inputs:   [{slot, file}]: slot 'source' (Source player), 'mixfile' (maquette) or the path of a datafile ('/times.txt')
 //   settings: {parameter id: value, or the whole curve of a curve parameter}, for values both pages must share

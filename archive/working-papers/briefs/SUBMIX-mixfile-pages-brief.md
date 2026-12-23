@@ -11,7 +11,7 @@ All work goes on **one branch, `chatgpt/submix-mixfile-pages`, one pull request,
 ## Read first
 
 1. `AGENTS.md` (rules, tests, merging), `README.md` ("Adding a transformation").
-2. `docs/proposals/mixfile-editor-design.md`: the approved design. Section 6 says what the editor does on each of these pages; section 2 lists the mixfile rules.
+2. `archive/working-papers/design-notes/mixfile-editor-design.md`: the approved design. Section 6 says what the editor does on each of these pages; section 2 lists the mixfile rules.
 3. `library/cdp-lib/maquette.js` (the header comment lists the API), `library/defs/submixmix.js` (the pilot page), `library/tests/render/submixmix.js` (its scenarios: how a test loads sounds into the maquette and sets the mixfile text).
 4. `library/defs/submix-common.js` (family helpers) and the 9 SUBMIX pages already on `main` (`library/Submix*.html`).
 5. `docs/CDP-interface-modules.md`: the Named modules table (Text result with `openIn`, Printed result, Pan lane, Labelled sources), and the SUBMIX rows of the fault register.

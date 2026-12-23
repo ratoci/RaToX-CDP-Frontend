@@ -107,6 +107,12 @@ Rule set by the project owner on 2026-12-09, for speed:
 3. Problems found in the owner's hand test after a merge are fixed in a follow-up pull request. The owner's "ok" list records "hand-tested", not "allowed to merge".
 4. A pull request that changes shared code (`cdp-lib.js`, `render.js`, `index.html` and the other shared files listed above) gets a closer review. Merge it when the change is additive: existing pages keep their behaviour and their reports stay identical. Otherwise it waits for the owner.
 
+## Where documents go
+
+- `docs/` holds only the official documentation, for readers of the finished project. Its list is `docs/README.md`; update it when a document is added or removed.
+- Briefs, design notes, test notes and status reports go to `archive/working-papers/` (`briefs/`, `design-notes/`, `notes/`). They are working papers: when the work is done, put what stays true into the module catalogue, the fault register or the white book.
+- Do not link from the README or the student guides to a single working paper.
+
 ## Writing style
 
 Plain, precise and restrained. Concrete statements over atmosphere. No marketing tone, no inflated adjectives.
