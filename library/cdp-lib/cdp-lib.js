@@ -5168,19 +5168,24 @@ CDP.modules.filterBank = function (ctx, opts) {
 // A speaker view can use points, select(index), active, beginDrag(), dragValue(field, value), endDrag().
 CDP.modules.spatialTimepointEditor = (ctx, opts) => {
   const key = opts.key || 'spatialTimepointEditor';
+  // points is the list being edited; nativeText is the file exactly as imported, kept until the first edit;
+  // curveDraft is a drag target that the file format cannot express yet.
   let points = opts.decode(opts.initial), nativeText = opts.initial, active = 0, cursor = points[0]?.time || 0;
   let snap = false, history = [], drag = null, controls = [], curveDraft = null;
   let canvas, body, positionTitle, cursorInput, insert, insertType, remove, undo, exportButton, notice, fileMessage, snapInput;
   const text = () => nativeText ?? opts.encode(points);
   const span = () => points.reduce((end, p) => Number.isFinite(p.time) ? Math.max(end, p.time) : end, Math.max(ctx.source?.d ?? 0, 0.001));
+  // Undo: a full copy of the state per step, at most 50.
   const snapshot = () => ({points: points.map(p => ({...p})), nativeText, active, cursor, curveDraft});
   const remember = state => { history.push(state); if (history.length > 50) history.shift(); };
   function changed() { ctx.markChanged(); ctx.update(); }
+  // Selecting a timepoint also moves the output cursor to it.
   function select(index) {
     active = index;
     if (Number.isFinite(points[index]?.time)) cursor = points[index].time;
     ctx.update();
   }
+  // Every single-value edit passes here, from the table, the timeline and the speaker view.
   function apply(field, value, index = active) {
     const clearsDraft = curveDraft?.index === index || (field === 'type' && curveDraft?.index === index + 1);
     if (!points[index] || (Object.is(points[index][field], value) && !clearsDraft)) return;
@@ -5191,10 +5196,13 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     nativeText = null;
     changed();
   }
+  // A drag counts as one undo step: its starting state is saved at the first real change only.
   function rememberEdit() {
     if (!drag) remember(snapshot());
     else if (!drag.saved) { remember(drag.state); drag.saved = true; }
   }
+  // Edit from the position curve: moves the active point and may change the path type of the segment that leads to
+  // it.
   function applyCurve(point, previousType, draft) {
     const current = points[active], previous = points[active - 1];
     if (!current) return;
@@ -5211,6 +5219,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     curveDraft = draft;
     changed();
   }
+  // Puts a drawn path at the cursor; later timepoints move back by its duration.
   function insertDrawnPath(drawn, duration) {
     if (points.some((p, i) => !Number.isFinite(p.time) || p.time < 0 || (i > 0 && p.time <= points[i - 1].time))) return false;
     rememberEdit();
@@ -5230,6 +5239,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     changed();
     return next.length + (next.length === 1 ? ' timepoint' : ' timepoints');
   }
+  // New timepoint at the cursor, with the values of the active one.
   function insertPoint() {
     if (points.some(p => p.time === cursor)) return;
     const point = {...opts.newPoint, ...points[active], time: cursor};
@@ -5256,11 +5266,13 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     changed();
   }
   function setCursor(t) { cursor = t; ctx.update(); }
+  // One message per timepoint; a draft adds its own message.
   function issueList() {
     const issues = opts.validate(points, ctx);
     if (curveDraft) issues[curveDraft.index] = 'Add a timepoint: one segment covers less than one turn';
     return issues;
   }
+  // Timeline: one dot per timepoint, red where the row has a problem.
   function draw() {
     const chart = surface(canvas); if (!chart) return;
     const {ctx: g, w, h} = chart, duration = span(), x = t => 14 + (w - 28) * t / duration, y = h / 2;
@@ -5276,6 +5288,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     g.font = '12px system-ui'; g.fillStyle = '#b7c8c4'; g.textAlign = 'left'; g.fillText('0 s', 14, h - 4);
     g.textAlign = 'right'; g.fillText(seconds(duration), w - 14, h - 4);
   }
+  // Drag protocol, shared with the speaker view: startDrag, any number of edits, endDrag.
   function startDrag() { drag = {state: snapshot(), saved: false}; }
   function endDrag(keepDraft = false) {
     if (keepDraft && curveDraft && drag?.saved) {
@@ -5287,6 +5300,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     }
     drag = null;
   }
+  // One table row: select button, time, position, path type, message.
   function tableRow(p, i) {
     const pick = el('button', {text: String(i + 1), 'aria-label': 'Select timepoint ' + (i + 1), onclick: () => select(i)});
     const edit = (field, label, attrs) => {
@@ -5305,6 +5319,8 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     const row = el('tr', {}, el('td', {}, pick), el('td', {}, time), el('td', {}, position), el('td', {}, type), message);
     return {p, row, pick, time, position, type, message};
   }
+  // Rows are rebuilt only when the list of points has changed; otherwise only the values are refreshed, so the field
+  // being typed in keeps the focus.
   function update() {
     const issues = issueList();
     if (controls.length !== points.length || controls.some((u, i) => u.p !== points[i])) {
@@ -5330,6 +5346,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
     mount(holder) {
       canvas = el('canvas', {class: 'spatial-timeline canvas', id: key + '-timeline', 'aria-label': 'Output timepoint timeline in seconds'});
       let pointer = null, dragSpan = 0, origin = 0;
+      // Pointer on the timeline: near a dot it selects and drags the time, elsewhere it moves the cursor.
       const eventTime = (event, duration) => {
         const rect = canvas.getBoundingClientRect();
         return +(clamp((event.clientX - rect.left - 14) / Math.max(1, rect.width - 28), 0, 1) * duration).toFixed(6);
@@ -5353,6 +5370,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
         if (event.pointerId === pointer) { pointer = null; endDrag(); }
       };
       new ResizeObserver(draw).observe(canvas);
+      // Buttons, import and export, and the table.
       cursorInput = el('input', {id: key + '-cursor', type: 'number', min: '0', step: 'any', onchange: () => setCursor(cursorInput.valueAsNumber)});
       insert = el('button', {text: 'Insert at cursor', onclick: insertPoint});
       if (opts.chooseInsertType) {
@@ -5386,6 +5404,7 @@ CDP.modules.spatialTimepointEditor = (ctx, opts) => {
         el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Import ' + opts.file.slice(1), picker), exportButton, fileMessage), notice));
     },
     update,
+    // Methods for the page, then the interface used by the speaker view.
     problem() {
       if (!points.length) return 'Enter at least one timepoint.';
       const issues = issueList(), first = issues.findIndex(Boolean);
@@ -5430,6 +5449,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     const rounded = snap ? Math.round(value) : +value.toFixed(5);
     return +wrap(rounded, count).toFixed(5) || count;
   };
+  // Distance travelled between two timepoints, in speakers and with sign, for the direction given by the path type.
   function motion(from, to, count) {
     const d = to.position - from.position, dir = direction(from);
     if (!dir) return d;   // Direct is a dashed connector in the curve and a chord on the ring.
@@ -5444,6 +5464,8 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     const rect = canvas.getBoundingClientRect();
     return {x: event.clientX - rect.left, y: event.clientY - rect.top};
   };
+  // Speaker 1 is at the front (top); numbers increase clockwise. xy() converts a position to pixels, position() the
+  // reverse.
   function ringGeometry() {
     const n = count(), w = ring.clientWidth, h = ring.clientHeight, radius = Math.max(0, Math.min(w, h) / 2 - 39);
     if (!usableCount(n) || !radius) return null;
@@ -5470,6 +5492,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     const wing = offset => ({x: tip.x - 8 * Math.cos(a + offset), y: tip.y - 8 * Math.sin(a + offset)});
     stroke(g, [wing(-Math.PI / 5), tip, wing(Math.PI / 5)], ink);
   }
+  // Ring: speakers, one path per segment, one dot per timepoint, and the gesture being drawn.
   function drawRing() {
     const chart = surface(ring), geo = ringGeometry();
     ringHits = null;
@@ -5496,6 +5519,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
       dot(g, xy(i), 3, '#b7c8c4');
       const p = xy(i, radius + 16); g.fillText(String(i), p.x, p.y);
     }
+    // Segments, sampled at 12 steps per speaker interval; the pixel paths are kept for hit testing.
     const segments = [];
     for (let i = 0; i + 1 < points.length; i++) {
       const p = points[i], q = points[i + 1], dir = direction(p);
@@ -5528,6 +5552,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     }
     ringHits = {anchors, segments};
   }
+  // Nearest dot within 12 pixels; the active one wins a tie.
   function chooseAnchor(anchors, where, active) {
     let pick = -1, best = 12;
     anchors.forEach((p, i) => {
@@ -5537,6 +5562,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     });
     return pick;
   }
+  // Nearest path within 9 pixels.
   function segmentAt(segments, where) {
     let pick = -1, best = 9;
     for (const {i, path} of segments) for (let j = 1; j < path.length; j++) {
@@ -5547,6 +5573,8 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     }
     return pick;
   }
+  // Turns a drawn gesture into timepoints: one at the start, at each speaker passed, at each reversal and at the end,
+  // timed by the distance travelled.
   function finishDrawing(trail, n, requested) {
     const ed = editor(), marks = [{position: trail[0], travel: 0}];
     let last = trail[0], sign = 0, travel = 0;
@@ -5586,12 +5614,15 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     if (!ed.insertDrawnPath(points, total)) message.textContent = 'Put existing timepoints in time order before drawing.';
     else message.textContent = total > requested ? 'Drawn path extended to ' + seconds(total) + ' to keep timepoints distinct.' : '';
   }
+  // Adds a pointer position to the gesture, unwrapped across the front. Positions near the centre are ignored because
+  // the angle is unreliable there.
   function recordAngle(p, geo) {
     if (distance(p, {x: geo.w / 2, y: geo.h / 2}) < geo.radius * .35) return;
     const last = pointer.trail.at(-1), value = geo.position(p);
     const step = wrap(value - last + geo.n / 2, geo.n) - geo.n / 2;
     if (Math.abs(step) > .005) pointer.trail.push(last + step);
   }
+  // Pointer on the ring: draws a path in draw mode; otherwise drags a timepoint or selects a segment.
   function wireRing() {
     ring.onpointerdown = event => {
       if (event.button !== 0 || pointer) return;
@@ -5658,6 +5689,8 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
       drawRing();
     };
   }
+  // Continuous positions for the curve view: each point is placed at the previous one plus the distance travelled, so
+  // full turns stay visible.
   function curveModel(points, n, draft) {
     const positions = [];
     points.forEach((p, i) => {
@@ -5668,6 +5701,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     if (draft) positions[draft.index] = draft.position;
     return positions;
   }
+  // Scales of the curve view. The vertical range has one full turn of margin on both sides.
   function axes(positions) {
     const ed = editor(), n = count(), width = Math.max(1, curve.clientWidth - 57), height = Math.max(1, curve.clientHeight - 37);
     let lo = Infinity, hi = -Infinity;
@@ -5678,6 +5712,8 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     const x = t => 42 + width * t / duration, y = p => 12 + (hi - p) * scale;
     return {lo, hi, x, y, duration, unitsPerPixel: 1 / scale, secsPerPixel: duration / width};
   }
+  // Position curve: horizontal lines are speakers, dashed segments are direct paths, red is a draft that cannot be
+  // written.
   function drawCurve() {
     const chart = surface(curve), n = count();
     if (!chart || !usableCount(n)) return;
@@ -5711,6 +5747,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     dots.forEach((p, i) => { if (p) dot(g, p, i === active ? 7 : 4, curveDraft?.index === i ? '#ff8b87' : i === active ? '#ffb178' : '#cce0d4'); });
     g.restore();
   }
+  // New time of a dragged point, kept between its neighbours.
   function curveTime(point, before, after, offset, duration) {
     if (!offset) return point.time;
     const earlier = before?.time ?? 0, later = after?.time ?? duration;
@@ -5718,6 +5755,8 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
     const gap = Math.min(1e-6, (later - earlier) / 4);
     return clamp(+(point.time + offset).toFixed(6), before ? earlier + gap : 0, after ? later - gap : duration);
   }
+  // Pointer on the curve: horizontal drag changes the time, vertical drag the position. A move of a full turn or more
+  // is kept as a draft with a message.
   function wireCurve() {
     curve.onpointerdown = event => {
       if (event.button !== 0 || curveDrag || !usableCount(count())) return;
@@ -5760,6 +5799,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
       editor().endDrag(true); drawCurve();
     };
   }
+  // Redraws both views and sets the state of the Reverse button.
   function update() {
     const {points, active} = editor();
     if (reverse) reverse.disabled = active < 0 || active >= points.length - 1 || !direction(points[active]);
@@ -5813,6 +5853,7 @@ CDP.modules.speakerLayoutView = (ctx, opts) => {
 // Build a separate stereo audition source. The shell keeps the original WAV for download.
 CDP.modules.multichannelMonitor = () => {
   const storageKey = 'cdp-multichannel-monitor-level';
+  // The monitor level is stored in the browser, not in the preset.
   let audio, panel, solo, level, meterList, meters = [];
   let wave, auditionURL = '', metadata = null, animation = 0, lastWindow = -1;
   let volume = 0.8;
@@ -5821,6 +5862,8 @@ CDP.modules.multichannelMonitor = () => {
     if (saved !== null && Number.isFinite(Number(saved))) volume = clamp(Number(saved), 0, 1);
   } catch (_) {}
 
+  // Writes a 16-bit stereo WAV for listening: a constant-power fold-down of the ring, or one channel at equal level
+  // on both sides.
   function stereoPreview(w, channel) {
     const frames = w.pcm[0].length, data = new ArrayBuffer(44 + frames * 4), header = new DataView(data);
     const bytes = new Uint8Array(data);
@@ -5853,6 +5896,8 @@ CDP.modules.multichannelMonitor = () => {
     }
     return bytes;
   }
+  // Changes the listening file and keeps the playback position; the position is restored when the new file has
+  // loaded.
   function audition(time, playing) {
     if (!wave) return;
     const url = blobURL([stereoPreview(wave, Number(solo.value))], 'audio/wav');
@@ -5864,6 +5909,7 @@ CDP.modules.multichannelMonitor = () => {
     lastWindow = -1;
     updateMeters();
   }
+  // Peak of each native channel in the current 50 ms window.
   function updateMeters() {
     if (!wave) return;
     const width = Math.max(1, Math.round(wave.rate * 0.05)), frames = wave.pcm[0].length;
@@ -5882,6 +5928,7 @@ CDP.modules.multichannelMonitor = () => {
     updateMeters();
     if (!audio.paused) animation = requestAnimationFrame(tick);
   }
+  // Built once, then filled after every render by monitorAudio.
   return {
     mountResult(holder) {
       audio = $('outAudio');
@@ -5955,6 +6002,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
   const panText = p => p === 0 ? '0' : (p > 0 ? '+' : '−') + fmt(Math.abs(p), 3);
   const panInk = p => { const k = clamp((p + 1) / 2, 0, 1); return 'rgb(' + Math.round(127 + 113 * k) + ',' + Math.round(209 - 41 * k) + ',' + Math.round(199 - 95 * k) + ')'; };
   const INK = {grid: '#2f4a4c', text: '#9db5b0', on: '#ffffff', bad: '#e07a6a', direct: '#ffb178', ignored: '#5d7573', left: '#7fd1c7', right: '#f0a868', mono: '#9cc5d6'};
+  // rows are the lines of the tap file: taps {t, a, p} and comments.
   let rows = [], stereo = usePan, span = 1, panRange = 2, selected = null, drag = null, loadNote = '';
   const taps = () => rows.filter(r => r.comment === undefined);
   // CDP's pancalc(): constant power inside the speakers, one speaker and 1/distance² outside.
@@ -5993,6 +6041,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     if (blank) notes.push(blank + ' line(s) holding only spaces left out (CDP rejects them)');
     return {rows: out, stereo: three, note: notes.join(' · ')};
   }
+  // Takes a parsed file as the new list and fits the views to it.
   function adopt(parsed) {
     rows = parsed.rows; stereo = usePan && (!!opts.forceStereo || parsed.stereo); selected = taps()[0] || null; loadNote = parsed.note;
     fitSpan(); fitPan();
@@ -6057,6 +6106,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     return {chans: out, truncated};
   }
 
+  // First problem that CDP would refuse, or ''.
   function problem() {
     const list = taps();
     if (!list.length) return 'Enter at least one delay tap.';
@@ -6072,6 +6122,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     return '';
   }
 
+  // Lane coordinates. Gain is linear, pan is centred, echoes are in dB with a floor of −72 dB.
   // ---- drawing
   const lanes = {gain: P + 'Gain', pan: P + 'Pan', echo: P + 'Echoes'};
   const xOf = (t, w) => 8 + clamp(t / span, -.02, 1.02) * (w - 16), tOf = (x, w) => (x - 8) / (w - 16) * span;
@@ -6144,6 +6195,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     }
     $(P + 'Summary').textContent = summary(m);
   }
+  // Line under the plots: number of taps, output format, dry level and scale factor.
   function summary(m = model()) {
     if (problem()) return '';
     const added = m.list.filter(q => q.r.extra).length;
@@ -6215,6 +6267,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
       c.status.className = r.a < 0 || r.a > 1 || r.t < 0 ? 'msg' : 'subtle';
     }
   }
+  // After a change of one tap: select it, widen the pan view if needed, refresh.
   function edited(r) { selected = r; if (stereo && Math.abs(r.p) > panRange) { fitPan(); $(P + 'PanRange').value = panRange; } markRows(); ctx.markChanged(); ctx.update(); }
   // A finished edit: rows go back into time order (comments keep their lines).
   function settle() {
@@ -6222,9 +6275,11 @@ CDP.modules.delayTaps = function (ctx, opts) {
     const next = slots.map((c, i) => c ? rows[i] : list[k++]);
     if (next.some((r, i) => r !== rows[i])) { rows = next; renderTable(); } else syncTable();
   }
+  // After a change of the list: rebuild the table and refresh the page.
   function changed(table) { if (table) renderTable(); ctx.markChanged(); ctx.update(); }
 
   // ---- pointer editing on the lanes
+  // Pointer helpers: position, snapping, nearest tap, and applying a position to a tap.
   function point(canvas, e) { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
   function snapTime(t) { const s = $(P + 'Snap').checked ? ($(P + 'SnapStep').valueAsNumber || 10) / 1000 : 0; return clamp(s ? Math.round(t / s) * s : t, 0, span); }   // drags stay within the total time
   function nearest(lane, pt) {
@@ -6242,6 +6297,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     if (lane === 'gain') r.a = clean(clamp(aOf(pt.y, pt.h), 0, 1));
     else { let p = pOf(pt.y, pt.h); if ($(P + 'PanSnap').checked) p = Math.round(p * 4) / 4; r.p = clean(p); }
   }
+  // Readout texts for the pointer and for the selected tap.
   function hover(lane, pt) {
     const t = tOf(pt.x, pt.w), v = lane === 'gain' ? 'amp ' + fmt(clamp(aOf(pt.y, pt.h), 0, 1), 3) : 'pan ' + panText(clean(pOf(pt.y, pt.h)));
     return 'Pointer: ' + fmt(Math.max(0, t), 4) + ' s · ' + v;
@@ -6255,6 +6311,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     const r = {t: 0, a: .5, p: 0};   // a new tap: centre, amp 0.5, then set by the pointer position
     rows.push(r); apply(lane, r, pt, false); renderTable(); return r;
   }
+  // Pointer and keys on one lane.
   function wireLane(lane) {
     const canvas = $(lanes[lane]);
     canvas.onpointerdown = e => {
@@ -6282,6 +6339,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
       e.preventDefault(); rows.splice(rows.indexOf(selected), 1); selected = taps()[0] || null; changed(true);
     };
   }
+  // The whole editor as one block of HTML, then its event handlers.
   function mount(holder) {
     holder.append(el('div', {class: 'filterbank delaytaps', html:
       '<h3>' + (opts.label || 'Delay taps') + '</h3>' +
@@ -6346,6 +6404,7 @@ CDP.modules.delayTaps = function (ctx, opts) {
     $(P + 'Span').value = span;
     if (usePan) { if ($(P + 'Stereo')) $(P + 'Stereo').checked = stereo; $(P + 'PanRange').value = panRange; }
   }
+  // Text for the engine, presets and the Data files panel.
   function argument(tables) { tables[file] = text(); return file; }
   function save() { return {[key]: text(), [key + 'View']: {span, panRange}}; }
   function restore(p) {
@@ -6387,6 +6446,7 @@ CDP.modules.timedBank = function (ctx, opts) {
   const clean = v => Number(Number(v).toFixed(6));
   const geometric = (opts.interp || 'geometric') === 'geometric';
   const copy = list => list.map(f => ({t: f.t, b: f.b.map(x => ({p: x.p, a: x.a}))}));
+  // frames are the timepoints {t, b: [{p: pitch, a: gain}]}; parts has the same form for the partials.
   let frames = copy(opts.init?.frames || [{t: 0, b: [{p: 220, a: 1}, {p: 330, a: .5}]}, {t: 2, b: [{p: 247, a: 1}, {p: 392, a: .5}]}]);
   let parts = opts.partials ? copy(opts.init?.partials || [{t: 0, b: [{p: 1, a: 1}, {p: 2, a: .5}, {p: 3, a: .25}]}]) : null;
   let sel = {f: 0, k: 0}, psel = 0, lastMode = null, drag = null;
@@ -6405,9 +6465,11 @@ CDP.modules.timedBank = function (ctx, opts) {
       return geometric && p0 > 0 && p1 > 0 ? {p: p0 * (p1 / p0) ** w, a: a0 * (a1 / a0) ** w} : {p: p0 + (p1 - p0) * w, a: a0 + (a1 - a0) * w};
     });
   }
+  // The table at one time, as frequencies, as partials, and as the filters CDP builds from both.
   const bandsAt = t => at(frames, t, hzOf);   // {p: Hz, a: gain}
   const partsAt = t => parts ? at(parts, t, v => v) : null;
   const filtersAt = t => { const b = bandsAt(t); return opts.expand ? opts.expand(b, partsAt(t), ctx) : b.map(x => ({hz: x.p, gain: Math.max(x.a, .001)})); };
+  // Checks one table and returns the first problem, or ''.
   function tableProblem(list, name, range, unit, first) {
     if (!list.length) return 'Enter at least one ' + name + ' timepoint.';
     if (!list[0].b.length) return 'Enter at least one ' + (name === 'filter' ? 'band' : 'partial') + '.';
@@ -6428,9 +6490,11 @@ CDP.modules.timedBank = function (ctx, opts) {
     return tableProblem(frames, 'filter', r, midi() ? 'pitch (MIDI)' : 'pitch (Hz)', opts.firstAtZero) ||
       (parts ? tableProblem(parts, 'partials', opts.partialRange ? opts.partialRange(ctx) : [1, ctx.rate / .2], 'partial number', true) : '');
   }
+  // Datafile text.
   const lineText = f => [clean(f.t), ...f.b.flatMap(x => [clean(x.p), clean(x.a)])].join(' ');
   function text() { return frames.map(lineText).join('\n') + '\n' + (parts ? '#\n' + parts.map(lineText).join('\n') + '\n' : ''); }
   function argument(tables) { tables[opts.file] = text(); return opts.file; }
+  // Reads a datafile, with the optional partials section after '#'.
   function parse(src) {
     const out = [[], []]; let part = 0;
     for (const raw of src.split(/\r?\n/)) {
@@ -6470,6 +6534,8 @@ CDP.modules.timedBank = function (ctx, opts) {
   const tx = (t, w) => t / T() * w, ty = (f, h) => h - 6 - (Math.log(f / fLo) / Math.log(fHi / fLo)) * (h - 12);
   const fy = (y, h) => fLo * (fHi / fLo) ** ((h - 6 - y) / (h - 12));
   const dbLevel = a => 20 * Math.log10(Math.max(a, 1e-6));
+  // Bands over time: octave lines, source waveform, timepoint columns, band lines (brighter when louder), dots and
+  // cursor.
   function drawTime() {
     const box = surface('tbTime'); if (!box) return; const {ctx: c, w, h} = box;
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '10px ui-monospace, monospace';
@@ -6497,6 +6563,7 @@ CDP.modules.timedBank = function (ctx, opts) {
     }
     const xc = tx(cursor(), w); line(c, xc, 0, xc, h, '#ffb178', 1.5);
   }
+  // Response of the bank at the cursor.
   function drawResp() {
     const box = surface('tbResp'); if (!box) return; const {ctx: c, w, h} = box, nyq = nyquist(), t = cursor();
     const q = ctx.curves && opts.q ? ctx.curves.atCursor(opts.q) : 20, dbl = !!ctx.state[opts.double], fl = filtersAt(t);
@@ -6519,6 +6586,7 @@ CDP.modules.timedBank = function (ctx, opts) {
     pitchRange: () => [MIDI_LO, toMidi(nyquist())],
     name: i => 'Band ' + (i + 1) + ' at ' + seconds(cursor()) + (tpAtCursor() < 0 ? ' (interpolated, read-only)' : ''),
     label: nt => freqPlot.noteName(nt.m) + ' · ' + fmt(toHz(nt.m), 2) + ' Hz', describe: freqPlot.describe, readout});
+  // Line under the views: the text given, or the selected band.
   function readout(s) {
     if (s) { $('tbReadout').textContent = s; return; }
     const f = frames[sel.f], x = f?.b[sel.k];
@@ -6530,6 +6598,7 @@ CDP.modules.timedBank = function (ctx, opts) {
     if ($('tbNotesWhere')) $('tbNotesWhere').textContent = seconds(cursor()) + ' · ' + where(cursor()) + (i < 0 ? ' · read-only (click a dot to edit a timepoint)' : '');
   }
   // ---- tables
+  // One table (bands or partials): a header and one row per timepoint.
   function table(list, body, head, isParts) {
     const n = list[0]?.b.length || 0, unit = isParts ? 'partial' : midi() ? 'MIDI' : 'Hz';
     head.innerHTML = '<th>Time (s)</th>' + Array.from({length: n}, (_, k) => '<th>' + (isParts ? 'Partial ' : 'Band ') + (k + 1) + ' (' + unit + ')</th><th>amp</th>').join('') + '<th></th>';
@@ -6553,7 +6622,9 @@ CDP.modules.timedBank = function (ctx, opts) {
     $('tbCount').textContent = frames.length + ' timepoint' + (frames.length === 1 ? '' : 's') + ' × ' + (frames[0]?.b.length || 0) + ' band' + ((frames[0]?.b.length || 0) === 1 ? '' : 's');
     if (parts) { table(parts, $('tpRows'), $('tpHead'), true); $('tpCount').textContent = parts.length + ' timepoint' + (parts.length === 1 ? '' : 's') + ' × ' + (parts[0]?.b.length || 0) + ' partial' + ((parts[0]?.b.length || 0) === 1 ? '' : 's'); }
   }
+  // After an edit: redraw, mark the result as out of date, update the page.
   function changed(tables) { if (tables) renderTables(); draw(); ctx.markChanged(); ctx.update(); }
+  // New timepoint at t with the interpolated values, so that the sound does not change until it is edited.
   function addLine(list, t, isParts) {
     const same = list.findIndex(f => Math.abs(f.t - t) < 5e-4); if (same >= 0) return same;   // a timepoint is already there
     const i = list.findIndex(f => f.t > t), b = isParts ? partsAt(t) : bandsAt(t).map(x => ({p: midi() ? toMidi(x.p) : x.p, a: x.a}));
@@ -6561,10 +6632,12 @@ CDP.modules.timedBank = function (ctx, opts) {
     if (i < 0) list.push(f); else list.splice(i, 0, f);
     return list.indexOf(f);
   }
+  // On a change between Hz and MIDI modes the pitches are converted.
   function render() {
     if (lastMode !== null && midi(lastMode) !== midi()) for (const f of frames) for (const x of f.b) if (Number.isFinite(x.p) && (!midi() || x.p > 0)) x.p = clean(midi() ? toMidi(x.p) : toHz(x.p));
     lastMode = ctx.mode; renderTables(); draw();
   }
+  // Dot under the pointer, and the time there.
   function hit(e) {
     const b = $('tbTime').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, d = 9;
     for (const [i, f] of frames.entries()) for (const [k, v] of f.b.entries()) { const dd = Math.hypot(tx(f.t, b.width) - x, ty(hzOf(v.p), b.height) - y); if (dd < d) { d = dd; best = {f: i, k}; } }
@@ -6588,6 +6661,7 @@ CDP.modules.timedBank = function (ctx, opts) {
       '<label class="button">Load datafile<input id="tbIn" type="file" accept=".txt,text/plain"></label><button id="tbOut">Save datafile</button><span class="subtle" role="status" id="tbMsg"></span></div>' +
       '<details id="tbTables" open><summary>Timepoint table (click to hide or show)</summary>' +
       '<div class="tablewrap"><table class="banktable"><thead><tr id="tbHead"></tr></thead><tbody id="tbRows"></tbody></table></div>' + partsHTML + '</details>'}));
+    // Handlers of the buttons and of the file fields.
     $('tbFLo').onchange = () => { setFreqView($('tbFLo').valueAsNumber, fHi); draw(); };
     $('tbFHi').onchange = () => { setFreqView(fLo, $('tbFHi').valueAsNumber); draw(); };
     $('tbFFit').onclick = () => { fitPitch(); draw(); };
@@ -6607,6 +6681,7 @@ CDP.modules.timedBank = function (ctx, opts) {
       $('tpAdd').onclick = () => { for (const f of parts) f.b.push({p: (f.b.at(-1)?.p || 0) + 1, a: .5}); changed(true); };
       $('tpRemove').onclick = () => { if (parts[0].b.length < 2) return; for (const f of parts) f.b.pop(); changed(true); };
     }
+    // Pointer on the time view: drag a dot, click for the cursor, Shift-click for a new timepoint.
     const cv = $('tbTime');
     cv.onpointerdown = e => {
       const h = hit(e);
@@ -6633,6 +6708,7 @@ CDP.modules.timedBank = function (ctx, opts) {
     freqPlot.wire('tb', $('tbResp'), view, draw); chord.wire(); fitPitch(); chord.fit();
     new ResizeObserver(draw).observe(cv); new ResizeObserver(draw).observe($('tbResp'));
   }
+  // Preset form of a table, and its check on loading.
   const store = list => list.map(f => ({time: f.t, values: f.b.map(x => [x.p, x.a])}));
   const load = list => { if (!Array.isArray(list) || !list.length || list.some(f => !Number.isFinite(f.time) || !Array.isArray(f.values) || f.values.length !== list[0].values.length || f.values.some(v => !Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)))) throw Error('Invalid time-varying filter table in preset.'); return list.map(f => ({t: f.time, b: f.values.map(([p, a]) => ({p, a}))})); };
   function save() { return {timedBank: {lines: store(frames), ...(parts ? {partials: store(parts)} : {})}}; }
@@ -6661,12 +6737,15 @@ CDP.modules.timedBank = function (ctx, opts) {
 CDP.modules.bankPreview = function (ctx, opts) {
   const view = freqPlot.view(), toMidi = f => 69 + 12 * Math.log2(f / 440);
   let selected = 0, cache = null;
+  // The page computes the bands; the result is cached until the next draw.
   const bands = () => { if (!cache) { try { cache = opts.bands(ctx); } catch (e) { cache = {hz: [], problem: e.message}; } } return cache; };
+  // Q as the engine will use it: at the cursor, or the value at the end of the source.
   const varies = () => { if (!opts.q || !ctx.curves) return false; const r = ctx.curves.rows(opts.q); return r.some(n => n.v !== r[0].v); };
   const qAtEnd = () => opts.qAtEnd && (!opts.qAtEndWhen || opts.qAtEndWhen(ctx)) && varies() ? ctx.curves.valueAt(opts.q, ctx.d) : null;
   const settings = () => ({q: opts.q && ctx.curves ? qAtEnd() ?? ctx.curves.atCursor(opts.q) : null, dbl: !!ctx.state[opts.double], t: ctx.curves ? ctx.curves.cursor : 0});
   const handles = opts.handles || [];
   let drag = null;
+  // Draggable frequency lines for number fields such as lofrq and hifrq.
   const handleAt = (x, w) => { let best = null, d = 8; for (const hd of handles) { const v = ctx.state[hd.id]; if (!(v > 0)) continue; const dx = Math.abs(freqPlot.x(clamp(v, 20, ctx.rate / 2), w, ctx.rate / 2) - x); if (dx < d) { d = dx; best = hd; } } return best; };
   function dragTo(hd, x, w) {
     const nyq = ctx.rate / 2; let f = clamp(freqPlot.f(x, w, nyq), .1, nyq);
@@ -6675,6 +6754,7 @@ CDP.modules.bankPreview = function (ctx, opts) {
     readout(hd.name + ' ' + fmt(ctx.state[hd.id], 6) + ' Hz · ' + freqPlot.noteName(toMidi(ctx.state[hd.id])));
   }
   const response = (f, q = settings().q, dbl = settings().dbl) => freqPlot.bankResponse(bands().hz.filter(h => h > 0).map(hz => ({hz, gain: 1})), f, q, 1, dbl, ctx.rate);
+  // Highest response, for processes that rescale their output to a peak.
   function peak(q, dbl) { let m = 0; const nyq = ctx.rate / 2; for (let k = 0; k <= 600; k++) m = Math.max(m, response(20 * (nyq / 20) ** (k / 600), q, dbl)); for (const h of bands().hz) if (h > 0 && h < nyq) m = Math.max(m, response(h, q, dbl)); return m || 1; }
   function readout(text) {
     if (text) { $('previewReadout').textContent = text; return; }
@@ -6685,6 +6765,7 @@ CDP.modules.bankPreview = function (ctx, opts) {
     selected: () => selected, select: i => { selected = i; draw(); }, set() {}, add() {}, done() {}, snap: () => false,
     pitchRange: () => [-76.24, toMidi(ctx.rate / 2)], name: i => 'Band ' + (i + 1),
     label: nt => freqPlot.noteName(nt.m) + ' · ' + fmt(440 * 2 ** ((nt.m - 69) / 12), 2) + ' Hz', describe: (m, db) => freqPlot.describe(m, db), readout});
+  // Plot, captions and frequency list.
   function draw() {
     cache = null; const box = surface('previewPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2, s = settings(), b = bands();
     freqPlot.backdrop(c, w, h, ctx.source, nyq, view, s.t);
@@ -6711,6 +6792,7 @@ CDP.modules.bankPreview = function (ctx, opts) {
       (handles.length ? '<label><input type="checkbox" id="previewSnap"> Snap ' + handles.map(hd => hd.name).join(' and ') + ' to semitones (off = free)</label>' : '') +
       '<div class="mono readout" id="previewReadout" role="status"></div>' + chord.html('Notes (the same bands as a chord)') +
       '<details class="banklist"><summary>Frequency list · <span id="previewCount"></span></summary><pre id="previewList"></pre></details>'}));
+    // Pointer: drag a frequency line, or select the nearest band.
     const plot = $('previewPlot');
     plot.onpointermove = e => {
       const r = plot.getBoundingClientRect(), x = e.clientX - r.left;
@@ -6760,13 +6842,17 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
   const accept = analysis?.accept || '.wav,.wave,audio/wav';
   const loadLabel = analysis?.label || 'Load WAV';
   const inputPath = (file, i) => '/in' + (i ? i + 1 : '') + '.' + (analysis ? file.ext : 'wav');
+  // extra holds slots 2 and up; slot 1 is always the page's own source.
   const extra = [];   // slots 2 …
   const label = i => roles()[i] ?? (o().more ? o().more(i + 1) : 'Source ' + (i + 1));
   // The extra slots in use: one per further role, and every added source when the mode takes a list.
   const used = () => { while (extra.length < roles().length - 1) extra.push(null); return o().more ? extra.length : roles().length - 1; };
   const player = new Audio();
   let panel, request = 0, playing = null;
+  // Slot 1 in the same form as the other slots.
   const mainEntry = () => analysis ? ctx.source : ctx.source ? {name: ctx.source.name, bytes: ctx.source.bytes, rate: ctx.source.rate, channels: ctx.source.channels, d: ctx.source.d} : null;
+  // Reads a file for a slot. On analysis pages a WAV is analysed with the settings of source 1, so that the files
+  // match.
   async function entry(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (analysis) {
@@ -6798,6 +6884,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
   }
   const describe = f => f ? f.name + ' · ' + (analysis ? analysis.summary(f) : f.channels + ' ch · ' + f.rate + ' Hz · ' + fmt(f.d, 3) + ' s') : 'not loaded';
   function changed() { player.pause(); ctx.markChanged(); ctx.update(); render(); }
+  // One hidden player for all slots; starting it stops the source and result players.
   function play(f) {
     if (!f) return; if (playing === f && !player.paused) { player.pause(); return; }
     $('sourceAudio').pause(); $('outAudio').pause(); if (player.src) URL.revokeObjectURL(player.src);
@@ -6807,6 +6894,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     const first = mainEntry(), next = extra[k]; if (!first || !next) return;
     ctx.setSource(next.bytes, next.name); extra[k] = first; changed();
   }
+  // One row per slot: name, load button, play button and, for added sources, the order buttons.
   function row(i) {
     const f = i ? extra[i - 1] : mainEntry(), k = i - 1, fixed = i < roles().length, more = o().more;
     const box = el('div', {class: 'controls labelled-source', 'data-slot': String(i + 1)},
@@ -6829,6 +6917,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     if (i && more && f) box.append(el('button', {type: 'button', text: 'Make it source 1', title: analysis ? 'Exchange it with source 1' : 'Exchange it with source 1, which then plays in the Source player', onclick: () => swapFirst(k)}));
     return box;
   }
+  // Rebuilds the rows, the title and the buttons for the current mode.
   function render() {
     if (!panel) return;
     panel.hidden = !on();   // the rows are built in every mode, so a sound can be loaded before the mode is chosen
@@ -6839,6 +6928,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     $('lsAddLabel').hidden = !more;
     $('lsInfo').textContent = more ? (1 + loaded) + ' source' + (loaded ? 's' : '') + ' · CDP reads them in this order' : '';
   }
+  // "Add sources" fills empty slots first, then appends.
   function mountSource(holder) {
     panel = el('div', {id: 'labelledSources', class: 'labelled-sources'},
       el('h3', {text: ''}), el('div', {id: 'lsList'}),
@@ -6857,6 +6947,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     holder.append(panel); render();
   }
   const list = () => [mainEntry(), ...extra.slice(0, used()).filter(Boolean)];
+  // Checks: every role filled, enough sources, matching format, then the page's own check.
   function problem() {
     if (!on()) return '';
     if (refreshing) return 'Analysing the other sources again…';
@@ -6880,6 +6971,7 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
     if (!analysis && all.some(f => f.rate !== all[0].rate)) return 'Every input sound must have the same sample rate (source 1: ' + all[0].rate + ' Hz).';
     return opts.check?.(all, ctx) || '';
   }
+  // Methods for the page; inputFiles() gives the files under the names used in the command.
   return {mountSource, render, update: render, earlyProblem: problem, sourceLoaded,
     inputFiles() {
       if (!ctx.source) return {};
@@ -6899,6 +6991,8 @@ CDP.modules.labelledSources = function (ctx, opts = {}) {
 
 // A time–value breakpoint text (CDP's brkfile format, ";" comments) read into the curve lane `id`; returns the number of
 // timepoints. Used by the Data files panel and by “Open in …” hand-overs (panLane, transposeCurve).
+// Reads and checks the text, then replaces the lane's curve through a snapshot, so that undo and presets see one
+// ordinary edit.
 function curveFromText(ctx, id, text, check) {
   const rows = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith(';')).map(l => l.split(/[\s,]+/).map(Number));
   if (!rows.length || rows.some(r => r.length < 2 || !Number.isFinite(r[0]) || !Number.isFinite(r[1]))) throw Error('Each line needs a time and a value.');
@@ -6923,6 +7017,7 @@ function curveFromText(ctx, id, text, check) {
 CDP.modules.panLane = function (ctx, opts = {}) {
   const ids = [].concat(opts.lane || 'pan');
   let info;
+  // CDP's pan law, also used for the line under the lanes.
   const gains = p => {
     const r = Math.abs(p);
     if (r <= 1) { const d = Math.SQRT2 / Math.sqrt(1 + r * r), t = (p + 1) / 2; return [(1 - t) * d, t * d]; }
@@ -6944,6 +7039,7 @@ CDP.modules.panLane = function (ctx, opts = {}) {
     c.restore();
     showGains(id);
   }
+  // Both gains at the cursor, as factors and in dB.
   function showGains(id = ids.find(x => ctx.curves?.lane(x))) {
     if (!info || !ctx.curves || !id) return;
     const p = ctx.curves.atCursor(id), k = opts.prescale ? Number(ctx.state[opts.prescale]) : 1, [l, r] = gains(p).map(g => g * (Number.isFinite(k) ? k : 1));
@@ -6972,6 +7068,7 @@ CDP.modules.transposeCurve = function (ctx, opts = {}) {
   const pairOf = m => pairs.findIndex(p => p.includes(m));
   let last = null, box, info;
   const tidy = v => Number(v.toPrecision(10));
+  // Converts one lane into the other through a snapshot: value, points, curve handles and piano-roll data.
   function convert(from, to) {
     const doc = ctx.curves.snapshot(), a = doc.parameters[from], b = doc.parameters[to];
     const lane = ctx.curves.lane(to), [lo, hi] = lane.def.range, toSemis = to === opts.semitones;
@@ -6984,12 +7081,14 @@ CDP.modules.transposeCurve = function (ctx, opts = {}) {
     if (ctx.curves.lane(from).def.pitch && ctx.curves.lane(to).def.pitch) { if (own(to)) doc.rolls[to] = roll; else doc.pitchRoll = roll; }
     ctx.curves.restore(doc);
   }
+  // Called on every mode change: converts only when both modes belong to the same pair.
   function render() {
     const m = ctx.mode;
     if (last !== null && last !== m && pairOf(last) >= 0 && pairOf(last) === pairOf(m) && box?.checked && ctx.curves) convert(laneOf(last), laneOf(m));
     last = m; if (box) box.parentElement.hidden = !pairs.length || pairOf(m) < 0;
     show();
   }
+  // Value at the cursor in both forms.
   function show() {
     if (!info || !ctx.curves) return;
     const id = laneOf(ctx.mode); if (!ctx.curves.lane(id)) { info.textContent = ''; return; }
@@ -7018,11 +7117,13 @@ CDP.modules.grainRanges = function (ctx, opts) {
   const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   let panel;
   const valueAt = (id, t) => ctx.curves.valueAt(id, t);
+  // First time at which the high limit is below the low one, or null.
   function crossing([lo, hi]) {
     const d = ctx.curves.duration, n = 400;
     for (let i = 0; i <= n; i++) { const t = d * i / n; if (valueAt(hi, t) < valueAt(lo, t) - 1e-9) return t; }
     return null;
   }
+  // "High = low": copies the low curve, with its handles, into the high lane.
   function copy(lo, hi) {
     const doc = ctx.curves.snapshot(), a = doc.parameters[lo];
     Object.assign(doc.parameters[hi], {value: a.value, curve: a.curve, points: a.points.map(p => p.slice()), distribution: null});
@@ -7031,6 +7132,7 @@ CDP.modules.grainRanges = function (ctx, opts) {
     ctx.curves.restore(doc); ctx.markChanged(); ctx.update();
   }
   let shown = '';
+  // The table is rebuilt only when a value shown in it has changed.
   function render() {
     if (!panel) return;
     panel.hidden = !on() || !ctx.curves; if (panel.hidden) return;
@@ -7045,6 +7147,7 @@ CDP.modules.grainRanges = function (ctx, opts) {
           el('td', {class: x === null ? 'subtle' : 'msg', text: x === null ? '' : 'high below low from ' + fmt(x, 3) + ' s'}));
       }));
   }
+  // Shades the band between the limits and draws the other limit as a dashed line.
   function laneOverlay(c, w, h, id, lane) {
     if (!on()) return;
     const pair = opts.pairs.find(p => p[0] === id || p[1] === id); if (!pair) return;
@@ -7086,10 +7189,13 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
   const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   const EDIT = opts.edit || null, file = opts.file || '/grains.txt', fields = opts.fields || [];
   const gateId = opts.gate === undefined ? 'gate' : opts.gate;
+  // onsets are the grain starts in seconds (null while unknown); lastKey avoids a second search with the same
+  // settings.
   let panel, onsets = null, status = 'Load a source to find its grains.', worker = null, lastKey = '', timer = 0, selected = -1, dragging = null, fieldIx = 0;
   // opts.editModes: the modes in which the editor applies (GRAIN GREV: the timefile in mode 7 only).
   const editing = () => !!EDIT && (!opts.editModes || opts.editModes.includes(ctx.mode)), ed = () => editing() ? EDIT : null;
   const allMode = () => (opts.allModes || []).includes(ctx.mode);
+  // The text field is the model of the editor; the lane and the map read from it and write back to it.
   const text = () => $('grainList')?.value ?? opts.init ?? '';
   const numbers = () => text().trim().split(/\s+/).filter(Boolean).map(Number);
   const entries = () => EDIT === 'pairs' ? text().split(/\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number)) : numbers().map(v => [v]);
@@ -7099,6 +7205,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
   }
   function changed() { ctx.markChanged(); ctx.update(); ctx.redrawSource(); paintLane(); }
   // ---- detection
+  // The search command, built from the page's own command, so that the gate and window settings are the same.
   function detection() {
     if (!ctx.source || !on() || !opts.detect && opts.detect !== undefined) return null;
     if (opts.detect === 'grev') {
@@ -7110,12 +7217,14 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     const tables = Object.fromEntries(Object.entries(cmd.tables).filter(([k]) => flags.some(f => f.slice(2) === k)));
     return {argv: ['find', '/in.wav', '/grains.txt', ...flags], tables};
   }
+  // Starts a search 250 ms after the last change of a setting.
   function detect() {
     const job = detection(); if (!job) return;
     const key = JSON.stringify([job.argv, job.tables, ctx.source.name, ctx.source.d]);
     if (key === lastKey) return; lastKey = key;
     clearTimeout(timer); timer = setTimeout(() => run(job), 250);
   }
+  // Runs the search in a worker of its own; an older search is stopped.
   function run(job) {
     worker?.terminate(); status = 'Finding grains…'; showStatus();
     const engine = opts.engine || 'grain', w = worker = new Worker(blobURL([workerSource()], 'text/javascript'), {type: 'module'});
@@ -7136,6 +7245,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
   }
   function showStatus() { if ($('grainStatus')) $('grainStatus').textContent = status; }
   // ---- what each grain receives
+  // Which entry a grain receives: the list repeats when there are more grains than entries.
   function entryFor(i) { const n = entries().length; return n && !allMode() ? i % n : -1; }
   // GRAIN REORDER: the output order the code gives (ap_grain.c get_reorder_sequence, grain1.c do_the_reordered_grains).
   function reorderPlan(count) {
@@ -7147,6 +7257,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     for (let base = 0; base < count; base += step) for (const k of set) { if (base + k - min >= count) return out; out.push(base + k - min); }
     return out;
   }
+  // Text under a grain in the map.
   function label(i, count) {
     if (opts.mark) return opts.mark(i, count, ctx) || '';
     if (ed() === 'code') { const plan = reorderPlan(count); if (!plan) return ''; const at = plan.reduce((a, g, k) => g === i ? [...a, k + 1] : a, []); return at.length ? '→' + at.join(',') : '–'; }
@@ -7158,6 +7269,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
   }
   // ---- drawing on the source
   const gateLane = () => gateId && ctx.curves?.lane(gateId);
+  // Grains and gate on the source display.
   function drawSource(box) {
     if (!on() || !ctx.source) return;
     const {ctx: c, w, h} = box, d = ctx.source.d, x = t => t / d * w, y = v => h * (.5 - .46 * clamp(v, -1, 1));
@@ -7182,6 +7294,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
       if (!lane.curve) { c.fillStyle = '#ff8f6b'; c.font = '11px system-ui'; c.fillText('gate ' + fmt(lane.value, 4) + (dragging === 'gate' ? '' : ' · drag to change'), w - 150, y(lane.value) - 3); }
     }
   }
+  // A fixed gate can be dragged on the waveform; these handlers return true when they have used the event.
   function nearGate(e) {
     const lane = gateLane(); if (!lane || lane.curve || !ctx.source) return false;
     const r = $('source').getBoundingClientRect(), py = e.clientY - r.top, h = r.height;
@@ -7199,6 +7312,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
   function pointerLost() { if (dragging !== 'gate') return false; dragging = null; ctx.redrawSource(); return true; }
   // ---- grain lane (values, pairs, times)
   const field = () => fields[fieldIx] || fields[0] || {};
+  // Time span of the lane, and conversion between values and pixels.
   function laneSpan() { const d = ctx.source?.d || 1; if (ed() !== 'times') return d; const t = numbers(); return Math.max(d, (t[t.length - 1] || 0) + .25); }
   function yOf(v, f, h) {
     const [lo, hi] = f.view || f.range;
@@ -7218,6 +7332,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     const d = ctx.source.d;
     return onsets.map((t, i) => ({x0: t / d * w, x1: (onsets[i + 1] ?? d) / d * w, entry: i % list.length, grain: i}));
   }
+  // Lane: onsets and new times joined by lines, or one bar per grain.
   function paintLane() {
     const canvas = $('grainLane'); if (!canvas || canvas.hidden) return;
     const b = surface(canvas); if (!b) return;
@@ -7242,6 +7357,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     c.fillStyle = '#9fb7b4'; c.fillText(f.name + (allMode() ? ' · every grain plays all entries' : onsets?.length ? ' · bar = entry each grain receives' : ''), 4, 12);
   }
   function laneTime(e) { const r = $('grainLane').getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * laneSpan(); }
+  // Pointer on the lane: select and drag a bar or a time; double-click adds a time.
   function bindLane() {
     const canvas = $('grainLane');
     canvas.addEventListener('pointerdown', e => {
@@ -7277,6 +7393,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     times[i] = Number(clamp(laneTime(e), Math.max(0, lo), hi).toFixed(4)); writeEntries(times.map(v => [v]));
   }
   // ---- panel
+  // Panel: status, help text, buttons, lane and text field.
   function mountSource(holder) {
     const kids = [el('h3', {text: 'Grain map'}), el('output', {id: 'grainStatus', class: 'subtle', 'aria-live': 'polite', text: status})];
     if (opts.help) kids.push(el('p', {class: 'subtle', text: opts.help}));
@@ -7299,6 +7416,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     const list = field().snaps || [['Off', 0]]; s.replaceChildren(...list.map(([name, step]) => new Option(name, step)));
     s.parentElement.hidden = !field().snaps;
   }
+  // Fills the list with one entry per grain, repeating the present entries, or copies the detected onsets.
   function fill() {
     if (!onsets?.length) { status = 'No grains found yet: adjust the gate first.'; showStatus(); return; }
     if (ed() === 'times') { writeEntries(onsets.map(t => [t])); return; }
@@ -7306,6 +7424,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     writeEntries(onsets.map((_, i) => list.length ? list[i % list.length].slice() : dflt.slice()));
   }
   function render() { if (panel) panel.hidden = !on(); if ($('grainEditor')) $('grainEditor').hidden = !editing(); paintLane(); detect(); }
+  // Checks of the text in each editor form.
   function problem() {
     if (!on() || !ed()) return '';
     if (ed() === 'code') {
@@ -7327,6 +7446,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
     }
     return '';
   }
+  // The datafile for CDP, or the reorder code itself, which is a command argument.
   function argument(tables) {
     if (ed() === 'code') return $('grainCode').value.trim();
     // opts.timeUnit 'samples': CDP reads the times as sample counts (GRAIN GREV mode 7, mono only: GREV-001).
@@ -7352,6 +7472,7 @@ CDP.modules.grainMap = function (ctx, opts = {}) {
 //               cut point (grain start, in samples) that the PSOW programs compute from the source and the pitch trace.
 //   psowlocate: the unchanged psow.wasm, `psow locate` once per grain start (slow; it checks the measurement build).
 const PSOW_JOBS = function (CUSTOM) {
+  // step() loads one program and runs it; printed() accepts programs that write no file.
   const step = (data, prog, argv, inputs, tables, out, so, se) =>
     cdpRun({...data, side: {[prog + '.wasm']: data.side[prog + '.wasm']}}, argv, inputs, tables, so, se, out);
   const printed = async (...a) => { try { await step(...a); } catch (e) { if (!/wrote no output file/.test(e.message)) throw e; } };
@@ -7383,6 +7504,7 @@ const PSOW_JOBS = function (CUSTOM) {
 };
 // PTOBRK renders with the pitchtrace job (def.workerCode = CDP.psowJobs).
 CDP.psowJobs = PSOW_JOBS;
+// Runs one of the jobs above in a new worker and returns its result through onDone.
 function psowWorker(job, message, engines, onDone, onProgress) {
   const w = new Worker(blobURL([workerSource(PSOW_JOBS)], 'text/javascript'), {type: 'module'});
   w.onmessage = ({data}) => { if (data.progress !== undefined) { onProgress?.(data.progress); return; } w.terminate(); onDone(data); };
@@ -7390,6 +7512,7 @@ function psowWorker(job, message, engines, onDone, onProgress) {
   w.postMessage({custom: job, ...message, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
   return w;
 }
+// Pitch conversions and note names for the two modules below.
 const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
 const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 function noteName(m) {
@@ -7424,10 +7547,13 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     {id: 'n', desc: 'How many of the 8 loudest peaks must be harmonics', lo: 1, hi: () => 8, init: () => 5, integer: true},
     {id: 'l', desc: 'Lowest acceptable pitch', unit: 'Hz', lo: 10, hi: () => nyq() / 8, init: () => 10},
     {id: 'h', desc: 'Highest acceptable pitch', unit: 'Hz', lo: 10, hi: () => nyq() / 8, init: () => nyq() / 8}];
+  // pts are the timepoints [seconds, Hz or marker]; origin says where they came from; version tells the FOF map that
+  // the trace changed.
   let pts = null, shape = 'linear', origin = 'none', version = 0, status = 'Load a mono source: CDP will find its pitch trace.';
   let worker = null, sel = -1, drag = null, history = [], view = [45, 70], detect = {a: false, minDur: 20}, panel = null, log = '';
   for (const d of DETECT) detect[d.id] = null;   // null: CDP's default, flag left out
   const voiced = () => (pts || []).filter(p => p[1] > 0);
+  // After every change of the trace. remember() stores a step for Undo.
   const changed = (why = 'edited') => { origin = why; version++; ctx.markChanged(); ctx.update(); paint(); ctx.redrawSource(); showStatus(); };
   const remember = () => { history.push(JSON.stringify(pts)); if (history.length > 50) history.shift(); };
   // ---- the file
@@ -7476,6 +7602,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
   }
   const MIN = () => opts.minDur ? opts.minDur(ctx) : detect.minDur;
   const chain = () => 'pvoc anal 1 · repitch getpitch 1' + (flags().length ? ' ' + flags().join(' ') : '') + ' · ptobrk withzeros ' + MIN();
+  // Starts the CDP chain; the result replaces the trace.
   function run() {
     if (!SRC()) return;
     if (SRC().channels !== 1) { pts = null; status = 'PSOW needs a mono source (the CDP manual: “They apply only to mono sources”).'; showStatus(); paint(); return; }
@@ -7498,9 +7625,12 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     return '';
   }
   // ---- drawing
+  // View range from the pitches present, at least an octave.
   function fit() { const v = voiced().map(p => midiOf(p[1])); if (v.length) view = [Math.floor(Math.min(...v)) - 3, Math.ceil(Math.max(...v)) + 3]; if (view[1] - view[0] < 12) { const c = (view[0] + view[1]) / 2; view = [c - 6, c + 6]; } }
   const X = (t, w) => t / (SRC()?.d || 1) * w, Y = (m, h) => 6 + (h - 18) * (1 - (m - view[0]) / (view[1] - view[0]));
   const T = (x, w) => clamp(x / w, 0, 1) * (SRC()?.d || 1), M = (y, h) => view[0] + (1 - (y - 6) / (h - 18)) * (view[1] - view[0]);
+  // Trace: waveform in the background, note lines, marker spans, the values PSOW will use (dashed), the written file
+  // (line) and the timepoints (dots).
   function paint() {
     const canvas = $(ID('ptCanvas')); if (!canvas || panel?.hidden) return;
     const b = surface(canvas); if (!b) return;
@@ -7546,6 +7676,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     return n + ' timepoints, ' + by + '.';
   }
   // ---- editing
+  // Nearest timepoint within 8 pixels.
   function hit(px, py, w, h) {
     let best = -1, bd = 64;
     (pts || []).forEach(([t, v], i) => { if (v <= 0) return; const dx = X(t, w) - px, dy = Y(midiOf(v), h) - py, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } });
@@ -7553,6 +7684,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
   }
   const snap = m => { const s = Number($(ID('ptSnap'))?.value || 0); return s ? Math.round(m / s) * s : m; };
   const pitchFromY = (py, h) => hzOf(clamp(snap(M(py, h)), midiOf(10), midiOf(nyq())));
+  // Pointer and keys: select, drag, add, remove, draw, move by the snap step.
   function bind() {
     const canvas = $(ID('ptCanvas'));
     const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top, r.width, r.height]; };
@@ -7594,7 +7726,9 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     pts = [...pts, ...add].sort((p, q) => p[0] - q[0]).filter((p, i, l) => !i || p[0] - l[i - 1][0] > 1e-6);
     drag.last = t; sel = -1; changed();
   }
+  // Shifts the whole trace by an octave.
   function octave(k) { if (!pts) return; remember(); pts = pts.map(([t, v]) => [t, v > 0 ? clamp(v * k, 10, nyq()) : v]); fit(); changed(); }
+  // Turns the selected timepoint into a no-signal marker, or back into the pitch of its nearest neighbour.
   function setMarker() {
     if (sel < 0 || !pts?.[sel]) { status = 'Select a timepoint first.'; showStatus(); return; }
     remember(); const v = pts[sel][1];
@@ -7603,6 +7737,7 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
     readout(sel); changed();
   }
   // ---- panel
+  // Panel: tools, canvas, readouts and the detection settings.
   function mountSource(holder) {
     const num = d => el('label', {}, d.desc + ' (-' + d.id + ', ' + fmt(d.lo, 4) + '–' + (d.id === 'l' || d.id === 'h' ? 'nyquist ÷ 8' : d.id === 'g' ? 'analysis windows' : fmt(d.hi(), 4)) + (d.unit ? ' ' + d.unit : '') + ', default ' + (d.id === 'h' ? 'nyquist ÷ 8' : fmt(d.init(), 4)) + ') ',
       el('input', {type: 'number', id: ID('pt-') + d.id, step: d.integer ? '1' : 'any', placeholder: 'default', oninput: e => { detect[d.id] = e.target.value === '' ? null : Number(e.target.value); showDetect(); }}));
@@ -7628,7 +7763,9 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
         el('output', {id: ID('ptChain'), class: 'subtle mono'})));
     holder.append(panel); bind(); new ResizeObserver(paint).observe($(ID('ptCanvas'))); showDetect();
   }
+  // Shows the command chain, or what is wrong with a setting.
   function showDetect() { const p = detectProblem(); if ($(ID('ptChain'))) $(ID('ptChain')).textContent = p || chain(); if ($(ID('ptDetect'))) $(ID('ptDetect')).disabled = !!p; }
+  // Checks that CDP makes on this file, among them the length limit of 0.05 s.
   function problem() {
     if (!SRC()) return '';
     if (SRC().channels !== 1) return 'PSOW needs a mono source.';
@@ -7643,8 +7780,10 @@ CDP.modules.pitchTrace = function (ctx, opts = {}) {
   }
   function argument(tables) { tables[file] = text(); return file; }
   function loadText(name, t) { if (name !== file) return undefined; const p = parse(t); if (pts) remember(); pts = p; fit(); changed('file'); return p.length + ' timepoints'; }
+  // With another source than the page's own, the trace follows changes of that source.
   let followed;
   function follow() { if (!opts.source) return; const s = SRC(), k = s?.bytes || null; if (k === followed) return; followed = k; if (s && origin === 'preset' && pts && Math.abs(pts[pts.length - 1][0] - s.d) <= .05) { status = ''; } else if (s) { pts = null; history = []; sel = -1; origin = 'none'; version++; run(); } else { pts = null; status = 'Load ' + (opts.what || 'the second sound') + '.'; } paint(); showStatus(); }
+  // A trace from a preset is kept if it fits the new source; otherwise it is detected again.
   function sourceLoaded() {
     if (opts.source) { follow(); return; }
     if (origin === 'preset' && pts && SRC() && Math.abs(pts[pts.length - 1][0] - SRC().d) <= .05) { status = ''; showStatus(); paint(); return; }
@@ -7680,6 +7819,8 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
   const SRC = () => opts.source ? opts.source(ctx) : ctx.source, ID = s => (opts.prefix || '') + s;
   let lastSrc = null;
   const traceId = opts.trace || 'pitchTrace', segId = opts.segcnt || 'segcnt';
+  // cuts are the grain starts in samples; cutsFor is the trace they belong to; other is the last result of the other
+  // search method.
   let cuts = null, cutsFor = null, other = null, status = 'The grains appear once the pitch trace is ready.', worker = null, lastKey = '', timer = 0;
   let win = null, selChunk = 0, panning = null, panel = null;
   const trace = () => ctx.module(traceId);
@@ -7694,6 +7835,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
   }
   // ---- detection
   const finder = () => $(ID('fofFinder'))?.value || 'fast';
+  // Starts a search when the trace, the source or the method has changed.
   function detect() {
     const tr = trace(); if (!SRC() || !tr?.points || tr.problem?.()) { cuts = null; status = tr?.points ? 'Fix the pitch trace first.' : 'The grains appear once the pitch trace is ready.'; showStatus(); paintAll(); return; }
     if (SRC().bytes !== lastSrc) { const keep = lastSrc === null; lastSrc = SRC().bytes; if (!keep) { cuts = null; cutsFor = null; other = null; win = null; selChunk = 0; autoSel = null; } }
@@ -7701,6 +7843,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     if (key === lastKey) return; lastKey = key;
     clearTimeout(timer); timer = setTimeout(() => run(tr.text(), finder()), 300);
   }
+  // Runs the search and, when both methods have been used on the same trace, compares their results.
   function run(text, how) {
     worker?.terminate(); const t0 = performance.now();
     status = how === 'fast' ? 'CDP is finding the grains (measurement build, one run)…' : 'CDP psow locate is finding the grains one by one…'; showStatus();
@@ -7728,6 +7871,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     const first = chunks().find(ch => ch.a / rate() >= win[0]); selChunk = first ? first.i : 0;
   }
   function zoom(k) { if (!win || !SRC()) return; const d = SRC().d, c = (win[0] + win[1]) / 2, span = clamp((win[1] - win[0]) * k, .005, d); win = [clamp(c - span / 2, 0, d - span), 0]; win[1] = win[0] + span; paintAll(); ctx.redrawSource(); }
+  // Grain starts and the frame of the zoomed window on the source display.
   // ---- drawing
   function drawSource(box) {
     if (opts.source || !cuts || !SRC()) return;
@@ -7746,6 +7890,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     }
     c.stroke();
   }
+  // Zoomed map: chunks, waveform, grain starts and labels.
   function paintMap() {
     const canvas = $(ID('fofCanvas')); if (!canvas || panel?.hidden) return;
     const b = surface(canvas); if (!b) return; const {ctx: c, w, h} = b;
@@ -7768,6 +7913,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     }
     $(ID('fofWin')).textContent = fmt(win[0], 4) + '–' + fmt(win[1], 4) + ' s · ' + list.length + ' chunks of ' + segcnt() + (segcnt() > 1 ? ' grains' : ' grain');
   }
+  // Grain lens: the selected chunk with a small margin, its length and its pitch.
   function paintLens() {
     const canvas = $(ID('fofLens')); if (!canvas || panel?.hidden) return;
     const b = surface(canvas); if (!b) return; const {ctx: c, w, h} = b;
@@ -7782,6 +7928,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     $(ID('fofLensInfo')).textContent = 'Chunk ' + (ch.i + 1) + ' of ' + chunks().length + ' · ' + fmt(ch.a / r, 6) + '–' + fmt(ch.b / r, 6) + ' s · ' + (ch.b - ch.a) + ' samples · ' + n + (n > 1 ? ' grains' : ' grain') +
       ' · mean grain ' + fmt(per * 1000, 3) + ' ms (' + fmt(1 / per, 1) + ' Hz)' + (tv ? ' · trace ' + fmt(tv, 1) + ' Hz' : '') + (ch.label ? ' · ' + ch.label : '');
   }
+  // Predicted output: where each chunk goes on the output clock.
   function paintOut() {
     const canvas = $(ID('fofOut')); if (!canvas || !opts.predict) return;
     const b = surface(canvas); if (!b) return; const {ctx: c, w, h} = b;
@@ -7794,6 +7941,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
   // opts.select(list, ctx) → index of the chunk the process acts on (GRAB, SUSTAIN, LOCATE …): selected and scrolled into view
   // whenever it changes.
   let autoSel = null;
+  // Moves the selection and the window to the chunk that the process will act on.
   function follow() {
     if (!opts.select || !cuts?.length || !SRC()) return;
     const list = chunks(), i = opts.select(list, ctx); if (i == null || i < 0 || i >= list.length) return;
@@ -7803,6 +7951,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
   }
   function paintAll() { follow(); if (selChunk >= chunks().length) selChunk = 0; paintMap(); paintLens(); paintOut(); }
   // ---- interaction on the map
+  // Pointer: a click selects a chunk, a drag scrolls, the wheel with Ctrl or Cmd zooms.
   function bind() {
     const canvas = $(ID('fofCanvas'));
     canvas.addEventListener('pointerdown', e => {
@@ -7819,6 +7968,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
     canvas.addEventListener('lostpointercapture', () => { if (panning && !panning.moved && panning.ch) { selChunk = panning.ch.i; paintAll(); } panning = null; });
     canvas.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom(e.deltaY > 0 ? 1.25 : .8); }, {passive: false});
   }
+  // Panel with the three views and their buttons.
   function mountSource(holder) {
     panel = el('div', {id: ID('fofMap'), class: 'grain-ranges'},
       el('h3', {text: opts.title || 'FOF map'}), el('output', {id: ID('fofStatus'), class: 'subtle', 'aria-live': 'polite', text: status}),
@@ -7841,6 +7991,7 @@ CDP.modules.fofMap = function (ctx, opts = {}) {
   }
   function step(k) { const n = chunks().length; if (!n) return; selChunk = clamp(selChunk + k, 0, n - 1); const ch = chunks()[selChunk], r = rate(), span = win[1] - win[0];
     if (ch.a / r < win[0] || ch.b / r > win[1]) { const a = clamp(ch.a / r - span * .2, 0, SRC().d - span); win = [a, a + span]; ctx.redrawSource(); } paintAll(); }
+  // Problems that need the grain list; the render itself does not wait for the map.
   function problem() {
     const tr = trace(); if (!SRC() || !tr?.ready) return '';
     if (worker || cutsFor !== tr.text()) return '';   // the render does not need the map: CDP finds the grains itself
@@ -7885,14 +8036,17 @@ CDP.cyclePicker = (ctx, opts = {}) => {
     }
     return out;
   }
+  // Nearest crossing within 50 ms, or the time itself when there is none.
   function snapTime(t, mode = snapMode) {
     if (mode === 'off' || !ctx.source) return t;
     const c = t * rate(), span = rate() * .05, list = crossings(c - span, c + span, mode);
     if (!list.length) return t;
     return toTime(list.reduce((b, i) => Math.abs(i - c) < Math.abs(b - c) ? i : b));
   }
+  // Zoom window: the region and a quarter of its length on both sides.
   function fitZoom() { const [a, b] = region, d = ctx.source?.d || 1, m = Math.max((b - a) * .25, 128 / rate()); zoom = [Math.max(0, a - m), Math.min(d, b + m)]; }
   const band = (c, W, H, t0, t1) => { const X = t => (t - t0) / (t1 - t0) * W; c.fillStyle = '#aacbbe55'; c.fillRect(X(region[0]), 0, Math.max(1, X(region[1]) - X(region[0])), H); };
+  // Overview with the region and the zoom frame, then the zoomed view and the readout.
   function draw() {
     if (!q('region') || !ctx.source || q('box').hidden) return;
     const s = surface(q('region')); if (!s) return; const {ctx: c, w, h} = s, d = ctx.source.d;
@@ -7908,6 +8062,7 @@ CDP.cyclePicker = (ctx, opts = {}) => {
     q('regRead').textContent = fmt((en - st) * 1000, 3) + ' ms · ' + Math.round((en - st) * rate()) + ' samples · ' +
       (snapMode === 'rising' ? (cyc + 1) + ' cycle' + (cyc ? 's' : '') + ' (rising to rising) · ≈ ' + fmt((cyc + 1) / (en - st), 1) + ' Hz' : cyc + ' rising crossing' + (cyc === 1 ? '' : 's') + ' inside');
   }
+  // Zoomed waveform, scaled to its peak: crossing ticks, single samples when they are far enough apart, region ends.
   function drawZoom() {
     const s = surface(q('zoom')); if (!s) return; const {ctx: c, w, h} = s, x = samplesOf(), R = rate(), [t0, t1] = zoom;
     const a = Math.floor(t0 * R), b = Math.min(x.length, Math.ceil(t1 * R)), X = i => (i / R - t0) / (t1 - t0) * w;
@@ -7923,6 +8078,7 @@ CDP.cyclePicker = (ctx, opts = {}) => {
     for (const [t, lab] of [[region[0], 'start'], [region[1], 'end']]) { const px = (t - t0) / (t1 - t0) * w; cycLine(c, [px, 0], [px, h], '#ffb178'); c.fillStyle = '#ffb178'; c.font = '11px system-ui'; c.fillText(lab, Math.min(px + 3, w - 30), 12); }
     c.fillStyle = '#9db5b0'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(t0, 4) + ' s · display ×' + fmt(gain, 1), 3, h - 4); const r = fmt(t1, 4) + ' s'; c.fillText(r, w - c.measureText(r).width - 3, h - 4);
   }
+  // Every change of the region passes here: snap, limits, order.
   function setRegion(st, en, snap = true) {
     const d = ctx.source?.d || 1;
     if (snap) { st = snapTime(st); en = snapTime(en); }
@@ -7930,18 +8086,21 @@ CDP.cyclePicker = (ctx, opts = {}) => {
     region = [Math.round(st * 1e6) / 1e6, Math.round(en * 1e6) / 1e6];
     ctx.markChanged(); ctx.update();
   }
+  // Moves the end of the region by one rising crossing.
   function stepCycle(dir) {
     const [st, en] = region, R = rate(), c = en * R;
     const list = dir > 0 ? crossings(c + 1, c + R * .2, 'rising') : crossings(Math.max(st * R + 1, c - R * .2), c - .5, 'rising');
     const i = dir > 0 ? list[0] : list.at(-1); if (i === undefined) return;
     setRegion(st, toTime(i), false); if (toTime(i) > zoom[1]) fitZoom();
   }
+  // Pointer on the overview draws a new region.
   function wireRegion(canvas) {
     const t = e => { const r = canvas.getBoundingClientRect(); return (e.clientX - r.left) / r.width * (ctx.source?.d || 1); };
     canvas.onpointerdown = e => { if (!ctx.source) return; drag = {region: t(e)}; canvas.setPointerCapture(e.pointerId); };
     canvas.onpointermove = e => { if (drag?.region !== undefined) { setRegion(drag.region, t(e)); fitZoom(); } };
     canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
   }
+  // Pointer on the zoom: drag an end, or draw a new region; the wheel zooms around the pointer.
   function wireZoom(canvas) {
     const t = e => { const r = canvas.getBoundingClientRect(); return zoom[0] + (e.clientX - r.left) / r.width * (zoom[1] - zoom[0]); };
     const px = (e, tt) => { const r = canvas.getBoundingClientRect(); return Math.abs((tt - zoom[0]) / (zoom[1] - zoom[0]) * r.width - (e.clientX - r.left)); };
@@ -7964,6 +8123,7 @@ CDP.cyclePicker = (ctx, opts = {}) => {
       a = clamp(a, 0, d - w); zoom = [a, a + w]; draw();
     };
   }
+  // HTML of the picker, then the handlers. The caller inserts the HTML and calls wire().
   const html = () =>
     '<div id="' + P + 'box"><div class="lanehead"><strong>Region used as the cycle</strong><small>drag on the waveform</small></div><canvas id="' + P + 'region" class="canvas" style="height:70px" aria-label="Source region used as the cycle"></canvas>' +
     '<div class="lanehead"><strong>Zoom</strong><small>drag the start or end line, or drag a new region · wheel zooms · green ticks: rising zero crossings</small></div><canvas id="' + P + 'zoom" class="canvas" style="height:170px;cursor:crosshair" aria-label="Zoomed source around the cycle region"></canvas>' +
@@ -7988,6 +8148,7 @@ CDP.cyclePicker = (ctx, opts = {}) => {
 // on an output-time × MIDI-pitch plane; each event names a bank slot, a gain and an optional length limit.
 // Ported from Sequence2.html. The definition gives the text, the CDP limits and the command.
 CDP.score = function (def) {
+  // Limits from the definition, then the page: source bank, timeline, event controls, table and score text.
   const key = def.key, title = def.title, S = def.score;
   const round = v => Number(v.toFixed(9)), secs = v => round(v) + ' s';
   const decimal = cdpNumber;
@@ -8030,6 +8191,8 @@ CDP.score = function (def) {
 
   // ------------------------------------------------------------ state
   let source, result, job, sourceURL, resultURL;
+  // score is the list of events {id, src, t, pitch, gain, dur}, always sorted by time; times are in seconds also when
+  // beats are shown.
   let score = [], selected = null, serial = 0, span = 4, unit = 's', bpm = 60, axis = [48, 72], atten = S.attenuation.init, splice = S.splice.init;
   let paintId = null, pendingSpan, fresh = false, queuedAudition = null, drag = null;
   const factor = () => unit === 'b' ? bpm / 60 : 1;
@@ -8037,11 +8200,13 @@ CDP.score = function (def) {
   const positive = v => Number.isFinite(v) && v > 0;
   const inRange = (v, a, b) => Number.isFinite(v) && v >= a && v <= b;
   const validAxis = r => Array.isArray(r) && r.length === 2 && r.every(v => inRange(v, 0, 127)) && r[0] < r[1];
+  // Sounding length of an event: the source length after transposition, or the limit if that is shorter.
   function durationOf(e) {
     const src = slotById(e.src);
     return src?.audio ? Math.min(e.dur ?? Infinity, src.audio.d * 2 ** ((src.ref - e.pitch) / 12)) : 0;
   }
   function nextId() { let id; do id = 'event-' + (++serial); while (score.some(e => e.id === id)); return id; }
+  // First thing wrong with an event, or ''.
   function rowError({t, pitch, gain, src, dur}, slots = bank) {
     if (!Number.isFinite(t) || t < 0) return 'Use a non-negative output time.';
     if (!slots.some(s => s.id === src)) return 'Choose an event source from the bank.';
@@ -8064,16 +8229,19 @@ CDP.score = function (def) {
     return '';
   }
   function problem() { return capacityError(score); }
+  // Error line and the state of the Render buttons.
   function validate() {
     const msg = capacityError(score); $('validation').textContent = bank.length ? msg : '';
     $('render').disabled = !!job || !score.length || !!msg;
     $('audition').disabled = $('render').disabled || !selected;
   }
+  // After an edit: a running render is stopped and the result is marked as out of date.
   function changed() {
     if (job) stopJob();
     fresh = false; queuedAudition = null;
     $('status').textContent = result ? 'Settings changed · player contains the previous render.' : bankError() ? bankError() : score.length ? 'Ready to render.' : 'Place an event to render.';
   }
+  // Selects an event and shows its values in the fields.
   function select(id) {
     selected = score.find(e => e.id === id) ?? null;
     $('eventSelect').value = selected?.id ?? '';
@@ -8096,6 +8264,7 @@ CDP.score = function (def) {
       return b;
     }));
   }
+  // Refreshes everything that depends on the score and the bank.
   function sync() {
     refreshPalette();
     slotOptions($('eventSource'), slotById($('eventSource').value)?.id ?? activeId ?? bank[0]?.id);
@@ -8109,6 +8278,7 @@ CDP.score = function (def) {
     $('extentInfo').textContent = score.length + ' event' + (score.length === 1 ? '' : 's') + (score.length && !bankError() ? ' · End ≈ ' + secs(round(end * 1000) / 1000) : '') + (hidden ? ' · ' + hidden + ' outside view' : '');
     refreshRows(); select(selected?.id);
   }
+  // commit() replaces the score; write() checks one event before that. All edits use these two.
   function commit(list, id) { score = list.sort((a, b) => a.t - b.t); selected = score.find(e => e.id === id) ?? null; note(''); changed(); sync(); }
   function write(t, pitch, gain, id = null, src = $('eventSource').value, dur = $('limit').value === '' ? null : $('limit').valueAsNumber) {
     const event = {t, pitch, gain, src, dur, id: id ?? nextId()}, msg = rowError(event);
@@ -8126,6 +8296,7 @@ CDP.score = function (def) {
 
   // ------------------------------------------------------------ event table. Rows are keyed by event identity, so unisons stay apart.
   const tableRows = new Map();
+  // One table row; every cell writes through write().
   function makeRow(id) {
     const row = el('tr'), cells = [], button = el('button'), picker = el('select', {'aria-label': 'Event source'});
     row.append(el('td', {}, button), el('td', {}, picker));
@@ -8144,6 +8315,7 @@ CDP.score = function (def) {
     }
     return {row, button, cells, picker};
   }
+  // Rows are reused by event id, so a field being edited keeps the focus.
   function refreshRows() {
     if (!$('scorePanel').open) return;
     const body = $('rows'), ids = new Set(score.map(e => e.id));
@@ -8166,11 +8338,13 @@ CDP.score = function (def) {
     // Allow for sample rounding so a natural ending never triggers the cutoff splice.
     return Math.max(.002001, (Math.ceil(durationOf(e) * a.rate) + 2) / a.rate);
   }
+  // Score text: a line of reference pitches, then one line per event with the source as a file number.
   function scoreText() {
     const numbers = new Map(bank.map((s, i) => [s.id, i + 1]));
     const rows = [bank.map(s => s.ref), ...score.map(e => [numbers.get(e.src), e.t, e.pitch, e.gain, cdpDuration(e)])];
     return rows.map(row => row.map(decimal).join(' ')).join('\n') + '\n';
   }
+  // Reads a score text and checks it completely before anything is replaced.
   function importScore(text) {
     const lines = text.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith(';'));
     const nums = s => s.split(/\s+/).map(v => /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(v) ? Number(v) : NaN);
@@ -8193,6 +8367,7 @@ CDP.score = function (def) {
   $('pasteScore').onclick = () => run(() => importScore($('scoreText').value));
   wireTextFile('loadScore', 'saveScore', importScore, scoreText, key + '-score.txt', note);
 
+  // Time unit, grid, span and pitch range. A change of span or range offers to keep or rescale the events.
   // ------------------------------------------------------------ timeline view settings
   function gridOptions(value) {
     const values = unit === 's' ? [.01, .05, .1, .25, .5, 1, 2, 5] : [.125, 1 / 6, .25, 1 / 3, .5, 2 / 3, 1, 2, 4];
@@ -8246,6 +8421,7 @@ CDP.score = function (def) {
     if (!selected || !slotById(selected.src)?.audio || !inRange(selected.pitch, ...axis)) return null;
     return durationHandle(selected.t + durationOf(selected), w, yOf(selected.pitch, h), h);
   }
+  // Timeline: grid, pitch lines, one bar per event, the selected event last, playback cursor.
   function drawTimeline() {
     const ruler = surface('ruler'), s = surface('events'), labels = surface('pitchLabels');
     if (!s || !ruler || !labels) return;
@@ -8276,6 +8452,7 @@ CDP.score = function (def) {
     if (selected) { bar(selected, true); paintDurationHandle(ctx, selectedHandle(w, h), yOf(selected.pitch, h)); }
     if (fresh && result) { const x = $('outAudio').currentTime / span * w; if (x <= w) line(ctx, x, 0, x, h, '#24393b'); }
   }
+  // Pointer position as time and pitch, with the snap settings applied.
   function plotPosition(e) { const b = $('events').getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
   function plotValues(pos) {
     const {x, y, w, h} = pos, step = Number($('grid').value) / factor(), time = clamp(x / w, 0, 1) * span;
@@ -8283,6 +8460,7 @@ CDP.score = function (def) {
     return [round(clamp($('snap').checked ? Math.round(time / step) * step : time, 0, span)),
       clamp($('pitchSnap').checked ? Math.round(p) : Math.round(p * 100) / 100, ...axis)];
   }
+  // A press takes the duration handle, an event (repeated clicks cycle through overlapping ones), or adds an event.
   $('events').onpointerdown = e => {
     if (e.button !== 0) return;
     const canvas = $('events'), pos = plotPosition(e);
@@ -8318,6 +8496,7 @@ CDP.score = function (def) {
   };
   $('events').onlostpointercapture = () => drag = null;
   $('events').onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeSelected(); } };
+  // Draws source, timeline and result.
   function draw() {
     const s = surface('source');
     if (s && source) { if ($('sourceView').value === 'spectrum') s.ctx.drawImage(spectralImage(source), 0, 0, s.w, s.h); else waveform(s, source); }
@@ -8343,11 +8522,13 @@ CDP.score = function (def) {
     const loaded = slots.filter(s => s.audio), first = loaded[0]?.audio;
     if (loaded.some(s => s.audio.channels !== first.channels || s.audio.rate !== first.rate)) throw Error('All source WAVs must have the same sample rate and channel count.');
   }
+  // Reads a WAV and its SHA-256, which identifies the sound in presets.
   async function loadAsset(file) {
     const bytes = new Uint8Array(await file.arrayBuffer()), audioData = parseWave(bytes);
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return {name: file.name, hash: Array.from(hash, c => c.toString(16).padStart(2, '0')).join(''), audio: audioData};
   }
+  // Shows one slot in the source display and player.
   function showSource(id, chooseForEvents = false) {
     const slot = slotById(id); activeId = slot?.id ?? null; source = slot?.audio ?? null; audio.pause();
     if (sourceURL) URL.revokeObjectURL(sourceURL);
@@ -8366,6 +8547,8 @@ CDP.score = function (def) {
     draw();
   }
   function bankChanged(id) { changed(); sync(); showSource(id, true); }
+  // Loads files one group after another (bankQueue). A file with the hash of an unlinked slot is linked to it.
+  // bankEpoch cancels loads begun before a preset.
   function loadBank(files, replaceId = null) {
     const revision = bankEpoch;
     bankQueue = bankQueue.then(async () => {
@@ -8394,6 +8577,7 @@ CDP.score = function (def) {
     if (!inRange(v, 0, 127)) { note('Reference pitch must be between MIDI 0 and 127.'); $('refPitch').value = s.ref; return; }
     s.ref = v; bankChanged(s.id);
   };
+  // Bank order is the CDP file number, so moving a slot changes the command but not the events.
   function moveSource(delta) {
     const i = bank.findIndex(s => s.id === activeId), j = i + delta; if (i < 0 || j < 0 || j >= bank.length) return;
     [bank[i], bank[j]] = [bank[j], bank[i]]; bankChanged(activeId);
@@ -8406,6 +8590,7 @@ CDP.score = function (def) {
   $('sourceView').onchange = draw;
   $('source').onclick = e => { if (!source) return; const r = $('source').getBoundingClientRect(); audio.currentTime = clamp((e.clientX - r.left) / r.width, 0, 1) * source.d; cursor(); };
 
+  // Audio is not stored in a preset: slots without a matching loaded WAV must be linked again.
   // ------------------------------------------------------------ presets (format unchanged from Sequence2.html)
   function preset() {
     return {process: def.processId, version: 1, name: $('presetName').value.trim() || def.presetName,
@@ -8417,6 +8602,7 @@ CDP.score = function (def) {
     const ed = p?.editor, a = p?.parameters;
     if (p?.version !== 1 || p.process !== def.processId || !Array.isArray(p.sources) || !Array.isArray(a?.events) || !inRange(a.attenuation, attenLo, attenHi) || !inRange(a.spliceMs, spliceLo, spliceHi) ||
       !validAxis(ed?.axis) || !positive(ed.bpm) || !positive(ed.span) || !['s', 'b'].includes(ed.unit)) throw Error('Choose a complete ' + def.presetName + ' preset.');
+    // Loaded WAVs with the same hash are reused.
     const existing = new Map(bank.filter(s => s.audio).map(s => [s.hash, s.audio]));
     const slots = p.sources.map(s => {
       if (typeof s?.id !== 'string' || !s.id || typeof s.name !== 'string' || !s.name || !inRange(s.referencePitch, 0, 127) || !/^[0-9a-f]{64}$/.test(s.hash)) throw Error('Invalid source in preset.');
@@ -8446,11 +8632,13 @@ CDP.score = function (def) {
     $('inputMap').textContent = bank.map((s, i) => '/in' + (i + 1) + '.wav  ' + s.name + '  ·  MIDI ' + s.ref).join('\n');
     return {argv: [def.argv0, ...bank.map((s, i) => '/in' + (i + 1) + '.wav'), '/out.wav', '/score.txt', decimal(atten), S.splice.flag + decimal(splice)], tables: {'/score.txt': text}};
   }
+  // "Audition from event" renders first if needed, then plays from that event.
   function audition(t) { const out = $('outAudio'); out.currentTime = t; out.play().catch(err => note(err.message)); }
   function onRendered() { fresh = true; drawTimeline(); if (queuedAudition !== null) { const t = queuedAudition; queuedAudition = null; audition(t); } }
   const workerURL = blobURL([workerSource()], 'text/javascript');
   function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; validate(); }
   $('cancel').onclick = () => { stopJob(); $('status').textContent = 'Render cancelled.'; };
+  // Same worker protocol as the ordinary pages.
   function startRender() {
     if ($('render').disabled || !source || problem() || job) return;
     const {argv, tables} = command(); $('command').textContent = def.program + ' ' + argv.join(' ');
