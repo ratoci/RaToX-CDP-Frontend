@@ -12,6 +12,7 @@
 (function () {
   const P = window.PSOW_COMMON;
   const DEF = {1: '2 0.5\n3 0.3\n4 0.2\n', 2: '2.5 0.4\n3.7 0.2\n'};
+  // Reads 'harmonic level' pairs; the accepted harmonics depend on the mode.
   function rows(text, mode) {
     const out = [];
     text.split(/\r?\n/).forEach((line, i) => {
@@ -28,6 +29,7 @@
     if (!out.length) throw Error('Give at least one “harmonic level” line.');
     return out;
   }
+  // The original grains and the added copies for each harmonic, as CDP places them.
   function plan(cuts, c) {
     const r = c.source.rate, mode = c.mode, list = rows(c.module('reinf').text(), mode);
     const D = mode === 1 ? Math.round(c.state.delay * .001 * r) : 0, W = c.state.weight;
@@ -55,6 +57,7 @@
       chunks: (cuts, c) => P.grains(cuts),
       check: (cuts, c) => { try { plan(cuts, c); return ''; } catch (e) { return e.message; } },
       help: 'Grain starts found by CDP with the pitch trace above. Every grain gets its copies; the sound after the last grain start is not written. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output with the number of added copies.
       predict: (list, c) => {
         let p; try { p = plan(c.module('fofMap').cuts, c); } catch (e) { return {segments: [], caption: e.message}; }
         const r = c.source.rate;

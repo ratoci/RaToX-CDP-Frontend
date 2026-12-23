@@ -19,6 +19,7 @@
     modules: [{use: 'maquette', format: 'standard', program: 'submix', inspectButtons: false, clipReport: true},
       {use: 'printedResult', modes: [1], name: 'getlevel.txt'},
       {use: 'textResult', name: 'getlevel.txt', label: 'Level and clipping report from CDP',
+        // Status text from the values CDP prints.
         summary: text => {
           const peak = /MAX SAMPLE ENCOUNTERED\s*:\s*([\d.]+)/.exec(text);
           const gain = /NORMALISATION REQUIRED\s*:\s*([\d.]+)/.exec(text);

@@ -37,6 +37,7 @@ window.PSOW_COMMON = (() => {
   }
   // The second input (infile2) of IMPOSE, INTERLEAVE and REPLACE, read from the Labelled sources module, parsed once per file.
   const parsed = new WeakMap();
+  // The second sound of a two-sound process, parsed once per file.
   function second(ctx) {
     const f = ctx.module('labelledSources')?.list?.()[1]; if (!f) return null;
     let w = parsed.get(f.bytes); if (!w) { w = {...CDP.util.parseWave(f.bytes), bytes: f.bytes, name: f.name}; parsed.set(f.bytes, w); }

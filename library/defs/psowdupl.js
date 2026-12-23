@@ -14,6 +14,7 @@
       P.segcnt(256)],
     modules: P.modules({
       chunks: (cuts, c) => P.chunks(cuts, c.state.segcnt).map(ch => ({...ch, label: '×' + reps(c, ch)})),
+      // Predicted output: each chunk repeated.
       predict: (list, c) => {
         const segments = []; let t = 0;
         for (const ch of list) { const len = (ch.b - ch.a) / c.source.rate; for (let k = 0; k < reps(c, ch); k++) { segments.push({t0: t, t1: t + len, chunk: ch.i}); t += len; } }

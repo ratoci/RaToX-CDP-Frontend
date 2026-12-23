@@ -9,10 +9,12 @@
 // vibfrq, vibdepth and gain are read at the output time; transpos at the time from the start of the held chunk.
 (function () {
   const P = window.PSOW_COMMON;
+  // Grain boundaries including the start and end of the sound.
   function grid(cuts, c) {
     const N = c.source.samples.length, g = [0, ...cuts]; if (g.at(-1) !== N) g.push(N);
     return g;
   }
+  // Chunks of segcnt grains.
   function chunkList(cuts, c) {
     const g = grid(cuts, c), j = c.state.segcnt, out = [];
     for (let n = j; n < g.length; n += j) out.push({a: g[n - j], b: g[n], end: n});
@@ -29,6 +31,7 @@
     if (repets <= 1) return {error: 'dur adds ' + Number((dur - srcd).toFixed(4)) + ' s to the source, but the held chunk is ' + Number(((g[n + j] - g[n]) / r).toFixed(4)) + ' s long, so CDP would write it only ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (“File will not be extended”). Make dur at least two chunk lengths longer than the source.'};
     const startz = n, limit = Math.round((c.state.time + dur - srcd) * r), list = chunkList(cuts, c), segments = [];
     let opos = 0, end = 0, done = false, copies = 0, held = -1, vval = 0, vpos = 0;
+    // Vibrato: the change in length of one repeat, with its phase carried on.
     const vib = (len, t) => {
       const vf = c.curves.valueAt('vibfrq', t), vd = c.curves.valueAt('vibdepth', t); if (!(vd > 0)) return 0;
       const L = Math.round(r / vf); let adv = vval === 0 ? 0 : len / L; vpos = (vpos + adv * 2 * Math.PI) % (2 * Math.PI);
@@ -68,6 +71,7 @@
       chunks: (cuts, c) => { const p = plan(cuts, c), list = chunkList(cuts, c); return list.map((ch, i) => i === p.held ? {...ch, label: 'held ×' + p.copies} : ch); },
       select: (list, c) => { const i = list.findIndex(ch => /^held/.test(ch.label || '')); return i >= 0 ? i : null; },
       check: (cuts, c) => plan(cuts, c).error || '',
+      // Predicted output: the sound up to the chunk, the held chunk, then the rest.
       predict: (list, c) => {
         const cuts = c.module('fofMap').cuts, p = plan(cuts, c); if (p.error) return {segments: [], caption: p.error};
         const r = c.source.rate, held = list[p.held], tz = c.state.time;

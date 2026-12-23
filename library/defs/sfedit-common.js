@@ -35,6 +35,7 @@ window.SFEDIT_COMMON = (() => {
     const src = c.source, m = c.mode; if (m === 1 || !src) return s[id];
     return m === 2 ? s[id + 'N'] / src.channels / src.rate : s[id + 'G'] / src.rate;
   }
+  // Stores a time in the unit of the current mode: seconds, samples or frames.
   function setSeconds(s, c, id, t) {
     const src = c.source, m = c.mode, f = Math.round(Math.max(0, Math.min(t, src.d)) * src.rate);
     if (m === 2) s[id + 'N'] = f * src.channels; else if (m === 3) s[id + 'G'] = f; else s[id] = f / src.rate;

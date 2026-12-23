@@ -1,0 +1,1682 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · PSOW
+====================================================================================================
+23 pages: FofexConstruct, FofexExtract, Chop, Cutatgrain, Delete, Dupl, Features, Grab, Impose,
+Interleave, Interp, Locate, Reinforce, Replace, Space, Split, Stretch, Strtrans, Sustain,
+Sustain2, Synth, Ptobrk, Tweet
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF PSOW
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psow-common.js
+Used by 23 pages: FofexConstruct, FofexExtract, Chop, Cutatgrain, Delete, Dupl, Features, Grab, Impose, Interleave, Interp, Locate, Reinforce, Replace, Space, Split, Stretch, Strtrans, Sustain, Sustain2, Synth, Ptobrk, Tweet
+----------------------------------------------------------------------------------------------------
+// PSOW pages · which engine runs each program of the PSOW chapter, and the settings, notes and chunk rules they share.
+// Every PSOW page takes its program, argv0 and engine from PSOW_CMD, so a corrected kernel can replace CDP's in this one
+// place (as defs/grain-common.js does for GRAIN). A replacement must accept the same command lines.
+// The Pitch trace module makes the pitch-brkpnt-data with pvoc, repitch and ptobrk; the FOF map finds the grains with
+// psowcuts (a measurement build of psow.c, library/tools/psowcuts.patch) or with psow locate. Renders use psow.wasm unchanged.
+window.PSOW_KERNEL = {
+  name: 'CDP8 PSOW chapter programs (cdp-wasm 0.7.0)',
+  engines: {psow: ['psow'], fofex: ['fofex'], tweet: ['tweet'], ptobrk: ['pvoc', 'repitch', 'ptobrk']}
+};
+window.PSOW_CMD = (program, argv0) => ({program, argv0, engine: window.PSOW_KERNEL.engines[program] || [program]});
+
+window.PSOW_COMMON = (() => {
+  const note = (id, text) => ({id, text});
+  const paths = (name, command) => ({cdp: 'Time domain › PSOW › ' + name, command});
+  const timeline = {sourceClock: true};
+  // segcnt: grains per chunk (psow.c setup_psow_param_ranges_and_defaults; "i", not time-varying).
+  const segcnt = (hi = 256) => ({id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Grains in each chunk', range: [1, hi], rangeText: '1–' + hi + ', below the number of grains found', init: 1});
+  // dur of SUSTAIN and SUSTAIN2 is the whole output, source included. It starts at source + 2 s and follows a longer source.
+  const holdDur = d => Math.round((d + 2) * 1000) / 1000;
+  const holdTimeline = {native: 'dur', desc: 'Output duration (the whole result: source + hold time)', unit: 's', range: [.01, 32767], rangeText: 'longer than the source; set to source + 2 s when a sound is loaded', init: holdDur, extend: holdDur};
+  const durProblem = c => c.source && c.curves.duration <= c.source.d ? 'dur is the length of the whole output, source included, so it must be longer than the source (' + Number(c.source.d.toFixed(4)) + ' s). For example ' + holdDur(c.source.d) + ' s holds the grain for about 2 s.' : '';
+  const modules = extra => [{use: 'pitchTrace'}, {use: 'fofMap', ...extra}];
+  // Chunks as psow.c reads them for STRETCH, DUPL and STRTRANS: from the end of the previous chunk (0 for the first) to
+  // cut j−1, 2j−1 … (j = segcnt). Anything after the last whole chunk is dropped.
+  function chunks(cuts, j) { const out = []; let here = 0; for (let n = j - 1; n < cuts.length; n += j) { out.push({a: here, b: cuts[n]}); here = cuts[n]; } return out; }
+  const at = (c, id, samples) => c.curves.valueAt(id, samples / c.source.rate);
+  // A source time edited on the waveform (GRAB, SUSTAIN, LOCATE, CUTATGRAIN, SUSTAIN2).
+  const marker = (id, label) => ({id, label, get: s => s[id], set: (s, t, c) => { s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * 1e6) / 1e6; }, scale: (s, k) => { s[id] *= k; }});
+  // The grain that contains sample s, as GRAB and CHOP find it: the last cut at or before s (−1 before the first cut).
+  function grainAt(cuts, s) { let n = 0; while (n < cuts.length && cuts[n] < s) n++; if (n < cuts.length && cuts[n] === s) n++; return n - 1; }
+  // The grain LOCATE and CUTATGRAIN report: the first cut at or after s (PSOW-003); −1 when there is none.
+  const nextGrain = (cuts, s) => cuts.findIndex(v => v >= s);
+  // psow.c vibrato(): the shift added to the write position after a grain or chunk of len samples (static state per render).
+  function vibrato(rate) {
+    let val = 0, pos = 0;
+    return (len, frq, dep) => { const L = Math.round(rate / frq), adv = val === 0 ? 0 : len / L; pos = (pos + adv * 2 * Math.PI) % (2 * Math.PI); val += len; return Math.round(Math.sin(pos) * (2 ** (dep / 12) - 1) * len); };
+  }
+  // The second input (infile2) of IMPOSE, INTERLEAVE and REPLACE, read from the Labelled sources module, parsed once per file.
+  const parsed = new WeakMap();
+  // The second sound of a two-sound process, parsed once per file.
+  function second(ctx) {
+    const f = ctx.module('labelledSources')?.list?.()[1]; if (!f) return null;
+    let w = parsed.get(f.bytes); if (!w) { w = {...CDP.util.parseWave(f.bytes), bytes: f.bytes, name: f.name}; parsed.set(f.bytes, w); }
+    return w;
+  }
+  // Pitch trace and FOF map of infile1 (the Source player) and infile2. The second pair uses its own element ids and preset key.
+  const modules2 = (extra, extra2) => [{use: 'pitchTrace', native: 'pbrk1'}, {use: 'fofMap', title: 'FOF map · infile1', ...extra},
+    {use: 'pitchTrace', key: 'pitchTrace2', prefix: 'b-', native: 'pbrk2', name: 'Pitch trace of infile2', what: 'infile2 (the second sound)', source: second, file: '/pitch2.txt'},
+    {use: 'fofMap', key: 'fofMap2', prefix: 'b-', title: 'FOF map · infile2', trace: 'pitchTrace2', source: second, ...extra2}];
+  // Single grains from the start of the sound: 0–cut 0, cut 0–cut 1 … (REINFORCE, SPACE, SYNTH).
+  const grains = cuts => cuts.map((b, i) => ({a: i ? cuts[i - 1] : 0, b}));
+  // FOFEX: the FOF unit length from a fofbank header (“is a fofbank file”, then the int as 8 hex digits of its little-endian
+  // bytes); 0 when the sound is not a fofbank.
+  function fofUnit(bytes) {
+    const text = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 8192))), m = /is a fofbank file\n([0-9A-Fa-f]{8})/.exec(text);
+    if (!m) return 0; const h = m[1]; return parseInt(h.slice(6, 8) + h.slice(4, 6) + h.slice(2, 4) + h.slice(0, 2), 16);
+  }
+  const secs = (c, n) => Number((n / c.source.rate).toFixed(3)) + ' s';
+  const NOTES = [
+    note('PSOW-001', 'Documentation. The usage text says the pitch data “may contain zeros (no signal) but NOT pitch-zeros (no pitch)”. CDP writes both as negative values: −2 for no signal (NOT_SOUND, as ptobrk withzeros writes it) and −1 for no pitch (NOT_PITCH, only with repitch getpitch -z). When PSOW finds the grains it treats any negative value as unpitched and uses the nearest pitched timepoint; only GRAB and SUSTAIN tell −2 and −1 apart.'),
+    note('PSOW-002', 'Engine. PSOW reads the pitch trace in two ways. The length of each grain window comes from the nearest timepoint, without interpolation (psow.c read_validpitch_wsize_in_samps_from_brktable); the envelope in which it looks for grain boundaries reads the trace with linear interpolation, also between a −2 marker and a pitch. The Pitch trace shows the nearest-timepoint reading as a dashed line.'),
+    note('PSOW-003', 'Engine. PSOW LOCATE reports the first grain start at or after the given time, not the nearest one: psow.c compares the distance to the next grain with a negative difference, so the test never chooses the earlier grain. The FOF map’s “psow locate” finder relies on this to step from grain to grain.'),
+    note('FOF map', 'The grain positions come from CDP. The fast finder runs psowcuts.wasm, which is psow.c from CDP8 28bc42c with one added loop that prints the cut list PSOW computes (library/tools/psowcuts.patch, build in library/tools/build-engines.md). The check finder runs the unchanged psow.wasm (psow locate) once per grain; when both have run on the same trace the map says whether they agree. Renders always use the unchanged psow.wasm.')
+  ];
+  return {note, paths, timeline, holdTimeline, durProblem, segcnt, modules, chunks, at, marker, grainAt, nextGrain, vibrato, grains, second, modules2, secs, fofUnit, NOTES};
+})();
+
+====================================================================================================
+PSOW · FofexConstruct
+====================================================================================================
+Page:        library/FofexConstruct.html
+Engines:     fofex
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fofexconstruct.js
+----------------------------------------------------------------------------------------------------
+// FOFEX CONSTRUCT · definition for cdp-lib
+// CDP: fofex construct 1 fofbank outfile fofinf pbrk env gain f1
+//      fofex construct 2-5 fofbank outfile fofinf pbrk env gain [-n]
+//      fofex construct 6 fofbank outfile fofinf pbrk env gain f1 f2 minf maxf [-n]
+//      fofex construct 7 fofbank outfile fofinf pbrk env gain f1 f2 f3 minf maxf minl maxl [-n]
+// standalone/fofex.c (setup_fofex_application, setup_fofex_param_ranges_and_defaults): mode 1 "DDdi", modes 2–5 "DDd", 6
+// "DDdiidd", 7 "DDdiiidddd"; -n in modes 2–7. pbrk −2 to nyquist (must be a breakpoint file), env 0–1, gain 0–2 (1), f1 1–1024
+// (mode 1; above the number of FOFs CDP uses the last), f1–f3 0–32167 (modes 6–7), minf maxf 55–880 Hz, minl maxl 0–1.
+// fofbank: a sound written by FOFEX EXTRACT mode 1 (header property “is a fofbank file” = the FOF unit length). fofinf: its
+// fofinfo file, pairs “FOF number, period in samples”, numbers not falling and periods falling (get_fofbank_info).
+// The output lasts until the last time of pbrk. fofex.c also accepts a mode 8 (FOF_MEASURE), not in the usage text, which
+// writes the unit length and the number of FOFs as text; the page shows both from the header instead.
+(function () {
+  const P = window.PSOW_COMMON;
+  const bank = c => { const s = c.source; if (!s) return null; const unit = P.fofUnit(s.bytes); return unit ? {unit, count: Math.floor(s.samples.length / unit) - 1} : {unit: 0, count: 0}; };
+  // Checks the fofinfo text: pairs of FOF number and period, inside the loaded FOF bank.
+  function checkInfo(text) {
+    const v = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).join(' ').split(/\s+/).filter(Boolean).map(Number);
+    if (!v.length) return 'Load the fofinfo file that FOFEX EXTRACT wrote with this fofbank.';
+    if (v.some(x => !Number.isFinite(x))) return 'fofinf: numbers only.';
+    if (v.length % 2) return 'fofinf: the values must come in pairs (FOF number, period).';
+    for (let i = 2; i < v.length; i += 2) {
+      if (Math.round(v[i]) < Math.round(v[i - 2])) return 'fofinf: the FOF numbers must not fall (pair ' + (i / 2 + 1) + ').';
+      if (Math.round(v[i + 1]) >= Math.round(v[i - 1])) return 'fofinf: the periods must fall (pair ' + (i / 2 + 1) + '); CDP: “Possibly zeros in pitch data”.';
+    }
+    return '';
+  }
+  // A line under the source: what the fofbank header says.
+  CDP.modules.fofbankInfo = ctx => {
+    let out = null;
+    const show = () => { if (!out) return; const b = bank(ctx); out.textContent = !b ? 'Load the fofbank that FOFEX EXTRACT mode 1 wrote (Open in FOFEX CONSTRUCT on that page loads both files).' : !b.unit ? 'This sound has no fofbank header.' : 'fofbank: ' + b.count + ' FOFs, each stored in ' + b.unit + ' samples.' + (ctx.mode === 1 && ctx.state.fof1 > b.count ? ' f1 is above ' + b.count + ': CDP uses FOF ' + b.count + '.' : ''); };
+    return {mountSource(holder) { out = CDP.util.el('output', {id: 'fofbankInfo', class: 'subtle'}); holder.append(CDP.util.el('p', {}, out)); show(); }, update: show, render: show, sourceLoaded: show};
+  };
+  const fof = (id, desc, modes, range, init) => ({id, native: id.replace('fof', 'f'), type: 'integer', desc, range, rangeText: range[0] + '–' + range[1] + '; at most the number of FOFs in the fofbank', init, modes});
+  CDP.process({
+    key: 'fofexconstruct', ...PSOW_CMD('fofex', 'construct'), title: 'FOFEX CONSTRUCT', processId: 'cdp.fofex.construct',
+    paths: P.paths('FOFEX CONSTRUCT', 'fofex construct'), manual: 'fofexconstruct', dataPanel: true, mono: true,
+    timeline: {init: 2, range: [.01, 32767], label: () => 'Output duration (s): the last time of pbrk'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Builds a new sound from the FOFs in a fofbank made by FOFEX EXTRACT (mode 1): one FOF, or several superimposed, is repeated at the pitch given by pbrk and shaped by env. Modes 6 and 7 cross-fade between chosen FOFs as the pitch (and, in mode 7, the level) changes. Load the fofbank as the source and its fofinfo file below.',
+    modes: [{label: 'One FOF'}, {label: 'All FOFs superimposed'}, {label: 'Low FOFs superimposed'}, {label: 'Midrange FOFs superimposed'}, {label: 'High FOFs superimposed'},
+      {label: 'Two FOFs, balance by pitch'}, {label: 'Three FOFs, balance by pitch and level'}],
+    groups: {musical: {'Pitch and level': ['pbrk', 'env']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'pbrk', native: 'pbrk', type: 'curve', alwaysFile: true, desc: 'Output pitch', unit: 'Hz', range: [-2, 22050], rangeText: 'Hz up to nyquist; −2 (or 0) = no signal', init: 220, view: [55, 880]},
+      {id: 'env', native: 'env', type: 'curve', desc: 'Output envelope', range: [0, 1], rangeText: '0–1', init: 1, view: [0, 1]},
+      {id: 'gain', common: 'gain', native: 'gain', type: 'number', desc: 'Output gain', range: [0, 2], rangeText: '0–2', init: 1},
+      fof('fof1', 'FOF to use (1 = lowest pitch)', [1], [1, 1024], 1),
+      fof('fofa', 'First FOF (f1)', [6, 7], [1, 32167], 1),
+      fof('fofb', 'Second FOF (f2)', [6, 7], [1, 32167], 2),
+      fof('fofc', 'Third FOF (f3)', [7], [1, 32167], 3),
+      {id: 'minf', native: 'minf', type: 'number', desc: 'Pitch at which the balance is all f1', unit: 'Hz', range: [55, 880], rangeText: '55–880 Hz', init: 55, modes: [6, 7]},
+      {id: 'maxf', native: 'maxf', type: 'number', desc: 'Pitch at which the balance is all f2 (mode 7: f3)', unit: 'Hz', range: [55, 880], rangeText: '55–880 Hz', init: 880, modes: [6, 7]},
+      {id: 'minl', native: 'minl', type: 'number', desc: 'Level for the low end of the level balance', range: [0, 1], rangeText: '0–1, not above maxl', init: 0, modes: [7]},
+      {id: 'maxl', native: 'maxl', type: 'number', desc: 'Level for the high end of the level balance', range: [0, 1], rangeText: '0–1', init: 1, modes: [7]},
+      {id: 'norm', flag: '-n', type: 'switch', desc: 'Set all FOFs to the same level first', modes: [2, 3, 4, 5, 6, 7]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'fofbankInfo'},
+      {use: 'textFile', key: 'fofinf', file: '/fofinf.txt', loadFromPanel: true, rows: 6, init: '',
+        label: 'fofinfo file (fofinf), written by FOFEX EXTRACT mode 1 with the fofbank: one line per semitone step, the number of the FOF and the period in samples.',
+        check: text => checkInfo(text)}],
+    argv: ['@module:fofinf', 'pbrk', 'env', 'gain', 'fof1', 'fofa', 'fofb', 'fofc', 'minf', 'maxf', 'minl', 'maxl', 'norm'],
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, c) => {
+      const b = bank(c); if (!b) return '';
+      if (!b.unit) return 'The source is not a fofbank: load the fofbank sound that FOFEX EXTRACT mode 1 wrote (CDP: “Input file is not a FOFbank file”).';
+      const used = c.mode === 6 ? [s.fofa, s.fofb] : c.mode === 7 ? [s.fofa, s.fofb, s.fofc] : [];
+      if (used.some(n => n > b.count)) return 'This fofbank holds ' + b.count + ' FOFs; f1–f' + used.length + ' must not be higher (CDP: “There are only ' + b.count + ' FOFs”).';
+      if (c.mode === 7 && s.minl > s.maxl) return 'minl is above maxl. CDP means to swap them, but fofex.c sets both to the lower value and the output is all NaN. Give minl ≤ maxl.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      P.note('FOFEX', 'The fofbank holds a zeroed unit and then the FOFs, sorted from the lowest pitch, each padded to the unit length. The fofinfo file says which FOF to use from each semitone step up. The output pitch comes from pbrk, a breakpoint file (CDP rejects a fixed value); the output ends at its last time.'),
+      P.note('PSOW-026', 'Engine. Mode 7: when minl is above maxl, fofex.c means to swap them but assigns the new minl to maxl as well, so both hold the lower value; the level range is then 0 and the output is all NaN. The page asks for minl ≤ maxl.'),
+      P.note('PSOW-027', 'Engine. Modes 6 and 7 accept 0 for f1–f3 (range 0–32167), but FOF 0 is the zeroed unit at the start of the fofbank, and CDP stops with “Can’t write to output soundfile”. The page starts at 1.'),
+      P.note('PSOW-028', 'Documentation. The usage text has a mode 8 that it does not mention (fofex.c FOF_MEASURE: writes the unit length and the number of FOFs as text), names maxf “maxk” in mode 7, and ends the f1 line with a stray “.n”.')]
+  });
+})();
+
+====================================================================================================
+PSOW · FofexExtract
+====================================================================================================
+Page:        library/FofexExtract.html
+Engines:     fofex, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fofexextract.js
+----------------------------------------------------------------------------------------------------
+// FOFEX EXTRACT · definition for cdp-lib
+// CDP: fofex extract 1 infile outfiles 0|excludefile pitch-brkpnt-data minlevel fofcnt [-w]
+//      fofex extract 2 infile outfile pitch-brkpnt-data time fofcnt [-w]
+//      fofex extract 3 infile generic_outfile_name 0|excludefile pitch-brkpnt-data minlevel fofcnt [-w]
+// standalone/fofex.c: modes 1 and 3 "Ddi" with the exclude file (FOFEX_EXCLUDES), mode 2 "Ddi" without it; flag -w in all
+// three. Ranges (setup_fofex_param_ranges_and_defaults): minlevel −60 to 0 dB (0), time 0 to the duration (mode 2), fofcnt 1–16
+// (1). The usage text leaves out fofcnt and -w in mode 2 and the exclude file in mode 3 (PSOW-022). The exclude file holds
+// start–end pairs as sample counts (get_fofex_exclude_data rounds each value). Mode 1 writes the fofbank (a sound with the
+// header property “is a fofbank file”) and a fofinfo text file, named outfile + “.txt” (PSOW-021); mode 3 writes out0.wav,
+// out1.wav … from the generic name.
+(function () {
+  const P = window.PSOW_COMMON, {el, download, zipFiles} = CDP.util;
+  const base = c => (c.source?.name || 'voice').replace(/\.wav$/i, '');
+  // Mode 1: the fofinfo file beside the fofbank in the Result player, saved as a pair or handed to FOFEX CONSTRUCT.
+  CDP.modules.fofbankResult = ctx => {
+    let box, pre, openMsg, made = null, bank = null, info = null;
+    function mountResult(holder) {
+      pre = el('pre', {id: 'fofInfo', class: 'textresult'});
+      box = el('div', {hidden: true}, el('h3', {text: 'fofinfo file (fofinf for FOFEX CONSTRUCT)'}),
+        el('p', {class: 'subtle', text: 'One line per semitone step from the lowest to the highest pitch: the number of the FOF in the fofbank to use from that pitch up, and the period of that pitch in samples. The Result player above plays the fofbank: the FOFs one after another, from the lowest pitch, each padded to the length of the longest.'}), pre,
+        el('div', {class: 'controls'},
+          el('button', {id: 'fofInfoSave', text: 'Save fofinfo', onclick: () => download(base(ctx) + '-fofinfo.txt', info, 'text/plain')}),
+          el('button', {id: 'fofZip', text: 'Download fofbank and fofinfo as ZIP', onclick: () => download(base(ctx) + '-fofbank.zip', zipFiles({[base(ctx) + '-fofbank.wav']: bank, [base(ctx) + '-fofinfo.txt']: new TextEncoder().encode(info)}), 'application/zip')}),
+          // Opens the FOF bank and its fofinfo file in FOFEX CONSTRUCT as one package.
+          el('button', {id: 'fofOpen', text: 'Open in FOFEX CONSTRUCT', onclick: () => {
+            CDP.package.open(CDP.package.make({from: {key: ctx.key, mode: made.mode, title: 'FOFEX EXTRACT'}, to: {page: 'FofexConstruct.html', mode: null},
+              files: [{id: 'f1', name: base(ctx) + '-fofbank.wav', type: 'sound', bytes: bank, madeBy: {key: ctx.key, mode: made.mode, preset: made, inputs: []}},
+                {id: 'f2', name: base(ctx) + '-fofinfo.txt', type: 'text', bytes: new TextEncoder().encode(info)}],
+              inputs: [{slot: 'source', file: 'f1'}, {slot: '/fofinf.txt', file: 'f2'}]}), openMsg, 'Opened in a new tab.');
+          }})), openMsg = el('div', {class: 'subtle openMsg', role: 'status'}));
+      holder.append(box);
+    }
+    // After mode 1: keeps both output files and counts the FOFs in the bank.
+    function rendered({outs}) {
+      box.hidden = ctx.mode !== 1; if (ctx.mode !== 1) return;
+      const b = outs.find(o => o.name === 'out.wav'), t = outs.find(o => o.name === 'out.wav.txt'); if (!b || !t) return 'Rendered · CDP did not write both files';
+      made = CDP.page.preset(); bank = b.bytes; info = new TextDecoder().decode(t.bytes); pre.textContent = info;
+      const w = CDP.util.parseWave(bank), unit = P.fofUnit(bank), n = unit ? Math.floor(w.samples.length / unit) - 1 : 0;
+      return 'Rendered · fofbank of ' + n + ' FOFs, each stored in ' + unit + ' samples · fofinfo of ' + info.split(/\n/).filter(l => l.trim()).length + ' semitone steps';
+    }
+    return {mountResult, rendered};
+  };
+  CDP.process({
+    key: 'fofexextract', ...PSOW_CMD('fofex', 'extract'), title: 'FOFEX EXTRACT', processId: 'cdp.fofex.extract',
+    paths: P.paths('FOFEX EXTRACT', 'fofex extract'), manual: 'fofexextract', dataPanel: true, mono: true,
+    outputPath: () => '/out.wav', outPattern: m => m === 1 ? '^out\\.wav(\\.txt)?$' : m === 3 ? '^out\\d+\\.wav$' : undefined,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts the pitch-synchronous grains (FOFs) out of a vocal sound. Mode 1 writes them, sorted by pitch, to a fofbank with a fofinfo file for FOFEX CONSTRUCT; mode 2 writes the grain at one time; mode 3 writes every grain as its own file. minlevel drops grains much quieter than the loudest.',
+    modes: [{label: 'All FOFs to a fofbank (for FOFEX CONSTRUCT)'}, {label: 'One FOF at a time'}, {label: 'All FOFs as separate files'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'minlevel', native: 'minlevel', type: 'number', desc: 'Drop FOFs quieter than the loudest by more than', unit: 'dB', range: [-60, 0], rangeText: '−60 to 0 dB; 0 keeps all FOFs', init: 0, modes: [1, 3]},
+      {id: 'time', native: 'time', type: 'number', desc: 'Time of the FOF to extract', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2, modes: [2]},
+      {id: 'fofcnt', native: 'fofcnt', type: 'integer', desc: 'FOFs in each group', range: [1, 16], rangeText: '1–16 (mode 2: no effect)', init: 1},
+      {id: 'win', flag: '-w', type: 'switch', desc: 'Window the FOFs (cosine-smoothed edges)'}],
+    markers: [{...P.marker('time', 'time'), modes: [2]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'pitchTrace'},
+      {use: 'sourceRegions', modes: [1, 3], file: '/exclude.txt', min: 0, zero: true, unit: () => 'samples', label: 'Excluded areas (excludefile)', title: 'Excluded areas',
+        hint: 'optional; drag across the waveform to mark an area from which no FOFs are taken. CDP reads the times as sample counts; the page converts. With no areas it writes 0.'},
+      {use: 'fofbankResult'}, {use: 'numberedWavs', modes: [3], label: 'FOF file'}],
+    argv: ['@module:sourceRegions', '@module:pitchTrace', 'minlevel', 'time', 'fofcnt', 'win'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES.slice(0, 2),
+      P.note('FOFEX', 'FOFEX finds the grains with its own grain finder (fofex.c), which differs from PSOW’s, so the page shows no FOF map.'),
+      P.note('PSOW-021', 'Engine. Mode 1 means to name the fofinfo file after the output with its extension replaced by .txt, but the loop in fofex.c only matches a name that ends in a full stop, so it appends .txt: out.wav gives out.wav.txt. The page reads that name and saves the pair as …-fofbank.wav and …-fofinfo.txt.'),
+      P.note('PSOW-022', 'Documentation. The usage text and the manual give mode 2 as “… pitch-brkpnt-data time” and mode 3 without the exclude file. fofex.c needs fofcnt in mode 2 (it also accepts -w) and the exclude file, or 0, in mode 3. The manual describes the exclude file under mode 1 only.'),
+      P.note('PSOW-025', 'Engine. In mode 2 fofcnt has no effect: on the test voice fofcnt 1 and 4 at 0.5 s gave identical files (one FOF).')]
+  });
+})();
+
+====================================================================================================
+PSOW · Chop
+====================================================================================================
+Page:        library/PsowChop.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowchop.js
+----------------------------------------------------------------------------------------------------
+// PSOW CHOP · definition for cdp-lib
+// CDP: psow chop infile outfile pitch-brkpnt-data time-grain-pairs
+// time-grain-pairs: a breakpoint file of “time graincount” lines (graincount 1 to the source length in samples, at most
+// 998 lines). Outputs: outfile, outfile_001, outfile_002 … (one more file than lines).
+// psow.c case PSOW_CHOP: for each line it finds the grain that contains time (the last grain start at or before it) and
+// ends the current file there. The next file starts graincount SAMPLES later, not graincount grains (PSOW-012). A time
+// inside the first grain, or before it, makes psow.c read a grain start from before its list (PSOW-011).
+(function () {
+  const P = window.PSOW_COMMON;
+  // Reads the 'time graincount' pairs.
+  function pairs(text) {
+    const rows = [];
+    for (const line of text.split('\n')) {
+      const t = line.replace(/;.*/, '').trim(); if (!t) continue;
+      const v = t.split(/\s+/).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isFinite(x))) throw Error('Each line needs two numbers: time and graincount (“' + t + '”).');
+      rows.push({t: v[0], n: v[1]});
+    }
+    return rows;
+  }
+  // The files CDP writes, and the grain chunks it means to skip, in samples.
+  function plan(cuts, c) {
+    const rows = pairs(c.module('pairs').text()), r = c.source.rate, N = c.source.samples.length, files = [], marks = [];
+    let start = 0;
+    rows.forEach((row, i) => {
+      const j = P.grainAt(cuts, Math.round(row.t * r));
+      if (j < 1) throw Error('Line ' + (i + 1) + ': time ' + row.t + ' s is in or before the first grain (starts ' + P.secs(c, cuts[0]) + ', next ' + P.secs(c, cuts[1] ?? N) + '). psow.c then reads a grain start from before its list; use a later time.');
+      if (j + row.n > cuts.length) throw Error('Line ' + (i + 1) + ': only ' + (cuts.length - j) + ' grains from ' + row.t + ' s to the end (CDP: “Insufficient segments”).');
+      const here = cuts[j];
+      if (here < start) throw Error('Line ' + (i + 1) + ': the cut at ' + P.secs(c, here) + ' comes before the start of the current file (' + P.secs(c, start) + '); give the times in order, one grain chunk apart.');
+      files.push({a: start, b: here}); marks.push({a: here, b: j + row.n < cuts.length ? cuts[j + row.n] : N, n: row.n});
+      start = here + row.n;
+    });
+    files.push({a: start, b: N});
+    return {files, marks};
+  }
+  const name = i => 'out' + (i ? '_' + String(i).padStart(3, '0') : '') + '.wav';
+  CDP.process({
+    key: 'psowchop', ...PSOW_CMD('psow', 'chop'), title: 'PSOW CHOP', processId: 'cdp.psow.chop',
+    paths: P.paths('CHOP', 'psow chop'), manual: 'psowchop', dataPanel: true, mono: true,
+    outputPath: () => '/out.wav', outPattern: '^out(_\\d+)?\\.wav$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts the sound into several files at grain starts, around the grain chunks named in the time-grain pairs, so that a chunk can be processed on its own (GRAB, INTERP) and the pieces joined again without splices.',
+    params: [],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...P.modules({
+      chunks: (cuts, c) => { try { const p = plan(cuts, c); return [...p.files.map((f, i) => ({...f, label: name(i)})), ...p.marks.map(m => ({...m, kept: false, label: m.n + (m.n > 1 ? ' grains' : ' grain') + ' meant to be skipped'}))].sort((x, y) => x.a - y.a); } catch (e) { return []; } },
+      check: (cuts, c) => { try { plan(cuts, c); return ''; } catch (e) { return e.message; } },
+      help: 'Grain starts found by CDP with the pitch trace above. The files CDP writes are shaded and named; the darker chunks are the grains named in each line. CDP skips only graincount samples there, not graincount grains. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: the pieces one after another. CDP writes each to its own file.
+      predict: (list, c) => {
+        const files = list.filter(ch => ch.kept !== false), r = c.source.rate; let t = 0; const segments = [];
+        for (const f of files) { segments.push({t0: t, t1: t + (f.b - f.a) / r, chunk: f.i}); t += (f.b - f.a) / r; }
+        return {segments, caption: files.length + ' files, shown one after the other: ' + files.map(f => f.label + ' ' + P.secs(c, f.b - f.a)).join(', ') + '.'};
+      }}),
+      {use: 'textFile', key: 'pairs', file: '/pairs.txt', loadFromPanel: true, rows: 5, init: '0.3 2\n0.8 1\n',
+        label: 'Time-grain pairs (time-grain-pairs: one “time graincount” line per cut, times in order)'},
+      {use: 'numberedWavs', label: 'Output file'}],
+    // Validate the table before the FOF map tries to schedule its cuts.
+    check(_state, ctx) {
+      try {
+        const rows = pairs(ctx.module('pairs').text());
+        if (!rows.length) return 'Give at least one time-grain pair.';
+        if (rows.length > 998) return 'CDP takes at most 998 lines.';
+        for (const [i, {t, n}] of rows.entries()) {
+          if (t < 0) return 'Times must be 0 or more.';
+          if (i && t <= rows[i - 1].t) return 'Times must increase (line ' + (i + 1) + ').';
+          if (!Number.isInteger(n) || n < 1) return 'graincount must be a whole number, 1 or more (line ' + (i + 1) + ').';
+        }
+        return '';
+      } catch (error) { return error.message; }
+    },
+    argv: ['@module:pitchTrace', '@module:pairs'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-011', 'Engine. A time in the first grain, or before it, makes psow.c read a grain start from before the start of its list. The page asks for a later time.'),
+      P.note('PSOW-012', 'Engine. After each cut the next file should begin after the graincount grains named in the line; psow.c adds graincount to the sample position instead (startsamp = here + seglen, seglen being the count), so the next file begins graincount samples after the cut and the grains stay in it. The FOF map shows both.'),
+      P.note('CHOP', 'CDP names the files out.wav, out_001.wav, out_002.wav …; there is one more file than lines.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Cutatgrain
+====================================================================================================
+Page:        library/PsowCutatgrain.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowcutatgrain.js
+----------------------------------------------------------------------------------------------------
+// PSOW CUTATGRAIN · definition for cdp-lib
+// CDP: psow cutatgrain 1-2 infile outfile pitch-brkpnt-data time
+// time "d" 0–duration (0) (setup_psow_param_ranges_and_defaults). psow.c case PSOW_CUT finds the grain as LOCATE does (the
+// first grain start at or after time, PSOW-003), then mode 1 writes the samples before it, mode 2 the samples from it on.
+// No grain start at or after time: “Cut Time is not within the input sound”.
+(function () {
+  const P = window.PSOW_COMMON;
+  const at = (cuts, c) => P.nextGrain(cuts, Math.round(c.state.time * c.source.rate));
+  CDP.process({
+    key: 'psowcutatgrain', ...PSOW_CMD('psow', 'cutatgrain'), title: 'PSOW CUTATGRAIN', processId: 'cdp.psow.cutatgrain',
+    paths: P.paths('CUTATGRAIN', 'psow cutatgrain'), manual: 'psowcutatgrain', dataPanel: true, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts the sound exactly at a grain start, so that the parts can be joined again without splices. Mode 1 keeps what comes before the grain, mode 2 keeps the grain and what follows.',
+    modes: [{label: 'Keep the sound before the grain'}, {label: 'Keep the grain and what follows'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'time', native: 'time', type: 'number', desc: 'Time at which to cut', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2}],
+    markers: [P.marker('time', 'time')],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      // The two parts of the sound around the chosen grain; the mode decides which is kept.
+      chunks: (cuts, c) => {
+        const i = at(cuts, c), N = c.source.samples.length; if (i < 0) return [];
+        const before = c.mode === 1;
+        return [{a: 0, b: cuts[i], kept: before, label: before ? 'kept' : 'removed'}, {a: cuts[i], b: N, kept: !before, label: before ? 'removed' : 'kept'}];
+      },
+      select: (list, c) => list.length ? (c.mode === 1 ? 0 : 1) : null,
+      check: (cuts, c) => at(cuts, c) < 0 ? 'time is after the last grain start (' + P.secs(c, cuts.at(-1)) + '); CDP stops with “Cut Time is not within the input sound”.' : '',
+      help: 'Grain starts found by CDP with the pitch trace above. CDP cuts at the first grain start at or after time; the part the mode keeps is shaded. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: the kept part.
+      predict: (list, c) => {
+        const k = list.find(ch => ch.kept); if (!k) return {segments: [], caption: ''};
+        return {segments: [{t0: 0, t1: (k.b - k.a) / c.source.rate, chunk: k.i}], caption: 'Output ' + P.secs(c, k.b - k.a) + ' (' + (k.b - k.a) + ' samples), cut at ' + P.secs(c, list[1].a) + '.'};
+      }}),
+    argv: ['@module:pitchTrace', 'time'],
+    notes: [...P.NOTES,
+      P.note('CUTATGRAIN', 'The usage text and the manual say the file is cut at the grain start “nearest” to time; CDP cuts at the first one at or after time. A cut at the very start of the file is refused (“No change to source sound”).')]
+  });
+})();
+
+====================================================================================================
+PSOW · Delete
+====================================================================================================
+Page:        library/PsowDelete.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowdelete.js
+----------------------------------------------------------------------------------------------------
+// PSOW DELETE · definition for cdp-lib
+// CDP: psow delete infile outfile pitch-brkpnt-data propkeep segcnt
+// propkeep "I" 2–20 (default 2; 2 keeps 1 chunk in 2), segcnt "i" 1–256 (psow.c setup_psow_param_ranges_and_defaults). Mono only.
+// psow.c case PSOW_DEL: the first kept chunk runs from 0 to cut j (j = segcnt); then it skips (propkeep − 1) × j grains,
+// with propkeep read at the start of the chunk just written, keeps the next j grains, and so on. The rest is dropped.
+(function () {
+  const P = window.PSOW_COMMON;
+  // Kept and skipped chunks, computed with the same steps as CDP.
+  function plan(cuts, c) {
+    const j = c.state.segcnt, out = []; let here = 0, end = 0;
+    for (let n = j; n < cuts.length; n += j) {
+      out.push({a: here, b: cuts[n], kept: true, label: 'kept'}); end = cuts[n];
+      const k = Math.round(P.at(c, 'propkeep', here)), skip = n + (k - 1) * j;
+      if (skip >= cuts.length) break;
+      out.push({a: cuts[n], b: cuts[skip], kept: false, label: 'deleted'}); end = cuts[skip];
+      n = skip; here = cuts[skip];
+    }
+    const total = Math.round(c.source.d * c.source.rate);
+    if (end < total) out.push({a: end, b: total, kept: false, label: 'dropped'});
+    return out;
+  }
+  CDP.process({
+    key: 'psowdelete', ...PSOW_CMD('psow', 'delete'), title: 'PSOW DELETE', processId: 'cdp.psow.delete',
+    paths: P.paths('DELETE', 'psow delete'), manual: 'psowdelete', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Shortens the sound by keeping one chunk of segcnt grains in every propkeep chunks and joining the kept chunks. Pitch and vowel colour stay. The FOF map shades the deleted chunks.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'propkeep', native: 'propkeep', type: 'curve', integer: true, desc: 'Keep 1 chunk in every', range: [2, 20], rangeText: '2–20, whole numbers; 3 keeps 1 chunk in 3', init: 2, view: [2, 20]},
+      P.segcnt(256)],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => plan(cuts, c),
+      // Predicted output: the kept chunks joined together.
+      predict: (list, c) => {
+        const segments = []; let t = 0;
+        for (const ch of list) if (ch.kept) { const len = (ch.b - ch.a) / c.source.rate; segments.push({t0: t, t1: t + len, chunk: ch.i}); t += len; }
+        return {segments, caption: 'Output ' + Number(t.toFixed(4)) + ' s from ' + segments.length + ' kept chunks. CDP then removes very short events and smooths bad grain edges, which this view does not show.'};
+      }}),
+    argv: ['@module:pitchTrace', 'propkeep', 'segcnt'],
+    notes: [...P.NOTES,
+      P.note('PSOW-005', 'Documentation. The usage text gives the command as “psow del”; CDP accepts only “psow delete”, as the manual has it.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Dupl
+====================================================================================================
+Page:        library/PsowDupl.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowdupl.js
+----------------------------------------------------------------------------------------------------
+// PSOW DUPL · definition for cdp-lib
+// CDP: psow dupl infile outfile pitch-brkpnt-data repeat-cnt segcnt
+// repeat-cnt "I" 2–256 (default 2), segcnt "i" 1–256 (psow.c setup_psow_param_ranges_and_defaults). Mono only.
+// Each chunk is written repeat-cnt times in a row; repeat-cnt is read at the chunk's source start (psow.c case PSOW_DUPL).
+(function () {
+  const P = window.PSOW_COMMON;
+  const reps = (c, ch) => Math.round(P.at(c, 'repeats', ch.a));
+  CDP.process({
+    key: 'psowdupl', ...PSOW_CMD('psow', 'dupl'), title: 'PSOW DUPL', processId: 'cdp.psow.dupl',
+    paths: P.paths('DUPL', 'psow dupl'), manual: 'psowdupl', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Lengthens the sound by writing each chunk of segcnt pitch-synchronous grains several times in a row. The pitch and the vowel colour stay; with segcnt 1 the result is as smooth as this process allows.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'repeats', native: 'repeat-cnt', type: 'curve', integer: true, desc: 'Times each chunk is written', range: [2, 256], rangeText: '2–256, whole numbers', init: 2, view: [2, 16]},
+      P.segcnt(256)],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => P.chunks(cuts, c.state.segcnt).map(ch => ({...ch, label: '×' + reps(c, ch)})),
+      // Predicted output: each chunk repeated.
+      predict: (list, c) => {
+        const segments = []; let t = 0;
+        for (const ch of list) { const len = (ch.b - ch.a) / c.source.rate; for (let k = 0; k < reps(c, ch); k++) { segments.push({t0: t, t1: t + len, chunk: ch.i}); t += len; } }
+        return {segments, caption: 'Output ' + Number(t.toFixed(4)) + ' s: ' + list.length + ' chunks, ' + segments.length + ' copies in a row. CDP then removes very short events and smooths bad grain edges, which this view does not show.'};
+      }}),
+    argv: ['@module:pitchTrace', 'repeats', 'segcnt'],
+    notes: [...P.NOTES]
+  });
+})();
+
+====================================================================================================
+PSOW · Features
+====================================================================================================
+Page:        library/PsowFeatures.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowfeatures.js
+----------------------------------------------------------------------------------------------------
+// PSOW FEATURES · definition for cdp-lib
+// CDP: psow features 1-2 infile outfile pitch-brkpnt-data segcnt trans vibfrq vibdepth spectrans hoarseness attenuation
+//      subharmno subharmamp fof-stretching [-a]
+// "DiDDDDDdIDI" + flag a. Ranges (setup_psow_param_ranges_and_defaults): segcnt 1–256 (1), trans −48 to +96 semitones (0),
+// vibfrq 0–20 (6.5), vibdepth 0–3 (0), spectrans −24 to +24 semitones (0), hoarseness 0–1 (0), attenuation 0–1 (1, fixed),
+// subharmno 0–8 (0), subharmamp 0–1 (0.5), fof-stretching 1–4096 (1; the usage text says 1–512).
+// psow.c case PSOW_FEATURES: chunks of segcnt grains (as STRETCH reads them). Each chunk is written at the write position;
+// the position then moves on by chunk length ÷ 2^(trans/12), plus the vibrato shift and a random shift of up to
+// ±hoarseness/2 × chunk length. Mode 2: while the write position is behind the end of the chunk in the source, n steps
+// back one grain, so the last grain is written again (with segcnt > 1 the next chunk starts one grain earlier).
+// subharmno k > 1: of every k chunks written, all but the first are scaled by 1 − subharmamp. spectrans resamples each
+// chunk (not when fof-stretching > 1, PSOW-016). fof-stretching repeats a wave of the chunk (the one at its peak).
+// All parameters are read at the output time of the chunk.
+(function () {
+  const P = window.PSOW_COMMON;
+  // Chunks and output positions, computed as CDP does, including vibrato and subharmonic.
+  function plan(cuts, c) {
+    const r = c.source.rate, j = c.state.segcnt, vib = P.vibrato(r), segments = [], writes = {};
+    let opos = 0, here = 0, end = 0, cnt = 0, steps = 0;
+    const at = id => c.curves.valueAt(id, opos / r);
+    for (let n = j - 1; n < cuts.length; n += j) {
+      if (++steps > 200000) return {error: 'The transposition makes CDP write more than 200000 chunks; raise trans.'};
+      let seglen = n < j ? cuts[n] : cuts[n] - cuts[n - j]; if (n < j) here = 0;
+      const t = opos / r, trans = at('trans'), spec = at('spectrans'), fof = Math.round(at('fofstr')), sub = Math.round(at('subno'));
+      const quiet = sub > 1 && cnt % sub !== 0; cnt++;
+      const wlen = fof <= 1 && spec !== 0 ? Math.ceil((cuts[n] - here) / 2 ** (spec / 12)) : cuts[n] - here;
+      segments.push({t0: t, t1: (opos + wlen) / r, quiet, src: [here, cuts[n]]});
+      writes[n] = (writes[n] || 0) + 1;
+      end = Math.max(end, opos + wlen);
+      opos += seglen;
+      if (trans !== 0) { const o = Math.round(seglen / 2 ** (trans / 12)); opos += o - seglen; seglen = o; if (c.mode === 2 && opos < cuts[n]) n--; }
+      here = cuts[n];
+      const vd = at('vibdepth'); if (vd > 0) opos += vib(seglen, at('vibfrq'), vd);
+    }
+    return {segments, end, writes};
+  }
+  CDP.process({
+    key: 'psowfeatures', ...PSOW_CMD('psow', 'features'), title: 'PSOW FEATURES', processId: 'cdp.psow.features',
+    paths: P.paths('FEATURES', 'psow features'), manual: 'psowfeatures', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Changes the voice while keeping its grains: transposition by moving the chunks closer together or further apart, vibrato, a transposed spectrum, hoarseness (random timing), a subharmonic (every k-th chunk louder) and stretched grains. Mode 1: transposing changes the duration. Mode 2: transposing up repeats grains to keep up with the source.',
+    modes: [{label: 'Transposition changes the duration'}, {label: 'Transposition up repeats grains'}],
+    groups: {musical: {'Pitch': ['trans', 'spectrans'], 'Vibrato': ['vibfrq', 'vibdepth'], 'Voice': ['hoarse', 'subno', 'subamp', 'fofstr']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      P.segcnt(256),
+      {id: 'trans', native: 'trans', type: 'curve', desc: 'Transposition by the spacing of the chunks', unit: 'semitones', range: [-48, 96], rangeText: '−48 to +96 semitones', init: 0, pitch: 'st', view: [-12, 12]},
+      {id: 'vibfrq', native: 'vibfrq', type: 'curve', desc: 'Vibrato frequency', unit: 'Hz', range: [0, 20], rangeText: '0–20 Hz', init: 6.5, view: [0, 12]},
+      {id: 'vibdepth', native: 'vibdepth', type: 'curve', desc: 'Vibrato depth', unit: 'semitones', range: [0, 3], rangeText: '0–3 semitones', init: 0, view: [0, 3]},
+      {id: 'spectrans', native: 'spectrans', type: 'curve', desc: 'Transposition of the spectrum (each grain resampled; not the fundamental)', unit: 'semitones', range: [-24, 24], rangeText: '−24 to +24 semitones; no effect while fof-stretching > 1', init: 0, pitch: 'st', view: [-12, 12]},
+      {id: 'hoarse', native: 'hoarseness', type: 'curve', desc: 'Hoarseness (random shift of each chunk)', range: [0, 1], rangeText: '0–1; different on every render when above 0', init: 0, view: [0, 1]},
+      {id: 'atten', native: 'attenuation', type: 'number', desc: 'Attenuation of the whole output', range: [0, 1], rangeText: '0–1', init: 1},
+      {id: 'subno', native: 'subharmno', type: 'curve', integer: true, desc: 'Subharmonic: every k-th chunk at full level', range: [0, 8], rangeText: '0–8; 0 or 1 = no subharmonic', init: 0, view: [0, 8]},
+      {id: 'subamp', native: 'subharmamp', type: 'curve', desc: 'Subharmonic level (the other chunks are scaled by 1 − subharmamp)', range: [0, 1], rangeText: '0–1', init: .5, view: [0, 1]},
+      {id: 'fofstr', native: 'fof-stretching', type: 'curve', integer: true, desc: 'Grain stretch: one wave of each chunk written this many times', range: [1, 4096], rangeText: '1–4096; the output gets louder and its end longer', init: 1, view: [1, 16]},
+      {id: 'alt', flag: '-a', type: 'switch', desc: 'Alternative fof-stretching: repeat only the wave at the peak (otherwise from the chunk start to the end of that wave)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => { const p = plan(cuts, c), list = P.chunks(cuts, c.state.segcnt), w = p.writes || {};
+        return list.map((ch, i) => { const k = w[(i + 1) * c.state.segcnt - 1] || 0; return k > 1 ? {...ch, label: '×' + k} : ch; }); },
+      check: (cuts, c) => plan(cuts, c).error || '',
+      // Predicted output with its length, compared with the source.
+      predict: (list, c) => {
+        const cuts = c.module('fofMap').cuts, p = plan(cuts, c), r = c.source.rate; if (p.error) return {segments: [], caption: p.error};
+        const segs = p.segments.map(s => ({t0: s.t0, t1: s.t1, chunk: Math.max(0, list.findIndex(ch => ch.b >= s.src[1]))}));
+        const quiet = p.segments.filter(s => s.quiet).length, fof = c.curves.highest('fofstr');
+        return {segments: segs, caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s (source ' + Number(c.source.d.toFixed(4)) + ' s): ' + segs.length + ' chunks written' + (segs.length > list.length ? ', ' + (segs.length - list.length) + ' of them repeats' : '') + '.' +
+          (quiet ? ' ' + quiet + ' chunks scaled by 1 − subharmamp (subharmonic).' : '') +
+          (c.curves.highest('hoarse') > 0 ? ' Hoarseness moves each chunk at random, so the real positions differ on every render.' : '') +
+          (fof > 1 ? ' fof-stretching lengthens each chunk by repeating one wave; the overlaps and the end of the output are longer than shown.' : '') +
+          ' Computed with psow.c’s rule; CDP then removes very short events and smooths bad grain edges.'};
+      }}),
+    argv: ['@module:pitchTrace', 'segcnt', 'trans', 'vibfrq', 'vibdepth', 'spectrans', 'hoarse', 'atten', 'subno', 'subamp', 'fofstr', 'alt'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-016', 'Engine. spectrans has no effect while fof-stretching is above 1: psow.c applies either the grain stretch or the spectrum transposition to a chunk, never both.'),
+      P.note('PSOW-017', 'Documentation. The usage text gives fof-stretching as 1–512 and says it “does NOT stretch sound”. CDP accepts 1–4096. The chunks keep their places, but each one is written longer, so the chunks overlap (the output gets louder; use attenuation) and the last chunk extends the end of the output: on the 1.3 s test voice, fof-stretching 4096 gives a 112 s file.'),
+      P.note('FEATURES', 'Mode 2 repeats the last grain until the write position catches up with the source. With segcnt above 1 the next chunk then starts one grain earlier, not one chunk earlier, so the output can still end before the source. The Predicted output follows this rule and matched CDP’s output lengths to the sample on the test voice (hoarseness 0, fof-stretching 1).')]
+  });
+})();
+
+====================================================================================================
+PSOW · Grab
+====================================================================================================
+Page:        library/PsowGrab.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowgrab.js
+----------------------------------------------------------------------------------------------------
+// PSOW GRAB · definition for cdp-lib
+// CDP: psow grab infile outfile pitch-brkpnt-data time dur segcnt density spectrans rand gain
+// psow.c reads the parameters in this order ("DddiDDDd": PS_TIME 1, PS_DUR 2, PS_SEGS 3, PS_DENS 4, PS_TRNS 5, PS_RAND 6,
+// PS_GAIN 7); the usage text and the manual name spectrans before density (PSOW-007). Ranges (setup_psow_param_ranges_and_defaults):
+// time 0–duration (duration/2), dur 0–32767 (1; 0 grabs one chunk), segcnt 1–256 (1), density 0.001–100 (1),
+// spectrans 0.125–8 as a ratio (1), rand 0–1 (0), gain 0–1 (1, not 0).
+// case PSOW_FREEZE: the chunk starts at the last grain start at or before time and holds segcnt grains (to the end of
+// the file if it reaches it). It is written at 0, then every round(chunk length ÷ density) samples until dur; density,
+// spectrans and rand are read at the output time. spectrans resamples the chunk (the spectrum moves, the step does not).
+(function () {
+  const P = window.PSOW_COMMON;
+  // The chunk at the chosen time, or null when it goes past the last grain.
+  function grab(cuts, c) {
+    const s = Math.round(c.state.time * c.source.rate), n = P.grainAt(cuts, s), j = c.state.segcnt, N = c.source.samples.length;
+    if (n < 0 || n + j > cuts.length) return null;
+    return {a: cuts[n], b: n + j === cuts.length ? N : cuts[n + j], n};
+  }
+  // Positions of the copies in the output (psow.c, without the randomisation CDP always adds: PSOW-008).
+  function copies(ch, c) {
+    const r = c.source.rate, len = ch.b - ch.a, max = c.state.single ? 0 : Math.round(c.curves.duration * r), out = [];
+    let here = 0;
+    for (let guard = 0; guard < 200000; guard++) {
+      const t = here / r, inc = c.curves.valueAt('spectrans', t), written = Math.abs(inc - 1) < 1e-6 ? len : 1 + Math.ceil(len / inc);
+      out.push({at: here, len: written});
+      if (max === 0) break;
+      const step = Math.max(1, Math.round(len / c.curves.valueAt('density', t)));
+      here += step; if (here >= max) break;
+    }
+    return out;
+  }
+  CDP.process({
+    key: 'psowgrab', ...PSOW_CMD('psow', 'grab'), title: 'PSOW GRAB', processId: 'cdp.psow.grab',
+    paths: P.paths('GRAB', 'psow grab'), manual: 'psowgrab', dataPanel: true, mono: true,
+    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: [.001, 32767], rangeText: '0–32767 s; 0 with “One chunk only”', init: 1},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Takes one chunk of segcnt pitch-synchronous grains at the given time and builds a new sound from copies of it. density sets how often the copies follow each other (which sets the pitch); spectrans moves the spectrum without moving the pitch. With “One chunk only” CDP writes the chunk once (dur 0), the input PSOW INTERP expects.',
+    groups: {musical: {'Copies': ['density', 'rand'], 'Spectrum': ['spectrans']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'time', native: 'time', type: 'number', desc: 'Time of the grain to grab', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2},
+      {id: 'single', type: 'switch', desc: 'One chunk only (writes dur 0)'},
+      P.segcnt(256),
+      {id: 'density', native: 'density', type: 'curve', desc: 'Copies per chunk length', range: [.001, 100], rangeText: '0.001–100; 1 = end to end, 2 = overlapping by half (an octave up), 0.5 = a gap as long as the chunk', init: 1, view: [.25, 4]},
+      {id: 'spectrans', native: 'spectrans', type: 'curve', desc: 'Spectrum transposition, as a ratio', range: [.125, 8], rangeText: '0.125–8 (ratio; 2 = an octave up)', init: 1, view: [.5, 2]},
+      {id: 'rand', native: 'rand', type: 'curve', desc: 'Randomisation of the copy positions', range: [0, 1], rangeText: '0–1', init: 0, view: [0, 1]},
+      {id: 'gain', common: 'gain', native: 'gain', type: 'number', desc: 'Gain', range: [0, 1], rangeText: 'above 0, up to 1', init: 1}],
+    markers: [P.marker('time', 'time')],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => { const g = grab(cuts, c); return g ? [{a: g.a, b: g.b, label: 'grabbed'}] : []; },
+      select: list => list.length ? 0 : null,
+      check: (cuts, c) => {
+        const s = Math.round(c.state.time * c.source.rate), n = P.grainAt(cuts, s);
+        if (n < 0) return 'time is before the first grain CDP finds (' + P.secs(c, cuts[0]) + '). There psow.c reads a grain start from before its list; choose a later time.';
+        if (n + c.state.segcnt > cuts.length) return 'There are only ' + (cuts.length - n) + ' grains from the grain at time to the end of the sound; lower segcnt or choose an earlier time.';
+        return '';
+      },
+      // Predicted output: the copies of the grabbed chunk.
+      predict: (list, c) => {
+        if (!list.length) return {segments: [], caption: ''};
+        const r = c.source.rate, cs = copies(list[0], c), end = Math.max(...cs.map(x => x.at + x.len));
+        return {segments: cs.map(x => ({t0: x.at / r, t1: (x.at + x.len) / r, chunk: 0})),
+          caption: c.state.single ? 'Output: the chunk once, ' + (list[0].b - list[0].a) + ' samples.' :
+            'Output about ' + Number((end / r).toFixed(4)) + ' s: ' + cs.length + ' copies of the ' + (list[0].b - list[0].a) + '-sample chunk. CDP moves every step at random by up to half its length even with rand 0, so the real positions differ.'};
+      }}),
+    argv: ['@module:pitchTrace', 'time', '@duration', 'segcnt', 'density', 'spectrans', 'rand', 'gain'],
+    transformCommand: (cmd, c) => { if (c.state.single) cmd.argv[5] = '0'; return cmd; },
+    check: s => s.gain <= 0 ? 'gain must be above 0 (CDP: “ZERO output gain specified”).' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-007', 'Documentation. The usage text and the manual give the order “spectrans density”; psow.c reads density as the fourth number and spectrans as the fifth, as the manual’s own examples write them. The manual also swaps the two ranges, and spectrans is a ratio (0.125–8, 1 = no change), not semitones. The page writes CDP’s order.'),
+      P.note('PSOW-008', 'Engine. GRAB shares a check with SUSTAIN that converts SUSTAIN’s transposition from semitones to a ratio. In GRAB that slot holds rand, so rand becomes 2^(rand/12): 1 for rand 0, 1.06 for rand 1. Every render therefore moves each copy at random by up to half a step, and two renders with the same settings differ.'),
+      P.note('PSOW-011', 'Engine. A time before the first grain start makes psow.c read the grain before the start of its list. The page asks for a later time.'),
+      P.note('GRAB', 'CDP reads density, spectrans and rand at the output time, so their curves run on the output timeline (0 to dur). If the copies overlap and the sum goes above full scale, CDP says so after the render (“Output overloaded: set gain to …”).')]
+  });
+})();
+
+====================================================================================================
+PSOW · Impose
+====================================================================================================
+Page:        library/PsowImpose.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowimpose.js
+----------------------------------------------------------------------------------------------------
+// PSOW IMPOSE · definition for cdp-lib
+// CDP: psow impose infile1 infile2 outfile pitch-brkpnt-data depth wsize gate   (the usage text says “psow synth”, PSOW-019)
+// "DDdd". Ranges (setup_psow_param_ranges_and_defaults): depth 0–1 (1), wsize 1–200 ms (50), gate −96 to 0 dB (−60).
+// psow.c case PSOW_IMPOSE: the grains of infile1 (its pitch trace) give their envelopes to infile2, which is first
+// normalised with an envelope of wsize ms (levels below gate count as silence). The loop is SYNTH's: the output is early by
+// the first grain start of infile1 (PSOW-014), and it stops at the last grain start of infile1 within infile2's length.
+(function () {
+  const P = window.PSOW_COMMON;
+  CDP.process({
+    key: 'psowimpose', ...PSOW_CMD('psow', 'impose'), title: 'PSOW IMPOSE', processId: 'cdp.psow.impose',
+    paths: P.paths('IMPOSE', 'psow impose'), manual: 'psowimpose', dataPanel: true, mono: true, timeline: P.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Imposes the vocal grains of the first sound on the second: the grain envelopes of infile1 shape infile2. depth sets how strongly. Only infile1 needs a pitch trace.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'depth', native: 'depth', type: 'curve', desc: 'Depth of the grain envelopes on infile2', range: [0, 1], rangeText: '0–1', init: 1, view: [0, 1]},
+      {id: 'wsize', native: 'wsize', type: 'number', desc: 'Window for the envelope of infile2 (normalisation)', unit: 'ms', range: [1, 200], rangeText: '1–200 ms', init: 50},
+      {id: 'gate', native: 'gate', type: 'number', desc: 'Level in infile2 taken as silence', unit: 'dB', range: [-96, 0], rangeText: '−96 to 0 dB', init: -60}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Vocal sound: grains (infile1)', 'Sound to shape (infile2)'], swap: true, title: 'Sounds',
+      check: list => CDP.util.parseWave(list[1].bytes).channels !== 1 ? 'infile2 must be mono.' : ''},
+      ...P.modules({
+        chunks: (cuts, c) => P.grains(cuts),
+        help: 'Grains of infile1 found by CDP with the pitch trace above; each gives its envelope to infile2. Drag to pan; Ctrl-wheel zooms.',
+        // Predicted output: the grains of the first sound that start inside the second.
+        predict: (list, c) => {
+          const r = c.source.rate, two = P.second(c); if (!two) return {segments: [], caption: 'Load infile2.'};
+          const N2 = two.samples.length, s0 = list.length ? list[0].b : 0, segments = [];
+          list.forEach((g, i) => { if (i && g.b <= N2) segments.push({t0: (g.a - s0) / r, t1: (g.b - s0) / r, chunk: i}); });
+          if (segments.length) segments[0].t0 = 0;
+          const end = segments.length ? segments.at(-1).t1 : 0;
+          return {segments, caption: 'Output about ' + Number(end.toFixed(4)) + ' s: CDP writes everything ' + P.secs(c, s0) + ' early (the first grain start of infile1) and stops at the last grain start within infile2 (' + Number((N2 / r).toFixed(4)) + ' s).'};
+        }})],
+    argv: ['@module:pitchTrace', 'depth', 'wsize', 'gate'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-019', 'Documentation. The usage text for IMPOSE gives the command as “psow synth infile1 infile2 …”; the command is psow impose.'),
+      P.note('PSOW-014', 'Engine. IMPOSE uses SYNTH’s loop: the output is early by the first grain start of infile1 and ends at the last grain start (within the length of infile2). The predicted length matched CDP within one sample.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Interleave
+====================================================================================================
+Page:        library/PsowInterleave.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowinterleave.js
+----------------------------------------------------------------------------------------------------
+// PSOW INTERLEAVE · definition for cdp-lib
+// CDP: psow interleave infile1 infile2 outfile pbrk1 pbrk2 grplen bias bal weight
+// "DDiDDD". Ranges (setup_psow_param_ranges_and_defaults): grplen 1–16 (1), bias −1 to 1 (0), bal 0.0001–10000 (1),
+// weight 0.0625–16 (1).
+// psow.c case PSOW_INTERLEAVE: insert_edge_cuts adds a cut at 0 to both lists and an end cut; it writes the end cut of
+// infile1 as 0 instead of the file length and counts the end cut of infile2 twice (PSOW-020). Then, step by step over
+// chunks of grplen (index n in both lists, to the end of the shorter list), a chunk is taken from one file: the first from
+// infile1, then by weight (weight > 1: round(weight) chunks of infile1 for each of infile2; < 1 the reverse; 1 alternates).
+// The next chunk starts after the chunk's own length, moved by bias towards the other file's chunk length (bias > 0 keeps
+// infile1's length and moves infile2's; bias < 0 the reverse). bal < 1 scales infile1 by bal, bal > 1 divides infile2.
+// bias, bal and weight are read at the start of chunk n in infile1.
+(function () {
+  const P = window.PSOW_COMMON;
+  const cr = v => Math.sign(v) * Math.round(Math.abs(v));   // C round(): halves away from zero
+  function plan(c) {
+    const c1 = c.module('fofMap')?.cuts, c2 = c.module('fofMap2')?.cuts; if (!c1?.length || !c2?.length) return null;
+    const N1 = c.source.samples.length, N2 = P.second(c).samples.length, r = c.source.rate, j = c.state.grplen;
+    const A = [0, ...c1]; if (c1.at(-1) !== N1) A.push(0);
+    const B = [0, ...c2]; if (c2.at(-1) !== N2) B.push(N2, N2);
+    const lim = Math.min(A.length, B.length), segments = [], from = [0, 0];
+    let opos = 0, end = 0, cnt0 = 0, cnt1 = 0, x = 1, broken = false;
+    for (let n = j - 1, k = 0; n < lim; n += j, k++) {
+      const first = n === j - 1, t = first ? 0 : A[n - j] / r, at = id => c.curves.valueAt(id, t);
+      const s0 = first ? A[n] : A[n] - A[n - j], s1 = first ? B[n] : B[n] - B[n - j], diff = s1 - s0, bias = at('bias'), w = at('weight');
+      if (!first) {
+        if (w > 1) { if (Math.round(w) > cnt0) { x = 1; cnt0++; cnt1 = 0; } else { x = 2; cnt1++; cnt0 = 0; } }
+        else if (w < 1) { if (Math.round(1 / w) > cnt1) { x = 2; cnt1++; cnt0 = 0; } else { x = 1; cnt0++; cnt1 = 0; } }
+        else if (x === 1) { x = 2; cnt0 = 0; cnt1 = 1; } else { x = 1; cnt0 = 1; cnt1 = 0; }
+      }
+      const L = x === 1 ? A : B, len = Math.max(0, L[n] - (first ? 0 : L[n - j])); if (L[n] < (first ? 0 : L[n - j])) broken = true;
+      const adv = x === 1 ? (bias > 0 ? s0 : s0 - cr(diff * bias)) : (bias < 0 ? s1 : s1 - cr(diff * bias));
+      segments.push({t0: opos / r, t1: (opos + len) / r, file: x, n}); from[x - 1]++;
+      end = opos + len; opos += adv;
+    }
+    return {segments, end, from, broken};
+  }
+  // The chunks as CDP reads them for one file: its list starts with an added cut at 0, so chunk n runs from cut n − j to cut n
+  // of that list (n = j − 1, 2j − 1 …), one grain earlier than STRETCH's chunks.
+  const mark = file => (cuts, c) => {
+    const p = plan(c), j = c.state.grplen, used = new Set((p?.segments || []).filter(s => s.file === file).map(s => s.n));
+    const L = [0, ...cuts], out = [];
+    for (let n = j - 1; n < L.length; n += j) { const a = n === j - 1 ? 0 : L[n - j]; if (L[n] > a) out.push({a, b: L[n], kept: used.has(n), label: used.has(n) ? 'used' : ''}); }
+    return out;
+  };
+  CDP.process({
+    key: 'psowinterleave', ...PSOW_CMD('psow', 'interleave'), title: 'PSOW INTERLEAVE', processId: 'cdp.psow.interleave',
+    paths: P.paths('INTERLEAVE', 'psow interleave'), manual: 'psowinterleave', dataPanel: true, mono: true, timeline: P.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Builds a sound from chunks of grains taken in turn from two sounds. weight sets how many chunks come from each, bias whether the spacing (pitch) follows the first or the second sound, bal their levels.',
+    groups: {musical: {'Mix': ['bias', 'bal', 'weight']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'grplen', native: 'grplen', type: 'integer', desc: 'Grains in each chunk', range: [1, 16], rangeText: '1–16', init: 1},
+      {id: 'bias', native: 'bias', type: 'curve', desc: 'Pitch bias: 1 = spacing of infile1, −1 = spacing of infile2', range: [-1, 1], rangeText: '−1 to 1; 0 = each chunk keeps its own length', init: 0, view: [-1, 1]},
+      {id: 'bal', native: 'bal', type: 'curve', desc: 'Level balance: above 1 infile1 louder, below 1 infile2 louder', range: [.0001, 10000], rangeText: '0.0001–10000; 1 = equal', init: 1, view: [.25, 4]},
+      {id: 'weight', native: 'weight', type: 'curve', desc: 'Chunks of infile1 for each chunk of infile2 (below 1: the reverse)', range: [.0625, 16], rangeText: '0.0625–16; 1 = alternate', init: 1, view: [.25, 4]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['First sound (infile1)', 'Second sound (infile2)'], swap: true, title: 'Sounds',
+      check: list => CDP.util.parseWave(list[1].bytes).channels !== 1 ? 'infile2 must be mono.' : ''},
+      ...P.modules2({segcnt: 'grplen', chunks: mark(1),
+        help: 'Grains of infile1 in chunks of grplen; the chunks CDP takes from this sound are marked “used”. Drag to pan; Ctrl-wheel zooms.',
+        // Predicted output: groups of grains taken in turn from both sounds.
+        predict: (list, c) => {
+          const p = plan(c), r = c.source.rate; if (!p) return {segments: [], caption: 'The prediction needs the grains of both sounds.'};
+          return {segments: p.segments.map((s, i) => ({t0: s.t0, t1: s.t1, chunk: s.file === 1 ? i : -1})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.from[0] + ' chunks from infile1, ' + p.from[1] + ' from infile2 (light and dark).' + (p.broken ? ' The last chunk of infile1 ends at the wrong end cut and is left empty.' : '') + ' CDP then removes very short events and smooths bad grain edges.'};
+        }},
+      {segcnt: 'grplen', chunks: mark(2), help: 'Grains of infile2 in chunks of grplen; the chunks CDP takes from this sound are marked “used”.'})],
+    argv: ['@module:pitchTrace', '@module:pitchTrace2', 'grplen', 'bias', 'bal', 'weight'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-020', 'Engine. insert_edge_cuts writes the end cut of infile1 as 0 instead of the file length, and counts the end cut of infile2 twice. When infile1 has the shorter grain list its last chunk runs backwards and is written empty. The Predicted output follows this and matched CDP’s output lengths to the sample (vox01 with vox01-low).'),
+      P.note('INTERLEAVE', 'bias > 0 keeps the length of infile1’s chunks and moves infile2’s towards them; bias < 0 the reverse. The size of bias matters only for the chunks of the other file. bias, bal and weight are read at the source time of each chunk in infile1.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Interp
+====================================================================================================
+Page:        library/PsowInterp.html
+Engines:     psow
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowinterp.js
+----------------------------------------------------------------------------------------------------
+// PSOW INTERP · definition for cdp-lib
+// CDP: psow interp infile1 infile2 outfile startdur interpdur enddur vibfrq vibdepth tremfrq tremdepth   (no pitch data)
+// "dddDDDD". Ranges (setup_psow_param_ranges_and_defaults): startdur, interpdur, enddur 0–32767 s (1); vibfrq 0–20 (6.5);
+// vibdepth 0–3 semitones (0); tremfrq 0–30 (8.34712); tremdepth 0–10 (0.2).
+// psoa_interp: each input must be one pitch-synchronous grain as PSOW GRAB writes it with dur 0: it starts at or below 0
+// and ends at the end of a positive half (is_valid_grain), else “File N is not a valid pitch-sync grain file”.
+// vibfrq, vibdepth, tremfrq and tremdepth are read at the output time.
+(function () {
+  const P = window.PSOW_COMMON;
+  // Port of psow.c is_valid_grain.
+  function validGrain(b) {
+    const N = b.length; if (!N || b[0] > 0) return false;
+    let n = 0;
+    for (;;) {
+      while (n < N && b[n] <= 0) n++; if (n >= N) return false;
+      while (n < N && b[n] >= 0) n++; if (n >= N) return true;
+    }
+  }
+  CDP.process({
+    key: 'psowinterp', ...PSOW_CMD('psow', 'interp'), title: 'PSOW INTERP', processId: 'cdp.psow.interp',
+    paths: P.paths('INTERP', 'psow interp'), manual: 'psowinterp', dataPanel: true, mono: true,
+    timeline: {init: 3, range: [.01, 32767], label: () => 'Automation span (s)'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Builds a sound from two single grains: the first is repeated for startdur, then changes into the second over interpdur, and the second is repeated for enddur. Make each grain with PSOW GRAB and “One chunk only”. Vibrato and tremolo can be added.',
+    groups: {musical: {'Vibrato': ['vibfrq', 'vibdepth'], 'Tremolo': ['tremfrq', 'tremdepth']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'startdur', native: 'startdur', type: 'number', desc: 'Time the first grain is held', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: .25},
+      {id: 'interpdur', native: 'interpdur', type: 'number', desc: 'Time of the change from the first grain to the second', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: 1},
+      {id: 'enddur', native: 'enddur', type: 'number', desc: 'Time the second grain is held', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: .25},
+      {id: 'vibfrq', native: 'vibfrq', type: 'curve', desc: 'Vibrato frequency', unit: 'Hz', range: [0, 20], rangeText: '0–20 Hz', init: 6.5, view: [0, 12]},
+      {id: 'vibdepth', native: 'vibdepth', type: 'curve', desc: 'Vibrato depth', unit: 'semitones', range: [0, 3], rangeText: '0–3 semitones', init: 0, view: [0, 3]},
+      {id: 'tremfrq', native: 'tremfrq', type: 'curve', desc: 'Tremolo frequency', unit: 'Hz', range: [0, 30], rangeText: '0–30 Hz', init: 8.34712, view: [0, 15]},
+      {id: 'tremdepth', native: 'tremdepth', type: 'curve', desc: 'Tremolo depth', range: [0, 10], rangeText: '0–10; below 0.01 counts as 0', init: .2, view: [0, 2]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['First grain (infile1)', 'Second grain (infile2)'], swap: true, title: 'Grains to interpolate',
+      check: list => {
+        for (let i = 0; i < 2; i++) {
+          const w = CDP.util.parseWave(list[i].bytes);
+          if (w.channels !== 1) return 'Grain ' + (i + 1) + ' must be mono.';
+          if (!validGrain(w.samples)) return 'Grain ' + (i + 1) + ' (' + list[i].name + ') is not one pitch-synchronous grain: it must start at or below zero and end at the end of a positive half wave (CDP: “File ' + (i + 1) + ' is not a valid pitch-sync grain file”). Make it with PSOW GRAB and “One chunk only”.';
+        }
+        return '';
+      }}],
+    argv: ['startdur', 'interpdur', 'enddur', 'vibfrq', 'vibdepth', 'tremfrq', 'tremdepth'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [P.note('INTERP', 'No pitch data. Each input must be a single grain (or a chunk of grains) written by PSOW GRAB with dur 0. The vibrato and tremolo curves are read at the output time; the timeline span is only the length of the automation view, CDP does not receive it.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Locate
+====================================================================================================
+Page:        library/PsowLocate.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowlocate.js
+----------------------------------------------------------------------------------------------------
+// PSOW LOCATE · definition for cdp-lib
+// CDP: psow locate infile pitch-brkpnt-data time
+// time "d" 0–duration (0) (setup_psow_param_ranges_and_defaults). No output file: CDP prints
+// "INFO: TIME t IS NEAREST GRAIN START g". psow.c case PSOW_LOCATE takes the first grain start at or after time (PSOW-003)
+// and prints nothing when time is after the last grain start.
+(function () {
+  const P = window.PSOW_COMMON;
+  const found = (cuts, c) => P.nextGrain(cuts, Math.round(c.state.time * c.source.rate));
+  CDP.process({
+    key: 'psowlocate', ...PSOW_CMD('psow', 'locate'), title: 'PSOW LOCATE', processId: 'cdp.psow.locate',
+    paths: P.paths('LOCATE', 'psow locate'), manual: 'psowlocate', dataPanel: true, mono: true, textResult: true, renderLabel: 'Locate the grain',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Reports the exact time of a grain start near the given time, for use in other PSOW processes or in a cut. CDP prints the result; it writes no sound. The FOF map shows the grain before the render.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'time', native: 'time', type: 'number', desc: 'Time near which to find a grain start', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2}],
+    markers: [P.marker('time', 'time')],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...P.modules({
+      chunks: (cuts, c) => { const i = found(cuts, c); return i < 0 ? [] : [{a: cuts[i], b: i + 1 < cuts.length ? cuts[i + 1] : c.source.samples.length, label: 'grain ' + (i + 1) + ' starts ' + P.secs(c, cuts[i])}]; },
+      select: list => list.length ? 0 : null,
+      check: (cuts, c) => found(cuts, c) < 0 ? 'time is after the last grain start (' + P.secs(c, cuts.at(-1)) + '): CDP would print nothing.' : '',
+      help: 'Grain starts found by CDP with the pitch trace above. The shaded grain is the one LOCATE reports: the first grain start at or after time. Click a grain to see it in the grain lens; drag to pan; Ctrl-wheel zooms.'}),
+      {use: 'printedResult', name: 'locate.txt'}, {use: 'textResult', label: 'Text printed by CDP', name: 'locate.txt',
+        summary: text => { const m = /NEAREST GRAIN START ([\d.]+)/.exec(text); return m ? 'Rendered · grain start ' + m[1] + ' s' : 'Rendered · CDP printed no grain start'; }}],
+    argv: ['@out', '@module:pitchTrace', 'time'], outputPath: () => '',
+    notes: [...P.NOTES,
+      P.note('LOCATE', 'The usage text says “nearest” grain start; CDP reports the first one at or after time. After the last grain start CDP prints nothing and ends without an error; the page checks this before the render.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Reinforce
+====================================================================================================
+Page:        library/PsowReinforce.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowreinforce.js
+----------------------------------------------------------------------------------------------------
+// PSOW REINFORCE · definition for cdp-lib
+// CDP: psow reinforce 1 infile outfile reinforcement-data pitch-brkpnt-data [-ddelay] [-s]
+//      psow reinforce 2 infile outfile reinforcement-data pitch-brkpnt-data [-wweight]
+// Data file (read_reinforcement_data / read_inharmonics_data): one “harmonic level” pair per line. Mode 1: harmonic a whole
+// number 2–256 (read with %d, so 2.5 is read as 2), no repeats; mode 2: a number above 1 up to 256, no repeats. level
+// above 0 up to 16. Flags: mode 1 -d delay 0–1000 ms (0), -s; mode 2 -w weight 1–256 (4).
+// psow.c case PSOW_REINF, for each grain (0–cut 0, cut 0–cut 1 …; the sound after the last grain start is not written):
+// mode 1, harmonic h on line m: h copies of the grain × level, at grain start + (m+1) × delay + j × grain length ÷ h
+// (j = 0 … h−1; with -s, j = 0 and the copies that fall on a lower harmonic's copies are left out). Mode 2: copies at
+// j × grain length ÷ h for j = 1 … while j < h × weight. Two passes: the first finds the peak, the second writes the
+// output scaled to a peak of 0.999 when the sum would be louder.
+(function () {
+  const P = window.PSOW_COMMON;
+  const DEF = {1: '2 0.5\n3 0.3\n4 0.2\n', 2: '2.5 0.4\n3.7 0.2\n'};
+  // Reads 'harmonic level' pairs; the accepted harmonics depend on the mode.
+  function rows(text, mode) {
+    const out = [];
+    text.split(/\r?\n/).forEach((line, i) => {
+      const w = line.trim().split(/\s+/).filter(Boolean); if (!w.length || line.trim().startsWith(';')) return;
+      if (w.length !== 2) throw Error('Line ' + (i + 1) + ': give a harmonic number and a level.');
+      let h = Number(w[0]); const v = Number(w[1]);
+      if (!Number.isFinite(h) || !Number.isFinite(v)) throw Error('Line ' + (i + 1) + ': not a number.');
+      if (mode === 1) { h = Math.trunc(h); if (h < 2 || h > 256) throw Error('Line ' + (i + 1) + ': harmonic number must be a whole number from 2 to 256.'); }
+      else if (!(h > 1 && h <= 256)) throw Error('Line ' + (i + 1) + ': harmonic number must be above 1, up to 256.');
+      if (!(v > 1e-6 && v <= 16)) throw Error('Line ' + (i + 1) + ': level must be above 0, up to 16.');
+      if (out.some(r => Math.abs(r.h - h) < 1e-6)) throw Error('Line ' + (i + 1) + ': harmonic ' + h + ' is repeated.');
+      out.push({h, v});
+    });
+    if (!out.length) throw Error('Give at least one “harmonic level” line.');
+    return out;
+  }
+  // The original grains and the added copies for each harmonic, as CDP places them.
+  function plan(cuts, c) {
+    const r = c.source.rate, mode = c.mode, list = rows(c.module('reinf').text(), mode);
+    const D = mode === 1 ? Math.round(c.state.delay * .001 * r) : 0, W = c.state.weight;
+    let here = 0, end = 0, copies = 0; const segments = [];
+    cuts.forEach((b, n) => {
+      const L = b - here; end = Math.max(end, b); segments.push({t0: here / r, t1: b / r, chunk: n});
+      list.forEach(({h}, m) => {
+        if (mode === 1) for (let j = 0; j < h; j++) { const o = Math.round(here + (m + 1) * D + j * L / h); end = Math.max(end, o + L); copies++; }
+        else for (let j = 1; j < h * W; j++) { const o = Math.round(here + j * L / h); end = Math.max(end, o + L); copies++; }
+      });
+      here = b;
+    });
+    return {segments, end, copies, list};
+  }
+  CDP.process({
+    key: 'psowreinforce', ...PSOW_CMD('psow', 'reinforce'), title: 'PSOW REINFORCE', processId: 'cdp.psow.reinforce',
+    paths: P.paths('REINFORCE', 'psow reinforce'), manual: 'psowreinforce', dataPanel: true, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Adds copies of each grain inside the grain, spaced at a fraction of its length, so that the sound gains harmonics (mode 1, whole numbers) or inharmonic partials (mode 2, fractional numbers). The list gives each harmonic number and its level.',
+    modes: [{label: 'Harmonics'}, {label: 'Inharmonic partials'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'delay', native: 'delay', flag: '-d', type: 'number', desc: 'Delay of the added harmonics (each line later by this much)', unit: 'ms', range: [0, 1000], rangeText: '0–1000 ms', init: 0, modes: [1], omitWhen: s => !s.delay},
+      {id: 'nodup', flag: '-s', type: 'switch', desc: 'Leave out copies that fall on a lower harmonic’s copies (and the copy at the grain start)', modes: [1]},
+      {id: 'weight', native: 'weight', flag: '-w', type: 'number', desc: 'Sustain of the inharmonic partials', range: [1, 256], rangeText: '1–256; a very high weight may overflow CDP’s buffers', init: 4, modes: [2]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...P.modules({
+      chunks: (cuts, c) => P.grains(cuts),
+      check: (cuts, c) => { try { plan(cuts, c); return ''; } catch (e) { return e.message; } },
+      help: 'Grain starts found by CDP with the pitch trace above. Every grain gets its copies; the sound after the last grain start is not written. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output with the number of added copies.
+      predict: (list, c) => {
+        let p; try { p = plan(c.module('fofMap').cuts, c); } catch (e) { return {segments: [], caption: e.message}; }
+        const r = c.source.rate;
+        return {segments: p.segments, caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s (source ' + Number(c.source.d.toFixed(4)) + ' s): ' + list.length + ' grains, ' + p.copies + ' added copies for ' + p.list.length + ' line' + (p.list.length > 1 ? 's' : '') + '.' + (c.mode === 1 && c.state.nodup ? ' With -s some copies are left out; the length is an upper bound.' : '') + ' CDP scales the result to a peak of 0.999 if the sum is louder.'};
+      }}),
+      {use: 'textFile', key: 'reinf', file: '/reinforce.txt', loadFromPanel: true, rows: 6, init: DEF[1],
+        label: 'Reinforcement data (one “harmonic level” line each; mode 1: whole numbers 2–256, mode 2: above 1 to 256; level above 0 to 16)',
+        check: (text, c) => { try { rows(text, c.mode); return ''; } catch (e) { return e.message; } }}],
+    argv: ['@module:reinf', '@module:pitchTrace', 'delay', 'nodup', 'weight'],
+    notes: [...P.NOTES,
+      P.note('REINFORCE', 'Mode 1 writes h copies of each grain for harmonic h, the first at the grain start, so the fundamental is reinforced too unless -s is on. -d delays each line of the file by one more delay step than the line before (line 1 by delay, line 2 by 2 × delay …). In mode 1 a fractional harmonic number is cut to a whole number (2.5 is read as 2). The Predicted output matched CDP’s output lengths to the sample on the test voice.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Replace
+====================================================================================================
+Page:        library/PsowReplace.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowreplace.js
+----------------------------------------------------------------------------------------------------
+// PSOW REPLACE · definition for cdp-lib
+// CDP: psow replace infile1 infile2 outfile pbrk1 pbrk2 grpcnt
+// "DDi". grpcnt 1–16 (1) (setup_psow_param_ranges_and_defaults). Both files mono, same sample rate.
+// psow.c case PSOW_REPLACE: CDP finds the grains of both files (each with its own trace), groups them in chunks of grpcnt
+// (as STRETCH), and writes chunk k of infile1 at the position where chunk k of infile2 starts: the grains (vowel) of the
+// first sound at the spacing (pitch) of the second. It stops at the end of the shorter grain list.
+(function () {
+  const P = window.PSOW_COMMON;
+  // Grain groups: the waveform of the first sound at the spacing of the second.
+  function plan(c) {
+    const a = c.module('fofMap')?.cuts, b = c.module('fofMap2')?.cuts, j = c.state.grpcnt; if (!a?.length || !b?.length) return null;
+    const lim = Math.min(a.length, b.length), segments = []; let opos = 0, end = 0;
+    for (let n = j - 1, k = 0; n < lim; n += j, k++) {
+      const seg = n === j - 1 ? b[n] : b[n] - b[n - j], from = n === j - 1 ? 0 : a[n - j];
+      segments.push({t0: opos, t1: opos + a[n] - from, chunk: k}); end = opos + a[n] - from; opos += seg;
+    }
+    return {segments, end, lim};
+  }
+  const two = (cuts, c, other) => P.chunks(cuts, c.state.grpcnt).map((ch, i, l) => ({...ch, kept: (i + 1) * c.state.grpcnt <= Math.min(cuts.length, other?.length ?? Infinity), label: other ? undefined : ''}));
+  CDP.process({
+    key: 'psowreplace', ...PSOW_CMD('psow', 'replace'), title: 'PSOW REPLACE', processId: 'cdp.psow.replace',
+    paths: P.paths('REPLACE', 'psow replace'), manual: 'psowreplace', dataPanel: true, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Combines the grains of the first sound with the pitch of the second: chunk by chunk, each chunk of infile1 is written where the matching chunk of infile2 starts. Both sounds need a pitch trace; both should be pitched.',
+    params: [{id: 'grpcnt', native: 'grpcnt', type: 'integer', desc: 'Grains in each chunk', range: [1, 16], rangeText: '1–16', init: 1}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['First sound: grains (infile1)', 'Second sound: pitch (infile2)'], swap: true, title: 'Sounds',
+      check: list => CDP.util.parseWave(list[1].bytes).channels !== 1 ? 'infile2 must be mono.' : ''},
+      ...P.modules2({segcnt: 'grpcnt', chunks: (cuts, c) => two(cuts, c, c.module('fofMap2')?.cuts),
+        help: 'Grains of infile1 in chunks of grpcnt. Each chunk is written at the start of the matching chunk of infile2 (map below). Chunks after the end of the shorter list are dropped (dark). Drag to pan; Ctrl-wheel zooms.',
+        // Predicted output of the replacement.
+        predict: (list, c) => {
+          const p = plan(c), r = c.source.rate; if (!p) return {segments: [], caption: 'The prediction needs the grains of both sounds.'};
+          return {segments: p.segments.map(s => ({t0: s.t0 / r, t1: s.t1 / r, chunk: s.chunk})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.segments.length + ' chunks of infile1 at the spacing of infile2. CDP then removes very short events and smooths bad grain edges.'};
+        }},
+      {segcnt: 'grpcnt', chunks: (cuts, c) => two(cuts, c, c.module('fofMap')?.cuts),
+        help: 'Grains of infile2 in chunks of grpcnt: their starts set where the chunks of infile1 are written.'})],
+    argv: ['@module:pitchTrace', '@module:pitchTrace2', 'grpcnt'],
+    notes: [...P.NOTES,
+      P.note('REPLACE', 'The output follows the shorter list of grains. The Predicted output matched CDP’s output lengths to the sample (vox01 with vox01-low).')]
+  });
+})();
+
+====================================================================================================
+PSOW · Space
+====================================================================================================
+Page:        library/PsowSpace.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowspace.js
+----------------------------------------------------------------------------------------------------
+// PSOW SPACE · definition for cdp-lib
+// CDP: psow space infile outfile pitch-brkpnt-data subno separation balance hisuppress
+// "DiDDD". Ranges (setup_psow_param_ranges_and_defaults): subno 2–5 (2), separation −1 to 1 (0), balance 0.001–1000 (1;
+// the usage text says 0–8), hisuppress 0–1. Output: stereo, same length as the source.
+// psow.c case PSOW_SPACE: a cut is added at 0 and at the end; grain k of the sound goes to position p(k mod subno):
+// 0 → +|separation|, 1 → −|separation|, 2 → centre, 3 → +|separation|/2, 4 → −|separation|/2 (−1 left, +1 right). The
+// sign of separation is lost (PSOW-013). Level: spacecalc(p) × (1 − (hisuppress × (k mod subno) ÷ (subno − 1))^0.25);
+// balance < 1 scales the right channel by balance, balance > 1 divides the left by balance. Parameters are read at the
+// start of each grain.
+(function () {
+  const P = window.PSOW_COMMON;
+  const POS = [s => Math.abs(s), s => -Math.abs(s), () => 0, s => Math.abs(s) / 2, s => -Math.abs(s) / 2];
+  const name = p => p === 0 ? 'C' : (p > 0 ? 'R ' : 'L ') + Number(Math.abs(p).toFixed(2));
+  // Chunks with the stereo position CDP gives each one in turn.
+  function list(cuts, c) {
+    const r = c.source.rate, N = c.source.samples.length, g = [0, ...cuts]; if (g.at(-1) !== N) g.push(N);
+    const out = [];
+    for (let k = 1; k < g.length; k++) { const t = g[k - 1] / r, i = (k - 1) % c.state.subno, p = POS[i](c.curves.valueAt('separation', t)); out.push({a: g[k - 1], b: g[k], label: name(p), slot: i}); }
+    return out;
+  }
+  CDP.process({
+    key: 'psowspace', ...PSOW_CMD('psow', 'space'), title: 'PSOW SPACE', processId: 'cdp.psow.space',
+    paths: P.paths('SPACE', 'psow space'), manual: 'psowspace', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Sends successive grains to different places in a stereo output: with subno 2 alternate grains go right and left, so each side hears a subharmonic an octave down. Larger subno adds centre and half-way positions. hisuppress makes the later grains of each cycle quieter.',
+    groups: {musical: {'Space': ['separation', 'balance'], 'Level': ['hisuppress']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'subno', native: 'subno', type: 'integer', desc: 'Subharmonic number (positions in each cycle)', range: [2, 5], rangeText: '2–5', init: 2},
+      {id: 'separation', native: 'separation', type: 'curve', desc: 'Spatial separation of the grains', range: [-1, 1], rangeText: '−1 to 1; 0 = all centred; the sign has no effect', init: 1, view: [-1, 1]},
+      {id: 'balance', native: 'balance', type: 'curve', desc: 'Left–right balance', range: [.001, 1000], rangeText: '0.001–1000; 1 = equal, above 1 = left quieter, below 1 = right quieter', init: 1, view: [.25, 4]},
+      {id: 'hisuppress', native: 'hisuppress', type: 'curve', desc: 'Suppression of the later grains in each cycle', range: [0, 1], rangeText: '0–1', init: 0, view: [0, 1]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => list(cuts, c),
+      help: 'Grain starts found by CDP with the pitch trace above (a grain is added from 0 to the first start). Each grain is labelled with its stereo position: R or L and the distance from the centre. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: same length as the source, with the number of chunks per position.
+      predict: (l, c) => {
+        const r = c.source.rate, counts = {}; for (const ch of l) counts[ch.label] = (counts[ch.label] || 0) + 1;
+        return {segments: l.map((ch, i) => ({t0: ch.a / r, t1: ch.b / r, chunk: i})), caption: 'Stereo output, ' + Number(c.source.d.toFixed(4)) + ' s, grains in their places: ' + Object.entries(counts).map(([k, v]) => v + ' × ' + k).join(', ') + '.'};
+      }}),
+    argv: ['@module:pitchTrace', 'subno', 'separation', 'balance', 'hisuppress'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-013', 'Engine. The usage text says separation 1 starts the alternation on the right and −1 on the left. psow.c takes the absolute value in both branches, so the first grain always goes right: renders with +0.8 and −0.8 are identical files.'),
+      P.note('PSOW-018', 'Documentation. The usage text gives balance as 0–8; CDP accepts 0.001–1000.'),
+      P.note('SPACE', 'hisuppress lowers grain k of each cycle by (hisuppress × k ÷ (subno − 1))^0.25: the first grain keeps its level and the last is scaled by 1 − hisuppress^0.25.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Split
+====================================================================================================
+Page:        library/PsowSplit.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowsplit.js
+----------------------------------------------------------------------------------------------------
+// PSOW SPLIT · definition for cdp-lib
+// CDP: psow split infile outfile pitch-brkpnt-data subharmno uptrans balance
+// "Didd". Ranges (setup_psow_param_ranges_and_defaults): subharmno 3–8 (3), uptrans 0–48 semitones (0), balance 0–8 (1).
+// psow.c case PSOW_SPLIT: groups of subharmno grains (the first from 0). Each group keeps its place and length, so the
+// groups repeat at the source period × subharmno (the subharmonic). Inside a group the grains are written one after the
+// other, each average grain length ÷ 2^(uptrans/12) after the previous one (the up-transposed pitch); grains that are all
+// zero are skipped. balance ≤ 1: grains 2… of each group × balance. balance > 1: the first grain of each group ÷ balance.
+// The loop runs to n ≤ cutcnt, so when the number of grains + 1 is a multiple of subharmno the last group reads one cut
+// past the list (PSOW-015).
+(function () {
+  const P = window.PSOW_COMMON;
+  // Splits each group into a kept part and a transposed part, with CDP's rounding.
+  function plan(cuts, c) {
+    const s = c.state.subno, ratio = 2 ** (c.state.uptrans / 12), N = c.source.samples.length, segments = [], groups = [];
+    let opos = 0, end = 0, past = false;
+    for (let n = s - 1; n <= cuts.length; n += s) {
+      const cut = i => i < cuts.length ? cuts[i] : N; if (n === cuts.length) past = true;
+      const m0 = n - s, a = m0 < 0 ? 0 : cuts[m0], tot = cut(n) - a; let avg = 0;
+      for (let m = m0; m < n; m++) avg += (m < 0 ? cuts[0] : cut(m + 1) - cuts[m]);
+      const step = Math.round(avg / s / ratio); let sp = opos;
+      for (let m = m0, k = 0; m < n; m++, k++) { const g0 = m < 0 ? 0 : cuts[m], L = cut(m + 1) - g0; segments.push({t0: sp, t1: sp + L, group: groups.length, first: k === 0}); end = Math.max(end, sp + L); sp += step; }
+      groups.push({a, b: cut(n)}); opos += tot;
+    }
+    return {segments, groups, end, past};
+  }
+  CDP.process({
+    key: 'psowsplit', ...PSOW_CMD('psow', 'split'), title: 'PSOW SPLIT', processId: 'cdp.psow.split',
+    paths: P.paths('SPLIT', 'psow split'), manual: 'psowsplit', dataPanel: true, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Splits the voice into two pitches made from its own grains: a subharmonic (groups of subharmno grains keep their places, so the group repeats at the period × subharmno) and an upward transposition (the grains inside each group are moved closer together). balance sets the level of the transposed part against the subharmonic.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'subno', native: 'subharmno', type: 'integer', desc: 'Subharmonic number (grains in each group)', range: [3, 8], rangeText: '3–8', init: 3},
+      {id: 'uptrans', native: 'uptrans', type: 'number', desc: 'Upward transposition of the grains inside each group', unit: 'semitones', range: [0, 48], rangeText: '0–48 semitones', init: 12},
+      {id: 'balance', native: 'balance', type: 'number', desc: 'Level of the transposed grains relative to the subharmonic', range: [0, 8], rangeText: '0–8; 1 = equal', init: 1}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => plan(cuts, c).groups.map((g, i, all) => ({...g, label: i === all.length - 1 && plan(cuts, c).past ? 'reads past the list' : 'group'})),
+      help: 'Grain starts found by CDP with the pitch trace above, in groups of subharmno grains. Each group keeps its place in the output; its grains are moved closer together. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output of the split.
+      predict: (list, c) => {
+        const cuts = c.module('fofMap').cuts, p = plan(cuts, c), r = c.source.rate;
+        return {segments: p.segments.map(s => ({t0: s.t0 / r, t1: s.t1 / r, chunk: s.group})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.groups.length + ' groups of ' + c.state.subno + ' grains; inside each group the grains follow each other at the average grain length ÷ ' + Number((2 ** (c.state.uptrans / 12)).toFixed(4)) + '.' + (p.past ? ' The last group reads one cut past CDP’s list: its end depends on a leftover value, so the real length differs a little.' : '') + ' Grains that are all zero are left out by CDP. CDP then removes very short events and smooths bad grain edges.'};
+      }}),
+    argv: ['@module:pitchTrace', 'subno', 'uptrans', 'balance'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-015', 'Engine. The SPLIT loop runs one step too far (n ≤ cutcnt). When the number of grains + 1 is a multiple of subharmno, the last group uses a cut position from beyond the end of the list: a value left over from the grain search. The end of the output then varies by a few hundred samples. The other groups are not affected.'),
+      P.note('SPLIT', 'With uptrans 0 the grains keep their spacing and the output is close to the source. The Predicted output follows psow.c and matched CDP’s output lengths to the sample on the test voice, except when the last group reads past the end of the list.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Stretch
+====================================================================================================
+Page:        library/PsowStretch.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowstretch.js
+----------------------------------------------------------------------------------------------------
+// PSOW STRETCH · definition for cdp-lib
+// CDP: psow stretch infile outfile pitch-brkpnt-data timestretch segcnt
+// timestretch "D" 0.1–10 (default 1), segcnt "i" 1–256 (psow.c setup_psow_param_ranges_and_defaults). Mono only.
+// Each chunk keeps its length and starts at (its source start × timestretch read at that time); overlaps are summed and the
+// whole output is normalised if it exceeds full scale (psow.c psoa_weird, case PSOW_STRETCH).
+(function () {
+  const P = window.PSOW_COMMON;
+  const pos = (c, ch) => Math.round(ch.a * P.at(c, 'tstretch', ch.a));
+  CDP.process({
+    key: 'psowstretch', ...PSOW_CMD('psow', 'stretch'), title: 'PSOW STRETCH', processId: 'cdp.psow.stretch',
+    paths: P.paths('STRETCH', 'psow stretch'), manual: 'psowstretch', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Moves the pitch-synchronous grains apart (timestretch above 1) or together (below 1) without stretching the grains themselves, so the pitch follows the grain rate while the vowel colour stays. Chunks of segcnt grains move as one block.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'tstretch', native: 'timestretch', type: 'curve', desc: 'Time-stretch of the chunk positions', range: [.1, 10], rangeText: '0.1–10; 2 doubles the time between chunks', init: 2, view: [.1, 4]},
+      P.segcnt(256)],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => P.chunks(cuts, c.state.segcnt).map(ch => ({...ch, label: '→' + P.secs(c, pos(c, ch))})),
+      // Predicted output: the chunks at their stretched positions, with a note when they overlap.
+      predict: (list, c) => {
+        const segments = list.map(ch => ({t0: pos(c, ch) / c.source.rate, t1: (pos(c, ch) + ch.b - ch.a) / c.source.rate, chunk: ch.i}));
+        const overlap = segments.some((s, i) => i && s.t0 < segments[i - 1].t1);
+        return {segments, caption: 'Output ' + Number(Math.max(...segments.map(s => s.t1)).toFixed(4)) + ' s, ' + list.length + ' chunks. ' + (overlap ? 'Chunks overlap here: CDP sums them and normalises the output if it exceeds full scale.' : 'Gaps between chunks are silent.') + ' CDP then removes very short events and smooths bad grain edges, which this view does not show.'};
+      }}),
+    argv: ['@module:pitchTrace', 'tstretch', 'segcnt'],
+    notes: [...P.NOTES,
+      P.note('PSOW-004', 'Engine. A time-varying timestretch is not accumulated: each chunk is placed at its source start time × the timestretch value at that time (psow.c: opos = here × param). A falling curve can therefore place a later chunk before an earlier one. The Predicted output follows CDP’s rule.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Strtrans
+====================================================================================================
+Page:        library/PsowStrtrans.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowstrtrans.js
+----------------------------------------------------------------------------------------------------
+// PSOW STRTRANS · definition for cdp-lib
+// CDP: psow strtrans infile outfile pitch-brkpnt-data timestretch segcnt trans
+// timestretch "D" 1–10 (default 1), segcnt "i" 1–32767, trans "D" −24 to +24 semitones (psow.c setup_psow_param_ranges_and_defaults).
+// psow.c case PSOW_STRFILL: chunks are placed as in STRETCH (start × timestretch); the gap to the next chunk's position is
+// filled with copies of the chunk, each starting chunk length ÷ 2^(trans/12) after the previous one, so positive trans
+// overlaps the copies (higher pitch) and negative trans spaces them. timestretch is read at both chunk ends, trans at the end.
+(function () {
+  const P = window.PSOW_COMMON;
+  // Output positions of the copies of one chunk.
+  function copies(c, ch) {
+    const op = Math.round(ch.a * P.at(c, 'tstretch', ch.a)), next = Math.round(ch.b * P.at(c, 'tstretch', ch.b));
+    const step = (ch.b - ch.a) / 2 ** (P.at(c, 'trans', ch.b) / 12), list = [];
+    for (let sum = 0, place = op; sum < next - op; sum += step, place += step) list.push(Math.round(place));
+    return list;
+  }
+  CDP.process({
+    key: 'psowstrtrans', ...PSOW_CMD('psow', 'strtrans'), title: 'PSOW STRTRANS', processId: 'cdp.psow.strtrans',
+    paths: P.paths('STRTRANS', 'psow strtrans'), manual: 'psowstrtrans', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Stretches the sound by placing the chunks further apart and filling each gap with copies of the chunk. trans sets how closely the copies follow each other, which shifts the pitch without changing the vowel; the two settings interact.',
+    groups: {musical: {'Placement': ['tstretch'], 'Pitch': ['trans']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'tstretch', native: 'timestretch', type: 'curve', desc: 'Time-stretch of the chunk positions', range: [1, 10], rangeText: '1–10', init: 2, view: [1, 4]},
+      P.segcnt(32767),
+      {id: 'trans', native: 'trans', type: 'curve', desc: 'Transposition by the overlap of the copies', unit: 'semitones', range: [-24, 24], rangeText: '−24 to +24 semitones', init: 0, pitch: 'st', view: [-12, 12]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => P.chunks(cuts, c.state.segcnt).map(ch => ({...ch, label: '×' + copies(c, ch).length})),
+      // Predicted output. Counts the chunks that get no copy.
+      predict: (list, c) => {
+        const segments = [], r = c.source.rate;
+        for (const ch of list) for (const o of copies(c, ch)) segments.push({t0: o / r, t1: (o + ch.b - ch.a) / r, chunk: ch.i});
+        const dropped = list.filter(ch => !copies(c, ch).length).length;
+        return {segments, caption: 'Output ' + Number(Math.max(0, ...segments.map(s => s.t1)).toFixed(4)) + ' s: ' + segments.length + ' copies of ' + list.length + ' chunks.' + (dropped ? ' ' + dropped + ' chunks get no copy (their gap is zero or negative).' : '') + ' Overlapping copies are summed; psow.c has no normalising pass for STRTRANS. CDP then removes very short events and smooths bad grain edges, which this view does not show.'};
+      }}),
+    argv: ['@module:pitchTrace', 'tstretch', 'segcnt', 'trans'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-004', 'Engine. A time-varying timestretch is not accumulated: each chunk is placed at its source start time × the timestretch value at that time (psow.c: opos = here × param). The Predicted output follows CDP’s rule.'),
+      P.note('PSOW-006', 'Documentation. The usage text and the manual say trans “interacts with timestretch in unpredictable ways”. In psow.c the interaction is fixed: the number of copies is the gap to the next chunk position divided by (chunk length ÷ 2^(trans/12)), rounded up. The Predicted output computes it.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Sustain
+====================================================================================================
+Page:        library/PsowSustain.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowsustain.js
+----------------------------------------------------------------------------------------------------
+// PSOW SUSTAIN · definition for cdp-lib
+// CDP: psow sustain infile outfile pitch-brkpnt-data time dur segcnt vibfrq vibdepth transpos gain [-s]
+// "DddiDDDD" + flag s. Ranges (setup_psow_param_ranges_and_defaults): time 0–duration (0), dur source duration–32767,
+// segcnt 1–256 (1), vibfrq 0–20 (6.5), vibdepth 0–3 semitones (0), transpos −48 to +24 semitones (0), gain 0–10 (1).
+// case PSOW_EXTEND: the cut list gets a cut at 0 and at the end; chunks of segcnt grains run from cut 0. The chunk that
+// is held is the one BEFORE the chunk containing time (PSOW-009). It is written round((dur − source duration) ÷ chunk
+// length) times, each copy chunk length ÷ 2^(transpos/12) after the previous one, until the write position passes
+// time + dur − source duration; then the rest of the sound follows. vibrato() shifts every chunk, held or not (PSOW-010).
+// vibfrq, vibdepth and gain are read at the output time; transpos at the time from the start of the held chunk.
+(function () {
+  const P = window.PSOW_COMMON;
+  // Grain boundaries including the start and end of the sound.
+  function grid(cuts, c) {
+    const N = c.source.samples.length, g = [0, ...cuts]; if (g.at(-1) !== N) g.push(N);
+    return g;
+  }
+  // Chunks of segcnt grains.
+  function chunkList(cuts, c) {
+    const g = grid(cuts, c), j = c.state.segcnt, out = [];
+    for (let n = j; n < g.length; n += j) out.push({a: g[n - j], b: g[n], end: n});
+    return out;
+  }
+  // The port of the PSOW_EXTEND loop. Returns {held: index in chunkList, list, copies, end, error}.
+  function plan(cuts, c) {
+    const r = c.source.rate, g = grid(cuts, c), j = c.state.segcnt, srcd = c.source.samples.length / r, dur = c.curves.duration;
+    const ss = Math.round(c.state.time * r); let n;
+    for (n = j; n < g.length; n += j) if (g[n] >= ss) { if (g[n] === ss) n += j; break; }
+    n -= j;
+    if (n + j >= g.length) return {error: 'The chunk at time is too close to the end to hold ' + j + (j > 1 ? ' grains' : ' grain') + ' (CDP: “Segment cut too close to end”).'};
+    const repets = Math.round((dur - srcd) * r / (g[n + j] - g[n]));
+    if (repets <= 1) return {error: 'dur adds ' + Number((dur - srcd).toFixed(4)) + ' s to the source, but the held chunk is ' + Number(((g[n + j] - g[n]) / r).toFixed(4)) + ' s long, so CDP would write it only ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (“File will not be extended”). Make dur at least two chunk lengths longer than the source.'};
+    const startz = n, limit = Math.round((c.state.time + dur - srcd) * r), list = chunkList(cuts, c), segments = [];
+    let opos = 0, end = 0, done = false, copies = 0, held = -1, vval = 0, vpos = 0;
+    // Vibrato: the change in length of one repeat, with its phase carried on.
+    const vib = (len, t) => {
+      const vf = c.curves.valueAt('vibfrq', t), vd = c.curves.valueAt('vibdepth', t); if (!(vd > 0)) return 0;
+      const L = Math.round(r / vf); let adv = vval === 0 ? 0 : len / L; vpos = (vpos + adv * 2 * Math.PI) % (2 * Math.PI);
+      vval += len; return Math.round(Math.sin(vpos) * (2 ** (vd / 12) - 1) * len);
+    };
+    list.forEach((ch, i) => {
+      const len = ch.b - ch.a;
+      if (ch.end < startz || done) { const t = opos / r; segments.push({t0: opos / r, t1: (opos + len) / r, chunk: i}); opos += len; end = Math.max(end, opos); opos += vib(len, t); return; }
+      held = i; let time = opos / r, ingrain = 0;
+      for (let k = 0; k < repets; k++) {
+        const t = time, step = Math.floor(len / 2 ** (c.curves.valueAt('transpos', ingrain) / 12)); opos -= len - step;
+        ingrain += step / r; time += step / r;
+        if (opos > limit) break;
+        segments.push({t0: opos / r, t1: (opos + len) / r, chunk: i}); opos += len; end = Math.max(end, opos); copies++;
+        opos += vib(step, t);
+      }
+      done = true;
+    });
+    return {held, list, copies, end, segments};
+  }
+  CDP.process({
+    key: 'psowsustain', ...PSOW_CMD('psow', 'sustain'), title: 'PSOW SUSTAIN', processId: 'cdp.psow.sustain',
+    paths: P.paths('SUSTAIN', 'psow sustain'), manual: 'psowsustain', dataPanel: true, mono: true,
+    timeline: P.holdTimeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Plays the sound up to a chunk of segcnt grains, holds that chunk by writing it again and again until the output is dur long, then plays the rest. dur is the length of the whole result, so it must be longer than the source; it is set to source + 2 s when you load a sound. Vibrato, transposition and a gain contour can be added; -s smooths the held chunk with a sine window.',
+    groups: {musical: {'Vibrato': ['vibfrq', 'vibdepth'], 'Pitch': ['transpos'], 'Level': ['gain']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'time', native: 'time', type: 'number', desc: 'Time of the chunk to hold', unit: 's', range: [0, d => d], rangeText: '0 to source duration; click the waveform', init: d => d / 2},
+      P.segcnt(256),
+      {id: 'vibfrq', native: 'vibfrq', type: 'curve', desc: 'Vibrato frequency', unit: 'Hz', range: [0, 20], rangeText: '0–20 Hz', init: 6.5, view: [0, 12]},
+      {id: 'vibdepth', native: 'vibdepth', type: 'curve', desc: 'Vibrato depth', unit: 'semitones', range: [0, 3], rangeText: '0–3 semitones', init: 0, view: [0, 3]},
+      {id: 'transpos', native: 'transpos', type: 'curve', desc: 'Transposition of the held chunk (time 0 = start of the held chunk)', unit: 'semitones', range: [-48, 24], rangeText: '−48 to +24 semitones', init: 0, pitch: 'st', view: [-12, 12]},
+      {id: 'gain', native: 'gain', type: 'curve', desc: 'Gain contour of the whole output', range: [0, 10], rangeText: '0–10', init: 1, view: [0, 2]},
+      {id: 'smooth', flag: '-s', type: 'switch', desc: 'Smooth the held chunk (sine window)'}],
+    markers: [P.marker('time', 'time')],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: P.modules({
+      chunks: (cuts, c) => { const p = plan(cuts, c), list = chunkList(cuts, c); return list.map((ch, i) => i === p.held ? {...ch, label: 'held ×' + p.copies} : ch); },
+      select: (list, c) => { const i = list.findIndex(ch => /^held/.test(ch.label || '')); return i >= 0 ? i : null; },
+      check: (cuts, c) => plan(cuts, c).error || '',
+      // Predicted output: the sound up to the chunk, the held chunk, then the rest.
+      predict: (list, c) => {
+        const cuts = c.module('fofMap').cuts, p = plan(cuts, c); if (p.error) return {segments: [], caption: p.error};
+        const r = c.source.rate, held = list[p.held], tz = c.state.time;
+        return {segments: p.segments, caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: the sound to ' + P.secs(c, held.a) + ', chunk ' + (held.i + 1) + ' (' + P.secs(c, held.a) + '–' + P.secs(c, held.b) + ') written ' + p.copies + ' times, then the rest.' +
+          (held.b <= Math.round(tz * r) ? ' CDP holds the chunk before the one that contains time ' + Number(tz.toFixed(4)) + ' s.' : '') + ' Computed with psow.c’s rule, vibrato included; CDP then smooths bad grain edges, which this view does not show.'};
+      }}),
+    argv: ['@module:pitchTrace', 'time', '@duration', 'segcnt', 'vibfrq', 'vibdepth', 'transpos', 'gain', 'smooth'],
+    check: (s, c) => P.durProblem(c),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-009', 'Engine. CDP holds the chunk before the one that contains time: the loop that writes the chunks compares the end of each chunk with the start of the chunk it found. With time inside the first chunk it holds the first chunk. The FOF map marks the chunk CDP holds.'),
+      P.note('PSOW-010', 'Engine. The usage text says the vibrato is “added only to expanded grain”; psow.c shifts every chunk of the sound by the vibrato, before and after the held chunk too. The Predicted output includes it.'),
+      P.note('SUSTAIN', 'The output can be a little longer than dur: CDP writes the held chunk until the write position passes time + (dur − source duration), counted from time, not from the start of the held chunk. vibfrq, vibdepth and gain are read at the output time; transpos is read from the start of the held chunk.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Sustain2
+====================================================================================================
+Page:        library/PsowSustain2.html
+Engines:     psow
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowsustain2.js
+----------------------------------------------------------------------------------------------------
+// PSOW SUSTAIN2 · definition for cdp-lib
+// CDP: psow sustain2 infile outfile start end dur vibfrq vibdepth nudge          (no pitch data)
+// "iidDDi" (start and end are read as times). Ranges (setup_psow_param_ranges_and_defaults): start, end 0–duration (0),
+// dur source duration–32767, vibfrq 0–20 (6.5), vibdepth 0–3 semitones (0), nudge −24 to +24 (0).
+// psow.c (PSOW_EXTEND2 set-up): start and end each move to the nearer downward zero crossing (next_down_zcross /
+// last_down_zcross), then both move by nudge crossings. The grain between them is written
+// round((dur − source duration) ÷ grain length) times after the sound up to start; then the sound from end follows.
+// vibrato() shifts the position after each copy; vibfrq and vibdepth are read at the output time.
+(function () {
+  const P = window.PSOW_COMMON, {$, el, fmt, surface, line, clamp} = CDP.util;
+  // ---- port of psow.c's zero-crossing search (on the whole file; CDP searches a buffer around start)
+  function next(b, h) { const N = b.length; let v = b[h]; while (v <= 0) { if (++h >= N) return -1; v = b[h]; } while (v > 0) { if (++h >= N) return -1; v = b[h]; } return h; }
+  function last(b, h) { let v = b[h]; while (v <= 0) { if (--h < 0) return -1; v = b[h]; } while (v >= 0) { if (--h < 0) return -1; v = b[h]; } while (v < 0) { if (--h < 0) return -1; v = b[h]; } return h + 1; }
+  // Moves a boundary by whole zero crossings, with CDP's error when it leaves the sound.
+  function nudge(b, here, k) {
+    for (; k > 0; k--) { here = next(b, here); if (here < 0) throw Error('nudge moves the grain past the end of the sound (CDP: “Nudged zero-cross not found”).'); }
+    for (; k < 0; k++) { here = last(b, here); if (here < 0) throw Error('nudge moves the grain past the start of the sound (CDP: “Nudged zero-cross not found”).'); }
+    return here;
+  }
+  // Finds the grain between start and end, as CDP adjusts it to zero crossings.
+  function grain(c) {
+    const b = c.source.samples, r = c.source.rate, N = b.length, s = c.state, i0 = Math.round(s.start * r), i1 = Math.round(s.end * r);
+    if (s.end <= s.start) throw Error('end must be after start (CDP: “Start and End times for grain are incompatible”).');
+    let a;
+    if (i0 === 0) { if (s.nudge < 0) throw Error('A negative nudge needs a start after 0 (CDP: “Nudge incompatible with given start position”).'); a = 0; }
+    else {
+      let here = i0, got = false, nc = next(b, here), lc = last(b, here); if (lc < 0) lc = 0;
+      if (nc < 0) { here = lc; got = true; }
+      if (lc === 0) { if (nc >= 0) here = nc - here > here ? nc : 0; got = true; }
+      if (here < 0) throw Error('No zero crossing near start (CDP: “Failed to find zero-cross point”).');
+      if (!got) here = nc - here < here - lc ? nc : lc;
+      a = nudge(b, here, s.nudge);
+    }
+    let z;
+    if (i1 >= N) { if (s.nudge > 0) throw Error('A positive nudge needs an end before the end of the sound (CDP: “Nudge incompatible with given end position”).'); z = N; }
+    else {
+      let here = i1, got = false; const nc = next(b, here), lc = last(b, here);
+      if (nc < 0) { here = lc; got = true; } else if (lc < 0) { here = nc; got = true; }
+      if (here < 0) throw Error('No zero crossing near end (CDP: “Failed to find zero-cross point”).');
+      if (!got) here = nc - here < here - lc ? nc : lc;
+      z = nudge(b, here, s.nudge);
+    }
+    if (z - a <= 0) throw Error('start and end fall on the same zero crossing (CDP: “Times too close to find a grain”); move them further apart.');
+    const dp = P.durProblem(c); if (dp) throw Error(dp);
+    const extra = c.curves.duration - N / r, repets = Math.round(extra * r / (z - a));
+    if (repets <= 1) throw Error('dur adds ' + fmt(extra, 4) + ' s to the source, but the grain is ' + fmt((z - a) / r, 4) + ' s long, so CDP would write it only ' + repets + ' time' + (repets === 1 ? '' : 's') + ' (CDP: “File will not be extended”). Make dur at least ' + fmt(N / r + 1.5 * (z - a) / r, 4) + ' s, or select a shorter grain.');
+    let opos = a, end = a, vval = 0, vpos = 0;
+    for (let k = 0; k < repets; k++) {
+      const t = opos / r; opos += z - a; end = Math.max(end, opos);
+      const vf = c.curves.valueAt('vibfrq', t), vd = c.curves.valueAt('vibdepth', t);
+      if (vd > 0) { const L = Math.round(r / vf); const adv = vval === 0 ? 0 : (z - a) / L; vpos = (vpos + adv * 2 * Math.PI) % (2 * Math.PI); vval += z - a; opos += Math.round(Math.sin(vpos) * (2 ** (vd / 12) - 1) * (z - a)); }
+    }
+    return {a, z, repets, out: Math.max(end, opos + N - z)};
+  }
+  // MODULE: Sustain grain. Selects the grain on the waveform and shows it enlarged.
+  CDP.modules.sustain2Grain = function (ctx) {
+    let info = null, error = '', sel = null;
+    // Drag across the waveform to select start–end in one move; a press within 6 px of an orange line moves only that line.
+    const box = () => $('source').getBoundingClientRect(), tAt = e => { const b = box(); return clamp((e.clientX - b.left) / b.width, 0, 1) * ctx.source.d; };
+    const r6 = t => Math.round(t * 1e6) / 1e6;
+    // Starts a selection. Within 6 px of a limit line the standard handler takes over and moves only that line.
+    function pointerDown(e) {
+      if (e.button !== 0 || !ctx.source || ctx.fitPending()) return false;
+      const b = box(), px = t => b.left + t / ctx.source.d * b.width;
+      if (Math.abs(e.clientX - px(ctx.state.start)) < 6 || Math.abs(e.clientX - px(ctx.state.end)) < 6) return false;
+      const len = Math.max(0, ctx.state.end - ctx.state.start), t = tAt(e);
+      sel = {id: e.pointerId, t0: t, moved: false}; $('source').setPointerCapture(e.pointerId);
+      ctx.state.start = r6(t); ctx.state.end = r6(Math.min(ctx.source.d, t + (len || .005)));   // a click keeps the grain length
+      ctx.markChanged(); ctx.sync(); return true;
+    }
+    // Dragging sets start and end.
+    function pointerMove(e) {
+      if (!sel || e.pointerId !== sel.id) return false;
+      const t = tAt(e), b = box(); if (!sel.moved && Math.abs(t - sel.t0) / ctx.source.d * b.width < 3) return true;
+      sel.moved = true; ctx.state.start = r6(Math.min(sel.t0, t)); ctx.state.end = r6(Math.max(sel.t0, t)); ctx.markChanged(); ctx.sync(); return true;
+    }
+    function pointerLost(e) { if (!sel || e.pointerId !== sel.id) return false; sel = null; return true; }
+    function compute() { info = null; error = ''; if (!ctx.source) return; try { info = grain(ctx); } catch (e) { error = e.message; } }
+    // Shades the adjusted grain on the source waveform.
+    function drawSource(box) {
+      if (!info || !ctx.source) return; const {ctx: c, w, h} = box, N = ctx.source.samples.length;
+      c.fillStyle = '#ad4b2e55'; c.fillRect(info.a / N * w, 0, Math.max(2, (info.z - info.a) / N * w), h);
+    }
+    // Enlarged view of the grain with some context on both sides.
+    function paint() {
+      const b = $('s2Lens') && surface('s2Lens'); if (!b) return; const {ctx: c, w, h} = b;
+      c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+      if (!info) { c.fillStyle = '#9fb7b4'; c.font = '12px system-ui'; c.fillText(error || 'Load a mono sound.', 8, h / 2); $('s2Info').textContent = ''; return; }
+      const s = ctx.source.samples, r = ctx.source.rate, len = info.z - info.a, pad = Math.max(16, Math.round(len * .5)), x0 = info.a - pad, x1 = info.z + pad, X = i => (i - x0) / (x1 - x0) * w;
+      c.fillStyle = '#ad4b2e33'; c.fillRect(X(info.a), 0, X(info.z) - X(info.a), h);
+      line(c, 0, h / 2, w, h / 2, '#3f5555');
+      c.strokeStyle = '#e8f2ef'; c.lineWidth = 1; c.beginPath();
+      for (let x = 0; x < w; x++) { const i = Math.round(x0 + x / w * (x1 - x0)), v = i >= 0 && i < s.length ? s[i] : 0; const y = h * (.5 - .46 * v); x ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+      for (const [i, t] of [[Math.round(ctx.state.start * r), 'start'], [Math.round(ctx.state.end * r), 'end']]) if (i >= x0 && i <= x1) { line(c, X(i), 0, X(i), h, '#7fd0ff88', 1); c.fillStyle = '#7fd0ff'; c.font = '11px system-ui'; c.fillText(t, X(i) + 3, 12); }
+      line(c, X(info.a), 0, X(info.a), h, '#ffb178', 2); line(c, X(info.z), 0, X(info.z), h, '#ffb178', 2);
+      $('s2Info').textContent = 'Grain ' + fmt(info.a / r, 6) + '–' + fmt(info.z / r, 6) + ' s · ' + len + ' samples (' + fmt(r / len, 1) + ' Hz if it is one period) · written ' + info.repets + ' times (held about ' + fmt(info.repets * len / r, 3) + ' s) · output about ' + fmt(info.out / r, 4) + ' s';
+    }
+    function mountSource(holder) {
+      holder.append(el('div', {class: 'grain-ranges'}, el('h3', {text: 'Held grain'}),
+        el('p', {class: 'subtle', text: 'Drag across the waveform to select the grain (start to end); drag near an orange line on the waveform to move only that end. Below, enlarged: CDP moves start and end to the nearer downward zero crossing, then moves both by nudge crossings. The orange lines are the grain CDP will hold; the blue lines are start and end as set. A short grain (one or a few periods) gives a steady tone; a long one gives a loop. dur is the whole output: the source plus the hold time.'}),
+        el('canvas', {id: 's2Lens', class: 'canvas wave', style: 'height:120px', 'aria-label': 'The held grain, enlarged'}),
+        el('div', {id: 's2Info', class: 'subtle mono'})));
+      new ResizeObserver(paint).observe($('s2Lens'));
+    }
+    const refresh = () => { compute(); paint(); };
+    return {mountSource, drawSource, pointerDown, pointerMove, pointerLost, render: refresh, update: refresh, sourceLoaded: refresh, problem: () => { compute(); return error; }};
+  };
+  const mk = (id, label) => ({...P.marker(id, label)});
+  CDP.process({
+    key: 'psowsustain2', ...PSOW_CMD('psow', 'sustain2'), title: 'PSOW SUSTAIN2', processId: 'cdp.psow.sustain2',
+    paths: P.paths('SUSTAIN2', 'psow sustain2'), manual: 'psowsustain2', dataPanel: true, mono: true,
+    timeline: P.holdTimeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Holds one grain that you mark by hand (drag across the waveform): the sound plays up to start, the grain between start and end is repeated until the output is dur long, then the sound continues from end. dur is the length of the whole result, so it must be longer than the source; it is set to source + 2 s when you load a sound. No pitch trace is needed. nudge shifts the grain by whole zero crossings; mixing renders with different nudges gives phasing.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'start', native: 'start', type: 'number', desc: 'Start of the grain', unit: 's', range: [0, d => d], rangeText: '0 to source duration; drag on the waveform', init: d => d / 2},
+      {id: 'end', native: 'end', type: 'number', desc: 'End of the grain', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d / 2 + .005},
+      {id: 'nudge', native: 'nudge', type: 'integer', desc: 'Move the grain by zero crossings', range: [-24, 24], rangeText: '−24 to +24', init: 0},
+      {id: 'vibfrq', native: 'vibfrq', type: 'curve', desc: 'Vibrato frequency', unit: 'Hz', range: [0, 20], rangeText: '0–20 Hz', init: 6.5, view: [0, 12]},
+      {id: 'vibdepth', native: 'vibdepth', type: 'curve', desc: 'Vibrato depth', unit: 'semitones', range: [0, 3], rangeText: '0–3 semitones', init: 0, view: [0, 3]}],
+    markers: [mk('start', 'start'), mk('end', 'end')],
+    modules: [{use: 'sustain2Grain'}],
+    argv: ['start', 'end', '@duration', 'vibfrq', 'vibdepth', 'nudge'],
+    check: (s, c) => P.durProblem(c),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [P.note('SUSTAIN2', 'No pitch data: you choose the grain. CDP searches for the zero crossings in a buffer around start; the page searches the whole file, which gives the same crossings unless start and end are far apart. Larger grains give a coarser result.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Synth
+====================================================================================================
+Page:        library/PsowSynth.html
+Engines:     psow, psowcuts, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/psowsynth.js
+----------------------------------------------------------------------------------------------------
+// PSOW SYNTH · definition for cdp-lib
+// CDP: psow synth 1-5 infile outfile [oscdatafile] pitch-brkpnt-data depth
+// depth "D" 0–1 (1). oscdatafile (read_synth_data / get_data_from_tvary_infile, setup_the_special_data_ranges):
+// modes 1–2 one “frequency amplitude” (mode 2: “MIDI amplitude”) pair per line; frequency 0.1 Hz to nyquist ÷ 2, MIDI
+// up to 127; amplitude 0–1 (dB values such as -6dB are accepted). Modes 3–4: the FILTER VARIBANK layout, each line
+// “time frq amp frq amp …”, the same number of pairs on every line, times increasing; amplitudes below 0 are set to 0.
+// Mode 5: no file, the synthetic source is noise.
+// psow.c case PSOW_SYNTH: for n = 1 … cutcnt, the grain envelope is laid on the synthesised tone at the output position;
+// the first step covers 0–cut 1 but the write position only moves by cut 1 − cut 0, so the whole output is early by the
+// first grain start, and the part after the last grain start is not written (PSOW-014). depth is read at the output time.
+(function () {
+  const P = window.PSOW_COMMON;
+  const HZ = m => m === 1 || m === 3, VARY = m => m === 3 || m === 4;
+  const INIT = {1: '220 0.5\n330 0.3\n440 0.2\n', 2: '57 0.5\n64 0.3\n69 0.2\n', 3: '0 220 0.5 330 0.3\n1 440 0.5 660 0.2\n', 4: '0 57 0.5 64 0.3\n1 69 0.5 76 0.2\n'};
+  const level = w => { const m = /^(-?[\d.]+(?:e-?\d+)?)db$/i.exec(w); return m ? 10 ** (Number(m[1]) / 20) : Number(w); };
+  function check(text, c) {
+    const m = c.mode, lo = HZ(m) ? .1 : 12 * Math.log2(.1 / 440) + 69, hi = HZ(m) ? (c.source?.rate ?? 48000) / 4 : 127;
+    const what = HZ(m) ? 'frequency' : 'MIDI pitch', range = HZ(m) ? '0.1 Hz to ' + hi + ' Hz (nyquist ÷ 2)' : Number(lo.toFixed(2)) + ' to 127';
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith(';')); if (!lines.length) return 'The oscillator file is empty.';
+    let cols = 0, last = -1;
+    for (let i = 0; i < lines.length; i++) {
+      const w = lines[i].split(/\s+/), v = w.map(level);
+      if (v.some(x => !Number.isFinite(x))) return 'Line ' + (i + 1) + ': not a number.';
+      if (!VARY(m)) {
+        if (w.length !== 2) return 'Line ' + (i + 1) + ': give one ' + what + ' and one amplitude.';
+        if (v[0] < lo || v[0] > hi) return 'Line ' + (i + 1) + ': ' + what + ' must be ' + range + '.';
+        if (v[1] < 0 || v[1] > 1) return 'Line ' + (i + 1) + ': amplitude must be 0–1.';
+      } else {
+        if (i === 0) { cols = w.length; if (cols < 3 || (cols - 1) % 2) return 'Line 1: give a time, then ' + what + '–amplitude pairs.'; }
+        else if (w.length !== cols) return 'Line ' + (i + 1) + ': every line needs ' + cols + ' values, like line 1.';
+        if (v[0] < 0) return 'Line ' + (i + 1) + ': times cannot be negative.';
+        if (i && v[0] <= last) return 'Line ' + (i + 1) + ': times must increase.';
+        last = v[0];
+        for (let k = 1; k < cols; k += 2) if (v[k] < lo || v[k] > hi) return 'Line ' + (i + 1) + ': ' + what + ' must be ' + range + '.';
+      }
+    }
+    return '';
+  }
+  CDP.process({
+    key: 'psowsynth', ...PSOW_CMD('psow', 'synth'), title: 'PSOW SYNTH', processId: 'cdp.psow.synth',
+    paths: P.paths('SYNTH', 'psow synth'), manual: 'psowsynth', dataPanel: true, timeline: P.timeline, mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Lays the grain envelopes of the voice on a synthesised sound: fixed oscillators (modes 1–2), oscillators that change over time in the FILTER VARIBANK layout (modes 3–4), or noise (mode 5). depth sets how strongly the grains shape the synthesised sound.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Oscillators, frequency in Hz'}, {label: 'Oscillators, MIDI pitch'}, {label: 'Changing oscillators, Hz (varibank)'}, {label: 'Changing oscillators, MIDI (varibank)'}, {label: 'Noise'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'depth', native: 'depth', type: 'curve', desc: 'Depth of the grain envelopes on the synthesised sound', range: [0, 1], rangeText: '0–1', init: 1, view: [0, 1]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...P.modules({
+      chunks: (cuts, c) => P.grains(cuts),
+      help: 'Grain starts found by CDP with the pitch trace above. Each grain gives its envelope to the synthesised sound. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: the same grains, moved to start at 0.
+      predict: (list, c) => {
+        const r = c.source.rate, s0 = list.length ? list[0].b : 0, segments = [];
+        list.forEach((g, i) => { if (i) segments.push({t0: (g.a - s0) / r, t1: (g.b - s0) / r, chunk: i}); });
+        if (segments.length) segments[0] = {t0: 0, t1: segments[0].t1, chunk: 0};
+        const end = list.length ? (list.at(-1).b - s0) / r : 0;
+        return {segments, caption: 'Output ' + Number(end.toFixed(4)) + ' s (source ' + Number(c.source.d.toFixed(4)) + ' s): CDP writes everything ' + P.secs(c, s0) + ' early (the first grain start) and stops at the last grain start.'};
+      }}),
+      {use: 'textFile', key: 'osc', file: '/osc.txt', modes: [1, 2, 3, 4], loadFromPanel: true, rows: 6, init: INIT[1], initFor: m => INIT[m] || INIT[1],
+        label: 'Oscillator data (oscdatafile). Modes 1–2: one “frequency amplitude” line per oscillator (mode 2: MIDI pitch). Modes 3–4: “time frq amp frq amp …” lines, as for FILTER VARIBANK. Amplitude 0–1 or in dB (-6dB).',
+        check: check}],
+    argv: ['@module:osc', '@module:pitchTrace', 'depth'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES,
+      P.note('PSOW-014', 'Engine. The first step of the SYNTH loop covers the sound from 0 to the second grain start, but the write position moves on only by the length of that grain, so the whole output is early by the time of the first grain start (14 ms on the test voice; measured against the source envelope). The loop also reads one cut past the end of its list (as in PSOW SPLIT), so the sound after the last grain start is not synthesised. The Predicted output shows the shift.'),
+      P.note('SYNTH', 'In modes 3 and 4 CDP adds a line at time 0 if the file starts later, and holds the last line to the end. The amplitudes of a varibank file are not limited to 1.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Ptobrk
+====================================================================================================
+Page:        library/Ptobrk.html
+Engines:     pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/ptobrk.js
+----------------------------------------------------------------------------------------------------
+// PTOBRK · definition for cdp-lib
+// CDP: ptobrk withzeros binary-pitchfile outtextfile min-pitch-dur
+// min-pitch-dur "d" 1–1000 ms (20) (standalone/ptobrk.c). The input is CDP's binary pitch file (.frq), which the browser does
+// not have, so the page makes it as the PSOW manual does: pvoc anal 1 → repitch getpitch 1 (settings in the Pitch trace
+// panel), then runs ptobrk withzeros on it. The result is the text file ptobrk writes, unchanged: the pitch-brkpnt-data of
+// the PSOW programs, with −2 where there is no signal.
+(function () {
+  const P = window.PSOW_COMMON;
+  // The render runs the three programs with the pitchtrace job of the PSOW pages (cdp-lib.js PSOW_JOBS).
+  CDP.modules.ptobrkJob = ctx => ({renderJob() {
+    const d = ctx.module('pitchTrace').detection();
+    return {message: {custom: 'pitchtrace', wav: ctx.source.bytes, flags: d.flags, minDur: ctx.state.mindur}, tables: {},
+      commandText: 'pvoc anal 1 in.wav a.ana · repitch getpitch 1 a.ana o.ana p.frq' + (d.flags.length ? ' ' + d.flags.join(' ') : '') + ' · ptobrk withzeros p.frq p.txt ' + ctx.state.mindur};
+  }});
+  CDP.process({
+    key: 'ptobrk', ...PSOW_CMD('ptobrk', 'withzeros'), title: 'PTOBRK', processId: 'cdp.ptobrk.withzeros', workerCode: CDP.psowJobs,
+    paths: P.paths('PTOBRK', 'ptobrk withzeros'), manual: 'ptobrk', mono: true, textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Writes the pitch trace of a sound as a text file of time and frequency pairs, the pitch-brkpnt-data that the PSOW, FOFEX and TWEET programs read. The page analyses the sound (pvoc anal, repitch getpitch) and then runs ptobrk withzeros, as the PSOW manual describes. Places with no signal are written as −2.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'mindur', native: 'min-pitch-dur', type: 'number', desc: 'Shortest pitched passage kept', unit: 'ms', range: [1, 1000], rangeText: '1–1000 ms; the manual uses 20', init: 20}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'pitchTrace', readOnly: true, minDur: c => c.state.mindur,
+        help: 'A view of the file ptobrk writes with these settings: the page runs the three programs when a sound is loaded, and again with Re-detect. The render writes the file unchanged; to edit a trace, use it on a PSOW page.'},
+      {use: 'ptobrkJob'},
+      {use: 'textResult', label: 'Text file written by ptobrk', name: 'pitch.txt',
+        summary: text => { const rows = text.split(/\r?\n/).filter(l => l.trim()); return 'Rendered · ' + rows.length + ' timepoints, ' + rows.filter(l => Number(l.split(/\s+/)[1]) < 0).length + ' of them no signal (−2)'; }}],
+    argv: ['mindur'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      P.note('PTOBRK', 'In CDP the input is a binary pitch file (.frq) made with repitch getpitch. The page makes it from the sound with pvoc anal 1 and repitch getpitch 1 (the settings in the Pitch trace panel), and ptobrk then writes the text file. The command shown after a render lists all three steps.'),
+      P.note('PSOW-001', 'Documentation. The PSOW usage texts say the pitch data “may contain zeros (no signal) but NOT pitch-zeros (no pitch)”. ptobrk withzeros writes no signal as −2 (NOT_SOUND), not as 0.')]
+  });
+})();
+
+====================================================================================================
+PSOW · Tweet
+====================================================================================================
+Page:        library/Tweet.html
+Engines:     tweet, pvoc, repitch, ptobrk
+Also loads:  psow-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tweet.js
+----------------------------------------------------------------------------------------------------
+// TWEET · definition for cdp-lib
+// CDP: tweet tweet 1 infile outfile exclude pitchdata minlevel pkcnt chirp [-w]
+//      tweet tweet 2 infile outfile exclude pitchdata minlevel frq chirp [-w]
+//      tweet tweet 3 infile outfile exclude pitchdata minlevel [-w]
+// science/tweet.c: "DdID" (mode 3 "Dd00") and flag -w. Ranges (setup_tweet_param_ranges_and_defaults): minlevel −60 to 0 dB
+// (0), pkcnt 1–200 (mode 1), frq 1–4000 (mode 2; the usage text says 1–200, PSOW-023), chirp 0–30 (0).
+// exclude: "0", or a text file of start–end pairs in seconds (';' starts a comment line), times increasing, at most one time
+// beyond the end of the file (get_exclude_data). The FOFs are found by tweet.c's own copy of the FOFEX grain finder.
+(function () {
+  const P = window.PSOW_COMMON;
+  CDP.process({
+    key: 'tweet', ...PSOW_CMD('tweet', 'tweet'), title: 'TWEET', processId: 'cdp.tweet.tweet',
+    paths: P.paths('TWEET', 'tweet tweet'), manual: 'tweet', dataPanel: true, mono: true, timeline: P.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Replaces each grain (FOF) of a vocal sound with a short synthetic impulse of the same length and level: a train of peaks (a “tweet”) in modes 1 and 2, noise in mode 3. Excluded areas are left silent. minlevel drops grains that are much quieter than the loudest one.',
+    modes: [{label: 'Tweets, peak count'}, {label: 'Tweets, fixed frequency'}, {label: 'Noise'}],
+    groups: {musical: {'Impulse': ['pkcnt', 'frq', 'chirp']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'minlevel', native: 'minlevel', type: 'number', desc: 'Drop grains quieter than the loudest by more than', unit: 'dB', range: [-60, 0], rangeText: '−60 to 0 dB; 0 keeps all grains', init: 0},
+      {id: 'pkcnt', native: 'pkcnt', type: 'curve', integer: true, desc: 'Peaks in each impulse (their frequency follows the grain length)', range: [1, 200], rangeText: '1–200', init: 4, view: [1, 32], modes: [1]},
+      {id: 'frq', native: 'frq', type: 'curve', integer: true, desc: 'Frequency of the peaks in each impulse (fixed)', unit: 'Hz', range: [1, 4000], rangeText: '1–4000 Hz (the usage text says 1–200)', init: 200, view: [1, 1000], modes: [2]},
+      {id: 'chirp', native: 'chirp', type: 'curve', desc: 'Glide (chirp) of the impulse', range: [0, 30], rangeText: '0–30; the output may clip', init: 0, view: [0, 30], modes: [1, 2]},
+      {id: 'win', flag: '-w', type: 'switch', desc: 'Window the grains (cosine-smoothed edges)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'pitchTrace'},
+      {use: 'sourceRegions', file: '/exclude.txt', min: 0, zero: true, label: 'Excluded areas (exclude)', title: 'Excluded areas',
+        hint: 'optional; drag across the waveform to mark an area whose grains are not replaced (left silent). With no areas the page writes 0.'}],
+    argv: ['@module:sourceRegions', '@module:pitchTrace', 'minlevel', 'pkcnt', 'frq', 'chirp', 'win'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...P.NOTES.slice(0, 2),
+      P.note('TWEET', 'TWEET finds the grains with its own copy of the FOFEX grain finder, which differs from PSOW’s, so the page shows no FOF map. The output ends at the last grain start CDP finds, a little before the end of the source. The usage text suggests “repitch getpitch 2” for the pitch data; the page uses the PSOW chain (pvoc anal 1 · repitch getpitch 1 · ptobrk withzeros), which writes the same kind of file.'),
+      P.note('PSOW-023', 'Documentation. The usage text gives frq (mode 2) as 1–200; tweet.c accepts 1–4000 Hz in mode 2 and limits pkcnt (mode 1) to 1–200.'),
+      P.note('PSOW-024', 'Engine. An excluded area that reaches the last grain is dropped, not left silent: tweet.c stops when the area ends past the last grain, so the output ends where the area starts (1.0–1.3 s on the 1.3 s test voice gave 0.98 s). An area inside the sound is left silent as described.')]
+  });
+})();
+
+

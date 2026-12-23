@@ -2,6 +2,7 @@
 (function () {
   const limit = 32767, file = '/clickfile.txt';
   const initialScore = '1 1=120 4:4 1\n2 1=120 4:4 1\n';
+  // One start or end limit of the score, in seconds (mode 1) or lines (mode 2).
   function boundary(id, flag, native, desc, mode, min, blank, note) {
     return {id, flag, native, desc, modes: [mode], type: mode === 1 ? 'number' : 'integer',
       range: [min, limit], unit: mode === 1 ? 's' : 'lines', init: null, blank, note};

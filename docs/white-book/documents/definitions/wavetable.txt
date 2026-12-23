@@ -1,0 +1,24 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · WAVETABLE
+====================================================================================================
+2 pages: RTX Cycles, RTX Cycles+
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+WAVETABLE · RTX Cycles
+====================================================================================================
+Page:        library/RTXCycles.html
+Engines:
+
+This page has no file of its own; the shared files listed above hold its definition.
+
+====================================================================================================
+WAVETABLE · RTX Cycles+
+====================================================================================================
+Page:        library/RTXCyclesPlus.html
+Engines:
+
+This page has no file of its own; the shared files listed above hold its definition.
+
+

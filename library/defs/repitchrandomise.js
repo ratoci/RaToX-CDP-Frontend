@@ -2,6 +2,7 @@
   const R = REPITCH;
   const {el, $} = CDP.util;
   const curve = ctx => '/timestep.txt' in ctx.command().tables;
+  // MODULE: slew slider. Skips the values between −1 and 1, which CDP does not accept.
   CDP.modules.randomiseSlew = ctx => {
     let slider;
     return {
@@ -10,6 +11,7 @@
         slider = el('input', {id: 'slewWeight', type: 'range', min: -50, max: 50, step: 'any',
           'aria-label': 'Variation bias (-s slew, −50 to below −1, above 1 to 50, or Equal)'});
         slider.style.background = 'linear-gradient(to right, #546c73 48%, #9a9e99 48%, #9a9e99 52%, #546c73 52%)';
+        // Writes the slider value into the parameter field.
         slider.oninput = () => {
           const value = slider.valueAsNumber;
           field.value = Math.abs(value) <= 1 ? 0 : value;

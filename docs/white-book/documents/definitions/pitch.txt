@@ -1,0 +1,390 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · PITCH
+====================================================================================================
+9 pages: Altharms, Chord, Chordf, Octmove, Pick, Transp, Tune, Spectune, Tunevary
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF PITCH
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitch-spectral-common.js
+Used by 9 pages: Altharms, Chord, Chordf, Octmove, Pick, Transp, Tune, Spectune, Tunevary
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  // Rows of numbers from text; a word that is not a number becomes NaN.
+  function rows(text) {
+    return text.split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean)
+      .map(line => line.split(/\s+/).map(v => decimal.test(v) ? Number(v) : NaN));
+  }
+  const parseList = text => rows(text).flat();
+  const pitchInput = {use: 'specBarePitch', assetPath: '/pitch.wav'};
+  const tuneFlags = [
+    S.curve('focus', 'Focus on template harmonics', [0, 1], 1, '', {flag: '-f', group: 'Template response'}),
+    S.curve('clarity', 'Suppress other partials', [0, 1], 1, '', {flag: '-c', group: 'Template response'}),
+    S.curve('trace', 'Trace loudest channels', [1, S.bins], (d,r,c,a) => Math.min(16,S.bins(d,r,c,a)), 'channels',
+      {flag: '-t', integer: true, rangeText: '1 to the number of analysis channels', activeWhen: s => s.traceOn}),
+    S.curve('bcut', 'Bass cutoff', [9, S.nyq], 10, 'Hz', {flag: '-b', rangeText: '9 Hz to Nyquist', activeWhen: s => s.cutOn}),
+    {id: 'traceOn', native: '-t trace', type: 'switch', desc: 'Limit the number of traced channels'},
+    {id: 'cutOn', native: '-b bcut', type: 'switch', desc: 'Use a bass cutoff'}
+  ];
+  const tuneArgs = ['focus', 'clarity', 'trace', 'bcut'];
+  // The transposition list, checked against the range CDP accepts.
+  const chord = () => {
+    const low = 12 * Math.log2(.00383);
+    return S.textFile('transpose_file', 'Transposition list (transpose_file, above ' + low.toFixed(5) + ' to 96 semitones)', '0\n7\n12\n', text => {
+      const values = parseList(text);
+      return values.length && values.every(v => v > low && v <= 96) ? '' : 'CDP: “transposition out of range”. Enter one or more intervals above the lower limit and at most 96 semitones.';
+    });
+  };
+  const chordBounds = [
+    S.bound('bot', 'Low frequency cutoff', 5, '-b'), S.bound('top', 'High frequency cutoff', S.nyq, '-t'),
+    S.toggle('fuller', '-x', 'Fuller spectrum')
+  ];
+  const chordArgs = ['@module:transpose_file', 'bot', 'top', 'fuller'];
+  const process = (key, def) => S.process('PITCH', 'pitch'+key, 'pitch', key, def);
+  window.SPECTRAL_PITCH = {rows, parseList, pitchInput, tuneFlags, tuneArgs, chord, chordBounds, chordArgs, process};
+})();
+
+====================================================================================================
+PITCH · Altharms
+====================================================================================================
+Page:        library/PitchAltharms.html
+Engines:     pitch, pvoc, repitch
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchaltharms.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH;
+  const result = S.result('Analysis with alternate harmonics removed');
+  P.process('altharms', {
+    ...result,
+    intro: 'Remove odd or even harmonics using a pitch track made from this analysis with REPITCH GETPITCH mode 1.',
+    modes: S.modes('Remove odd harmonics', 'Remove even harmonics'),
+    params: [S.toggle('alt', '-x', 'Alternative spectral reconstruction')],
+    argv: ['alt'], modules: [...result.modules, P.pitchInput]
+  });
+})();
+
+====================================================================================================
+PITCH · Chord
+====================================================================================================
+Page:        library/PitchChord.html
+Engines:     pitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchchord.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH;
+  const result = S.result('Analysis with overlaid transpositions');
+  P.process('chord', {
+    ...result, dataPanel: true,
+    intro: 'Overlay transposed copies of the input spectrum, using a native semitone list.',
+    params: [...[], ...P.chordBounds],
+    argv: [...[], ...P.chordArgs],
+    modules: [...result.modules, P.chord()]
+  });
+})();
+
+====================================================================================================
+PITCH · Chordf
+====================================================================================================
+Page:        library/PitchChordf.html
+Engines:     pitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchchordf.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH;
+  const result = S.result('Analysis with overlaid transpositions');
+  P.process('chordf', {
+    ...result, dataPanel: true,
+    intro: 'Overlay transposed copies of the input spectrum while retaining its spectral envelope.',
+    params: [...S.formants, ...P.chordBounds],
+    argv: [...S.formantArgs, ...P.chordArgs],
+    modules: [...result.modules, P.chord()]
+  });
+})();
+
+====================================================================================================
+PITCH · Octmove
+====================================================================================================
+Page:        library/PitchOctmove.html
+Engines:     pitch, pvoc, repitch
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchoctmove.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH;
+  const result = S.result('Octave-moved analysis');
+  P.process('octmove', {
+    ...result,
+    intro: 'Transpose by a harmonic ratio while preserving the envelope. Derive the binary pitch track from this analysis with REPITCH GETPITCH mode 1.',
+    modes: S.modes('Transpose up', 'Transpose down', 'Transpose down and reinforce bass'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.toggle('quick', '-i', 'Quick formant search'),
+      S.integer('transposition', 'Transposition ratio', [2, 4096], 2, '×'),
+      S.curve('bassboost', 'Bass reinforcement', [0, 50], 0, '×', {modes: [3]})
+    ],
+    argv: ['quick', 'transposition', 'bassboost'], modules: [...result.modules, P.pitchInput]
+  });
+})();
+
+====================================================================================================
+PITCH · Pick
+====================================================================================================
+Page:        library/PitchPick.html
+Engines:     pitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchpick.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  SPECTRAL_PITCH.process('pick', {
+    ...S.result('Selected-partial analysis'),
+    intro: 'Keep bins near harmonics, octaves or a frequency pattern and suppress the other bins by the clarity amount.',
+    modes: S.modes('Harmonic series', 'Octaves', 'Odd harmonics', 'Linear frequency steps', 'Displaced harmonics'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('fundamental', 'Fundamental', [10,S.nyq], 220, 'Hz', {modes: [1,2,3], rangeText: '10 Hz to Nyquist'}),
+      S.curve('base', 'Fundamental', [10,S.nyq], 220, 'Hz', {native:'fundamental', modes: [4,5], rangeText: '10 Hz to Nyquist'}),
+      S.curve('step', 'Frequency step', [10,S.nyq], 100, 'Hz', {native:'frqstep', modes: [4], rangeText: '10 Hz to Nyquist'}),
+      S.curve('displacement', 'Frequency displacement', [(d,r) => -r / 2,S.nyq], 100, 'Hz',
+        {native:'frqstep', modes: [5], rangeText: '−Nyquist to Nyquist'}),
+      S.curve('clarity', 'Suppress other channels', [0,1], 1, '', {flag:'-c'})
+    ],
+    argv: ['fundamental','base','step','displacement','clarity'],
+    errorHint: (_s,c,e) => c.mode>=4 && /brkpnt_files not permitted/.test(e) ?
+      ' (set fundamental and frqstep to fixed values.)' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id:'PITCH-001', text:'CDP8 parstruct.c lists breakpoint-capable positional arguments for modes 4 and 5. The bundled engine takes two fixed values and rejects breakpoint files for fundamental and frqstep. Use the fixed controls there. Clarity accepts curves in all five modes.'}]
+  });
+})();
+
+====================================================================================================
+PITCH · Transp
+====================================================================================================
+Page:        library/PitchTransp.html
+Engines:     pitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchtransp.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const max = (_d, rate) => 12 * Math.log2(rate / 20);
+  const shift = (id, native, desc, modes, init) => S.curve(id, desc, [(d,r) => -max(d,r),max], init, 'semitones',
+    {native, modes, rangeText:'±12 × log₂(Nyquist / 10 Hz) semitones', pitch:'st', glissando:true, rollTransitions:true, view:[-24,24]});
+  SPECTRAL_PITCH.process('transp', {
+    ...S.result('Transposed spectral region'),
+    intro: 'Move partials above or below a frequency split. Choose octave shifts or set their intervals in semitones.',
+    modes: S.modes('Octave up above split','Octave down below split','Octaves above and below split',
+      'Shift above split','Shift below split','Independent shifts above and below split'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.curve('frq_split','Frequency split',[5,S.nyq],440,'Hz',{rangeText:'5 Hz to Nyquist'}),
+      shift('shift','transpos','Transposition',[4,5],0),
+      shift('up','transpos1','Transposition above split',[6],0),
+      shift('down','transpos2','Transposition below split',[6],0),
+      S.curve('depth','Transposition depth',[0,1],1,'',{flag:'-d'})
+    ],
+    argv:['frq_split','shift','up','down','depth'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(_state, ctx) {
+      const curves = ctx.curves, mode = ctx.mode;
+      if (curves.rows('depth').every(p => Math.abs(p.v) <= 0.000002)) return 'CDP: “A non-varying depth value of zero will not change your source file.”';
+      if (mode <= 3) return '';
+      const {rate,bins,frames,frameRate} = ctx.source, last = bins - 1;
+      const width = rate / (2 * last);
+      const ids = mode === 6 ? ['frq_split','up','down'] : ['frq_split','shift'];
+      const varying = ids.some(id => curves.lane(id).curve);
+      let above = curves.valueAt(ids[1],0), below = mode === 6 ? curves.valueAt('down',0) : 0;
+      for (let frame = 0; frame < (varying ? frames + 1 : 1); frame++) {
+        const t = frame / frameRate, split = curves.valueAt('frq_split', t), bin = Math.floor(split / width + 0.5);
+        // CDP converts fixed shifts again when checking a different parameter's breakpoint table.
+        above = 2 ** ((curves.lane(ids[1]).curve ? curves.valueAt(ids[1],t) : above) / 12);
+        const limit = Math.round(last / (above > 1 ? above : 1 / above));
+        if (above <= 1 && mode !== 5 ? limit <= bin : limit < bin) {
+          return mode === 6 ? 'CDP: “Shift above frq split is too great to work.”' : 'CDP: “Shift incompatible with frqsplit.”';
+        }
+        if (mode === 6) {
+          below = 2 ** ((curves.lane('down').curve ? curves.valueAt('down',t) : below) / 12);
+          if (below > 1 ? below > split / 10 : 1 / below >= split / 10) return 'CDP: “Shift below frq split is too great to work.”';
+        }
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[{id:'PITCH-002',text:'When checking a breakpoint table, TRANSP repeatedly converts any fixed semitone shift to a ratio. CDP can therefore reject combinations that pass with all fixed values.'}]
+  });
+})();
+
+====================================================================================================
+PITCH · Tune
+====================================================================================================
+Page:        library/PitchTune.html
+Engines:     pitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitchtune.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH;
+  const result = S.result('Tuned analysis');
+  const template = {
+    ...S.textFile('pitch_template', 'Tuning (pitch_template, positive Hz below Nyquist in mode 1, equivalent MIDI values in mode 2)', '',
+      (text, ctx) => {
+        const values = P.parseList(text);
+        return values.length && values.every(v => {
+          const hz = ctx.mode === 1 ? v : 440 * 2 ** ((v - 69) / 12);
+          return hz > 0 && hz < (ctx.source?.rate || 44100) / 2;
+        }) ? '' : 'CDP: “outside frq range”. Enter pitches above 0 Hz and below Nyquist.';
+      }),
+    initFor: mode => mode === 1 ? '440\n' : '69\n',
+    inline: text => /^-?\d+(?:\.\d+)?$/.test(text.trim()) ? text.trim() : null
+  };
+  P.process('tune', {
+    ...result,
+    intro:'Tune spectral frequencies to the harmonics of one or more template pitches.',
+    modes:S.modes('Template in Hz','Template in MIDI'),
+    params:P.tuneFlags, argv:['@module:pitch_template',...P.tuneArgs],
+    modules:[...result.modules,template],
+    notes:[{id:'PITCH-003',text:'TUNE and TUNEVARY initialise clarity to 1 in the engine. Their usage text says the default is 0.'}]
+  });
+})();
+
+====================================================================================================
+PITCH · Spectune
+====================================================================================================
+Page:        library/Spectune.html
+Engines:     spectune, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectune.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH, {el} = CDP.util;
+  const reports = [4,6], searches = [1,2,3,4,6], timeSearches = [1,2,3,4];
+  // MODULE: SPECTUNE result. Text in the report modes, analysis in the others.
+  CDP.modules.spectuneResult = ctx => {
+    const analysis = CDP.modules.analysisResult(ctx,{label:()=> 'Tuned analysis',suffix:()=> 'spectune-tune'});
+    const text = CDP.modules.textResult(ctx,{label:'Pitch report (MIDI)',name:'spectune-report.txt'});
+    const current = () => reports.includes(ctx.mode) ? text : analysis;
+    let a,t;
+    return {
+      mountResult(holder) {
+        a=el('div'); t=el('div');
+        holder.append(a,t);
+        analysis.mountResult(a); text.mountResult(t);
+      },
+      update() { if(a) { a.hidden=current()!==analysis; t.hidden=current()!==text; } },
+      rendered(data) { return current().rendered(data); },
+      hasData:()=>current().hasData(),
+      get text() { return text.text; },
+      get bytes() { return analysis.bytes; }
+    };
+  };
+  const time = (id, label, flag, init, opts={}) => S.number(id,label,[0,d=>d],init,'s',
+    {flag,rangeText:'0 s to analysis duration',modes:timeSearches,...opts});
+  const search = (id, label, flag, bounds, init, unit='', opts={}) => S.number(id,label,bounds,init,unit,{flag,modes:searches,...opts});
+  const tuneFile = {
+    ...S.textFile('tuning','Tuning list (tuning, one MIDI pitch per line, above 4 and below 127)','57\n60\n64\n',text => {
+      const rows=P.rows(text);
+      return rows.length && rows.every(r=>r.length===1 && r[0]>4 && r[0]<127) ? '' : 'CDP: “Pitch out of range”. Use one MIDI pitch per line, above 4 and below 127.';
+    }), modes:[2,3,5], initFor:mode=>mode===5 ? '57\n' : '57\n60\n64\n'
+  };
+  const segmentation = {
+    ...S.textFile('segmentation','Segment boundaries (segmentation, one second value per line, from 0, segments at least 0.030002 s)',
+      '0\n0.1\n', (text,ctx) => {
+        const rows=P.rows(text), times=rows.map(r=>r[0]);
+        if(rows.length<2 || rows.some(r=>r.length!==1) || times[0]!==0 ||
+          times.some((v,i)=>!Number.isFinite(v) || (i && v<=times[i-1]))) return 'CDP: “Time out of order”. Enter increasing boundaries from 0 s, one per line.';
+        const resolved=[...times.slice(0,-1),ctx.d];
+        return resolved.some((v,i)=>i && v-resolved[i-1]<0.030002) ? 'CDP: “Segment length too short”. Keep at least 0.030002 s per segment.' : '';
+      }),modes:[6]
+  };
+  S.process('PITCH','spectune','spectune','tune',{
+    ...S.result('Tuned analysis'),resultTitle:'Analysis or pitch report',dataPanel:true,
+    intro:'Find the most prominent pitch, retune the analysis, tune its individual peaks, or write a pitch report.',
+    modes:S.modes('Nearest equal-tempered pitch','Nearest listed pitch','Nearest listed pitch class','Print detected pitch',
+      'Tune spectral peaks to pedal harmonics','Write median pitches by segment'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      S.integer('peakcnt','Peaks to tune',[1,128],32,'peaks',{modes:[5]}),
+      {...search('match','Harmonics needed to confirm pitch','-m',[1,8],5,'partials'),type:'integer'},
+      search('lop','Lowest accepted pitch','-l',[4,127],4,'MIDI'),
+      search('hip','Highest accepted pitch','-h',[4,127],127,'MIDI'),
+      time('stim','Search start','-s',0),time('etim','Search end','-e',d=>d,{omitWhen:(s,c)=>s.etim===c.d}),
+      search('intune','Harmonic tolerance','-i',[0,6],1,'semitones'),
+      {...search('wins','Consecutive pitched windows','-w',[0,S.frames],2,'windows',{rangeText:'0 to input frame count'}),type:'integer'},
+      search('nois','Signal-to-noise threshold','-n',[0,1000],80,'dB'),
+      S.toggle('unweighted','-r','Ignore relative window loudness',{modes:searches}),
+      S.toggle('smooth','-b','Smooth detected pitch',{modes:searches}),
+      S.toggle('ignoreFormants','-f','Ignore formant envelope',{modes:[1,2,3]})
+    ],
+    argv:['@out','@module:tuning','@module:segmentation','peakcnt','match','lop','hip','stim','etim','intune','wins','nois','unweighted','smooth','ignoreFormants'],
+    outputPath:mode=>mode===4 ? '' : mode===6 ? '/out.txt' : '/out.ana',
+    outPattern:'^out\\.(ana|pvx|txt)$',
+    modules:[{use:'spectuneResult',key:'textResult'},{use:'printedResult',modes:[4],name:'spectune-report.txt'},tuneFile,segmentation],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c) {
+      if(c.mode!==5 && s.lop>=s.hip) return 'CDP: “Upper and lower pitch limits are not compatible.”';
+      if(timeSearches.includes(c.mode) && s.stim>=s.etim) return 'CDP: “Upper and lower searchtime limits are not compatible.”';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[{id:'PITCH-004',text:'Mode 4 prints the pitch and takes no output name. Mode 6 writes a text file and uses the analysis duration as the final segment boundary. CDP counts tuning entries and boundaries by line. Use one number per line.'}]
+  });
+})();
+
+====================================================================================================
+PITCH · Tunevary
+====================================================================================================
+Page:        library/Tunevary.html
+Engines:     tunevary, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tunevary.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, P = SPECTRAL_PITCH;
+  const result = S.result('Analysis tuned to moving harmonics');
+  S.process('PITCH','tunevary','tunevary','tunevary',{
+    ...result,
+    intro:'Tune spectral partials to a template whose MIDI pitches change at the specified times.',
+    params:P.tuneFlags,argv:['@module:pitch_template',...P.tuneArgs],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules:[...result.modules,S.textFile('pitch_template','Moving tuning (pitch_template, seconds from 0 then MIDI 0–127, at least two rows)',
+      '0 57 64\n1 60 67\n',text => {
+        const rows=P.rows(text);
+        if(rows.length<2) return 'CDP: “Input data must have at least two lines.”';
+        if(rows[0][0]!==0 || rows.some((r,i)=> i && !(r[0]>rows[i-1][0]))) return 'CDP: “Input data times do not increase”. Start at 0 s, then enter increasing times.';
+        if(rows.some(r=>r.length<2 || r.length!==rows[0].length)) return 'CDP: “Line has different number of entries to previous lines”. Use the same number of pitches in every row.';
+        return rows.every(([, ...m])=>m.every(v=>v>=0 && v<=127)) ? '' : 'CDP: “outside frq range (0 - 127)”.';
+      })],
+    notes:[{id:'PITCH-003',text:'The engine defaults clarity to 1. Its usage text says the default is 0.'}]
+  });
+})();
+
+

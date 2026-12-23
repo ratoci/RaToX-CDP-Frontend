@@ -6,6 +6,7 @@
 // overlaps the copies (higher pitch) and negative trans spaces them. timestretch is read at both chunk ends, trans at the end.
 (function () {
   const P = window.PSOW_COMMON;
+  // Output positions of the copies of one chunk.
   function copies(c, ch) {
     const op = Math.round(ch.a * P.at(c, 'tstretch', ch.a)), next = Math.round(ch.b * P.at(c, 'tstretch', ch.b));
     const step = (ch.b - ch.a) / 2 ** (P.at(c, 'trans', ch.b) / 12), list = [];
@@ -23,6 +24,7 @@
       {id: 'trans', native: 'trans', type: 'curve', desc: 'Transposition by the overlap of the copies', unit: 'semitones', range: [-24, 24], rangeText: '−24 to +24 semitones', init: 0, pitch: 'st', view: [-12, 12]}],
     modules: P.modules({
       chunks: (cuts, c) => P.chunks(cuts, c.state.segcnt).map(ch => ({...ch, label: '×' + copies(c, ch).length})),
+      // Predicted output. Counts the chunks that get no copy.
       predict: (list, c) => {
         const segments = [], r = c.source.rate;
         for (const ch of list) for (const o of copies(c, ch)) segments.push({t0: o / r, t1: (o + ch.b - ch.a) / r, chunk: ch.i});

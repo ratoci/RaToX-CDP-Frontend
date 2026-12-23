@@ -16,6 +16,7 @@ const REVERB_FIELDS = (() => {
   const mix = number('mix', 'Dry proportion', [0, 1], .4, {rangeText: '0 to below 1'});
   const lpfreq = (factor, label) => number('lpfreq', 'Reverb input low-pass cutoff', [0, (_d, rate) => rate * factor],
     0, {unit: 'Hz', rangeText: '0 = off, up to ' + label + ' of Nyquist'});
+  // Puts the flags before the file names, where these programs expect them.
   function command(cmd) {
     const [input, output, ...args] = cmd.argv;
     const flags = args.filter(arg => arg.startsWith('-'));

@@ -1,6 +1,7 @@
 (() => {
   const S = SPECTRAL, P = SPECTRAL_PITCH, {el} = CDP.util;
   const reports = [4,6], searches = [1,2,3,4,6], timeSearches = [1,2,3,4];
+  // MODULE: SPECTUNE result. Text in the report modes, analysis in the others.
   CDP.modules.spectuneResult = ctx => {
     const analysis = CDP.modules.analysisResult(ctx,{label:()=> 'Tuned analysis',suffix:()=> 'spectune-tune'});
     const text = CDP.modules.textResult(ctx,{label:'Pitch report (MIDI)',name:'spectune-report.txt'});

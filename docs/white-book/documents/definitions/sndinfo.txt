@@ -1,0 +1,631 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SNDINFO
+====================================================================================================
+20 pages: Onset, Peakfind, SearchSigstart, Chandiff, Diff, Findhole, Len, Lens, Loudchan, Maxi, Maxsamp,
+Maxsamp2, Prntsnd, Props, Smptime, Sumlen, Timediff, Timesmp, Units, Zcross
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF SNDINFO
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfo-common.js
+Used by 20 pages: Onset, Peakfind, SearchSigstart, Chandiff, Diff, Findhole, Len, Lens, Loudchan, Maxi, Maxsamp, Maxsamp2, Prntsnd, Props, Smptime, Sumlen, Timediff, Timesmp, Units, Zcross
+----------------------------------------------------------------------------------------------------
+// SNDINFO pages · which engine runs each program of the SNDINFO chapter, and settings the SNDINFO pages share.
+// Every SNDINFO page takes its program, argv0 and engine from SNDINFO_CMD, so a corrected kernel can replace CDP's in
+// this one place (as defs/sfedit-common.js does for SFEDIT). A replacement must accept the same command lines.
+window.SNDINFO_KERNEL = {
+  name: 'CDP8 SNDINFO chapter programs (cdp-wasm 0.7.0)',
+  engines: {sndinfo: ['sndinfo'], onset: ['onset'], peakfind: ['peakfind'], search: ['search']}
+};
+window.SNDINFO_CMD = (program, argv0) => ({program, argv0, engine: window.SNDINFO_KERNEL.engines[program] || [program]});
+
+window.SNDINFO_COMMON = (() => {
+  const note = (id, text) => ({id, text});
+  const paths = (name, command) => ({cdp: 'Time domain › SNDINFO › ' + name, command});
+  // Most SNDINFO programs write no file: CDP prints the result, and the page keeps the printed text (printedResult).
+  // summary(text) gives the line under Render.
+  const printed = (name, summary) => [{use: 'printedResult', name},
+    {use: 'textResult', label: 'Text printed by CDP', name, summary: summary ? text => { const s = summary(text); return s ? 'Rendered · ' + s : 'Rendered'; } : undefined}];
+  const grab = (re, text) => { const m = re.exec(text); return m ? m[1] : ''; };
+  const stereo = (_s, c) => c.source && c.source.channels !== 2 ? 'This process works only on stereo files.' : '';
+  const multi = (_s, c) => c.source && c.source.channels < 2 ? 'This process works only on files with two or more channels.' : '';
+  const timeMarker = (id, label) => ({id, label, get: s => s[id], set: (s, t, c) => { s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * 1e4) / 1e4; }, scale: (s, k) => { s[id] *= k; }});
+  const list = (title, min = 1) => ({use: 'labelledSources', roles: min > 1 ? ['Sound 1 (infile)', 'Sound 2 (infile2)'] : ['Sound 1 (infile)'],
+    more: n => 'Sound ' + n + ' (infile' + n + ')', min, title});
+  return {note, paths, printed, grab, stereo, multi, timeMarker, list};
+})();
+
+====================================================================================================
+SNDINFO · Onset
+====================================================================================================
+Page:        library/Onset.html
+Engines:     onset
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/onset.js
+----------------------------------------------------------------------------------------------------
+// ONSET · definition for cdp-lib
+// CDP: onset onset infile outtextfile onsetlevel
+// Range (standnew/onset.c): onsetlevel FLTERR–0.9 (FLTERR). Input with two or more channels (up to 16).
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'onset', ...SNDINFO_CMD('onset', 'onset'), title: 'ONSET', processId: 'cdp.onset.onset',
+    paths: N.paths('ONSET', 'onset onset'), manual: 'onset', textResult: true, renderLabel: 'List the onset order',
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    intro: 'Lists the channels of a multichannel sound in the order in which each first reaches the onset level. Only channel numbers are written, no times.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'level', native: 'onsetlevel', type: 'number', desc: 'Level at which an onset is recognised', range: [.000002, .9], rangeText: '0.000002–0.9', init: .01, note: 'CDP default 0.000002'}],
+    modules: [{use: 'textResult', label: 'Channel order written by CDP (outtextfile)', name: 'onset.txt'}],
+    argv: ['level'],
+    sourceCheck: N.multi,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('ONSET-001', 'Documentation. The usage text and the manual’s usage line leave out onsetlevel; CDP needs it after the output file (the manual lists it under Parameters).')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Peakfind
+====================================================================================================
+Page:        library/Peakfind.html
+Engines:     peakfind
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/peakfind.js
+----------------------------------------------------------------------------------------------------
+// PEAKFIND · definition for cdp-lib
+// CDP: peakfind peakfind infile outfile windowsize [-tthreshold]
+// Ranges (standalone/peakfind.c): windowsize 1–500 ms (100); threshold 0–1 (0). CDP writes a text list of peak times.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'peakfind', ...SNDINFO_CMD('peakfind', 'peakfind'), title: 'PEAKFIND', processId: 'cdp.peakfind.peakfind',
+    paths: N.paths('PEAKFIND', 'peakfind peakfind'), manual: 'peakfind', textResult: true, renderLabel: 'Find the peaks',
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    intro: 'Finds the times of the loudness peaks in a sound and writes them as a text list (for example for RETIME mode 1).',
+    params: [{id: 'window', native: 'windowsize', type: 'number', desc: 'Window for finding successive peaks', unit: 'ms', range: [1, 500], rangeText: '1–500 ms', init: 100},
+      {id: 'thresh', native: 'threshold', flag: '-t', type: 'number', desc: 'Level below which peaks are ignored', range: [0, 1], rangeText: '0–1; 0 = relative to the local maximum', init: 0, omitWhen: s => s.thresh === 0}],
+    modules: [{use: 'textResult', label: 'Peak times written by CDP (outfile)', name: 'peaks.txt'}],
+    argv: ['window', 'thresh'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('PEAKFIND-001', 'Without a threshold CDP compares each window with the local maximum over several windows, and refuses a sound too short for that (“File too short to scan peaks without a threshold value”). Set a threshold for short sounds.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · SearchSigstart
+====================================================================================================
+Page:        library/SearchSigstart.html
+Engines:     search
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/searchsigstart.js
+----------------------------------------------------------------------------------------------------
+// SEARCH SIGSTART · definition for cdp-lib
+// CDP: search sigstart infile1 [infile2 infile3 ...]. CDP prints the earliest time at which any of the files has signal.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'searchsigstart', ...SNDINFO_CMD('search', 'sigstart'), title: 'SEARCH SIGSTART', processId: 'cdp.search.sigstart',
+    paths: N.paths('SIGSTART', 'search sigstart'), manual: 'searchsigstart', textResult: true, renderLabel: 'Find the first signal',
+    params: [],
+    intro: 'Finds the earliest time at which there is signal in any of the sounds: the amount of leading silence that could be cut from all of them together.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [N.list('Sounds to search', 2), ...N.printed('sigstart.txt', t => { const v = N.grab(/OCCURS AT ([\d.]+)/i, t); return v ? 'first signal at ' + v + ' s' : ''; })],
+    argv: ['@out'], outputPath: () => '',
+    notes: [N.note('SIGSTART-001', 'The usage text shows infile2 as optional; CDP needs at least two files (“Insufficient input files”), as the manual says.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Chandiff
+====================================================================================================
+Page:        library/SndinfoChandiff.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfochandiff.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO CHANDIFF · definition for cdp-lib
+// CDP: sndinfo chandiff infile [-tthreshold] [-ncnt]
+// Ranges (cdp2k/tklib1.c, INFO_CDIFF): threshold 0–1 (0); cnt 1–1000 (1). Stereo input. CDP prints the result.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfochandiff', ...SNDINFO_CMD('sndinfo', 'chandiff'), title: 'SNDINFO CHANDIFF', processId: 'cdp.sndinfo.chandiff',
+    paths: N.paths('CHANDIFF', 'sndinfo chandiff'), manual: 'sndinfochandiff', textResult: true, renderLabel: 'Compare the channels',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Compares the two channels of a stereo sound sample by sample and reports where they differ. Identical channels mean a mono sound copied to both channels.',
+    params: [{id: 'thresh', native: 'threshold', flag: '-t', type: 'number', desc: 'Largest difference not counted', range: [0, 1], rangeText: '0–1', init: 0, omitWhen: s => s.thresh === 0},
+      {id: 'cnt', native: 'cnt', flag: '-n', type: 'integer', desc: 'Number of differences reported before CDP stops', range: [1, 1000], rangeText: '1–1000', note: 'CDP default 1', init: 1, omitWhen: s => s.cnt === 1}],
+    modules: N.printed('chandiff.txt', t => /Badmatch|differ/i.test(t) ? 'channels differ' : /match|same|identical/i.test(t) ? 'channels identical' : ''),
+    argv: ['@out', 'thresh', 'cnt'], outputPath: () => '',
+    sourceCheck: N.stereo,
+    notes: [N.note('CHANDIFF-001', 'The sample position CDP prints counts sample pairs (frames), as its usage text says.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Diff
+====================================================================================================
+Page:        library/SndinfoDiff.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfodiff.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO DIFF · definition for cdp-lib
+// CDP: sndinfo diff infile1 infile2 [-tthreshold] [-ncnt] [-l] [-c]
+// Ranges (cdp2k/tklib1.c, INFO_DIFF): threshold 0–1 for sounds (0); cnt 1–1000 (1). CDP prints the result.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfodiff', ...SNDINFO_CMD('sndinfo', 'diff'), title: 'SNDINFO DIFF', processId: 'cdp.sndinfo.diff',
+    paths: N.paths('DIFF', 'sndinfo diff'), manual: 'sndinfodiff', textResult: true, renderLabel: 'Compare the sounds',
+    intro: 'Compares two sounds sample by sample and reports where they differ: for example to check whether a copy is the same as the original.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'thresh', native: 'threshold', flag: '-t', type: 'number', desc: 'Largest difference not counted', range: [0, 1], rangeText: '0–1', init: 0, omitWhen: s => s.thresh === 0},
+      {id: 'cnt', native: 'cnt', flag: '-n', type: 'integer', desc: 'Number of differences reported before CDP stops', range: [1, 1000], rangeText: '1–1000', note: 'CDP default 1', init: 1, omitWhen: s => s.cnt === 1},
+      {id: 'len', flag: '-l', type: 'switch', desc: 'Continue when the lengths differ (-l)'},
+      {id: 'chans', flag: '-c', type: 'switch', desc: 'Continue when the channel counts differ (-c)'}],
+    modules: [{use: 'labelledSources', roles: ['First sound (infile1)', 'Sound to compare (infile2)'], swap: true, title: 'Sounds to compare'},
+      ...N.printed('diff.txt', t => /Badmatch/i.test(t) ? 'the sounds differ' : '')],
+    argv: ['@out', 'thresh', 'cnt', 'len', 'chans'], outputPath: () => '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('DIFF-001', 'CDP also compares analysis, pitch, envelope and formant files; this page compares sounds. Without -l, sounds of different lengths are reported and not compared.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Findhole
+====================================================================================================
+Page:        library/SndinfoFindhole.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfofindhole.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO FINDHOLE · definition for cdp-lib
+// CDP: sndinfo findhole infile [-tthreshold]
+// Range (cdp2k/tklib1.c, INFO_FINDHOLE): threshold 0–1 (0). CDP prints the result.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfofindhole', ...SNDINFO_CMD('sndinfo', 'findhole'), title: 'SNDINFO FINDHOLE', processId: 'cdp.sndinfo.findhole',
+    paths: N.paths('FINDHOLE', 'sndinfo findhole'), manual: 'sndinfofindhole', textResult: true, renderLabel: 'Find the largest hole',
+    intro: 'Finds the longest stretch of the sound whose level stays below the threshold, and reports its length and start time.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'thresh', native: 'threshold', flag: '-t', type: 'number', desc: 'Level below which the sound counts as a hole', range: [0, 1], rangeText: '0–1; 0 = digital silence only', init: .01, note: 'CDP default 0', omitWhen: s => s.thresh === 0}],
+    modules: N.printed('findhole.txt', t => { const m = /holesize is ([\d.]+) at time ([\d.]+)/i.exec(t); return m ? m[1] + ' s at ' + m[2] + ' s' : ''; }),
+    argv: ['@out', 'thresh'], outputPath: () => '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('FINDHOLE-001', 'Documentation. The manual shows -t as required; CDP treats it as optional (default 0). With 0 only exact digital silence counts; CDP then often reports a hole of 0 s at time 0.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Len
+====================================================================================================
+Page:        library/SndinfoLen.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfolen.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO LEN · definition for cdp-lib
+// CDP: sndinfo len infile. CDP prints the file type, duration and sample count.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfolen', ...SNDINFO_CMD('sndinfo', 'len'), title: 'SNDINFO LEN', processId: 'cdp.sndinfo.len',
+    paths: N.paths('LEN', 'sndinfo len'), manual: 'sndinfolen', textResult: true, renderLabel: 'Show the duration',
+    params: [],
+    intro: 'Reports the duration of a sound in seconds and samples.',
+    modules: N.printed('len.txt', t => N.grab(/DURATION:\s*([\d.]+ secs)/i, t)),
+    argv: ['@out'], outputPath: () => ''
+  });
+})();
+
+====================================================================================================
+SNDINFO · Lens
+====================================================================================================
+Page:        library/SndinfoLens.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfolens.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO LENS · definition for cdp-lib
+// CDP: sndinfo lens infile [infile2 ...]. CDP prints each file name and its duration.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfolens', ...SNDINFO_CMD('sndinfo', 'lens'), title: 'SNDINFO LENS', processId: 'cdp.sndinfo.lens',
+    paths: N.paths('LENS', 'sndinfo lens'), manual: 'sndinfolens', textResult: true, renderLabel: 'List the durations',
+    params: [],
+    intro: 'Lists the duration of each of several sounds. CDP prints the names it was given (/in.wav, /in2.wav … in the order of the list).',
+    modules: [N.list('Sounds to list', 2), ...N.printed('lens.txt')],
+    argv: ['@out'], outputPath: () => '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('LENS-001', 'Documentation. The usage text and manual show infile2 as optional; CDP needs at least two files (“Insufficient parameters on command line”).')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Loudchan
+====================================================================================================
+Page:        library/SndinfoLoudchan.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfoloudchan.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO LOUDCHAN · definition for cdp-lib
+// CDP: sndinfo loudchan infile. Stereo input. CDP prints the loudest channel.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfoloudchan', ...SNDINFO_CMD('sndinfo', 'loudchan'), title: 'SNDINFO LOUDCHAN', processId: 'cdp.sndinfo.loudchan',
+    paths: N.paths('LOUDCHAN', 'sndinfo loudchan'), manual: 'sndinfoloudchan', textResult: true, renderLabel: 'Find the loudest channel',
+    params: [],
+    intro: 'Reports which channel of a stereo sound holds the highest peak.',
+    modules: N.printed('loudchan.txt', t => { const c = N.grab(/LOUDEST CHANNEL is (\d+)/i, t); return c ? 'loudest channel ' + c : ''; }),
+    argv: ['@out'], outputPath: () => '',
+    sourceCheck: N.stereo
+  });
+})();
+
+====================================================================================================
+SNDINFO · Maxi
+====================================================================================================
+Page:        library/SndinfoMaxi.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfomaxi.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO MAXI · definition for cdp-lib
+// CDP: sndinfo maxi infile infile2 [infile3 ...] outfile. CDP prints each name and its peak level and writes the levels to outfile.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfomaxi', ...SNDINFO_CMD('sndinfo', 'maxi'), title: 'SNDINFO MAXI', processId: 'cdp.sndinfo.maxi',
+    paths: N.paths('MAXI', 'sndinfo maxi'), manual: 'sndinfomaxi', textResult: true, renderLabel: 'List the peak levels',
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    params: [],
+    intro: 'Lists the peak level (0–1) of each of several sounds and writes the levels to a text file, one per line, in the order of the list.',
+    modules: [N.list('Sounds to measure', 2), {use: 'textResult', label: 'Levels written by CDP (outfile)', name: 'maxi.txt'}],
+    argv: [],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('MAXI-001', 'Documentation. The manual says the text file holds the names and levels; CDP writes the levels only (it prints the names with the levels).')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Maxsamp
+====================================================================================================
+Page:        library/SndinfoMaxsamp.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfomaxsamp.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO MAXSAMP · definition for cdp-lib
+// CDP: sndinfo maxsamp infile [-f]. CDP prints the peak value, its position, its repetitions and the possible gain.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfomaxsamp', ...SNDINFO_CMD('sndinfo', 'maxsamp'), title: 'SNDINFO MAXSAMP', processId: 'cdp.sndinfo.maxsamp',
+    paths: N.paths('MAXSAMP', 'sndinfo maxsamp'), manual: 'sndinfomaxsamp', textResult: true, renderLabel: 'Find the peak',
+    intro: 'Finds the largest sample in a sound and reports its value, time and how much gain would bring it to full level.',
+    params: [{id: 'force', flag: '-f', type: 'switch', desc: 'Scan the file even if its header holds a peak value (-f)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: N.printed('maxsamp.txt', t => { const v = N.grab(/maximum abs value:\.*\s*([\d.]+)/i, t), at = N.grab(/time:\s*\.*\s*([\d.]+)/i, t); return v ? 'peak ' + v + (at ? ' at ' + at + ' s' : '') : ''; }),
+    argv: ['@out', 'force'], outputPath: () => '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('MAXSAMP-001', 'Without -f CDP takes the peak from the file header when it has one (a PEAK chunk); files written by the pages have none, so the result is the same.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Maxsamp2
+====================================================================================================
+Page:        library/SndinfoMaxsamp2.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfomaxsamp2.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO MAXSAMP2 · definition for cdp-lib
+// CDP: sndinfo maxsamp2 infile start end. Ranges (cdp2k/tklib1.c, INFO_MAXSAMP2): start, end 0–source duration (0, duration).
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfomaxsamp2', ...SNDINFO_CMD('sndinfo', 'maxsamp2'), title: 'SNDINFO MAXSAMP2', processId: 'cdp.sndinfo.maxsamp2',
+    paths: N.paths('MAXSAMP2', 'sndinfo maxsamp2'), manual: 'sndinfomaxsamp2', textResult: true, renderLabel: 'Find the peak in the range',
+    intro: 'Finds the largest sample between two times. Click or drag on the waveform to set the range.',
+    params: [{id: 'start', native: 'start', type: 'number', desc: 'Start of the range', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 0},
+      {id: 'end', native: 'end', type: 'number', desc: 'End of the range', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d}],
+    markers: [N.timeMarker('start', 'Start'), N.timeMarker('end', 'End')],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: N.printed('maxsamp2.txt', t => { const v = N.grab(/maximum abs value:\.*\s*([\d.]+)/i, t), at = N.grab(/time:\s*\.*\s*([\d.]+)/i, t); return v ? 'peak ' + v + (at ? ' at ' + at + ' s' : '') : ''; }),
+    argv: ['@out', 'start', 'end'], outputPath: () => '',
+    check: s => s.end > s.start ? '' : 'The end must be after the start.'
+  });
+})();
+
+====================================================================================================
+SNDINFO · Prntsnd
+====================================================================================================
+Page:        library/SndinfoPrntsnd.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfoprntsnd.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO PRNTSND · definition for cdp-lib
+// CDP: sndinfo prntsnd infile outtextfile starttime endtime
+// Ranges (cdp2k/tklib1.c, INFO_PRNTSND): start, end 0–source duration (0, duration). CDP writes one line per sample.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfoprntsnd', ...SNDINFO_CMD('sndinfo', 'prntsnd'), title: 'SNDINFO PRNTSND', processId: 'cdp.sndinfo.prntsnd',
+    paths: N.paths('PRNTSND', 'sndinfo prntsnd'), manual: 'sndinfoprntsnd', textResult: true, renderLabel: 'Print the samples',
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    intro: 'Writes the sample values between two times to a text file. Keep the range short: every sample is one line.',
+    params: [{id: 'start', native: 'starttime', type: 'number', desc: 'Start', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: .1},
+      {id: 'end', native: 'endtime', type: 'number', desc: 'End', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: .101}],
+    markers: [N.timeMarker('start', 'Start'), N.timeMarker('end', 'End')],
+    modules: [{use: 'textResult', label: 'Sample values written by CDP (outtextfile)', name: 'samples.txt'}],
+    argv: ['start', 'end'],
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, c) => s.end <= s.start ? 'The end must be after the start.' : c.source && (s.end - s.start) * c.source.rate * c.source.channels > 200000 ? 'The range would print more than 200000 values; choose a shorter range.' : '',
+    notes: [N.note('PRNTSND-001', 'The page refuses ranges of more than 200000 values, to keep the text result usable; CDP has no limit.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Props
+====================================================================================================
+Page:        library/SndinfoProps.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfoprops.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO PROPS · definition for cdp-lib
+// CDP: sndinfo props infile. CDP prints the header properties of the file.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfoprops', ...SNDINFO_CMD('sndinfo', 'props'), title: 'SNDINFO PROPS', processId: 'cdp.sndinfo.props',
+    paths: N.paths('PROPS', 'sndinfo props'), manual: 'sndinfoprops', textResult: true, renderLabel: 'Show the properties',
+    params: [],
+    intro: 'Reports the properties of a sound file: sample count, type, sample rate, channels, sample format and the peak chunk if present.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: N.printed('props.txt', t => { const r = N.grab(/sample rate:\s*\.*\s*(\d+)/i, t), ch = N.grab(/channels:\s*\.*\s*(\d+)/i, t); return r ? r + ' Hz, ' + ch + ' ch' : ''; }),
+    argv: ['@out'], outputPath: () => ''
+  });
+})();
+
+====================================================================================================
+SNDINFO · Smptime
+====================================================================================================
+Page:        library/SndinfoSmptime.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfosmptime.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO SMPTIME · definition for cdp-lib
+// CDP: sndinfo smptime infile samplecnt [-g]
+// Range (cdp2k/tklib1.c, INFO_SAMPTOTIME): samplecnt 0 to the sample count of the file (0).
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfosmptime', ...SNDINFO_CMD('sndinfo', 'smptime'), title: 'SNDINFO SMPTIME', processId: 'cdp.sndinfo.smptime',
+    paths: N.paths('SMPTIME', 'sndinfo smptime'), manual: 'sndinfosmptime', textResult: true, renderLabel: 'Convert to time',
+    intro: 'Converts a sample count in the sound to a time in seconds. With -g the count is of grouped samples (one per channel, frames).',
+    params: [{id: 'count', native: 'samplecnt', type: 'integer', desc: 'Sample count', range: [0, (d, r, ch) => Math.round(d * r) * (ch || 1)], rangeText: '0 to the sample count of the file (all channels)', init: 44100},
+      {id: 'grouped', flag: '-g', type: 'switch', desc: 'Count grouped samples (frames) (-g)'}],
+    modules: N.printed('smptime.txt', t => N.grab(/TIME ([\d.]+ secs)/i, t)),
+    argv: ['@out', 'count', 'grouped'], outputPath: () => '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [N.note('SMPTIME-001', 'The range check uses the sample count of all channels, also with -g; a grouped count above the frame count is accepted and gives a time past the end.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Sumlen
+====================================================================================================
+Page:        library/SndinfoSumlen.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfosumlen.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO SUMLEN · definition for cdp-lib
+// CDP: sndinfo sumlen infile infile2 [infile3 ...] [-ssplicelen]
+// Range (cdp2k/tklib1.c, INFO_TIMESUM): splicelen 0–2000 ms (15). CDP subtracts one splice for each join.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfosumlen', ...SNDINFO_CMD('sndinfo', 'sumlen'), title: 'SNDINFO SUMLEN', processId: 'cdp.sndinfo.sumlen',
+    paths: N.paths('SUMLEN', 'sndinfo sumlen'), manual: 'sndinfosumlen', textResult: true, renderLabel: 'Sum the durations',
+    intro: 'Adds the durations of several sounds, less one splice length for each join: the length they would have if joined with SFEDIT JOIN.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', flag: '-s', type: 'number', desc: 'Splice length at each join', unit: 'ms', range: [0, 2000], rangeText: '0–2000 ms', note: 'CDP default 15', init: 15, omitWhen: s => s.splice === 15}],
+    modules: [N.list('Sounds to sum', 2), ...N.printed('sumlen.txt', t => N.grab(/TOTAL TIME ([\d.]+ secs)/i, t))],
+    argv: ['@out', 'splice'], outputPath: () => '',
+    notes: [N.note('SUMLEN-001', 'The sounds must have the same sample rate and channel count.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Timediff
+====================================================================================================
+Page:        library/SndinfoTimediff.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfotimediff.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO TIMEDIFF · definition for cdp-lib
+// CDP: sndinfo timediff infile1 infile2. CDP prints the difference in duration.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfotimediff', ...SNDINFO_CMD('sndinfo', 'timediff'), title: 'SNDINFO TIMEDIFF', processId: 'cdp.sndinfo.timediff',
+    paths: N.paths('TIMEDIFF', 'sndinfo timediff'), manual: 'sndinfotimediff', textResult: true, renderLabel: 'Compare the durations',
+    params: [],
+    intro: 'Reports the difference in duration between two sounds.',
+    modules: [{use: 'labelledSources', roles: ['First sound (infile1)', 'Second sound (infile2)'], swap: true, title: 'Sounds to compare'},
+      ...N.printed('timediff.txt', t => N.grab(/DIFFERENCE IS ([\d.]+ secs)/i, t))],
+    argv: ['@out'], outputPath: () => ''
+  });
+})();
+
+====================================================================================================
+SNDINFO · Timesmp
+====================================================================================================
+Page:        library/SndinfoTimesmp.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfotimesmp.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO TIMESMP · definition for cdp-lib
+// CDP: sndinfo timesmp infile time [-g]
+// Range (cdp2k/tklib1.c, INFO_TIMETOSAMP): time 0–source duration (0).
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfotimesmp', ...SNDINFO_CMD('sndinfo', 'timesmp'), title: 'SNDINFO TIMESMP', processId: 'cdp.sndinfo.timesmp',
+    paths: N.paths('TIMESMP', 'sndinfo timesmp'), manual: 'sndinfotimesmp', textResult: true, renderLabel: 'Convert to samples',
+    intro: 'Converts a time in the sound to a sample count. With -g the count is of grouped samples (frames). Click on the waveform to set the time.',
+    params: [{id: 'time', native: 'time', type: 'number', desc: 'Time', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 1},
+      {id: 'grouped', flag: '-g', type: 'switch', desc: 'Give grouped samples (frames) (-g)'}],
+    markers: [N.timeMarker('time', 'Time')],
+    modules: N.printed('timesmp.txt', t => { const v = N.grab(/SAMPLE (\d+)/i, t); return v ? 'sample ' + v : ''; }),
+    argv: ['@out', 'time', 'grouped'], outputPath: () => ''
+  });
+})();
+
+====================================================================================================
+SNDINFO · Units
+====================================================================================================
+Page:        library/SndinfoUnits.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfounits.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO UNITS · definition for cdp-lib
+// CDP: sndinfo units mode value
+// Modes 1–31 (include/modeno.h MU_*; cdp2k/tklib1.c INFO_MUSUNITS). The usage text lists 1–25; 26–31 (delay, tempo) are
+// accepted too; MU_DELAY_TO_TEMPO (32) is defined but refused by the mode check (UNITS-001). Ranges: MIDI 0–127; frequency
+// 8.18–12543.85 Hz; ratio 2^−8 to 2^8; semitones ±96; octaves ±8; gain 0–128; dB −96 to 42.14; delay 0.1–100 ms;
+// frequency for delay 10–10000 Hz; tempo 30–1000. Note names and intervals are words (A4, Ebu4, F#d-2; 3, -m3).
+// No input sound. CDP prints the result.
+(function () {
+  const N = window.SNDINFO_COMMON;
+  const L = ['MIDI to frequency', 'Frequency to MIDI', 'Note to frequency', 'Note to MIDI', 'Frequency to note', 'MIDI to note',
+    'Frequency ratio to semitones', 'Frequency ratio to interval', 'Interval to frequency ratio', 'Semitones to frequency ratio',
+    'Octaves to frequency ratio', 'Octaves to semitones', 'Frequency ratio to octaves', 'Semitones to octaves', 'Semitones to interval',
+    'Frequency ratio to time ratio', 'Semitones to time ratio', 'Octaves to time ratio', 'Interval to time ratio', 'Time ratio to frequency ratio',
+    'Time ratio to semitones', 'Time ratio to octaves', 'Time ratio to interval', 'Gain factor to dB gain', 'dB gain to gain factor',
+    'Delay (ms) to frequency', 'Delay (ms) to MIDI', 'Frequency to delay (ms)', 'MIDI to delay (ms)', 'Note to delay (ms)', 'Tempo to delay (ms)'];
+  const r8 = [Math.pow(2, -8), 256];
+  const num = (id, desc, range, rangeText, init, modes, unit) => ({id, native: 'value', type: 'number', desc, unit, range, rangeText, init, modes});
+  CDP.process({
+    key: 'sndinfounits', ...SNDINFO_CMD('sndinfo', 'units'), title: 'SNDINFO UNITS', processId: 'cdp.sndinfo.units',
+    paths: N.paths('UNITS', 'sndinfo units'), manual: 'sndinfounits', input: 'none', textResult: true, renderLabel: 'Convert',
+    intro: 'Converts a value between pitch, interval, speed, loudness and delay units. CDP’s note names put middle C in octave 0 (C0 = MIDI 60, A0 = 440 Hz).',
+    modes: L.map(label => ({label})),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      num('midi', 'MIDI pitch', [0, 127], '0–127', 60, [1, 6, 29]),
+      num('frq', 'Frequency', [8.175799, 12543.853951], '8.18–12543.85 Hz (MIDI 0–127)', 440, [2, 5], 'Hz'),
+      num('ratio', 'Frequency ratio', r8, '2^−8 to 2^8 (0.0039–256)', 1.5, [7, 8, 13, 16]),
+      num('semit', 'Semitones', [-96, 96], '−96 to 96', 7, [10, 14, 15, 17]),
+      num('octs', 'Octaves', [-8, 8], '−8 to 8', 1, [11, 12, 18]),
+      num('tratio', 'Time ratio', r8, '2^−8 to 2^8 (0.0039–256)', 2, [20, 21, 22, 23]),
+      num('gain', 'Gain factor', [0, 128], '0–128', .5, [24]),
+      num('db', 'dB gain', [-96, 42.144199], '−96 to 42.14 dB', -6, [25], 'dB'),
+      num('delay', 'Delay', [.1, 100], '0.1–100 ms', 10, [26, 27], 'ms'),
+      num('dfrq', 'Frequency', [10, 10000], '10–10000 Hz', 440, [28], 'Hz'),
+      num('tempo', 'Tempo', [30, 1000], '30–1000 beats per minute', 120, [31], 'MM')],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'textFile', key: 'note', modes: [3, 4, 30], file: '/note.txt', rows: 1, inline: t => t.trim(), init: 'A0',
+        label: 'Note name (value: letter, # or b, u or d for a quarter tone up or down, octave; C0 = middle C; for example A0, Ebu4, F#d-2)',
+        check: t => /^[A-Ga-g](#|b)?(u|d)?-?\d+$/.test(t.trim()) ? '' : 'Enter a note name such as A0, Eb1, F#d-2.'},
+      {use: 'textFile', key: 'intvl', modes: [9, 19], file: '/interval.txt', rows: 1, inline: t => t.trim(), init: '3',
+        label: 'Interval (value: number of the interval, m for minor, - for downwards; for example 3, m3, -5)',
+        check: t => /^-?[mMaAdD]?\d+$/.test(t.trim()) ? '' : 'Enter an interval such as 3, m3 or -5.'},
+      ...N.printed('units.txt', t => t.trim().split('\n').filter(l => !/^INFO:/.test(l)).pop() || '')],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: m => ['@out', ...([3, 4, 30].includes(m) ? ['@module:note'] : [9, 19].includes(m) ? ['@module:intvl'] :
+      [{1: 'midi', 6: 'midi', 29: 'midi', 2: 'frq', 5: 'frq', 24: 'gain', 25: 'db', 26: 'delay', 27: 'delay', 28: 'dfrq', 31: 'tempo'}[m] ||
+       ([7, 8, 13, 16].includes(m) ? 'ratio' : [10, 14, 15, 17].includes(m) ? 'semit' : [11, 12, 18].includes(m) ? 'octs' : 'tratio')])],
+    outputPath: () => '',
+    notes: [N.note('UNITS-001', 'The usage text and manual list modes 1–25. CDP8 also accepts 26–31 (delay in ms to frequency or MIDI, frequency, MIDI or note to delay, tempo to delay). A 32nd conversion (delay to tempo) is defined in the source but the mode check refuses it.'),
+      N.note('UNITS-002', 'Note names: CDP counts octaves from middle C (C0 = MIDI 60, A0 = 440 Hz, A4 = 7040 Hz), not from the bottom of the piano.')]
+  });
+})();
+
+====================================================================================================
+SNDINFO · Zcross
+====================================================================================================
+Page:        library/SndinfoZcross.html
+Engines:     sndinfo
+Also loads:  sndinfo-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sndinfozcross.js
+----------------------------------------------------------------------------------------------------
+// SNDINFO ZCROSS · definition for cdp-lib
+// CDP: sndinfo zcross infile [-sstarttime] [-eendtime]
+// Ranges (cdp2k/tklib1.c, ZCROSS_RATIO): start, end 0–source duration (0, duration). The manual shows them as required
+// parameters; CDP reads flags (ZCROSS-001).
+(function () {
+  const N = window.SNDINFO_COMMON;
+  CDP.process({
+    key: 'sndinfozcross', ...SNDINFO_CMD('sndinfo', 'zcross'), title: 'SNDINFO ZCROSS', processId: 'cdp.sndinfo.zcross',
+    paths: N.paths('ZCROSS', 'sndinfo zcross'), manual: 'sndinfozcross', textResult: true, renderLabel: 'Count the zero crossings',
+    intro: 'Reports the proportion of samples at which the signal crosses zero, between two times. High values suggest noise, low values a low or pure tone.',
+    params: [{id: 'start', native: 'starttime', flag: '-s', type: 'number', desc: 'Start', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 0, note: 'always written'},
+      {id: 'end', native: 'endtime', flag: '-e', type: 'number', desc: 'End', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d, omitWhen: (s, c) => c.source && Math.abs(s.end - c.source.d) < 1e-9}],
+    markers: [N.timeMarker('start', 'Start'), N.timeMarker('end', 'End')],
+    modules: N.printed('zcross.txt', t => { const v = N.grab(/zero-crossings = ([\d.]+)/i, t); return v ? 'proportion ' + v : ''; }),
+    argv: ['@out', 'start', 'end'], outputPath: () => '',
+    check: s => s.end > s.start ? '' : 'The end must be after the start.',
+    notes: [N.note('ZCROSS-001', 'Documentation. The manual gives starttime and endtime as required parameters; CDP reads them as the options -s and -e (its usage text says so). The manual also says “stereo”; CDP accepts any channel count.'),
+      N.note('ZCROSS-002', 'Engine. With neither -s nor -e CDP stops with “Insufficient parameters on command line”, although both are options. The page always writes -s.')]
+  });
+})();
+
+

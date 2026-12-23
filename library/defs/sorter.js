@@ -52,6 +52,7 @@
    let peakcnt=P.length-1;
    if(peakcnt>0&&thispos!==Q[peakcnt]&&thispeak>0){P.push(thispeak);Q.push(thispos);peakcnt++;}
    if(peakcnt<4)return {error:'Insufficient signal peaks found to search for loudness elements.'};
+   // Element size at time t, from the table or the fixed value.
    const sizeAt=t=>{
     const r=opt.size.rows;if(!r)return opt.size.fixed;
     if(t<=r[0][0])return r[0][1];if(t>=r[r.length-1][0])return r[r.length-1][1];
@@ -115,6 +116,7 @@
   // Type 1 numeric curves. The graph, point editor, time ruler, file exchange and interpolation
   // code are shared with Hover. Only the parameter registry, limits and process-time binding differ.
 
+  // MODULE: Sorter output. The predicted elements, their order and the output spacing.
   CDP.modules.sorterOut = function (ctx) {
     const state = ctx.state; window.SORTER_STATE = state;
     let model = null, modelKey = '', onsets = null, out = null, outFresh = false, lastFreq = false;
@@ -130,6 +132,7 @@
       if (arg.startsWith('/')) return {rows: tables[arg].trim().split('\n').map(r => r.split(' ').map(Number)).map(([t, v]) => [t, conv(v)])};
       return {fixed: conv(Number(arg))};
     }
+    // Finds the elements again when the source or the size has changed.
     function refreshModel() {
       if (!source() || !srcTL() || ctx.fitPending()) { model = null; onsets = null; return; }
       let spec; try { spec = sizeSpec(); } catch (e) { model = {error: e.message}; onsets = null; return; }
@@ -138,6 +141,7 @@
       onsets = null;
       if (model && !model.error && model.order && state.pchMode === 0) onsets = predictOnsets(model, mode < 5 ? model.order : null);
     }
+    // Output onsets of the elements for the chosen spacing.
     function predictOnsets(m, order) {
       const rate = source().rate, B = 131072;
       const seq = order ?? m.pos.map((_, k) => k);
@@ -159,6 +163,7 @@
       }
       return {times, end: end / rate, exact: !!order};
     }
+    // Text about the element at the cursor.
     function elementReadout() {
       const o = $('locread'); o.textContent = '';
       if (!source() || !srcTL()) return;
@@ -174,6 +179,7 @@
       }
       o.textContent = text;
     }
+    // Text about the prediction.
     function readoutLines() {
       if (!source() || !srcTL()) return [];
       const lines = [], sz = srcTL().lane('esiz'), fixedZero = !state.freq && !(sz.curve && sz.points.length) && sz.value === 0;
@@ -256,6 +262,7 @@
       if (model?.fatal) return model.error;
       return '';
     }
+    // Draws the element boundaries on the source, with the output order when there are few elements.
     function drawSource(box) {
       const show = $('showElements').checked && model?.pos && !ctx.fitPending();
       const {ctx: c, w, h} = box;

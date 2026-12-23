@@ -41,7 +41,7 @@ library/                 the application
   PILOTS.md              migration record and accepted differences
   DOC-LINT.md            latest doc-lint output
 reference/originals/     the original single-file editors (test reference, do not edit)
-docs/                    interface module catalogue and map, EXTEND audit, process topology
+docs/                    white book (docs/white-book/documents/), student guides, bug lists, interface module catalogue and map, process list, designs
 archive/                 superseded working files kept for the record
 ```
 

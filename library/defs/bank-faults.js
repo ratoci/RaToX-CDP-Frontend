@@ -25,6 +25,8 @@ window.BANK_Q_PASSES = function (rows, s, c) {
 window.Q_PASS_COPIES = function (rows, starts, c) {
   const sr = c.rate, B = 128 / sr, M = 256 / sr, L1 = starts[0];
   if (rows.every(n => n.v === rows[0].v) || L1 <= 2 * (M + B)) return rows;
+  // Value of the lane at time t as CDP reads it: a constant ratio per second between two timepoints, not a straight
+  // line.
   const valueAt = t => {
     const i = rows.findIndex(n => n.t >= t); if (i < 0) return rows.at(-1).v; if (i === 0) return rows[0].v;
     const a = rows[i - 1], b = rows[i]; return b.t === a.t ? b.v : a.v * (b.v / a.v) ** ((t - a.t) / (b.t - a.t));   // CDP: constant ratio per block

@@ -40,6 +40,7 @@
       if (!rowsIn(ctx, 'spectra').length) return 'Enter at least one spectrum row.';
       return '';
     },
+    // 0 means all partials, but CDP accepts 0 only as a fixed value.
     curveCheck({values, ctx}) {
       const lane = ctx.curves.snapshot().parameters.partialCount;
       const required = lane.curve && lane.points.length;

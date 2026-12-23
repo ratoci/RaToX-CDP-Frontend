@@ -27,6 +27,7 @@
   const stem = s => s.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || NAME[s.i];
   const file = (s, n) => NAME[s.i] + '-' + stem(s) + (n ? '-' + n : '') + '.wav';   // script names: A-name.wav, A-name-1.wav …
 
+  // Builds the panel of one sound: loading, sonogram, editing steps and undo.
   function panel(s) {
     const sec = $(s.i ? 'sndB' : 'sndA'), k = NAME[s.i];
     const input = el('input', {type: 'file', id: 'file' + k, accept: '.wav,.wave,audio/wav,.ana,.pvx', 'aria-label': 'WAV or analysis file for sound ' + k});
@@ -65,6 +66,7 @@
     let down = null;
     c.onpointerdown = e => { if (!s.w) return; c.setPointerCapture(e.pointerId); down = {x: e.offsetX, t: tAt(s, c, e.offsetX)}; };
     c.onpointermove = e => { if (!down) return; if (Math.abs(e.offsetX - down.x) > 3) { const t = tAt(s, c, e.offsetX); s.sel = [Math.min(t, down.t), Math.max(t, down.t)]; draw(s); } };
+    // A click sets the cursor; a drag leaves a selection. Both update the measured pitch and the spectrum.
     c.onpointerup = e => {
       if (!down) return;
       if (Math.abs(e.offsetX - down.x) <= 3) s.cursor = down.t; else s.cursor = s.sel[0];
@@ -119,6 +121,7 @@ self.onmessage = async ({data}) => {
     await set(s, bytes);
     if (w.channels === 2) await step(s, 'Mix to mono', [['housekeep', ['chans', '4', '{in}', '{out}']]]);
   }
+  // Replaces the sound after an edit and clears what was computed from the old one.
   async function set(s, bytes) {
     s.bytes = bytes; s.w = parseWave(bytes, true);
     if (!s.sel) { let k = 0; for (let j = 1; j < s.w.high.length; j++) if (s.w.high[j] - s.w.low[j] > s.w.high[k] - s.w.low[k]) k = j; s.cursor = (k + .5) / s.w.high.length * s.w.d; }
@@ -150,10 +153,12 @@ self.onmessage = async ({data}) => {
     } catch (e) { status('Sound ' + NAME[s.i] + ': ' + label + ' failed: ' + e.message); }
     s.busy = false;
   }
+  // Undoes the last step by restoring the saved bytes.
   async function undo(s) {
     const last = s.steps.pop(); if (!last) return;
     await set(s, last.before); status('Sound ' + NAME[s.i] + ': undid “' + last.label + '”.');
   }
+  // Lists the source and the steps made so far.
   function history(s) {
     const k = NAME[s.i], list = $('hist' + k);
     list.replaceChildren(...(s.name ? [el('li', {text: 'Source: ' + s.name})] : []), ...s.steps.map(x => el('li', {text: x.label + ' · ' + x.lines.join(' · ')})));
@@ -163,6 +168,7 @@ self.onmessage = async ({data}) => {
   const val = (id, s) => +$(id + NAME[s.i]).value;
   const num = x => String(+(+x).toFixed(6));
 
+  // Keeps the selection (SFEDIT CUT).
   function cut(s) {
     if (!s.sel) { status('Sound ' + NAME[s.i] + ': drag on the sonogram to select the part to keep.'); return; }
     const w = Math.max(0, Math.min(5000, val('splice', s)));
@@ -170,6 +176,7 @@ self.onmessage = async ({data}) => {
     const [a, b] = s.sel; s.sel = null; s.cursor = 0;
     return step(s, 'Cut ' + a.toFixed(3) + '–' + b.toFixed(3) + ' s', [['sfedit', ['cut', '1', '{in}', '{out}', num(a), num(b), '-w' + num(w)]]]);
   }
+  // Adds silence at the start or the end.
   function silence(s, where) {
     const d = val('sil', s);
     if (!(d > 0)) { status('The silence must be longer than 0 s.'); return; }
@@ -179,6 +186,7 @@ self.onmessage = async ({data}) => {
       ? step(s, 'Silence ' + num(d) + ' s at start', [['sfedit', ['insil', '1', '{in}', '{out}', '0', num(d), '-w0']]])
       : step(s, 'Silence ' + num(d) + ' s at end', [['silend', ['silend', '1', '{in}', '{out}', num(d)]]]);
   }
+  // Adds reverberation with CDP's REVERB.
   function reverb(s) {
     const t = val('rvbTime', s), mix = val('rvbMix', s), g = val('rvbGain', s), tail = val('rvbTail', s);
     if (!(t > 0)) { status('Decay (rvbtime) must be above 0 s.'); return; }
@@ -186,6 +194,7 @@ self.onmessage = async ({data}) => {
     if (!(g >= 0 && g <= 1) || !(tail >= 0)) { status('Reverb level must be 0–1 and the tail 0 s or more.'); return; }
     return step(s, 'Reverb ' + num(t) + ' s', [['reverb', ['-c1', '-f', '{in}', '{out}', num(g), num(mix), num(t), '0.5', '0', num(tail)]]]);
   }
+  // Transposes by varispeed (MODIFY SPEED) or in the spectrum, by the chosen method.
   function transpose(s, semis) {
     if (!s.bytes || !Number.isFinite(semis)) return;
     if (Math.abs(semis) < .005) { status('Sound ' + NAME[s.i] + ' is already within 0.005 semitones of the target.'); return; }
@@ -209,6 +218,7 @@ self.onmessage = async ({data}) => {
     if (n !== s.n) return;   // a newer analysis started meanwhile
     s.track = track; measure(s); draw(s); drawSpec();
   }
+  // Median pitch of the selection.
   function measure(s) {
     if (!s.track) return;
     const {f0, hop} = s.track, [a, b] = s.sel || [0, s.w.d], v = [];
@@ -218,10 +228,12 @@ self.onmessage = async ({data}) => {
     $('meas' + NAME[s.i]).textContent = s.f ? 'Measured: ' + s.f.toFixed(2) + ' Hz (' + noteName(s.f) + ') over ' + (s.sel ? 'the selection' : 'the whole sound') + ', ' + v.length + ' frames' : 'No pitched frames' + (s.sel ? ' in the selection.' : '.');
     summary();
   }
+  // Note name with the deviation in cents.
   function noteName(f) {
     const m = 69 + 12 * Math.log2(f / 440), r = Math.round(m), c = Math.round((m - r) * 100);
     return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + ' ct' : '');
   }
+  // Match line: both pitches, the interval and a warning when the sample rates differ.
   function summary() {
     const [a, b] = S, out = [];
     for (const s of S) out.push(NAME[s.i] + ': ' + (s.f ? s.f.toFixed(2) + ' Hz' : '—'));
@@ -244,6 +256,7 @@ self.onmessage = async ({data}) => {
   // STFT sonogram, 4096-point Hann window, at most 900 columns, logarithmic frequency axis from LO Hz to the view top,
   // kept as an image until the sound or the view changes.
   const LO = 40;
+  // Computes the sonogram of a sound on a logarithmic frequency axis.
   function sonogram(s) {
     const x = s.w.samples, N = 4096, cols = Math.max(1, Math.min(900, Math.floor(x.length / 256))), top = viewTop(s);
     const rows = 300, img = new ImageData(cols, rows), binOf = r => LO * Math.pow(top / LO, r / (rows - 1)) / (s.w.rate / N);
@@ -297,6 +310,7 @@ self.onmessage = async ({data}) => {
     WT.fft(re, im, false);
     return Float32Array.from({length: N / 2}, (_, k) => 20 * Math.log10(Math.hypot(re[k], im[k]) / (N / 4) + 1e-9));
   }
+  // Draws the spectra of both sounds at their cursors.
   function drawSpec() {
     const c = $('spec'), [g, w, h] = fit(c);
     g.fillStyle = '#fffef7'; g.fillRect(0, 0, w, h);
@@ -322,6 +336,7 @@ self.onmessage = async ({data}) => {
     }
     $('specInfo').textContent = info.join(' · ') + '. Dashed lines: measured frequency (bold) and its multiples.';
   }
+  // Shows frequency and note under the pointer.
   $('spec').onpointermove = e => {
     const live = S.filter(s => s.w); if (!live.length) return;
     const w = $('spec').clientWidth, hi = Math.max(...live.map(s => s.w.rate / 2)), f = 20 * Math.pow(hi / 20, (e.offsetX - 34) / (w - 40));
@@ -330,6 +345,7 @@ self.onmessage = async ({data}) => {
 
   // ------------------------------------------------------------ listening
   let ctx = null, src = null, playing = null;
+  // Plays a sound or its selection.
   function play(s, sel) {
     if (!s.w) return; stop();
     ctx = ctx || new AudioContext();
@@ -346,6 +362,7 @@ self.onmessage = async ({data}) => {
   const M = {mode: 1, as: 0, ae: 1, fs: 0, fe: 1, expa: 1, expf: 1, stagger: 0, set: false};   // set: the map was edited
   const COS = Array.from({length: 513}, (_, n) => n === 512 ? 1 : Math.min(1, Math.max(0, 1 - (Math.cos(n * Math.PI / 512) + 1) / 2)));
   const timeWarp = (r, e) => Math.pow(Math.min(r * 2, 1), e) / 2;
+  // The cosine interpolation of CDP's MORPH, with its exponent warp.
   function warpedCos(r, e) {
     if (r < .5) r = timeWarp(r, e); else if (r > .5) r = 1 - timeWarp(1 - r, e);
     const di = r * 512, i = Math.floor(di);
@@ -355,6 +372,7 @@ self.onmessage = async ({data}) => {
   const ratio = (t, s0, e0, exp) => t <= s0 ? 0 : t >= e0 ? 1 : shape(M.mode, (t - s0) / (e0 - s0), exp);
   const lastEnd = () => Math.min(S[0].w.d, S[1].w.d + M.stagger);
   const FIELDS = {as: 'mAs', ae: 'mAe', fs: 'mFs', fe: 'mFe', expa: 'mExpa', expf: 'mExpf', stagger: 'mStagger'};
+  // Checks the morph map, with CDP's error texts.
   function morphCheck() {
     if (!S[0].w || !S[1].w) return 'Load both sounds.';
     if (S[0].w.rate !== S[1].w.rate) return 'The sample rates differ: resample B first (Match section).';
@@ -366,6 +384,7 @@ self.onmessage = async ({data}) => {
     if (!(M.expa >= .02 && M.expa <= 50 && M.expf >= .02 && M.expf <= 50)) return 'The exponents must be 0.02–50.';
     return '';
   }
+  // Enables the render and keeps the morph times inside the overlap.
   function morphReady() {
     const ready = S[0].w && S[1].w;
     if (ready && !M.set) {   // until the map is edited, the morph covers the whole overlap of the two sounds
@@ -376,6 +395,7 @@ self.onmessage = async ({data}) => {
     if (R.bytes) { R.stale = true; showResult(); }
   }
   function syncFields() { for (const [k, id] of Object.entries(FIELDS)) $(id).value = +M[k].toFixed(4); $('mMode').value = String(M.mode); const p = morphCheck(); $('render').disabled = !!p; $('render').title = p; }
+  // Changes the morph map; linked mode moves amplitude and frequency together.
   function setM(changes) {
     if ($('mLink').checked) { if ('as' in changes) changes.fs = changes.as; if ('ae' in changes) changes.ae = changes.fe = changes.ae; if ('fs' in changes) changes.as = changes.fs; if ('fe' in changes) changes.ae = changes.fe; }
     Object.assign(M, changes); M.set = true; syncFields(); drawMap();
@@ -385,11 +405,13 @@ self.onmessage = async ({data}) => {
   const ROWS = {a: [6, 30], b: [42, 30], amp: [88, 60], frq: [160, 60]};
   let mapDrag = null;
   function mapGeom() { const c = $('map'), w = c.clientWidth, T = Math.max(S[0].w.d, M.stagger + S[1].w.d) * 1.02, L = 90; return {w, T, L, X: t => L + t / T * (w - L - 8), Tof: x => (x - L) / (w - L - 8) * T}; }
+  // Draws the morph map: both sounds in time and the two transitions.
   function drawMap() {
     const [g, w, h] = fit($('map')); g.fillStyle = '#fffef7'; g.fillRect(0, 0, w, h);
     g.font = '11px ui-monospace,monospace';
     if (!S[0].w || !S[1].w) { g.fillStyle = '#777'; g.fillText('Load both sounds to set the morph.', 10, 20); return; }
     const {X} = mapGeom(), lab = (t, y) => { g.fillStyle = '#333'; g.fillText(t, 4, y); };
+    // One sound as a waveform bar.
     const bar = (s, t0, [y, hh]) => {
       g.fillStyle = '#172e31'; g.fillRect(X(t0), y, X(t0 + s.w.d) - X(t0), hh); g.strokeStyle = COL[s.i]; g.beginPath();
       for (let i = 0; i < s.w.low.length; i++) { const x = X(t0 + i / s.w.low.length * s.w.d); g.moveTo(x, y + hh / 2 - s.w.high[i] * hh / 2); g.lineTo(x, y + hh / 2 - s.w.low[i] * hh / 2 + .5); }
@@ -407,8 +429,10 @@ self.onmessage = async ({data}) => {
       for (const [t, r] of [[s0, 0], [e0, 1]]) { g.fillStyle = row === 'amp' ? '#333' : '#5a4a9a'; g.fillRect(X(t) - 5, Y(r) - 5, 10, 10); }
     }
   }
+  // Pointer on the morph map.
   function initMap() {
     const c = $('map');
+    // Grabs a transition end, or sound B to change the stagger.
     c.onpointerdown = e => {
       if (!S[0].w || !S[1].w) return;
       const {X, Tof} = mapGeom(), x = e.offsetX, y = e.offsetY;
@@ -419,6 +443,7 @@ self.onmessage = async ({data}) => {
       if (!mapDrag && y >= ROWS.b[0] && y <= ROWS.b[0] + ROWS.b[1]) mapDrag = {k: 'stagger', grab: Tof(x) - M.stagger};
       if (mapDrag) c.setPointerCapture(e.pointerId);
     };
+    // Moves what was grabbed; moving sound B moves the transitions with it.
     c.onpointermove = e => {
       if (!mapDrag) return;
       const {Tof} = mapGeom(), t = Math.max(0, Tof(e.offsetX)), k = mapDrag.k;
@@ -440,6 +465,7 @@ self.onmessage = async ({data}) => {
 
   // ------------------------------------------------------------ render and result (all CDP)
   const R = {i: 2, name: 'morph.wav', bytes: null, w: null, track: null, f: 0, sel: null, cursor: 0, steps: [], sono: null, cmds: null, stale: false};
+  // Builds the result panel.
   function resultPanel() {
     const k = 'R', btn = (id, text, fn) => { const b = el('button', {type: 'button', id, text}); b.onclick = fn; return b; };
     $('sndR').append(el('div', {class: 'head'}, el('h2', {text: 'Result'})),
@@ -453,12 +479,14 @@ self.onmessage = async ({data}) => {
     showResult();
   }
   const resultName = () => 'rtx_morph.wav';
+  // Shows the result and marks it as old when the sounds or the map have changed.
   function showResult() {
     for (const id of ['playR', 'stopR', 'dlR', 'zip', 'script']) $(id).disabled = id === 'script' ? !(S[0].bytes || S[1].bytes) : !R.bytes;
     $('infoR').textContent = R.w ? resultName() + ' · ' + R.w.rate + ' Hz · ' + R.w.d.toFixed(3) + ' s' + (R.stale ? ' · the sounds or the map changed after this render: render again' : '') : 'Render the morph to hear it here.';
     $('cmdR').replaceChildren(...(R.cmds || []).map(t => el('li', {text: t})));
     draw(R);
   }
+  // Renders the morph: analysis of both sounds, MORPH, resynthesis.
   async function renderMorph() {
     const p = morphCheck(); if (p) { status('Morph: ' + p); return; }
     $('render').disabled = true;
@@ -503,6 +531,7 @@ self.onmessage = async ({data}) => {
 
   // ------------------------------------------------------------ script and downloads
   const outName = s => file(s, s.steps.length);
+  // The complete list of CDP commands as a shell script.
   function script() {
     const q = t => "'" + t.replace(/'/g, "'\\''") + "'";
     const lines = ['#!/bin/sh', '# RTX MORPH WORKSPACE · the CDP commands of this page, in order.',
@@ -526,6 +555,7 @@ self.onmessage = async ({data}) => {
   const need = (...xs) => xs.every(s => s.w && s.f) || (status('Load both sounds and get a measured frequency for each first.'), false);
   $('bToA').onclick = () => need(S[0], S[1]) && transpose(S[1], semis(S[1].f, S[0].f));
   $('aToB').onclick = () => need(S[0], S[1]) && transpose(S[0], semis(S[0].f, S[1].f));
+  // Transposes both sounds to the target pitch.
   $('both').onclick = async () => {
     const t = +$('target').value; if (!(t > 0)) return;
     for (const s of S) if (s.w && s.f) await transpose(s, semis(s.f, t));

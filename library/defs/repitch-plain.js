@@ -1,5 +1,6 @@
 // The plain REPITCH transformations share the existing pitch source, trace and native binary result.
 (() => {
+  // Registers one plain REPITCH page that reads and writes binary pitch data.
   function pitch(key, def) {
     REPITCH.process('repitch' + key, key, {
       params: [], argv: [], sourceFile: REPITCH.source, refreshInitials: true, outputPath: () => '/out.frq', outPattern: '^out\\.frq$',
@@ -7,6 +8,7 @@
       modules: [{use: 'pitchView'}, {use: 'pitchResult', key: 'textResult', name: () => key}, ...(def.modules || [])]
     });
   }
+  // One definition for the two processes that mark regions as unpitched (−1) or silent (−2).
   function insert(key, kind, native) {
     const path = '/regions.txt';
     pitch(key, {

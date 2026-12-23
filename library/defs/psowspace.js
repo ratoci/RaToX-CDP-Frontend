@@ -11,6 +11,7 @@
   const P = window.PSOW_COMMON;
   const POS = [s => Math.abs(s), s => -Math.abs(s), () => 0, s => Math.abs(s) / 2, s => -Math.abs(s) / 2];
   const name = p => p === 0 ? 'C' : (p > 0 ? 'R ' : 'L ') + Number(Math.abs(p).toFixed(2));
+  // Chunks with the stereo position CDP gives each one in turn.
   function list(cuts, c) {
     const r = c.source.rate, N = c.source.samples.length, g = [0, ...cuts]; if (g.at(-1) !== N) g.push(N);
     const out = [];
@@ -30,6 +31,7 @@
     modules: P.modules({
       chunks: (cuts, c) => list(cuts, c),
       help: 'Grain starts found by CDP with the pitch trace above (a grain is added from 0 to the first start). Each grain is labelled with its stereo position: R or L and the distance from the centre. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: same length as the source, with the number of chunks per position.
       predict: (l, c) => {
         const r = c.source.rate, counts = {}; for (const ch of l) counts[ch.label] = (counts[ch.label] || 0) + 1;
         return {segments: l.map((ch, i) => ({t0: ch.a / r, t1: ch.b / r, chunk: i})), caption: 'Stereo output, ' + Number(c.source.d.toFixed(4)) + ' s, grains in their places: ' + Object.entries(counts).map(([k, v]) => v + ' × ' + k).join(', ') + '.'};

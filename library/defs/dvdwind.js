@@ -5,11 +5,13 @@
   const {$} = CDP.util;
   // Kept clips: replay CDP's read loop on the breakpoint tables of the current command.
   CDP.modules.keptClips = function (ctx) {
+    // Value of a CDP argument over time: a fixed number or the breakpoint table the page wrote.
     function readSetting(arg, tables) {
       if (!Object.hasOwn(tables, arg)) return () => Number(arg);
       const points = tables[arg].trim().split(/\n/).map(row => row.trim().split(/\s+/).map(Number)); let i = 0;
       return t => { while (i + 1 < points.length && points[i + 1][0] <= t) i++; const [left, value] = points[i], next = points[i + 1]; return !next || t <= left ? value : value + ((t - left) / (next[0] - left)) * (next[1] - value); };
     }
+    // The parts of the source that DVDWIND keeps, computed with CDP's rounding in frames.
     function keptClips() {
       const source = ctx.source, {argv, tables} = CDP.page.command(), ratio = readSetting(argv[3], tables), ms = readSetting(argv[4], tables);
       const end = Math.round(source.d * source.rate), clips = [];
@@ -21,6 +23,7 @@
       return clips;
     }
     let cache = null, key = '';
+    // Shades the kept clips on the source waveform and reports their number.
     function drawSource(box) {
       const label = $('keptInfo');
       if (!$('showKept').checked || !ctx.curves || !CDP.page || CDP.page.problem()) { label.textContent = ''; return; }

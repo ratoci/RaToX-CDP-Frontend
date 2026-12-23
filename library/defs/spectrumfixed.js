@@ -2,6 +2,7 @@
 (() => {
   const S=SPECTRUM_TEXT,{N,I}=S, {el}=CDP.util;
   const formatArgs=s=>['format','/converted.txt','/data.txt',String(s.points),String(S.rate(s))];
+  // Worker: converts the drawn spectrum with FORMAT first when that option is on, then makes the analysis file.
   function worker(jobs){jobs.spectrumFixed=async({argv,tables,format},run)=>{
     if(!format)return {outs:await run(argv,{},tables,/^out\.ana$/)};
     const out=(await run(format,{},tables,/^converted\.txt$/))[0];
@@ -9,6 +10,7 @@
     const outs=await run(argv,{'/converted.txt':out.bytes},tables,/^out\.ana$/);
     return {outs,converted};
   };}
+  // MODULE: fixed spectrum job. Sends both steps to the worker and shows the converted text.
   CDP.modules.spectrumFixedJob=ctx=>{
     let result;
     return {

@@ -1,6 +1,7 @@
 // The four source-envelope formats shared by ENVEL IMPOSE and REPLACE.
 const ENVEL_IMPOSE_MODES = (() => {
   const {window, table, sourceClock, input} = ENVEL;
+  // One definition for IMPOSE and REPLACE. They share modes, inputs and parameters.
   function definition(replace) {
     const envelopeFile = mode => mode === 3 || mode === 4;
     const windowModes = replace ? [1, 3, 4] : [1];

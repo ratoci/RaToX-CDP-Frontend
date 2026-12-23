@@ -1,0 +1,261 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SPECINFO
+====================================================================================================
+10 pages: GetPartials, PeakExtract, Channel, Frequency, Level, Octvu, Peak, Print, Report, Windowcnt
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+SPECINFO · GetPartials
+====================================================================================================
+Page:        library/GetPartials.html
+Engines:     get_partials, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/getpartials.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'getpartials', 'get_partials', 'harmonic', {
+    intro: 'Extract the relative levels of a pitched source’s harmonic partials.', textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.number('fundamental', 'Fundamental', [10, S.nyq], 440, 'Hz', {rangeText: '10 Hz to Nyquist'}),
+      S.number('threshold', 'Relative threshold', [.000002, 1], .01), S.number('time', 'Analysis time', [0, d => d], d => d / 2, 's',
+        {modes: [3, 4], rangeText: '0 s to file length'}), S.toggle('varibank', '-v', 'Format for VARIBANK2')],
+    argv: ['fundamental', 'threshold', 'time', 'varibank'],
+    modules: [{use: 'textResult', name: 'spectral-report.txt'}],
+    firstMode: 3, modes: S.modes('Single frame, Hz', 'Single frame, MIDI', 'Frame at time, Hz', 'Frame at time, MIDI'),
+    sourceCheck: (_s, c) => c.mode < 3 && c.source.frames !== 1 ? 'Modes 1 and 2 require a single-frame analysis file.' : ''
+  });
+})();
+
+====================================================================================================
+SPECINFO · PeakExtract
+====================================================================================================
+Page:        library/PeakExtract.html
+Engines:     peak, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/peakextract.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'peakextract', 'peak', 'extract', {
+    intro: 'Extract spectral peaks or group peaks into pitch streams.', textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.number('winsiz', 'Search width', [1, 96], 12, 'semitones'),
+      S.number('peak', 'Multiple above median', [1, 1000], 1.5),
+      S.number('floor', 'Relative minimum amplitude', [.0001, 1], .001),
+      S.number('lo', 'Lowest peak', [S.width, S.nyq], S.width, 'Hz', {rangeText: 'one channel width to Nyquist'}),
+      S.number('hi', 'Highest peak', [S.width, S.nyq], S.nyq, 'Hz', {rangeText: 'one channel width to Nyquist'}),
+      S.number('tune', 'Harmonic tolerance', [0, 6], 0, 'semitones', {flag: '-h', note: '0 retains harmonics'}),
+      S.toggle('omitamp', '-a', 'Omit amplitude'), S.toggle('midi', '-m', 'Write fractional MIDI'),
+      S.toggle('quartertone', '-q', 'Quantise to quarter tones'), S.toggle('gaps', '-z', 'Mark peak-free segments'),
+      S.toggle('varibank', '-f', 'Format for VARIBANK', {modes: [2, 3, 4], note: 'overrides -z'})],
+    argv: ['winsiz', 'peak', 'floor', 'lo', 'hi', 'tune', 'omitamp', 'midi', 'quartertone', 'gaps', 'varibank'],
+    modules: [{use: 'textResult', name: 'spectral-peaks.txt'}],
+    modes: S.modes('Peaks per frame', 'Maximum number of pitch streams', 'Prominent pitch streams', 'Average pitch and level'),
+    check: s => s.hi < s.lo ? 'Highest peak must be at or above lowest peak.' : ''
+  });
+})();
+
+====================================================================================================
+SPECINFO · Channel
+====================================================================================================
+Page:        library/SpecinfoChannel.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfochannel.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfochannel', 'specinfo', 'channel', {
+    intro: 'Find the analysis channel nearest the supplied frequency.', textResult: true, renderLabel: 'Show channel',
+    params: [S.number('frq', 'Frequency', [0, S.nyq], 440, 'Hz', {rangeText: '0 Hz to Nyquist'})], argv: ['@out', 'frq'], outputPath: () => '',
+    modules: [{use: 'printedResult', name: 'channel.txt'}, {use: 'textResult', name: 'channel.txt'}]
+  });
+})();
+
+====================================================================================================
+SPECINFO · Frequency
+====================================================================================================
+Page:        library/SpecinfoFrequency.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfofrequency.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfofrequency', 'specinfo', 'frequency', {
+    intro: 'Read the centre frequency of an analysis channel.', textResult: true, renderLabel: 'Show frequency',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.integer('analysis_channel_number', 'Analysis channel', [0, (d, r, c, a) => S.bins(d, r, c, a) - 1], 2, '', {rangeText: '0 to the last analysis channel'})], argv: ['@out', 'analysis_channel_number'], outputPath: () => '',
+    modules: [{use: 'printedResult', name: 'frequency.txt'}, {use: 'textResult', name: 'frequency.txt'}]
+  });
+})();
+
+====================================================================================================
+SPECINFO · Level
+====================================================================================================
+Page:        library/SpecinfoLevel.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfolevel.js
+----------------------------------------------------------------------------------------------------
+// SPECINFO LEVEL: the WAV header is for interchange. The time axis follows analysis frames.
+CDP.modules.spectralLevel = (ctx) => {
+  const {el, waveform, surface, parseWave, download, seconds} = CDP.util;
+  let bytes, filename, plot, caption, save;
+  return {
+    mountResult(holder) {
+      plot = el('canvas', {id: 'levelFrames', class: 'canvas wave', 'aria-label': 'Level across analysis frames'});
+      caption = el('p', {class: 'subtle', text: 'CDP writes a pseudo-WAV for inspection. Do not play the file.'});
+      save = el('button', {text: 'Download level data WAV', disabled: true, onclick: () =>
+        download(filename, bytes, 'audio/wav')});
+      holder.append(plot, caption, save);
+    },
+    // Draws the level file and offers it for download. It is made for inspection, not listening.
+    rendered(data) {
+      const level = parseWave(data.out), box = surface(plot.id);
+      if (box) { box.ctx.fillStyle = '#283334'; box.ctx.fillRect(0, 0, box.w, box.h); waveform(box, level); }
+      bytes = data.out; filename = ctx.source.name.replace(/\.[^.]+$/, '') + '-specinfo-level.wav'; save.disabled = false;
+      caption.textContent = '0 s to ' + seconds(ctx.source.d) + ' of analysis · one level sample per frame · inspection only.';
+      return 'Rendered · ' + ctx.source.frames + ' analysis frames';
+    },
+    hasData: () => !!bytes,
+    get bytes() { return bytes; }
+  };
+};
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfolevel', 'specinfo', 'level', {
+    intro: 'Measure the changing level of the analysis. CDP writes one sample per analysis frame in a pseudo-soundfile.',
+    textResult: true, resultTitle: 'Level data', outputPath: () => '/out.wav', outPattern: '^out\\.wav$',
+    modules: [{use: 'spectralLevel', key: 'textResult'}], argv: [],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'SPECINFO-001', text: 'LEVEL stores one level per analysis frame in a pseudo-WAV. The displayed time axis uses the analysis frame rate. The native file is available for inspection and the page offers no audio playback.'}]
+  });
+})();
+
+====================================================================================================
+SPECINFO · Octvu
+====================================================================================================
+Page:        library/SpecinfoOctvu.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfooctvu.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfooctvu', 'specinfo', 'octvu', {
+    intro: 'Measure the relative energy of octave bands over time.', textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.number('time_step', 'Time step', [(d, r, c, a) => Math.round(1000 * S.hop(d, r, c, a)), d => Math.round(1000 * d)],
+      (d, r, c, a) => Math.round(1000 * Math.min(d, 16 * S.hop(d, r, c, a))), 'ms', {rangeText: 'one analysis frame to file length, rounded to milliseconds'}),
+      S.number('fundamental', 'Octave centre', [(d, r, c, a) => S.width(d, r, c, a) / 2, (_d, r) => r / (2 * Math.SQRT2)],
+      null, 'Hz', {flag: '-f', optional: true, rangeText: 'half a channel width to Nyquist ÷ √2', note: 'leave blank for CDP default'})],
+    argv: ['time_step', 'fundamental'],
+    modules: [{use: 'textResult', name: 'spectral-report.txt'}]
+  });
+})();
+
+====================================================================================================
+SPECINFO · Peak
+====================================================================================================
+Page:        library/SpecinfoPeak.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfopeak.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfopeak', 'specinfo', 'peak', {
+    intro: 'Locate the most energetic frequency band over successive windows.', textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.number('cutoff_frq', 'Minimum frequency', [10, (d, r, c, a) => S.nyq(d, r) - S.width(d, r, c, a) / 2],
+      10, 'Hz', {flag: '-c', rangeText: '10 Hz to Nyquist minus half a channel width'}),
+      S.number('timewindow', 'Time averaging', [S.hop, d => d], d => Math.min(d, .1), 's',
+        {flag: '-t', rangeText: 'one analysis frame to file length'}),
+      S.number('frqwindow', 'Frequency averaging', [.2, (_d, r) => 12 * Math.log2(r / 20)], 6, 'semitones',
+        {flag: '-f', rangeText: '0.2 semitones to 12 × log₂(Nyquist / 10 Hz)'}),
+      S.toggle('hearing', '-h', 'Weight for hearing sensitivity')],
+    argv: ['cutoff_frq', 'timewindow', 'frqwindow', 'hearing'],
+    modules: [{use: 'textResult', name: 'spectral-report.txt'}]
+  });
+})();
+
+====================================================================================================
+SPECINFO · Print
+====================================================================================================
+Page:        library/SpecinfoPrint.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfoprint.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfoprint', 'specinfo', 'print', {
+    intro: 'Print amplitudes and frequencies for selected analysis frames.', textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    params: [S.number('time', 'Start time', [0, (d, r, c, a) => d - S.hop(d, r, c, a)], 0, 's', {rangeText: '0 s to the last frame'}),
+      S.integer('windowcnt', 'Frames to print', [1, S.frames], 1, 'frames', {flag: '-w', rangeText: '1 to the frame count'})],
+    argv: ['time', 'windowcnt'],
+    modules: [{use: 'textResult', name: 'spectral-report.txt'}]
+  });
+})();
+
+====================================================================================================
+SPECINFO · Report
+====================================================================================================
+Page:        library/SpecinfoReport.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinforeport.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinforeport', 'specinfo', 'report', {
+    intro: 'Report peaks in the evolving spectral envelope.', textResult: true, outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    params: [...S.formants,
+      S.integer('pks', 'Maximum peaks', [1, 16], 16), ...S.report],
+    argv: [...S.formantArgs, 'pks', ...S.reportArgs],
+    modules: [{use: 'textResult', name: 'spectral-report.txt'}],
+    modes: S.modes('Time and frequency', 'Time and frequency, loudness order', 'Frequency only', 'Frequency only, loudness order')
+  });
+})();
+
+====================================================================================================
+SPECINFO · Windowcnt
+====================================================================================================
+Page:        library/SpecinfoWindowcnt.html
+Engines:     specinfo, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specinfowindowcnt.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPECINFO', 'specinfowindowcnt', 'specinfo', 'windowcnt', {
+    intro: 'Count analysis frames.', textResult: true, renderLabel: 'Show frame count',
+    params: [], argv: ['@out'], outputPath: () => '',
+    modules: [{use: 'printedResult', name: 'frame count.txt'}, {use: 'textResult', name: 'frame count.txt'}]
+  });
+})();
+
+

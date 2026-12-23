@@ -1,0 +1,832 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · GRAIN
+====================================================================================================
+19 pages: Align, Assess, Count, Duplicate, Grainex, Find, Grev, NoiseExtend, Omit, Remotif, Reorder,
+Repitch, Reposition, Rerhythm, Reverse, RExtend, Timewarp, Newtex, Wrappage
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF GRAIN
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grain-common.js
+Used by 19 pages: Align, Assess, Count, Duplicate, Grainex, Find, Grev, NoiseExtend, Omit, Remotif, Reorder, Repitch, Reposition, Rerhythm, Reverse, RExtend, Timewarp, Newtex, Wrappage
+----------------------------------------------------------------------------------------------------
+// GRAIN pages · which engine runs each program of the GRAIN chapter, and the settings the GRAIN pages share.
+// Every GRAIN page takes its program, argv0 and engine from GRAIN_CMD, so a corrected kernel can replace CDP's in this one
+// place (as defs/modify-common.js does for MODIFY). A replacement must accept the same command lines.
+window.GRAIN_KERNEL = {
+  name: 'CDP8 GRAIN chapter programs (cdp-wasm 0.7.0)',
+  // program → engine side modules (all in npm cdp-wasm 0.7.0).
+  engines: {grain: ['grain'], grainex: ['grainex'], newtex: ['newtex'], wrappage: ['wrappage']}
+};
+window.GRAIN_CMD = (program, argv0) => ({program, argv0, engine: window.GRAIN_KERNEL.engines[program] || [program]});
+
+window.GRAIN_COMMON = (() => {
+  const note = (id, text) => ({id, text});
+  const paths = (name, command) => ({cdp: 'Time domain › GRAIN › ' + name, command});
+  // The grain-finding options of the gate-based GRAIN processes (COUNT, OMIT, DUPLICATE, REORDER, REPITCH, RERHYTHM, REMOTIF,
+  // TIMEWARP, REPOSITION, ALIGN, FIND, REVERSE). cdp2k/parstruct.c: -b "d", -l "D", -h "d", variant flags -t "d" and -x.
+  // Ranges and defaults: cdp2k/tklib1.c (GR_BLEN, GR_GATE, GR_MINTIME, GR_WINSIZE). The gate breakpoint file is read at
+  // source times (grain.c reads the tables at each grain's start time).
+  function flags(o = {}) {
+    const gateDesc = o.gateDesc || 'Gate: level a signal must pass for a grain to be seen';
+    return [
+      {id: 'blen', native: 'len', flag: '-b', type: 'number', desc: 'Longest time between grains', unit: 's', range: [d => Math.min(.1, d), d => d],
+        rangeText: '0.1 s (or the source duration, if shorter) to source duration', init: null, blank: .1, note: 'empty = flag left out (CDP default 0.1 s, or the source duration if shorter)'},
+      {id: 'gate', native: 'gate', flag: '-l', type: 'curve', desc: gateDesc, range: [0, 1], rangeText: '0–1 of full scale; CDP default 0.3', init: .3},
+      {id: 'minhole', native: 'minhole', flag: '-h', type: 'number', desc: 'Shortest gap between grains', unit: 's', range: [.032, d => d],
+        rangeText: '0.032 s to source duration', init: null, blank: .032, note: 'empty = flag left out (CDP default 0.032 s)'},
+      {id: 'winsize', native: 'winsize', flag: '-t', type: 'number', desc: 'Gate tracks the signal level over this window', range: [0, d => d * 1000],
+        rangeText: '0 to source duration × 1000; CDP reads the value as seconds, 0 = no tracking (flag left out)', init: 0, omitWhen: s => !s.winsize},
+      {id: 'nolast', flag: '-x', type: 'switch', desc: 'Ignore the last grain in the source'}
+    ];
+  }
+  const FLAG_ORDER = ['blen', 'gate', 'minhole', 'winsize', 'nolast'];
+  const timeline = {sourceClock: true};
+  // The Grain map with the gate of the flags above. extra: further grainMap options (edit, fields, mark …).
+  const map = (extra = {}) => ({use: 'grainMap', gate: 'gate', help: 'Grains are found by CDP itself (grain find) with the settings below; the dashed lines are the gate. Drag a fixed gate on the waveform.', ...extra});
+  // Notes every gate-based page carries.
+  const NOTES = [
+    note('GRAIN-001', 'Engine. The -t window size is named in milliseconds, and its range is 0 to the source duration × 1000, but CDP multiplies it by the sample rate as if it were seconds (ap_grain.c, establish_grain_envelope_windowsize_in_samps). -t0.05 tracks over 50 ms; -t50 tracks over 50 s and has no effect on short sounds.'),
+    note('GRAIN-002', 'Documentation. The usage text gives the gate default as 1; CDP uses 0.3 (GR_GATE_DEFAULT). The page always sends the gate.')
+  ];
+  // Semitone transposition and time-multiplier fields for the grain lane (REPITCH, RERHYTHM, REMOTIF).
+  // GR_MAX_TRANSPOS: 4 octaves; GR_MIN_TSTRETCH 0.001, GR_MAX_TSTRETCH 1000.
+  const SEMITONES = {name: 'Transposition', short: ' st', unit: 'semitones', range: [-48, 48], view: [-12, 12], init: 0,
+    snaps: [['Semitone', 1], ['Quarter-tone', .5], ['Off', 0]]};
+  const MULTIPLIER = {name: 'Time multiplier', short: '×', range: [.001, 1000], view: [.25, 4], log: true, init: 1, snaps: [['Off', 0], ['0.05', .05], ['0.25', .25]]};
+  return {note, paths, flags, FLAG_ORDER, timeline, map, NOTES, SEMITONES, MULTIPLIER};
+})();
+
+====================================================================================================
+GRAIN · Align
+====================================================================================================
+Page:        library/GrainAlign.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainalign.js
+----------------------------------------------------------------------------------------------------
+// GRAIN ALIGN · definition for cdp-lib
+// CDP: grain align infile1 infile2 outfile offset gate2 [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// offset "d" 0–32767 s (GR_MAX_OFFSET), gate2 "D" 0–1 (default 0.3). The flags find the grains of infile1.
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainalign', ...GRAIN_CMD('grain', 'align'), title: 'GRAIN ALIGN', processId: 'cdp.grain.align',
+    paths: G.paths('ALIGN', 'grain align'), manual: 'grainalign', dataPanel: true, timeline: G.timeline,
+    intro: 'Moves the grains of the second sound to the grain onsets of the first. The Grain map shows the grains of the first sound (the timing source).',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'offset', native: 'offset', type: 'number', desc: 'Time added to every grain onset', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: 0},
+      {id: 'gate2', native: 'gate2', type: 'curve', desc: 'Gate for the grains of the second sound', range: [0, 1], rangeText: '0–1 of full scale', init: .3},
+      ...G.flags({gateDesc: 'Gate for the grains of the first sound'})],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Grain timing (infile1)', 'Grains to move (infile2)'], swap: true, title: 'Sources (infile1, infile2)',
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Both sounds must have the same channel count.' : ''},
+      G.map({help: 'Grains of the first sound, found by CDP (grain find) with the settings below. The dashed lines are its gate (-l).'})],
+    argv: ['offset', 'gate2', ...G.FLAG_ORDER],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...G.NOTES,
+      G.note('ALIGN-002', 'Engine. CDP accepts two sounds with different channel counts, but writes the output header of the first sound over the samples of the second: a mono first sound and a stereo second sound give a mono file of twice the length. The page asks for equal channel counts.'),
+      G.note('ALIGN-001', 'The timeline is the duration of the first sound; the gate2 curve is read at the times of the second sound.')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Assess
+====================================================================================================
+Page:        library/GrainAssess.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainassess.js
+----------------------------------------------------------------------------------------------------
+// GRAIN ASSESS · definition for cdp-lib
+// CDP: grain assess infile. Prints "Maximum grains found = N at gate value G and windowlen 50ms".
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainassess', ...GRAIN_CMD('grain', 'assess'), title: 'GRAIN ASSESS', processId: 'cdp.grain.assess',
+    paths: G.paths('ASSESS', 'grain assess'), manual: 'grainassess', textResult: true, renderLabel: 'Assess the gate',
+    intro: 'Tries gate values and reports the gate that finds the most grains, for use as the -l gate of the other GRAIN processes.',
+    params: [],
+    modules: [{use: 'printedResult', name: 'assess.txt'},
+      {use: 'textResult', label: 'Text printed by CDP', name: 'assess.txt', summary: t => { const m = /found = (\d+) at gate value ([\d.]+)/.exec(t); return m ? 'Rendered · ' + m[1] + ' grains at gate ' + Number(m[2]) : 'Rendered'; }}],
+    argv: ['@out'], outputPath: () => '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [G.note('ASSESS-001', 'CDP reports a window length of 50 ms. The other GRAIN processes read their -t window as seconds, so to use it there give -t 0.05.')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Count
+====================================================================================================
+Page:        library/GrainCount.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/graincount.js
+----------------------------------------------------------------------------------------------------
+// GRAIN COUNT · definition for cdp-lib
+// CDP: grain count infile [-blen] [-lgate] [-hminhole] [-twinsize] [-x]. CDP prints "N grains found at this gate level."
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'graincount', ...GRAIN_CMD('grain', 'count'), title: 'GRAIN COUNT', processId: 'cdp.grain.count',
+    paths: G.paths('COUNT', 'grain count'), manual: 'graincount', textResult: true, renderLabel: 'Count the grains', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Counts the grains CDP finds in a grainy sound (one with short gaps between its events) at the given gate and gap settings. The Grain map shows the same grains on the waveform.',
+    params: G.flags(),
+    modules: [G.map(), {use: 'printedResult', name: 'count.txt'},
+      {use: 'textResult', label: 'Text printed by CDP', name: 'count.txt', summary: t => { const m = /(\d+) grains found/.exec(t); return m ? 'Rendered · ' + m[1] + ' grains' : 'Rendered'; }}],
+    argv: ['@out', ...G.FLAG_ORDER], outputPath: () => '',
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Duplicate
+====================================================================================================
+Page:        library/GrainDuplicate.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainduplicate.js
+----------------------------------------------------------------------------------------------------
+// GRAIN DUPLICATE · definition for cdp-lib
+// CDP: grain duplicate infile outfile N [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// N "I" (1–32767, may vary in time; BIG_VALUE): cdp2k/tklib1.c GRAIN_DUPLICATE.
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainduplicate', ...GRAIN_CMD('grain', 'duplicate'), title: 'GRAIN DUPLICATE', processId: 'cdp.grain.duplicate',
+    paths: G.paths('DUPLICATE', 'grain duplicate'), manual: 'grainduplicate', dataPanel: true, timeline: G.timeline,
+    intro: 'Plays every grain N times before moving on to the next one. The grain map shows how many times each grain is played.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'dupls', native: 'N', type: 'curve', integer: true, desc: 'Repetitions of each grain', range: [1, 32767], rangeText: '1–32767', init: 2, view: [1, 8]},
+      ...G.flags()],
+    modules: [G.map({mark: (i, n, c) => '×' + Math.round(c.curves.valueAt('dupls', c.module('grainMap').onsets[i]))})],
+    argv: ['dupls', ...G.FLAG_ORDER],
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Grainex
+====================================================================================================
+Page:        library/Grainex.html
+Engines:     grainex, grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainex.js
+----------------------------------------------------------------------------------------------------
+// GRAINEX EXTEND · definition for cdp-lib
+// CDP: grainex extend infile outfile wsiz trof plus stt end      (standalone/grainex.c; mono sources only)
+// Ranges (setup_grextend_param_ranges_and_defaults): wsiz 8/srate×1000 ms to duration/3 ×1000 ms (5), trof 0.000002–0.999998
+// (0.2), plus 0.000002–3600 s (1), stt 0–duration (0), end 0–duration (duration). All "d".
+(function () {
+  const G = window.GRAIN_COMMON;
+  const marker = (id, label) => ({id, label, get: s => s[id], set: (s, t, c) => { s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * 1e4) / 1e4; }, scale: (s, k) => { s[id] *= k; }});
+  CDP.process({
+    key: 'grainex', ...GRAIN_CMD('grainex', 'extend'), title: 'GRAINEX EXTEND', processId: 'cdp.grainex.extend',
+    paths: G.paths('GRAINEX', 'grainex extend'), manual: 'grainex',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Finds grains between stt and end by envelope troughs and zero crossings (as GRAIN GREV does) and lengthens that part of the sound by about “plus” seconds, by repeating its grains.',
+    sourceCheck: (_s, c) => c.source && c.source.channels !== 1 ? 'This process works only on mono files.' : '',
+    markers: [marker('stt', 'stt'), marker('end', 'end')],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'wsiz', native: 'wsiz', type: 'number', desc: 'Envelope window: about a third of the grains to find', unit: 'ms', range: [(_d, r) => 8 / r * 1000, d => d / 3 * 1000],
+        rangeText: '8 samples to a third of the source duration', init: 5},
+      {id: 'trof', native: 'trof', type: 'number', desc: 'Trough depth relative to the neighbouring peaks', range: [2e-6, 1 - 2e-6], rangeText: 'above 0 and below 1', init: .2},
+      {id: 'plus', native: 'plus', type: 'number', desc: 'Duration to add', unit: 's', range: [2e-6, 3600], rangeText: '0.000002–3600 s', init: 1},
+      {id: 'stt', native: 'stt', type: 'number', desc: 'Start of the grain material', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 0},
+      {id: 'end', native: 'end', type: 'number', desc: 'End of the grain material', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d}],
+    modules: [G.map({gate: null, detect: 'grev', grev: ['wsiz', 'trof'],
+      help: 'Grains found by GRAIN GREV mode 6 with the same window and trough settings. GRAINEX has its own copy of this search (grevex in grainex.c) and uses only the grains between stt and end.'})],
+    argv: ['wsiz', 'trof', 'plus', 'stt', 'end'],
+    check: s => s.end <= s.stt ? 'The end of the grain material must come after its start.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      G.note('GRAINEX-001', 'CDP accepts only mono sources. The output can be longer than the source plus “plus” (the manual reports 10.8 s added for plus = 2.5); a 2 s test source with plus = 1 gave about 4 s.'),
+      G.note('GRAINEX-002', 'Engine. With too few troughs between stt and end CDP stops with “Insufficient valid troughs” or “INSUFFICIENT PEAKS IN THE FILE AREA SPECIFIED”; lower trof or widen the area.')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Find
+====================================================================================================
+Page:        library/GrainFind.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainfind.js
+----------------------------------------------------------------------------------------------------
+// GRAIN FIND · definition for cdp-lib
+// CDP: grain find infile out-textfile [-blen] [-lgate] [-hminhole] [-twinsize] [-x]. Writes one grain-onset time (seconds) per line.
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainfind', ...GRAIN_CMD('grain', 'find'), title: 'GRAIN FIND', processId: 'cdp.grain.find',
+    paths: G.paths('FIND', 'grain find'), manual: 'grainfind', textResult: true, renderLabel: 'Write the grain onsets', dataPanel: true, timeline: G.timeline,
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Writes the onset time of every grain CDP finds to a text file (seconds, one per line). The file can be edited and used as the timefile of GRAIN REPOSITION.',
+    params: G.flags(),
+    modules: [G.map(), {use: 'textResult', label: 'Grain onsets written by CDP (out-textfile)', name: 'grain-onsets.txt',
+      openIn: [{label: 'Open in GRAIN REPOSITION', page: 'GrainReposition.html', file: '/times.txt', type: 'times', settings: G.FLAG_ORDER}]}],
+    argv: G.FLAG_ORDER,
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Grev
+====================================================================================================
+Page:        library/GrainGrev.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/graingrev.js
+----------------------------------------------------------------------------------------------------
+// GRAIN GREV · definition for cdp-lib
+// CDP: grain grev 1 inf outf wsiz trof gpcnt             (REVERSE)
+//      grain grev 2 inf outf wsiz trof gpcnt repets      (REPEAT)
+//      grain grev 3 inf outf wsiz trof gpcnt keep outof  (DELETE)
+//      grain grev 4 inf outf wsiz trof gpcnt keep outof  (OMIT: silence)
+//      grain grev 5 inf outf wsiz trof gpcnt tstretch    (TIMESTRETCH)
+//      grain grev 6 inf out_timesfile wsiz trof gpcnt     (GET)
+//      grain grev 7 inf outf in_timesfile wsiz trof gpcnt (PUT)
+// Types (cdp2k/parstruct.c): wsiz "d", trof "d", gpcnt "I", repets "I", keep "I", outof "i", tstretch "D".
+// Ranges (cdp2k/tklib1.c GREV): wsiz 8/srate×1000 ms to duration/3 ×1000 ms (5), trof 0.000002–0.999998 (0.2),
+// gpcnt 1–100 (1), repets 1–100 (2), keep 1–255 (63), outof 2–256 (64), tstretch 0.01–100 (2). Mono sources only.
+(function () {
+  const G = window.GRAIN_COMMON;
+  const count = (id, native, desc, lo, hi, init, modes) => ({id, native, type: 'curve', integer: true, desc, range: [lo, hi], rangeText: lo + '–' + hi, init, view: [lo, Math.min(hi, 16)], modes});
+  const fixedOf = (c, id) => { const l = c.curves?.lane(id); return l && !l.curve ? l.value : null; };
+  CDP.process({
+    key: 'graingrev', ...GRAIN_CMD('grain', 'grev'), title: 'GRAIN GREV', processId: 'cdp.grain.grev',
+    paths: G.paths('GREV', 'grain grev'), manual: 'graingrev', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Finds grains (for example syllables) at the troughs of the envelope, cutting at a zero crossing in each trough, with no gate. Groups of gpcnt grains are then reversed, repeated, deleted, silenced, spaced out, listed or placed at given times.',
+    modes: [{label: 'Reverse the order of the units'}, {label: 'Repeat each unit'}, {label: 'Delete units (keep N of M)'}, {label: 'Silence units (keep N of M)'},
+      {label: 'Time-stretch the gaps, not the grains'}, {label: 'Write the grain positions to a text file'}, {label: 'Place grains at the times in a file'}],
+    textResult: m => m === 6, outputPath: m => m === 6 ? '/out.txt' : '/out.wav', outPattern: m => m === 6 ? '^out\\.txt$' : undefined,
+    sourceCheck: (_s, c) => c.source && c.source.channels !== 1 ? 'This process works only on mono files.' : '',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'wsiz', native: 'wsiz', type: 'number', desc: 'Envelope window: about a third of the grains to find', unit: 'ms', range: [(_d, r) => 8 / r * 1000, d => d / 3 * 1000],
+        rangeText: '8 samples to a third of the source duration', init: 5},
+      {id: 'trof', native: 'trof', type: 'number', desc: 'Trough depth relative to the neighbouring peaks', range: [2e-6, 1 - 2e-6], rangeText: 'above 0 and below 1', init: .2},
+      count('gpcnt', 'gpcnt', 'Grains in each unit', 1, 100, 1),
+      count('repets', 'repets', 'Repetitions of each unit', 1, 100, 2, [2]),
+      count('keep', 'keep', 'Units to keep in each set', 1, 255, 63, [3, 4]),
+      {id: 'outof', native: 'outof', type: 'integer', desc: 'Size of each set of units', range: [2, 256], rangeText: '2–256', init: 64, modes: [3, 4]},
+      {id: 'tstr', native: 'tstretch', type: 'curve', desc: 'Time-stretch of the gaps', range: [.01, 100], rangeText: '0.01–100', init: 2, view: [.25, 4], modes: [5]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      G.map({gate: null, detect: 'grev', grev: ['wsiz', 'trof'], edit: 'times', editModes: [7], timeUnit: 'samples', file: '/times.txt',
+        label: 'in_timesfile: the time of each grain in seconds (the page writes sample counts)', init: '0\n0.3\n0.6\n0.9\n1.2\n1.5',
+        help: 'Grains found by CDP itself (grain grev 6 with gpcnt 1) at the window and trough settings below. With a fixed gpcnt the labels show the unit of each grain.',
+        mark: (i, n, c) => { const g = fixedOf(c, 'gpcnt'); return g > 1 ? 'u' + (Math.floor(i / g) + 1) : ''; }}),
+      {use: 'textResult', modes: [6], label: 'Grain positions written by CDP (sample counts)', name: 'grev-positions.txt',
+        openIn: [{label: 'Open in GRAIN GREV mode 7 (as seconds)', page: 'GrainGrev.html', file: '/times.txt', mode: 7, type: 'times', settings: ['wsiz', 'trof', 'gpcnt'],
+          convert: (text, source) => ({name: 'grev-positions-seconds.txt', text: text.split(/\s+/).filter(Boolean).map(n => Number(n) / source.rate).join('\n') + '\n'})}]}],
+    argv: m => ({1: ['wsiz', 'trof', 'gpcnt'], 2: ['wsiz', 'trof', 'gpcnt', 'repets'], 3: ['wsiz', 'trof', 'gpcnt', 'keep', 'outof'], 4: ['wsiz', 'trof', 'gpcnt', 'keep', 'outof'],
+      5: ['wsiz', 'trof', 'gpcnt', 'tstr'], 6: ['wsiz', 'trof', 'gpcnt'], 7: ['@module:grainMap', 'wsiz', 'trof', 'gpcnt']}[m]),
+    check: (s, c) => [3, 4].includes(c.mode) && c.curves && c.curves.highest('keep') >= s.outof ? 'Keep must stay below outof (' + s.outof + ').' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      G.note('GREV-001', 'Documentation. The manual and usage call the files of modes 6 and 7 “times”; CDP writes and reads sample counts (mode 6 writes 100 for a grain at 100 samples). The Grain map converts mode 6 positions to seconds, and in mode 7 the page keeps seconds in the editor and writes sample counts to the file. “Open in GRAIN GREV mode 7” converts the positions to seconds. A mode 6 file loaded by hand is read as seconds: divide by the sample rate first, or use the file directly in the Data files panel.'),
+      G.note('GREV-002', 'CDP accepts only mono sources (“Application doesn’t work with this type of infile”).')]
+  });
+})();
+
+====================================================================================================
+GRAIN · NoiseExtend
+====================================================================================================
+Page:        library/GrainNoiseExtend.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainnoiseextend.js
+----------------------------------------------------------------------------------------------------
+// GRAIN NOISE_EXTEND · definition for cdp-lib
+// CDP: grain noise_extend inf outf duration minfrq mindur maxdur [-ggate] [-x]
+// Types "dddd", option -g "d" (not in the usage text), switch -x (cdp2k/parstruct.c SSSS_EXTEND).
+// Ranges (cdp2k/tklib1.c): duration 0.01–32767 s (10), minfrq 1000 Hz–nyquist (6000), mindur 0–50 ms (50),
+// maxdur 0–source duration (1 s or the duration), -g 0–1 (0).
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainnoiseextend', ...GRAIN_CMD('grain', 'noise_extend'), title: 'GRAIN NOISE_EXTEND', processId: 'cdp.grain.noise_extend',
+    paths: G.paths('NOISE_EXTEND', 'grain noise_extend'), manual: 'grainnoiseextend',
+    intro: 'Finds the first noise component of the sound (for example a sibilant) and extends it to the given duration. Only the first noise CDP finds is extended.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'dur', native: 'duration', type: 'number', desc: 'Duration of the extended noise', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 3},
+      {id: 'minfrq', native: 'minfrq', type: 'number', desc: 'Lowest frequency accepted as noise', unit: 'Hz', range: [1000, (_d, r) => r / 2], rangeText: '1000 Hz to half the sample rate', init: 6000},
+      {id: 'mindur', native: 'mindur', type: 'number', desc: 'Shortest noise accepted', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', init: 5},
+      {id: 'maxdur', native: 'maxdur', type: 'number', desc: 'Longest noise accepted', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => Math.min(1, d)},
+      {id: 'sgate', native: 'gate', flag: '-g', type: 'number', desc: 'Wavesets peaking below this level are not tested as noise', range: [0, 1], rangeText: '0–1; 0 = flag left out', init: 0, omitWhen: s => !s.sgate},
+      {id: 'only', flag: '-x', type: 'switch', desc: 'Keep only the extended noise'}],
+    argv: ['dur', 'minfrq', 'mindur', 'maxdur', 'sgate', 'only'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      G.note('NOISE_EXTEND-001', 'Engine. On some sounds CDP does not finish (a test sound of short filtered-noise bursts ran for over a minute without output). Use Cancel; changing minfrq, mindur or maxdur may help.'),
+      G.note('NOISE_EXTEND-002', 'Documentation. CDP also takes -g gate (0–1, default 0), which neither the usage text nor the manual lists. The manual gives mindur in ms and maxdur in seconds, as CDP reads them.')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Omit
+====================================================================================================
+Page:        library/GrainOmit.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainomit.js
+----------------------------------------------------------------------------------------------------
+// GRAIN OMIT · definition for cdp-lib
+// CDP: grain omit infile outfile keep out-of [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// keep "I" (1–63, may vary in time, must not exceed out-of), out-of "i" (2–64): cdp2k/tklib1.c GRAIN_OMIT, GR_MAX_OUT_OF 64.
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainomit', ...GRAIN_CMD('grain', 'omit'), title: 'GRAIN OMIT', processId: 'cdp.grain.omit',
+    paths: G.paths('OMIT', 'grain omit'), manual: 'grainomit', dataPanel: true, timeline: G.timeline,
+    intro: 'Keeps the first “keep” grains of every set of “out-of” grains and replaces the others with silence. The grain map marks which grains are kept.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'keep', native: 'keep', type: 'curve', integer: true, desc: 'Grains to keep in each set', range: [1, 63], rangeText: '1–63, below out-of', init: 1, view: [1, 8]},
+      {id: 'outof', native: 'out-of', type: 'integer', desc: 'Size of each set of grains', range: [2, 64], rangeText: '2–64', init: 2},
+      ...G.flags()],
+    // Marks each grain on the grain map as kept or omitted: the first 'keep' grains of every 'outof'.
+    modules: [G.map({mark: (i, n, c) => {
+      const onset = c.module('grainMap').onsets[i], keep = Math.round(c.curves.valueAt('keep', onset));
+      return i % c.state.outof < keep ? 'kept' : 'omitted';
+    }})],
+    argv: ['keep', 'outof', ...G.FLAG_ORDER],
+    check: (s, c) => c.curves && c.curves.highest('keep') >= s.outof ? 'Keep must stay below out-of (' + s.outof + ').' : '',
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Remotif
+====================================================================================================
+Page:        library/GrainRemotif.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainremotif.js
+----------------------------------------------------------------------------------------------------
+// GRAIN REMOTIF · definition for cdp-lib
+// CDP: grain remotif mode infile outfile transpmultfile [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// transpmultfile: pairs "transposition multiplier": semitones (±48) and onset-to-onset time multiplier (0.001–1000).
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainremotif', ...GRAIN_CMD('grain', 'remotif'), title: 'GRAIN REMOTIF', processId: 'cdp.grain.remotif',
+    paths: G.paths('REMOTIF', 'grain remotif'), manual: 'grainremotif', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Transposes the grains and changes the time to the next onset, from a list of pairs. Mode 1 gives each grain the next pair (cycling); mode 2 plays every grain once for each pair. Choose which value the grain lane edits.',
+    modes: [{label: 'One pair per grain, cycling through the list'}, {label: 'Each grain with every pair'}],
+    params: G.flags(),
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [G.map({edit: 'pairs', file: '/transpmult.txt', label: 'transpmultfile: one pair per line, “semitones multiplier”', init: '0 1\n2 0.8\n4 0.6\n2 0.8', fields: [G.SEMITONES, G.MULTIPLIER], allModes: [2]})],
+    argv: ['@module:grainMap', ...G.FLAG_ORDER],
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Reorder
+====================================================================================================
+Page:        library/GrainReorder.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainreorder.js
+----------------------------------------------------------------------------------------------------
+// GRAIN REORDER · definition for cdp-lib
+// CDP: grain reorder infile outfile code [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// code: letters for grains (a = 1st), the separator ':' (or '-') and a final letter: where the next pass of the pattern
+// starts (ap_grain.c get_reorder_sequence). "adb:c" plays grains 1 4 2, then 3 6 4, 5 8 6 …
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainreorder', ...GRAIN_CMD('grain', 'reorder'), title: 'GRAIN REORDER', processId: 'cdp.grain.reorder',
+    paths: G.paths('REORDER', 'grain reorder'), manual: 'grainreorder', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Plays the grains in a pattern given by a code: letters name grains (a = the first), and the letter after “:” is where the pattern starts again. The grain map labels each grain with its place(s) in the output, as the code predicts.',
+    params: G.flags(),
+    modules: [G.map({edit: 'code', label: 'Reorder code (code), for example adb:c', init: 'adb:c'})],
+    argv: ['@module:grainMap', ...G.FLAG_ORDER],
+    notes: [...G.NOTES,
+      G.note('REORDER-001', 'Engine. CDP converts the letters of the pattern to grain numbers whether they are upper or lower case, but converts the final letter (after “:”) only when it is lower case. In the source an upper-case final letter would give a step of over 60 grains; on a 6-grain test sound the output was the same as with lower case, so the effect has not been heard. The page asks for a lower-case final letter.')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Repitch
+====================================================================================================
+Page:        library/GrainRepitch.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainrepitch.js
+----------------------------------------------------------------------------------------------------
+// GRAIN REPITCH · definition for cdp-lib
+// CDP: grain repitch mode infile outfile transpfile [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// transpfile: transpositions in semitones, separated by spaces or newlines, at most 4 octaves up or down (GR_MAX_TRANSPOS).
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainrepitch', ...GRAIN_CMD('grain', 'repitch'), title: 'GRAIN REPITCH', processId: 'cdp.grain.repitch',
+    paths: G.paths('REPITCH', 'grain repitch'), manual: 'grainrepitch', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Transposes the grains by a list of semitone values. Mode 1 gives each grain the next value of the list (cycling); mode 2 plays every grain at every value of the list in turn.',
+    modes: [{label: 'One transposition per grain, cycling through the list'}, {label: 'Each grain at every transposition'}],
+    params: G.flags(),
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [G.map({edit: 'values', file: '/transp.txt', label: 'transpfile: transpositions in semitones (−48 to 48)', init: '0 3 7 12', fields: [G.SEMITONES], allModes: [2]})],
+    argv: ['@module:grainMap', ...G.FLAG_ORDER],
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Reposition
+====================================================================================================
+Page:        library/GrainReposition.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainreposition.js
+----------------------------------------------------------------------------------------------------
+// GRAIN REPOSITION · definition for cdp-lib
+// CDP: grain reposition infile outfile timefile offset [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// timefile: new onset times in seconds, increasing; offset "d" 0–32767 s (GR_MAX_OFFSET), added to every time.
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainreposition', ...GRAIN_CMD('grain', 'reposition'), title: 'GRAIN REPOSITION', processId: 'cdp.grain.reposition',
+    paths: G.paths('REPOSITION', 'grain reposition'), manual: 'grainreposition', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Moves each grain to a new onset time from a list. “Take detected onsets” copies the onsets CDP finds, which you can then drag in the lane under the source. A gap below 0.032 s is set to 0.032 s.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'offset', native: 'offset', type: 'number', desc: 'Time added to every onset in the timefile', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: 0},
+      ...G.flags()],
+    modules: [G.map({edit: 'times', file: '/times.txt', label: 'timefile: new onset times in seconds, increasing', init: '0\n0.25\n0.5\n1\n1.25\n1.5'})],
+    argv: ['@module:grainMap', 'offset', ...G.FLAG_ORDER],
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Rerhythm
+====================================================================================================
+Page:        library/GrainRerhythm.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainrerhythm.js
+----------------------------------------------------------------------------------------------------
+// GRAIN RERHYTHM · definition for cdp-lib
+// CDP: grain rerhythm mode infile outfile multfile [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// multfile: multipliers of the time from one grain onset to the next, 0.001–1000 (GR_MIN_TSTRETCH, GR_MAX_TSTRETCH).
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainrerhythm', ...GRAIN_CMD('grain', 'rerhythm'), title: 'GRAIN RERHYTHM', processId: 'cdp.grain.rerhythm',
+    paths: G.paths('RERHYTHM', 'grain rerhythm'), manual: 'grainrerhythm', dataPanel: true, timeline: G.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Changes the time from each grain onset to the next by a list of multipliers; the grains themselves are not stretched. Mode 1 gives each grain the next multiplier (cycling); mode 2 plays every grain once for each multiplier. A gap below 0.032 s is set to 0.032 s.',
+    modes: [{label: 'One multiplier per grain, cycling through the list'}, {label: 'Each grain at every multiplier'}],
+    params: G.flags(),
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [G.map({edit: 'values', file: '/mult.txt', label: 'multfile: time multipliers (0.001–1000)', init: '1 0.5 0.5 2', fields: [G.MULTIPLIER], allModes: [2]})],
+    argv: ['@module:grainMap', ...G.FLAG_ORDER],
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · Reverse
+====================================================================================================
+Page:        library/GrainReverse.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainreverse.js
+----------------------------------------------------------------------------------------------------
+// GRAIN REVERSE · definition for cdp-lib
+// CDP: grain reverse infile outfile [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'grainreverse', ...GRAIN_CMD('grain', 'reverse'), title: 'GRAIN REVERSE', processId: 'cdp.grain.reverse',
+    paths: G.paths('REVERSE', 'grain reverse'), manual: 'grainreverse', dataPanel: true, timeline: G.timeline,
+    intro: 'Plays the grains in reverse order; each grain itself still plays forwards. The grain map shows each grain’s place in the output.',
+    params: G.flags(),
+    modules: [G.map({mark: (i, n) => '→' + (n - i)})],
+    argv: G.FLAG_ORDER,
+    notes: [...G.NOTES]
+  });
+})();
+
+====================================================================================================
+GRAIN · RExtend
+====================================================================================================
+Page:        library/GrainRExtend.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/grainrextend.js
+----------------------------------------------------------------------------------------------------
+// GRAIN R_EXTEND · definition for cdp-lib
+// CDP: grain r_extend 1 inf outf stt end te get pr rep asc psc rit reg [-s] [-e]
+//      grain r_extend 2 inf outf gate usz te get pr rep asc psc skp rit reg [-s] [-e]
+//      grain r_extend 3 inf outf stt end get pr       (writes outf, outf1, outf2 …: start, each unit, end)
+// Order: CDP reads the parameters in the order of cdp2k/parstruct.c (RRRR_EXTEND "dddidiDD0DD", "dddidiDDiDD",
+// "dd0id"): get comes BEFORE pr and rep, unlike the usage text (R_EXTEND-001).
+// Ranges (cdp2k/tklib1.c): stt, end 0–duration; gate 0–1 (0); usz 15–1000 ms (15); te 1–32767 (2); get 2–100 (3);
+// pr 0–4 octaves (1); rep 1–32767 (2); asc 0–1 (0); psc 0–24 semitones (0); skp 0–8 (0); rit 1–100 (1); reg 0–1 (0).
+// rit and reg breakpoint times are counted from the start of the iterated segment, not source times.
+(function () {
+  const G = window.GRAIN_COMMON;
+  const marker = (id, label) => ({id, label, modes: [1, 3], get: s => s[id], set: (s, t, c) => { s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * 1e4) / 1e4; }, scale: (s, k) => { s[id] *= k; }});
+  CDP.process({
+    key: 'grainrextend', ...GRAIN_CMD('grain', 'r_extend'), title: 'GRAIN R_EXTEND', processId: 'cdp.grain.r_extend',
+    paths: G.paths('R_EXTEND', 'grain r_extend'), manual: 'grainrextend', dataPanel: true,
+    timeline: {init: 2, range: [.01, 32767], label: () => 'Curve span from the start of the iterated segment (s)'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Extends an iterative sound (a rolled “rrr”, a rattle) by cutting the iterated part into its units and replaying them in a random order with small variations. Mode 1: you mark the iterated part; mode 2: CDP looks for it; mode 3: CDP cuts the sound into its start, each unit and its end.',
+    modes: [{label: 'Extend a marked iterated part'}, {label: 'Find the iterated part and extend it'}, {label: 'Cut into start, units and end (several files)'}],
+    markers: [marker('stt', 'stt'), marker('end', 'end')],
+    outPattern: m => m === 3 ? '^out\\d*\\.wav$' : undefined,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'stt', native: 'stt', type: 'number', desc: 'Start of the iterated part', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => Math.min(.3, d / 4), modes: [1, 3]},
+      {id: 'end', native: 'end', type: 'number', desc: 'End of the iterated part', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: d => d * .75, modes: [1, 3]},
+      {id: 'gate', native: 'gate', type: 'number', desc: 'Level the envelope must pass to count as a unit', range: [0, 1], rangeText: '0–1', init: .1, modes: [2]},
+      {id: 'usz', native: 'usz', type: 'number', desc: 'Size of the unit searched for', unit: 'ms', range: [15, 1000], rangeText: '15–1000 ms', init: 15, modes: [2]},
+      {id: 'te', native: 'te', type: 'number', desc: 'Time-stretch of the iterated part', range: [1, 32767], rangeText: '1–32767', init: 2, modes: [1, 2]},
+      {id: 'get', native: 'get', type: 'integer', desc: 'Expected number of units (mode 2: at least)', range: [2, 100], rangeText: '2–100', init: 3},
+      {id: 'pr', native: 'pr', type: 'number', desc: 'Pitch range of the iteration (rate of the units)', unit: 'octaves', range: [0, 4], rangeText: '0–4 octaves', init: 1},
+      {id: 'rep', native: 'rep', type: 'integer', desc: 'Copies of a unit allowed next to each other', range: [1, 32767], rangeText: '1–32767', init: 2, modes: [1, 2]},
+      {id: 'asc', native: 'asc', type: 'curve', desc: 'Random level reduction of each unit', range: [0, 1], rangeText: '0–1: level × random 1 to 1 − asc', init: 0, modes: [1, 2]},
+      {id: 'psc', native: 'psc', type: 'curve', desc: 'Random transposition of each unit', unit: 'semitones', range: [0, 24], rangeText: '0–24: ± up to this many semitones', init: 0, view: [0, 12], modes: [1, 2]},
+      {id: 'skp', native: 'skp', type: 'integer', desc: 'Units found to skip before processing', range: [0, 8], rangeText: '0–8', init: 0, modes: [2]},
+      {id: 'rit', native: 'rit', type: 'curve', desc: 'Slowing of the unit rate (silence inserted)', range: [1, 100], rangeText: '1–100; 1 = no slowing', init: 1, view: [1, 4], modes: [1, 2]},
+      {id: 'reg', native: 'reg', type: 'curve', desc: 'Regularity of the slowed rate', range: [0, 1], rangeText: '0–1; 1 = regular', init: 0, modes: [1, 2]},
+      {id: 'nostart', flag: '-s', type: 'switch', desc: 'Leave out the sound before the iterated part', modes: [1, 2]},
+      {id: 'noend', flag: '-e', type: 'switch', desc: 'Leave out the sound after the iterated part', modes: [1, 2]}],
+    modules: [{use: 'numberedWavs', label: 'Part', modes: [3]}],
+    argv: m => ({1: ['stt', 'end', 'te', 'get', 'pr', 'rep', 'asc', 'psc', 'rit', 'reg', 'nostart', 'noend'],
+      2: ['gate', 'usz', 'te', 'get', 'pr', 'rep', 'asc', 'psc', 'skp', 'rit', 'reg', 'nostart', 'noend'], 3: ['stt', 'end', 'get', 'pr']}[m]),
+    check: (s, c) => c.mode !== 2 && s.end <= s.stt ? 'The end of the iterated part must come after its start.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      G.note('R_EXTEND-001', 'Documentation. The usage text gives the order “te pr rep get”; CDP reads “te get pr rep” (in mode 3: “stt end get pr”). A get value in the third place is refused as out of range 2–100. The page sends CDP’s order. The manual’s usage (with -x, “at T”, “by”) does not match CDP8 at all.'),
+      G.note('R_EXTEND-002', 'Engine. In mode 2 the unit size usz does not change the search: CDP traces the envelope with a fixed window of about 5 ms (ap_grain.c, RRR_WSIZENU; 256 samples, 5.8 ms, at 44.1 kHz) and accepts only peaks 3 to 5 windows wide, so it finds units about 17 to 29 ms apart at 44.1 kHz (35 to 57 per second). Slower iterations give “NO ITERATIVE LOCATION FOUND”; use mode 1 for them.'),
+      G.note('R_EXTEND-003', 'Documentation. The usage text says rit values other than 1 must be in a breakpoint file; CDP also accepts a fixed value.')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Timewarp
+====================================================================================================
+Page:        library/GrainTimewarp.html
+Engines:     grain
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/graintimewarp.js
+----------------------------------------------------------------------------------------------------
+// GRAIN TIMEWARP · definition for cdp-lib
+// CDP: grain timewarp infile outfile timestretch-ratio [-blen] [-lgate] [-hminhole] [-twinsize] [-x]
+// ratio "D" (0.001–1000, GR_MIN_TSTRETCH / GR_MAX_TSTRETCH); breakpoint times are source times.
+(function () {
+  const G = window.GRAIN_COMMON;
+  CDP.process({
+    key: 'graintimewarp', ...GRAIN_CMD('grain', 'timewarp'), title: 'GRAIN TIMEWARP', processId: 'cdp.grain.timewarp',
+    paths: G.paths('TIMEWARP', 'grain timewarp'), manual: 'graintimewarp', dataPanel: true, timeline: G.timeline,
+    intro: 'Stretches or shrinks the time between grain onsets without stretching the grains. A gap shorter than 0.032 s is set to 0.032 s.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'tstretch', native: 'timestretch-ratio', type: 'curve', desc: 'Time-stretch of the gaps between onsets', range: [.001, 1000], rangeText: '0.001–1000; 2 doubles the time between onsets', init: 2, view: [.25, 4]},
+      ...G.flags()],
+    modules: [G.map({mark: (i, n, c) => '×' + fmt2(c.curves.valueAt('tstretch', c.module('grainMap').onsets[i]))})],
+    argv: ['tstretch', ...G.FLAG_ORDER],
+    notes: [...G.NOTES]
+  });
+  function fmt2(v) { return Number(v.toFixed(2)).toString(); }
+})();
+
+====================================================================================================
+GRAIN · Newtex
+====================================================================================================
+Page:        library/Newtex.html
+Engines:     newtex
+Also loads:  grain-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/newtex.js
+----------------------------------------------------------------------------------------------------
+// NEWTEX · definition for cdp-lib
+// CDP: newtex newtex 1 inf outf transposes dur chans maxrange step spacetype [flags]
+//      newtex newtex 2 inf1 inf2 [inf3 …] outf dur chans maxrange step spacetype delay [flags]
+//      newtex newtex 3 inf1 [inf2 …] outf dur chans maxrange step spacetype loc amb gstep [flags]
+//      flags: [-ssplice] [-nnumber] [-rrotspeed] [-efrom -Etime] [-cto -Ctime] [-x] [-j]   (new/newtex.c; mono sources only)
+// Types: mode 1 "diDDi", mode 2 "diDDid", mode 3 "diDDiDDD"; flags "dIididd" (mode 1) or "diididd" (modes 2–3), switches x j.
+// Ranges: dur 0–32767 s, chans 2–16, maxrange 1–8 (mode 1 default 3, else 2), step 0.004–100 s (0.1), spacetype 0–14 (1–14
+// need 8 output channels), delay 0–32767 s, loc, amb, gstep 0–32767 s, splice 2–50 ms (5), number 0–32 (mode 1) or 0–132,
+// from and to 0–16, the two times 0–32767 s, rotspeed −20 to 20. Times in the transposes file start at 0 and increase.
+(function () {
+  const G = window.GRAIN_COMMON;
+  const SPACE = ['0 · random positions', '1 · alternate left and right sides', '2 · alternate front and back', '3 · rotating',
+    '4 · random permutations of the 8 channels', '5 · as 4, plus all pairs of channels', '6 · as 4, plus small and large triangles', '7 · as 4, plus square, diamond and all at once',
+    '8 · alternate all-left and all-right', '9 · alternate all-front and all-back', '10 · alternate square and diamond', '11 · rotate triangle (speakers 2 apart) clockwise',
+    '12 · rotate triangle (speakers 3 apart) clockwise', '13 · rotate triangle (speakers 2 apart) anticlockwise', '14 · rotate triangle (speakers 3 apart) anticlockwise'];
+  // The transposes file (mode 1): lines of "time ratio level ratio level …", the same count on every line (newtex.c handle_the_special_data).
+  function checkTransposes(t) {
+    const lines = t.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith(';'));
+    if (!lines.length) return 'transposes: enter at least one line.';
+    let count = 0, last = -1, level = 0;
+    for (const [i, l] of lines.entries()) {
+      const v = l.split(/\s+/).map(Number);
+      if (v.some(x => !Number.isFinite(x))) return 'transposes line ' + (i + 1) + ': numbers only.';
+      if (v.length < 3 || v.length % 2 === 0) return 'transposes line ' + (i + 1) + ': a time, then pairs of ratio and level.';
+      if (i === 0) { count = v.length; if (v[0] !== 0) return 'transposes: the first time must be 0.'; }
+      else { if (v.length !== count) return 'transposes line ' + (i + 1) + ' must have ' + count + ' entries, like line 1.'; if (v[0] <= last) return 'transposes line ' + (i + 1) + ': times must increase.'; }
+      last = v[0];
+      for (let k = 1; k < v.length; k += 2) {
+        if (v[k] < 1) return 'transposes line ' + (i + 1) + ': ratios must be 1 or more.';
+        if (k > 1 && v[k] <= v[k - 2]) return 'transposes line ' + (i + 1) + ': ratios must increase along the line.';
+        level = Math.max(level, Math.abs(v[k + 1]));
+      }
+    }
+    return level ? '' : 'transposes: at least one level must be other than 0.';
+  }
+  const curve = (id, native, desc, range, init, extra = {}) => ({id, native, type: 'curve', desc, range, init, ...extra});
+  CDP.process({
+    key: 'newtex', ...GRAIN_CMD('newtex', 'newtex'), title: 'NEWTEX', processId: 'cdp.newtex.newtex',
+    paths: G.paths('NEWTEX', 'newtex newtex'), manual: 'newtex', dataPanel: true,
+    timeline: {native: 'dur', desc: 'Duration of the output', unit: 's', range: [.01, 32767], rangeText: '0–32767 s', init: 6, sourceLocation: 'loc'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A texture of segments cut from mono sources, faded in and out at random and placed in a multichannel space. Mode 1: transposed copies of one source; mode 2: several sources at their own pitch; mode 3: segments read by drunken walks in the sources. Random: each render differs.',
+    modes: [{label: 'Transpositions of one source'}, {label: 'Several sources at their own pitch'}, {label: 'Drunken-walk reads from the sources'}],
+    sourceCheck: (_s, c) => c.source && c.source.channels !== 1 ? 'NEWTEX works only on mono files.' : '',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'chans', common: 'channels', native: 'chans', type: 'integer', desc: 'Output channels', range: [2, 16], rangeText: '2–16', init: 2},
+      curve('maxrange', 'maxrange', 'Range of transpositions', [1, 8], 3, {unit: 'octaves', rangeText: '1–8 octaves', view: [1, 8], modes: [1]}),
+      curve('maxsnd', 'maxrange', 'Soundings of each source at the same time', [1, 8], 2, {rangeText: '1–8', view: [1, 8], modes: [2, 3]}),
+      curve('step', 'step', 'Average time between changes of the texture', [.004, 100], .1, {unit: 's', rangeText: '0.004–100 s', view: [0, 1]}),
+      {id: 'stype', native: 'spacetype', type: 'choice', desc: 'Spatialisation', options: SPACE, init: 0},
+      {id: 'delay', native: 'delay', type: 'number', desc: 'Delay between identical components', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: .05, modes: [2]},
+      curve('loc', 'loc', 'Locus: source time the reads centre on', [0, 32767], 0, {unit: 's', rangeText: '0–32767 s (source time)', view: [0, 2], modes: [3]}),
+      curve('amb', 'amb', 'Ambitus: range around the locus where reads start', [0, 32767], .5, {unit: 's', rangeText: '0–32767 s', view: [0, 2], modes: [3]}),
+      curve('gstep', 'gstep', 'Largest random step between one read start and the next', [0, 32767], .1, {unit: 's', rangeText: '0–32767 s', view: [0, 1], modes: [3]}),
+      {id: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice at the entry and exit of each component', unit: 'ms', range: [2, 50], rangeText: '2–50 ms', init: 5, common: 'splice'},
+      curve('numC', 'number', 'Components chosen for each event', [0, 32], 0, {flag: '-n', integer: true, rangeText: '0–32; 0 = flag left out', view: [0, 8], modes: [1]}),
+      {id: 'numI', native: 'number', flag: '-n', type: 'integer', desc: 'Components chosen for each event', range: [0, 132], rangeText: '0–132; 0 = flag left out', init: 0, modes: [2, 3], omitWhen: s => !s.numI},
+      {id: 'rot', native: 'rotspeed', flag: '-r', type: 'number', desc: 'Rotation speed (spacetypes that rotate)', range: [-20, 20], rangeText: '−20 to 20; 0 = flag left out', init: 0, omitWhen: s => !s.rot, activeWhen: s => s.stype > 0},
+      {id: 'efrom', native: 'from', flag: '-e', type: 'integer', desc: 'Emerge: channel the sound emerges from', range: [0, 16], rangeText: '0–16; 0 = no emerge', init: 0, omitWhen: s => !s.efrom || !s.etime, activeWhen: s => s.stype > 0},
+      {id: 'etime', native: 'time', flag: '-E', type: 'number', desc: 'Emerge: time to spread out', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: 0, omitWhen: s => !s.efrom || !s.etime, activeWhen: s => s.stype > 0},
+      {id: 'cto', native: 'to', flag: '-c', type: 'integer', desc: 'Converge: channel the sound converges to', range: [0, 16], rangeText: '0–16; 0 = no converge', init: 0, omitWhen: s => !s.cto || !s.ctime, activeWhen: s => s.stype > 0},
+      {id: 'ctime', native: 'time', flag: '-C', type: 'number', desc: 'Converge: time to converge, at the end', unit: 's', range: [0, 32767], rangeText: '0–32767 s', init: 0, omitWhen: s => !s.cto || !s.ctime, activeWhen: s => s.stype > 0},
+      {id: 'excl', flag: '-x', type: 'switch', desc: 'Change all components (as far as possible) from event to event'},
+      {id: 'jump', flag: '-j', type: 'switch', desc: 'All components at the same position in each event', activeWhen: s => s.stype > 0}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'textFile', key: 'transposes', modes: [1], file: '/transposes.txt', rows: 4, check: checkTransposes,
+        label: 'transposes: each line “time ratio level ratio level …”; times from 0, ratios 1 or more and increasing along a line, levels −1 to 1 (negative inverts the phase)',
+        init: '0 1 1 2 0.7 3 0.5\n3 1 0.5 1.5 1 2 0.5\n'},
+      {use: 'labelledSources', modes: [2, 3], title: 'Sources (inf1, inf2 …)', byMode: {
+        2: {roles: ['Source 1 (inf1)', 'Source 2 (inf2)'], more: n => 'Source ' + n + ' (inf' + n + ')', min: 2},
+        3: {roles: ['Source 1 (inf1)'], more: n => 'Source ' + n + ' (inf' + n + ')', min: 1}},
+        check: list => list.some(f => f.channels !== 1) ? 'NEWTEX works only on mono files.' : ''}],
+    argv: m => ({1: ['@module:transposes', '@duration', 'chans', 'maxrange', 'step', 'stype'], 2: ['@duration', 'chans', 'maxsnd', 'step', 'stype', 'delay'],
+      3: ['@duration', 'chans', 'maxsnd', 'step', 'stype', 'loc', 'amb', 'gstep']}[m].concat(['splice', 'numC', 'numI', 'rot', 'efrom', 'etime', 'cto', 'ctime', 'excl', 'jump'])),
+    check: s => s.stype > 0 && s.chans !== 8 ? 'Spacetypes 1–14 need 8 output channels (chans 8).' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      G.note('NEWTEX-001', 'Documentation. The usage text calls the modes 0 and 1 in the descriptions of maxrange; they are modes 1 and 2–3. The manual gives mode 3 a transposes file; CDP mode 3 takes none (only mode 1 does).'),
+      G.note('NEWTEX-002', 'Documentation. The usage text says nothing about the range of the ratios in the transposes file; CDP refuses ratios below 1 (“Invalid transpositions … less than 1”).'),
+      G.note('NEWTEX-003', 'Documentation. The manual gives the ambitus amb in milliseconds; CDP multiplies amb, loc and gstep by the sample rate, so all three are seconds.'),
+      G.note('NEWTEX-004', 'Flags with no value (-x, -j) must follow the flags with values; the page writes them last. Spacetypes 1–14 need 8 output channels (“Special Spatialisation types Only available for 8-channel output”).')]
+  });
+})();
+
+====================================================================================================
+GRAIN · Wrappage
+====================================================================================================
+Page:        library/Wrappage.html
+Engines:     wrappage
+Also loads:  grain-common.js (above), modify-grains.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/wrappage.js
+----------------------------------------------------------------------------------------------------
+// WRAPPAGE · definition for cdp-lib
+// CDP: wrappage wrappage infile [infile2 …] outfile centre outchans spread depth velocity hvelocity density hdensity
+//        grainsize hgrainsize pitchshift hpitchshift amp hamp bsplice hbsplice esplice hesplice range jitter outlength
+//        [-bmult] [-e] [-o]                                        (standalone/wrappage.c; mono sources only)
+// Types "iDDDDDDDDDDDDDDDDDDd" after centre; centre is a number or a file of "time centre direction" triples.
+// Flags: -b "i" 0–64, switches e o. Ranges (wrappage.c 713–775) are those of SAUSAGE for the grain parameters, so the
+// curves come from defs/modify-grains.js; outchans 2–16, spread 0–16 (default 16), depth 0–16 (default 4).
+(function () {
+  const G = window.GRAIN_COMMON, M = window.MODIFY_GRAINS;
+  const SPACE_OUT = ['space', 'hspace'];
+  // The grain parameters of SAUSAGE without the stereo position; range, jitter and outlength are positional here.
+  const grains = M.params({all: true}).filter(p => !SPACE_OUT.includes(p.id));
+  const tail = M.flags({all: true}).filter(p => ['range', 'jitter', 'outlen'].includes(p.id)).map(({flag, ...p}) => p);
+  const ORDER = ['velocity', 'hvelocity', 'density', 'hdensity', 'grainsize', 'hgrainsize', 'pitch', 'hpitch', 'amp', 'hamp',
+    'bsplice', 'hbsplice', 'esplice', 'hesplice', 'range', 'jitter', 'outlen'];
+  const PAIRS = M.PAIRS.filter(([lo]) => lo !== 'space');
+  // The centre file: triples "time centre direction"; times from 0 and increasing, centre 0–16, direction 1 or −1 (read_centre_data).
+  function checkCentre(t, ctx) {
+    const v = t.split(/\s+/).filter(Boolean).map(Number);
+    if (!v.length) return 'centre file: enter at least one triple.';
+    if (v.some(x => !Number.isFinite(x))) return 'centre file: numbers only.';
+    if (v.length % 3) return 'centre file: the values must come in triples (time centre direction).';
+    let last = -1, high = 0;
+    for (let i = 0; i < v.length; i += 3) {
+      const [time, c, dir] = v.slice(i, i + 3), n = i / 3 + 1;
+      if (time < 0 || time <= last) return 'centre file, triple ' + n + ': times must start at 0 or later and increase.';
+      if (c < 0 || c > 16) return 'centre file, triple ' + n + ': centre must be 0–16.';
+      if (dir !== 1 && dir !== -1) return 'centre file, triple ' + n + ': direction must be 1 (clockwise) or −1 (anticlockwise).';
+      last = time; high = Math.max(high, c);
+    }
+    return Math.ceil(high) > ctx.state.outchans ? 'centre file: the highest centre (' + high + ') is beyond the output channels (' + ctx.state.outchans + ').' : '';
+  }
+  CDP.process({
+    key: 'wrappage', ...GRAIN_CMD('wrappage', 'wrappage'), title: 'WRAPPAGE', processId: 'cdp.wrappage.wrappage',
+    paths: G.paths('WRAPPAGE', 'wrappage wrappage'), manual: 'wrappage', dataPanel: true, timeline: {sourceClock: true},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Brassage of one or more mono sources over a multichannel output: grains are cut as in SAUSAGE, and each grain is placed at a random position inside a band of channels around a centre that can move round the speakers. Random: each render differs.',
+    sourceCheck: (_s, c) => c.source && c.source.channels !== 1 ? 'WRAPPAGE works only on mono files.' : '',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      // centreType selects the form of the first argument; it prints nothing itself (args), and is listed first so its control comes first.
+      {id: 'centreType', native: 'centre', type: 'choice', desc: 'Centre given as', options: ['Fixed number', 'File of triples (time, centre, direction)'], init: 0, args: [null, null]},
+      {id: 'centre', native: 'centre', type: 'number', desc: 'Centre of the image (below 1: between the last channel and the first)', range: [0, 16],
+        rangeText: '0 to outchans', init: 1.5, activeWhen: s => s.centreType === 0},
+      {id: 'outchans', common: 'channels', native: 'outchans', type: 'integer', desc: 'Output channels', range: [2, 16], rangeText: '2–16', init: 2},
+      {id: 'spread', native: 'spread', type: 'curve', desc: 'Width of the image, from far left to far right', unit: 'channels', range: [0, 16],
+        rangeText: '0–16 (CDP default 16; limited to outchans)', init: 2, view: [0, 8]},
+      {id: 'depth', native: 'depth', type: 'curve', desc: 'Channels with sound behind each edge of the spread', unit: 'channels', range: [0, 16],
+        rangeText: '0–16 (CDP default 4; limited to half the spread)', init: 1, view: [0, 8]},
+      ...grains, ...tail,
+      {id: 'mult', native: 'mult', flag: '-b', type: 'integer', desc: 'Enlarge the output buffers this many times (long silences)', range: [0, 64],
+        rangeText: '0–64; 0 = flag left out', init: 0, omitWhen: s => !s.mult},
+      {id: 'expsplice', flag: '-e', type: 'switch', desc: 'Exponential splices (default linear)'},
+      {id: 'outtime', flag: '-o', type: 'switch', desc: 'Read the curves (except the velocities) at output time, not source time'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'labelledSources', roles: ['Source 1 (infile)'], more: n => 'Source ' + n + ' (infile' + n + ')', min: 1, title: 'Sources (infile, infile2 …)',
+        check: list => list.some(f => f.channels !== 1) ? 'WRAPPAGE works only on mono files.' : ''},
+      {use: 'textFile', key: 'centre', file: '/centre.txt', rows: 4, activeWhen: s => s.centreType === 1, check: checkCentre,
+        label: 'centre: triples “time centre direction”; direction 1 = clockwise, −1 = anticlockwise, the way the centre moves from its previous position',
+        init: '0 1 1\n2 2 1\n4 1 -1\n'},
+      {use: 'grainRanges', pairs: PAIRS}],
+    argv: ['centreType', 'centre', '@module:centre', 'outchans', 'spread', 'depth', ...ORDER, 'mult', 'expsplice', 'outtime'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (s.centreType === 0 && Math.ceil(s.centre) > s.outchans) return 'The centre (' + s.centre + ') is beyond the output channels (' + s.outchans + ').';
+      return M.spliceCheck(c) || M.velocityCheck(s, c);
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      G.note('WRAPPAGE-001', 'Engine. With three or more sources, the limits that depend on the source length (grain size, splices, search range) are taken from the shorter of sources 1 and 2 only: the loop that finds the shortest source compares source 2 every time (wrappage.c, insams[1]). The page takes these limits from source 1.'),
+      G.note('WRAPPAGE-002', 'Documentation. The manual says depth may not exceed twice the spread; CDP limits depth to half the spread, as the usage text says, and limits the spread to the number of output channels.'),
+      G.note('WRAPPAGE-003', 'CDP: the name of the output file must not end in “1”, and every source must be mono. The page always writes out.wav.')]
+  });
+})();
+
+

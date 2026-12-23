@@ -9,6 +9,7 @@
 // past the list (PSOW-015).
 (function () {
   const P = window.PSOW_COMMON;
+  // Splits each group into a kept part and a transposed part, with CDP's rounding.
   function plan(cuts, c) {
     const s = c.state.subno, ratio = 2 ** (c.state.uptrans / 12), N = c.source.samples.length, segments = [], groups = [];
     let opos = 0, end = 0, past = false;
@@ -33,6 +34,7 @@
     modules: P.modules({
       chunks: (cuts, c) => plan(cuts, c).groups.map((g, i, all) => ({...g, label: i === all.length - 1 && plan(cuts, c).past ? 'reads past the list' : 'group'})),
       help: 'Grain starts found by CDP with the pitch trace above, in groups of subharmno grains. Each group keeps its place in the output; its grains are moved closer together. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output of the split.
       predict: (list, c) => {
         const cuts = c.module('fofMap').cuts, p = plan(cuts, c), r = c.source.rate;
         return {segments: p.segments.map(s => ({t0: s.t0 / r, t1: s.t1 / r, chunk: s.group})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.groups.length + ' groups of ' + c.state.subno + ' grains; inside each group the grains follow each other at the average grain length ÷ ' + Number((2 ** (c.state.uptrans / 12)).toFixed(4)) + '.' + (p.past ? ' The last group reads one cut past CDP’s list: its end depends on a leftover value, so the real length differs a little.' : '') + ' Grains that are all zero are left out by CDP. CDP then removes very short events and smooths bad grain edges.'};

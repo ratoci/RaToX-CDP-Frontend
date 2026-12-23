@@ -8,6 +8,7 @@
   const round = v => Number(v.toFixed(9)), seconds = v => Number.isFinite(v) ? round(v) + ' s' : '';
   const positive = v => Number.isFinite(v) && v > 0, inRange = (v, a, b) => Number.isFinite(v) && v >= a && v <= b;
   const validAxis = r => Array.isArray(r) && r.length === 2 && r.every(v => inRange(v, -48, 48)) && r[0] < r[1];
+  // Checks one event against CDP's limits.
   function rowError({t, pitch, gain}) {
     if (!Number.isFinite(t) || t < 0) return 'Use a non-negative output time.';
     if (!inRange(pitch, -48, 48)) return 'Transposition must be between −48 and +48 semitones.';
@@ -21,6 +22,7 @@
     const number = pos <= 0 ? '0.' + '0'.repeat(-pos) + digits : pos >= digits.length ? digits + '0'.repeat(pos - digits.length) : digits.slice(0, pos) + '.' + digits.slice(pos);
     return n < 0 ? '-' + number : number;
   }
+  // MODULE: Sequence editor. The events of SEQUENCE by time and transposition, with a table and the score file.
   CDP.modules.sequenceEditor = function (ctx) {
     let score = [], selected = null, serial = 0, span = 4, unit = 's', bpm = 60, axis = [-12, 12], atten = 1, pendingSpan = 0;
     let fresh = false, queuedAudition = null, drag = null;
@@ -28,12 +30,14 @@
     const durationOf = e => src().d * 2 ** (-e.pitch / 12);
     const tableRows = new Map();
     function nextId() { let id; do { id = 'event-' + (++serial); } while (score.some(e => e.id === id)); return id; }
+    // Checks CDP's limit on the number of samples.
     function capacityError(events) {
       if (!src()) return '';
       for (const e of events) if ((e.t + durationOf(e)) * src().rate * src().channels >= 2147483647) return 'This score exceeds the CDP sample limit for the loaded WAV.';
       return '';
     }
     function changed() { fresh = false; queuedAudition = null; ctx.markChanged(); }
+    // Selects an event and shows its values.
     function select(id) {
       selected = score.find(e => e.id === id) ?? null;
       $('eventSelect').value = selected?.id ?? '';
@@ -42,6 +46,7 @@
       for (const [k, {row}] of tableRows) row.setAttribute('aria-selected', String(k === selected?.id));
       ctx.update(); drawTimeline();
     }
+    // Updates all controls from the data.
     function sync() {
       $('span').value = round(span * factor()); $('unit').value = unit; $('bpm').value = bpm;
       $('pitchLow').value = axis[0]; $('pitchHigh').value = axis[1]; $('atten').value = atten;
@@ -53,12 +58,14 @@
       refreshRows(); select(selected?.id);
     }
     function commit(list, id) { score = list.sort((a, b) => a.t - b.t); selected = score.find(e => e.id === id) ?? null; note(''); changed(); sync(); }
+    // Adds or changes an event, if it is valid.
     function write(t, pitch, gain, id = null) {
       const event = {t, pitch, gain, id: id ?? nextId()}, msg = rowError(event);
       if (msg) { note(msg); return false; }
       commit(id ? score.map(e => e.id === id ? event : e) : [...score, event], event.id); return true;
     }
     function removeSelected() { if (!selected) return; const i = score.indexOf(selected), list = score.filter(e => e !== selected); commit(list, list[Math.min(i, list.length - 1)]?.id); }
+    // Builds one table row.
     function makeRow(id) {
       const row = el('tr'), cells = [], button = el('button'), label = el('td'); label.append(button); row.append(label);
       button.onclick = () => select(id);
@@ -71,6 +78,7 @@
       }
       return {row, button, cells};
     }
+    // Adds and removes table rows so that they match the events.
     function refreshRows() {
       if (!$('scorePanel').open) return;
       const body = $('rows'), ids = new Set(score.map(e => e.id));
@@ -84,6 +92,7 @@
       });
     }
     const scoreText = () => score.map(e => [e.t, e.pitch, e.gain].map(decimal).join(' ')).join('\n') + '\n';
+    // Reads a score file: time, transposition and gain on each line.
     function importScore(text) {
       const list = []; let lineNo = 0;
       for (const raw of text.split(/\r?\n/)) {
@@ -101,17 +110,20 @@
       commit(list, list[0].id);
     }
     const run = fn => { try { fn(); } catch (err) { note(err.message); } };
+    // A file field; a newer choice cancels an older one.
     function fileInput(id, fn) {
       let ticket = 0;
       $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const n = ++ticket; try { const text = await f.text(); if (n === ticket) fn(text); } catch (err) { if (n === ticket) note(err.message); } };
     }
     const download = (name, content, type) => { const a = el('a', {href: URL.createObjectURL(new Blob([content], {type})), download: name}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    // Fills the grid menu for seconds or beats.
     function gridOptions(value) {
       const values = unit === 's' ? [.01, .05, .1, .25, .5, 1, 2, 5] : [.125, 1 / 6, .25, 1 / 3, .5, 2 / 3, 1, 2, 4];
       const fractions = new Map([[1 / 6, '1/6'], [1 / 3, '1/3'], [2 / 3, '2/3']]);
       $('grid').replaceChildren(...values.map(v => new Option(fractions.get(v) ?? v, String(v))));
       $('grid').value = String(values.includes(value) ? value : unit === 's' ? .25 : 1);
     }
+    // Changes the pitch axis; 'fit' also rescales the events.
     function range(fit) {
       const r = [$('pitchLow').valueAsNumber, $('pitchHigh').valueAsNumber];
       if (!validAxis(r)) { note('Choose increasing pitch limits between −48 and +48 st.'); return; }
@@ -121,6 +133,7 @@
       axis = r; commit(list, selected?.id);
     }
     const yOf = (p, h) => 6 + (axis[1] - p) / (axis[1] - axis[0]) * (h - 12);
+    // Draws the ruler, the grid and the events.
     function drawTimeline() {
       const ruler = surface('ruler'), s = surface('events'), labels = surface('pitchLabels');
       if (!s || !ruler || !labels) return;
@@ -137,6 +150,7 @@
         const p = round(k * tick), y = yOf(p, h); line(g, 0, y, w, y, p === 0 ? '#84968a' : '#d4dacf', p === 0 ? 1.5 : 1);
         lc.fillText((p > 0 ? '+' : '') + p, labels.w - 5, clamp(y + 3, 9, h - 1));
       }
+      // One event; the bar shows its transposed length.
       function bar(e, active) {
         if (e.t > span || e.pitch < axis[0] || e.pitch > axis[1]) return;
         const x = clamp(e.t / span * w, 1, w - 1), y = yOf(e.pitch, h), ink = active ? '#ad4b2e' : '#416957';
@@ -148,6 +162,7 @@
       if (fresh && CDP.page.result) { const x = $('outAudio').currentTime / span * w; if (x <= w) line(g, x, 0, x, h, '#24393b'); }
     }
     function plotPosition(e) { const b = $('events').getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
+    // Time and pitch under the pointer, with the snap settings applied.
     function plotValues(pos) {
       const {x, y, w, h} = pos, step = Number($('grid').value) / factor(), time = clamp(x / w, 0, 1) * span;
       const p = axis[1] - clamp((y - 6) / (h - 12), 0, 1) * (axis[1] - axis[0]);
@@ -179,22 +194,26 @@
       $('unit').onchange = () => { unit = $('unit').value; gridOptions(); sync(); };
       $('bpm').onchange = () => { const n = $('bpm').valueAsNumber; if (positive(n)) bpm = n; sync(); };
       $('grid').onchange = () => drawTimeline();
+      // Changes the timeline span; asks first when events exist.
       $('span').onchange = () => {
         const s = $('span').valueAsNumber / factor(); if (!positive(s)) { note('Enter a positive timeline span.'); sync(); return; }
         if (score.length && s !== span) { pendingSpan = s; $('spanDialog').showModal(); } else span = s; sync();
       };
       $('keepSpan').onclick = () => { span = pendingSpan; $('spanDialog').close(); sync(); };
+      // Rescales the events to the new span.
       $('fitSpan').onclick = () => {
         const list = score.map(e => ({...e, t: e.t / span * pendingSpan})); $('spanDialog').close();
         if (list.some(e => rowError(e))) { note('Rescaled time is out of range.'); return; }
         span = pendingSpan; commit(list, selected?.id);
       };
       $('setRange').onclick = () => range(false); $('scaleRange').onclick = () => range(true);
+      // Changes the overall attenuation.
       $('atten').onchange = () => {
         const v = $('atten').valueAsNumber; if (!inRange(v, 0, 1)) { note('Overall attenuation must be between 0 and 1.'); $('atten').value = atten; return; }
         atten = v; note(''); changed(); sync();
       };
       const ev = $('events');
+      // Pointer down: selects an event (repeated clicks go through overlapping ones) or adds one.
       ev.onpointerdown = e => {
         if (e.button !== 0) return;
         const pos = plotPosition(e), hits = score.filter(n => n.t <= span && inRange(n.pitch, ...axis) && Math.abs(pos.x - n.t / span * pos.w) <= 7 && Math.abs(pos.y - yOf(n.pitch, pos.h)) <= 7);
@@ -203,6 +222,7 @@
         drag = {pointer: e.pointerId, id: selected.id, start: pos, t: selected.t, p: selected.pitch, gain: selected.gain};
         ev.setPointerCapture(e.pointerId);
       };
+      // Dragging moves the event in time and pitch.
       ev.onpointermove = e => {
         if (!drag || drag.pointer !== e.pointerId) return;
         const pos = plotPosition(e), dx = pos.x - drag.start.x, dy = pos.y - drag.start.y; if (!dx && !dy) return;

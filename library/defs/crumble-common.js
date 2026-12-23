@@ -4,6 +4,8 @@
   const {number,integer,curve,modes,define,checkMono}=MCHAN_OWN;
   const duration = d=>d;
   const time=(id,desc,mode)=>number(id,desc,[0,duration],0,{unit:'s',rangeText:'0 s to source duration',...(mode?{modes:mode}:{})});
+  // One definition for the plain page and the Crumble+ page, which adds the plate view. Command and render are the
+  // same.
   window.CRUMBLE_PAGE = plus => define(plus?'crumbleplus':'crumble','crumble','sound',plus?'CRUMBLE+':'CRUMBLE',{
     ...(plus?{processId:'cdp.crumble.crumble',manual:'crumble',introSuffix:' Crumble+ page: the same command and render as the plain CRUMBLE page, with the breaking plate view.'}:{}),
     intro:'Split a mono image into progressively smaller groups of channels.', modes:modes('Eight channels','Sixteen channels'),

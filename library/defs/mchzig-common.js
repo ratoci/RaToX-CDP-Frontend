@@ -2,6 +2,7 @@
 // controls, command and render, plus the Zigzag ribbon of defs/mchzig-ribbon.js).
 (() => {
   const file = '/timefile.txt';
+  // One definition for the plain page and Mchzig+, which adds the ribbon view.
   window.MCHZIG_PAGE = plus => CDP.process({
     key: plus ? 'mchzigplus' : 'mchzig', ...(plus ? {processId: 'cdp.mchzig.mchzig'} : {}), program: 'mchzig', argv0: 'zag', engine: ['mchzig'], title: plus ? 'MCHZIG+' : 'MCHZIG',
     paths: {cdp: 'Time domain › MULTICHANNEL › MCHZIG', command: 'mchzig zag'},

@@ -3,6 +3,7 @@
   const {cdpNumber} = CDP.util;
   const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
   const wholeSpeaker = position => Number.isInteger(position) && position > 0;
+  // Reads the pan data: time, position and pan type on each line.
   function decode(text) {
     return text.split(/\r?\n/).flatMap((record, i) => {
       const row = record.trim();
@@ -18,6 +19,7 @@
   function encode(points) {
     return points.map(p => [p.time, p.position, p.type].map(v => Number.isFinite(v) ? cdpNumber(v) : '').join(' ') + '\n').join('');
   }
+  // Checks each timepoint against CDP's rules; returns one message per timepoint.
   function validate(points, ctx) {
     const n = ctx.state.outchans;
     return points.map(({time, position, type}, i) => {
@@ -32,6 +34,7 @@
       return '';
     });
   }
+  // Warnings that do not block the render: effects of CDP's own pan routine.
   function warning(points, ctx) {
     const warnings = [];
     if (points.some((p, i) => i > 0 && i < points.length - 1 && p.type === 0 && points[i - 1].type !== 0)) warnings.push('A Direct segment after a rotation can begin at the wrong speaker.');
@@ -44,15 +47,18 @@
 
   // Keep the existing path editors mounted and their preset data available when switching modes.
   for (const name of ['speakerLayoutView', 'spatialTimepointEditor']) {
+    // Wraps a shared editor so that it appears in mode 1 only.
     CDP.modules['mchanpan' + name] = (ctx, opts) => {
       const module = CDP.modules[name](ctx, opts);
       const mount = module.mount, update = module.update;
       let children;
+      // Mounts the shared editor and remembers which elements it added.
       module.mount = holder => {
         const before = holder.children.length;
         mount(holder);
         children = [...holder.children].slice(before);
       };
+      // Shows these elements in mode 1 only. In other modes the editor keeps its data but does not check or load.
       module.update = () => {
         for (const child of children) child.hidden = ctx.mode !== 1;
         if (ctx.mode === 1) update?.();
@@ -79,10 +85,12 @@
   const number = (id, desc, range, init, modes, extra = {}) => ({id, native: id, type: 'number', desc, range, init, modes, ...extra});
   const curve = (id, desc, range, init, modes, extra = {}) => number(id, desc, range, init, modes, {type: 'curve', ...extra});
   const numbers = text => text.split(/\r?\n/).flatMap(row => row.trim().startsWith(';') ? [] : row.trim().split(/\s+/).filter(Boolean).map(Number));
+  // All values of a parameter: its timepoints or its fixed value.
   const values = (ctx, id) => {
     const p = ctx.curves.snapshot().parameters[id];
     return p.curve ? p.points.map(point => point[1]) : [p.value];
   };
+  // Checks the two channel groups of the antiphon string.
   function antiphonProblem(text, ctx) {
     const groups = text.trim().split('-');
     if (groups.length !== 2 || groups.some(g => !/^[a-p]+$/.test(g))) return 'Antiphon must contain two groups of lower-case letters a–p separated by a hyphen.';
@@ -91,6 +99,7 @@
     if (groups.some(g => g.length % ctx.source.channels)) return 'Each antiphon group must be an integral multiple of input channel count.';
     return '';
   }
+  // Checks the channel mapping of the crosspan data.
   function crosspanProblem(text, ctx) {
     const data = numbers(text), n = ctx.source.channels;
     if (!data.length || data.length % (n + 1) || data.some(v => !Number.isFinite(v))) return 'Each mapping timepoint needs a time and one channel per input channel.';
@@ -104,6 +113,7 @@
     }
     return '';
   }
+  // MODULE: plain curves. Shows the timeline in the modes with automation and reads their files.
   CDP.modules.mchanpanPlainCurves = ctx => ({
     update() { document.getElementById('timelineSection').hidden = ![3, 4, 6, 7, 9, 10].includes(ctx.mode); },
     loadText(name, text) {

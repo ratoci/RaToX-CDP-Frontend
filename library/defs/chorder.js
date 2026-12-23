@@ -1,5 +1,6 @@
 (() => {
   const {el} = CDP.util;
+  // MODULE: channel order. The letter string that names the source channel for each output channel.
   CDP.modules.chorderOrder = ctx => {
     let input;
     return {

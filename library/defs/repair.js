@@ -6,6 +6,7 @@
     params: [integer('channels', 'channels', 'Output channel count', [2, 16], 2, {common: 'channels'})],
     argv: ['channels'],
     modules: [{use: 'housekeepBankList', help: 'Use matching sample rates. The sources for the same output file must have equal frame counts.',
+      // Shows for each input file which channel of which output it becomes.
       role: (i, ctx) => {
         const count = ctx.bank.length / ctx.state.channels;
         if (Number.isInteger(count) && count > 0) return 'channel ' + (Math.floor(i / count) + 1) + ' → output ' + (i % count + 1);

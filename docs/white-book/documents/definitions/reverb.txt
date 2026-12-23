@@ -1,0 +1,478 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · REVERB
+====================================================================================================
+6 pages: Fastconv, Reverb, Roomresp, Roomverb, RTX Tapdelay, Tapdelay
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF REVERB
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/reverb-common.js
+Used by 2 pages: Reverb, Roomverb
+----------------------------------------------------------------------------------------------------
+// Common field and file definitions for REVERB and ROOMVERB, which share the early-reflection file format.
+const REVERB_FIELDS = (() => {
+  const number = (id, desc, range, init, extra = {}) => ({id, native: id, type: 'number', desc, range, init, ...extra});
+  const switchField = (id, flag, desc, init = false) => ({id, flag, type: 'switch', desc, init});
+  const early = {use: 'textFile', key: 'early', flag: '-e', file: '/early.txt',
+    label: 'Early reflections (-e, one time in seconds and amplitude above 0 to 1 per line)',
+    init: '; Time (s) and amplitude\n0.015 1\n0.035 0.5\n0.050 0.25\n', activeWhen: s => s.customEarly, loadFromPanel: true};
+  const fields = [
+    {id: 'channels', native: 'channels', flag: '-c', type: 'integer', desc: 'Output channels', range: [1, 16], init: 2, common: 'channels'},
+    switchField('customEarly', '-e', 'Use an early reflections file'),
+    switchField('float', '-f', 'Floating-point output', true),
+    number('lowcut', 'Input low cut', [0, Infinity], 0, {flag: '-L', unit: 'Hz', rangeText: '0 = off, otherwise positive Hz', omitWhen: s => !s.lowcut}),
+    number('highcut', 'Input high cut', [0, Infinity], 0, {flag: '-H', unit: 'Hz', rangeText: '0 = off, otherwise positive Hz', omitWhen: s => !s.highcut}),
+    number('trtime', 'Tail', [0, Infinity], 1, {unit: 's', rangeText: '0 s or more', common: 'duration'})
+  ];
+  const mix = number('mix', 'Dry proportion', [0, 1], .4, {rangeText: '0 to below 1'});
+  const lpfreq = (factor, label) => number('lpfreq', 'Reverb input low-pass cutoff', [0, (_d, rate) => rate * factor],
+    0, {unit: 'Hz', rangeText: '0 = off, up to ' + label + ' of Nyquist'});
+  // Puts the flags before the file names, where these programs expect them.
+  function command(cmd) {
+    const [input, output, ...args] = cmd.argv;
+    const flags = args.filter(arg => arg.startsWith('-'));
+    return {...cmd, argv: [...flags, input, output, ...args.filter(arg => !arg.startsWith('-'))]};
+  }
+  function check(s, ctx) {
+    if (s.lowcut && s.highcut && s.lowcut >= s.highcut) return 'Input high cut (-H) must be above input low cut (-L).';
+    const text = ctx.command().tables['/early.txt'];
+    if (text !== undefined) {
+      const rows = text.split(/\r?\n/).filter(line => line && !line.startsWith(';'));
+      if (!rows.length) return 'The early reflections file needs at least one reflection.';
+    }
+    return '';
+  }
+  const sourceCheck = (_s, ctx) => ctx.source.channels > 2 ? 'CDP requires a mono or stereo source.' : '';
+  return {number, switchField, early, fields, mix, lpfreq, command, check, sourceCheck};
+})();
+
+====================================================================================================
+REVERB · Fastconv
+====================================================================================================
+Page:        library/Fastconv.html
+Engines:     fastconv
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fastconv-faults.js
+----------------------------------------------------------------------------------------------------
+// FASTCONV engine fault layer. fscanf makes no progress on a nonnumeric character.
+const FASTCONV_FAULTS = {
+  check(text) {
+    const lines = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const coefficient = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+    if (!lines.length || lines.some(line => !coefficient.test(line) || !Number.isFinite(Number(line)))) {
+      return 'Enter one finite coefficient per line. CDP can hang on a nonnumeric token.';
+    }
+    return '';
+  },
+  notes: [{id: 'FASTCONV-001', text: 'A nonnumeric token, including a comment, can trap CDP in the text impulse reader. The page checks the exact text sent to the engine, including Data files overrides.'}]
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fastconv.js
+----------------------------------------------------------------------------------------------------
+// FASTCONV · fastconv [-aX] [-f] infile impulsefile outfile [dry]
+(() => {
+  const {el, parseWave} = CDP.util;
+  // Secondary audio asset. The source player's WAV remains the signal being convolved.
+  CDP.modules.convolutionImpulse = ctx => {
+    let impulse = null, status, loadSequence = 0;
+    const waveMode = () => ctx.state.impulseType === 0;
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        status = el('span', {role: 'status', text: 'Choose the impulse response WAV.'});
+        const picker = el('input', {id: 'impulseWav', type: 'file', accept: '.wav,.wave,audio/wav', 'aria-label': 'Load impulse response WAV'});
+        // Loads the impulse response. A newer choice cancels an older one that is still loading.
+        picker.onchange = async () => {
+          const file = picker.files[0], request = ++loadSequence;
+          picker.value = '';
+          if (!file) return;
+          try {
+            const bytes = new Uint8Array(await file.arrayBuffer()), wave = parseWave(bytes);
+            if (request !== loadSequence) return;
+            impulse = {bytes, rate: wave.rate, channels: wave.channels};
+            status.textContent = file.name + ' · ' + wave.channels + ' ch · ' + wave.rate + ' Hz';
+            ctx.markChanged(); ctx.update();
+          } catch (error) {
+            if (request === loadSequence) status.textContent = error.message;
+          }
+        };
+        holder.append(el('div', {id: 'convolutionImpulse', class: 'controls'},
+          el('label', {class: 'button'}, 'Load impulse response WAV', picker), status));
+      },
+      update() { document.getElementById('convolutionImpulse').hidden = !waveMode(); },
+      //: inputFiles. The files the module gives to the engine, under the names used in the command.
+      inputFiles() {
+        const inputs = ctx.source ? {'/in.wav': ctx.source.bytes} : {};
+        if (waveMode() && impulse) inputs['/ir.wav'] = impulse.bytes;
+        return inputs;
+      },
+      //: problem. The first reason why the module's data cannot be sent to CDP, as a message.
+      problem() {
+        if (!waveMode()) return FASTCONV_FAULTS.check(ctx.command().tables['/ir.txt']);
+        if (!impulse) return 'Load the impulse response WAV.';
+        const source = ctx.source;
+        if (source.rate !== impulse.rate) return 'The source and impulse response must share a sample rate.';
+        if (source.channels !== impulse.channels && source.channels !== 1 && impulse.channels !== 1) {
+          return 'Use matching channel counts, a mono source, or a mono impulse response.';
+        }
+        return '';
+      }
+    };
+  };
+  CDP.process({
+    key: 'fastconv', program: 'fastconv', argv0: null, title: 'FASTCONV', processId: 'cdp.reverb.fastconv',
+    paths: {cdp: 'Time domain › REVERB › FASTCONV', command: 'fastconv'}, manual: 'fastconv',
+    engine: ['fastconv'], standaloneEngine: 'fastconv', dataPanel: true, plotsBesideTimeline: true,
+    intro: 'Convolve the source with a WAV response or a mono text impulse. Mix the convolved signal with the original using CDP’s constant-power dry balance.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'impulseType', type: 'choice', label: 'Impulse response (impulsefile, WAV or mono TXT)', options: ['WAV impulse response', 'Text coefficients'], args: ['', ''], init: 0},
+      {id: 'dry', native: 'dry', type: 'number', desc: 'Dry proportion', range: [0, 1], init: 0},
+      {id: 'gain', native: 'scalefac', flag: '-a', type: 'number', desc: 'Output scaling', range: [0, Infinity], rangeText: 'above 0', init: 1, common: 'gain'},
+      {id: 'float', flag: '-f', type: 'switch', desc: 'Floating-point output', init: true}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'convolutionImpulse'}, {use: 'textFile', key: 'impulse', file: '/ir.txt',
+      label: 'Impulse response (impulsefile, one finite coefficient per line, typically −1 to 1)',
+      init: '1\n0\n-0.35\n0\n0.18\n0\n0.06\n', activeWhen: s => s.impulseType === 1, loadFromPanel: true}],
+    argv: ['@module:impulse', '@out', 'dry', 'gain', 'float'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, {state}) {
+      const flags = cmd.argv.splice(-(state.float ? 2 : 1));
+      cmd.argv.unshift(...flags);
+      return cmd;
+    },
+    check: s => s.gain <= 0 ? 'Output scaling (-a) must be above 0.' : '',
+    notes: FASTCONV_FAULTS.notes
+  });
+})();
+
+====================================================================================================
+REVERB · Reverb
+====================================================================================================
+Page:        library/Reverb.html
+Engines:     reverb
+Also loads:  reverb-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/reverb-faults.js
+----------------------------------------------------------------------------------------------------
+// REVERB engine fault layer. Keep the original native options and validate values CDP can silently misread.
+const REVERB_FAULTS = {
+  check(ctx) {
+    const text = ctx.command().tables['/times.txt'];
+    if (text === undefined) return '';
+    const values = text.trim().split(/\s+/).map(Number);
+    return values.length !== 10 || values.some(value => !Number.isFinite(value) || value <= 0)
+      ? 'Enter exactly ten positive delay times in milliseconds. CDP may otherwise continue with the preset delays or initialise an invalid filter.'
+      : '';
+  },
+  notes: [
+    {id: 'REVERB-001', text: 'The delay-time file reader continues when it cannot read ten numbers and does not check the lengths it does read. The page checks six comb and four all-pass delays before rendering.'},
+    {id: 'REVERB-002', text: 'The manual describes a dry proportion up to 1. CDP rejects 1, and a zero predelay flag leaves the first reflection at its preset or file time. Set a positive predelay to move the reflections.'}
+  ]
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/reverb.js
+----------------------------------------------------------------------------------------------------
+// REVERB · reverb [flags] infile outfile rgain mix rvbtime absorb lpfreq trtime [times.txt]
+(() => {
+  const {number, switchField, early, fields, mix, lpfreq, command, check, sourceCheck} = REVERB_FIELDS;
+  CDP.process({
+    key: 'reverb', program: 'reverb', argv0: null, title: 'REVERB', processId: 'cdp.reverb.reverb',
+    paths: {cdp: 'Time domain › REVERB › REVERB', command: 'reverb'},
+    manual: 'reverb', engine: ['reverb'], standaloneEngine: 'reverb', dataPanel: true,
+    intro: 'Add a dense tail with six parallel comb filters and four all-pass filters. Set the decay time to −60 dB and choose preset or custom early reflections.',
+    plotsBesideTimeline: true,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('rgain', 'Dense reverb level', [0, 1], .5, {common: 'gain'}), mix,
+      number('rvbtime', 'Decay to −60 dB', [0, Infinity], 1.5, {unit: 's', rangeText: 'above 0 s'}),
+      number('absorb', 'High-frequency damping', [0, 1], .5, {note: '0 = off'}), lpfreq(1 / 3, 'two-thirds'),
+      number('predelay', 'Override early reflection predelay', [0, Infinity], 0, {flag: '-p', unit: 'ms', rangeText: '0 = preset, otherwise positive ms', omitWhen: s => !s.predelay}),
+      switchField('customTimes', '', 'Use a comb and all-pass delay file (times.txt)'),
+      ...fields
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [early, {use: 'textFile', key: 'times', file: '/times.txt',
+      label: 'Filter delays (times.txt, 6 comb delays then 4 all-pass delays, positive milliseconds)',
+      init: '50 56 61 68 72 78\n6 7 9 11\n', activeWhen: s => s.customTimes, loadFromPanel: true}],
+    argv: ['rgain', 'mix', 'rvbtime', 'absorb', 'lpfreq', 'trtime', '@module:times', 'channels', '@module:early', 'float', 'lowcut', 'highcut', 'predelay'],
+    transformCommand: command,
+    sourceCheck,
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (Math.fround(s.mix) >= 1) return 'Dry proportion (mix) must stay below 1.';
+      if (s.rvbtime <= 0) return 'Decay (rvbtime) must be above 0 s.';
+      return check(s, c) || REVERB_FAULTS.check(c);
+    },
+    notes: REVERB_FAULTS.notes
+  });
+})();
+
+====================================================================================================
+REVERB · Roomresp
+====================================================================================================
+Page:        library/Roomresp.html
+Engines:     rmresp
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/roomresp-faults.js
+----------------------------------------------------------------------------------------------------
+// ROOMRESP engine fault layer. The cubic allocation and indexing use a signed int in CDP.
+const ROOMRESP_FAULTS = {
+  check(s) {
+    if ((2 * s.nrefs + 1) ** 3 > 2147483647) {
+      return 'This reflection count overflows CDP’s mirrored-room index.';
+    }
+    return '';
+  },
+  notes: [
+    {id: 'ROOMRESP-001', text: 'The -r comparison mixes seconds with sample indices. It removes taps at identical sample positions but does not enforce the requested millisecond separation. The page sends -r unchanged and shows the actual file.'},
+    {id: 'ROOMRESP-002', text: 'CDP rejects liveness 0. It also tests the source length coordinate in place of the width and height when checking their lower bounds. This page requires the source and listener to be inside the room.'},
+    {id: 'ROOMRESP-003', text: 'The allocation and indexing count is (2 × nrefs + 1)³ in a signed integer. The page blocks overflow. It can still take substantial memory and time at high counts.'}
+  ]
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/roomresp.js
+----------------------------------------------------------------------------------------------------
+// ROOMRESP · rmresp [-aMAXAMP] [-rRES] out.txt liveness nrefs roomL roomW roomH sourceL sourceW sourceH listenerL listenerW listenerH
+(() => {
+  const dimensions = [['L', 'length'], ['W', 'width'], ['H', 'height']];
+  const groups = [['room', 'Room', [8, 6, 3]], ['source', 'Source', [2, 2, 1]], ['listener', 'Listener', [5, 4, 1.5]]];
+  const coords = groups.flatMap(([id, label, values]) => dimensions.map(([axis, length], i) => ({
+    id: id + axis, native: id + axis, desc: label + ' ' + length, type: 'number', unit: 'm', range: [0, Infinity], init: values[i],
+    rangeText: id === 'room' ? 'above 0 m' : (id === 'source' && axis === 'L' ? 'above 0' : '0') + ' to room ' + length + ' in m'
+  })));
+  CDP.process({
+    key: 'roomresp', program: 'rmresp', argv0: null, title: 'ROOMRESP', processId: 'cdp.reverb.roomresp',
+    paths: {cdp: 'Time domain › REVERB › ROOMRESP', command: 'rmresp'}, manual: 'roomresp',
+    engine: ['rmresp'], standaloneEngine: 'rmresp', input: 'none', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Calculate early reflections from the room dimensions, source position and listening position. Download the time and amplitude pairs for REVERB, ROOMVERB or TAPDELAY.',
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$', textResult: true,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'liveness', native: 'liveness', type: 'number', desc: 'Surface reflectivity', range: [0, 1], rangeText: 'above 0 to 1', init: .95},
+      {id: 'nrefs', native: 'nrefs', type: 'integer', desc: 'Reflections per surface', range: [1, Infinity], rangeText: '1 or more', init: 2},
+      ...coords,
+      {id: 'peak', native: 'maxamp', flag: '-a', type: 'number', desc: 'Normalisation peak', range: [0, 1], rangeText: 'above 0 to 1', init: 1, common: 'gain'},
+      {id: 'resolution', native: 'res', flag: '-r', type: 'number', desc: 'Requested tap resolution', unit: 'ms', range: [.1, 2], init: .1}
+    ],
+    modules: [{use: 'textResult', name: 'roomresp.txt', label: 'Early reflections written by CDP'}],
+    argv: ['liveness', 'nrefs', ...coords.map(c => c.id), 'peak', 'resolution'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd) {
+      cmd.argv.unshift(...cmd.argv.splice(-2));
+      return cmd;
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check(s) {
+      if (s.liveness <= 0) return 'Surface reflectivity (liveness) must be above 0.';
+      if (s.peak <= 0) return 'Normalisation peak (-a) must be above 0.';
+      if (s.sourceL <= 0) return 'Source length coordinate (sourceL) must be above 0 m.';
+      for (const [axis, label] of dimensions) {
+        const extent = s['room' + axis];
+        if (extent <= 0) return 'Room ' + label + ' must be above 0 m.';
+        if (s['source' + axis] > extent || s['listener' + axis] > extent) return 'Place the source and listener inside the room along its ' + label + '.';
+      }
+      return ROOMRESP_FAULTS.check(s);
+    },
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(s) {
+      const positions = ((2 * s.nrefs + 1) ** 3).toLocaleString() + ' image positions before filtering and combining reflections';
+      const warning = s.nrefs > 50 ? ' Warning: Large nrefs values can use gigabytes of browser memory.' : '';
+      return positions + '.' + warning;
+    },
+    notes: ROOMRESP_FAULTS.notes
+  });
+})();
+
+====================================================================================================
+REVERB · Roomverb
+====================================================================================================
+Page:        library/Roomverb.html
+Engines:     rmverb
+Also loads:  reverb-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/roomverb.js
+----------------------------------------------------------------------------------------------------
+// ROOMVERB · rmverb [flags] infile outfile rmsize rgain mix fback absorb lpfreq trtime
+(() => {
+  const {number, switchField, early, fields, mix, lpfreq, command, check, sourceCheck} = REVERB_FIELDS;
+  CDP.process({
+    key: 'roomverb', program: 'rmverb', argv0: null, title: 'ROOMVERB', processId: 'cdp.reverb.roomverb',
+    paths: {cdp: 'Time domain › REVERB › ROOMVERB', command: 'rmverb'},
+    manual: 'roomverb', engine: ['rmverb'], standaloneEngine: 'rmverb', dataPanel: true,
+    intro: 'Build a room tail through nested all-pass filters. Choose a room size and set the loop feedback and air-absorption cutoff independently.',
+    plotsBesideTimeline: true,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'room', type: 'choice', label: 'Room size (rmsize, 1–3)', options: ['1 · Small', '2 · Medium', '3 · Large'], args: ['1', '2', '3'], init: 1},
+      number('rgain', 'Dense reverb level', [0, 1], .5, {rangeText: 'above 0 to 1', common: 'gain'}), {...mix, rangeText: '0 to 1'},
+      number('fback', 'Feedback', [0, 1], .3),
+      number('absorb', 'Air absorption cutoff', [0, (_d, rate) => rate * .35], 0, {unit: 'Hz', rangeText: '0 = off, up to 70% of Nyquist'}),
+      lpfreq(.35, '70%'),
+      switchField('predelayOn', '-p', 'Override early reflection predelay'),
+      number('predelay', 'Early reflection predelay', [0, Infinity], 0, {flag: '-p', unit: 'ms', rangeText: '0 ms or more', activeWhen: s => s.predelayOn}),
+      switchField('double', '-d', 'Double internal low-pass damping'), ...fields
+    ],
+    modules: [early],
+    argv: ['room', 'rgain', 'mix', 'fback', 'absorb', 'lpfreq', 'trtime', 'channels', 'double', '@module:early', 'float', 'lowcut', 'highcut', 'predelay'],
+    transformCommand: command,
+    sourceCheck,
+    check: (s, c) => s.rgain <= 0 ? 'Dense reverb level (rgain) must be above 0.' : check(s, c),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'ROOMVERB-001', text: 'The executable is rmverb. The CDP manual describes absorb as a 0–1 degree of damping. The engine uses a cutoff in Hz, requires rgain above 0 and accepts the full dry-mix range including 1. The page uses the executable’s ranges and offers its -d switch.'}]
+  });
+})();
+
+====================================================================================================
+REVERB · RTX Tapdelay
+====================================================================================================
+Page:        library/RTXTapdelay.html
+Engines:     tapdelay
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/rtxtapdelay.js
+----------------------------------------------------------------------------------------------------
+// RTX TAPDELAY · tapdelay [-f] infile outfile tapgain feedback mix taps.txt [trailtime], with computed tapgain and mix.
+// Not a change to CDP's DSP: the page runs CDP TAPDELAY and chooses its arguments so that each tap is heard at the
+// gain written for it (times the pan law), the dry signal at the Dry level, and each feedback pass multiplies the
+// pattern by Feedback. CDP's rule (TAPDELAY-003): tap heard = amp × pan gain × G² × wet / n, dry = mix × G,
+// G = tapgain × n / larger channel sum. Setting G² × wet / n = 1 and mix × G = dry gives
+//   mix: m × √(n / (1 − m)) = dry (solved by bisection, m below 1),   G = √(n / (1 − m)),   tapgain = G × sum / n.
+// With a time-zero tap CDP ignores mix: G = √n, mix 0. Other CDP faults it handles:
+//   TAPDELAY-002 (no tap reaches one channel): a silent tap (amp 0.000001, pan 0) is added 1 ms after the last tap;
+//   TAPDELAY-004 and -005 (mono output): the page always writes pan values, so the output is stereo.
+(() => {
+  // Finds the mix argument that gives the wanted dry level, by bisection (formula in the header).
+  const solveMix = (dry, n) => {
+    const f = m => m * Math.sqrt(n / (1 - Math.fround(m)));
+    if (dry <= 0) return 0;
+    let lo = 0, hi = .999999; if (f(hi) <= dry) return hi;
+    for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (f(mid) < dry) lo = mid; else hi = mid; }
+    return Number(((lo + hi) / 2).toPrecision(12));
+  };
+  CDP.process({
+    key: 'rtxtapdelay', program: 'tapdelay', argv0: null, title: 'RTX TAPDELAY', processId: 'cdp.reverb.tapdelay',
+    //: paths. Where the process belongs: the family line at the top of the page (`cdp`), the CDP command (`command`) and, where known, the SoundShaper menu.
+    paths: {group: 'RTX Processes', cdp: 'Time domain › REVERB › TAPDELAY, with tapgain and mix computed by the page', soundshaper: 'not in Soundshaper', command: 'tapdelay'}, manual: 'tapdelay',
+    engine: ['tapdelay'], standaloneEngine: 'tapdelay', dataPanel: true, plotsBesideTimeline: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each tap is heard at the gain you set (with the pan law), however many taps there are. The page runs CDP TAPDELAY and computes its tapgain and mix so that CDP’s level rescaling cancels out.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'feedback', native: 'feedback', type: 'number', desc: 'Feedback, per pass of the tap pattern', range: [-1, 1], init: 0},
+      {id: 'dry', native: 'mix (computed)', type: 'number', desc: 'Dry level', range: [0, 50], rangeText: '0–50, 1 = source level; ignored with a time-zero tap', init: 1},
+      {id: 'tail', native: 'trailtime', type: 'number', desc: 'Tail', unit: 's', range: [0, Infinity], rangeText: '0 s or more', init: 1, common: 'duration'},
+      {id: 'float', flag: '-f', type: 'switch', desc: 'Floating-point output', init: true}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'delayTaps', key: 'taps', file: '/taps.txt', forceStereo: true,
+      label: 'Delay taps (heard gain 0–1 per tap, pan −1 left to +1 right, beyond ±1 for distance)',
+      init: '; Time (s), gain as heard, pan\n0.1 0.5 -1\n0.3 0.8 0\n0.55 0.4 1\n',
+      params(ctx, {n, sums, mixInput}) {
+        const mix = mixInput ? solveMix(ctx.state.dry, n) : 0, G = Math.sqrt(n / (mixInput ? 1 - Math.fround(mix) : 1));
+        return {tapgain: G * Math.max(...sums, 0) / Math.max(n, 1), mix, feedback: ctx.state.feedback};
+      },
+      // Adds one silent tap when no tap reaches one of the channels (TAPDELAY-002).
+      extraRows(list, pancalc) {
+        const sums = [0, 1].map(c => list.reduce((a, r) => a + Math.abs(r.a * pancalc(r.p)[c]), 0));
+        if (sums.every(v => v > 0)) return [];
+        return [{t: Math.max(...list.map(r => r.t)) + .001, a: .000001, p: 0}];
+      }}],
+    argv: ['feedback', '@module:taps', 'tail', 'float'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, ctx) {
+      const {tapgain, mix} = ctx.module('taps').model().args;
+      const i = cmd.argv.indexOf('/taps.txt');
+      cmd.argv.splice(i - 1, 0, String(Number(tapgain.toPrecision(12))));   // before feedback
+      cmd.argv.splice(i + 1, 0, String(mix));                               // after feedback
+      if (ctx.state.float) cmd.argv.unshift(cmd.argv.pop());
+      return cmd;
+    },
+    // A TAPDELAY preset: same tap file; tapgain and mix have no meaning here, the dry level starts at 1.
+    importPreset: p => p?.parameters && p.parameters.dry === undefined ? {...p, parameters: {...p.parameters, dry: 1}} : p,
+    sourceCheck: (_s, c) => c.source.channels > 2 ? 'CDP requires a mono or stereo source.' : '',
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      const m = c.module('taps').model();
+      if (m.n && m.mixInput && s.dry > 0 && solveMix(s.dry, m.n) >= .999999) return 'Dry level is too high for CDP’s mix range with ' + m.n + ' taps.';
+      return '';
+    },
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(s, c) {
+      const m = c.module('taps').model(), loop = Math.max(...m.sums) * m.G / m.n * Math.abs(m.fb);
+      return c.module('taps').summary() + ' · sent to CDP: tapgain ' + fmt6(m.args.tapgain) + ', mix ' + fmt6(m.args.mix) +
+        (loop >= 1 ? ' · Warning: with this feedback the echoes do not die away (loop gain ' + fmt6(loop) + ')' : '');
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'RTX-TAPDELAY', text: 'RTX page. It sends a normal CDP TAPDELAY command; only tapgain and mix are computed (see the readout and the Render log). Rule: CDP hears a tap at amp × pan gain × G² × (1 − mix) / n and the dry signal at mix × G. The page picks mix and tapgain so that G² × (1 − mix) / n = 1 and mix × G = Dry level. Feedback then multiplies the whole tap pattern by its value on each pass. Presets move between this page and TAPDELAY (same tap file); tapgain and mix are not stored here.'},
+      {id: 'TAPDELAY-002', text: 'Handled: when no tap reaches one channel, the page adds a silent tap (amp 0.000001, pan 0) 1 ms after the last tap, so CDP can build both delay lines.'},
+      {id: 'TAPDELAY-004/005', text: 'Handled: the page always writes pan values, so the output is stereo. This avoids the left-only dry signal and the unscaled mono tail.'}]
+  });
+  function fmt6(x) { return String(Number(x.toPrecision(6))); }
+})();
+
+====================================================================================================
+REVERB · Tapdelay
+====================================================================================================
+Page:        library/Tapdelay.html
+Engines:     tapdelay
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tapdelay.js
+----------------------------------------------------------------------------------------------------
+// TAPDELAY · tapdelay [-f] infile outfile tapgain feedback mix taps.txt [trailtime]
+CDP.process({
+  key: 'tapdelay', program: 'tapdelay', argv0: null, title: 'TAPDELAY', processId: 'cdp.reverb.tapdelay',
+  paths: {cdp: 'Time domain › REVERB › TAPDELAY', command: 'tapdelay'}, manual: 'tapdelay',
+  engine: ['tapdelay'], standaloneEngine: 'tapdelay', dataPanel: true, plotsBesideTimeline: true,
+  intro: 'Repeat the source at the times in a tap file. Each row sets a delay in seconds, a level and an optional stereo pan. Feedback repeats the pattern.',
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'tapgain', native: 'tapgain', type: 'number', desc: 'Delay output gain', range: [0, Infinity], rangeText: 'above 0, applied twice to the delayed sound, see Engine notes', init: .25, common: 'gain'},
+    {id: 'feedback', native: 'feedback', type: 'number', desc: 'Feedback', range: [-1, 1], init: 0},
+    {id: 'mix', native: 'mix', type: 'number', desc: 'Dry proportion', range: [0, 1], rangeText: '0 to below 1, overridden by a time-zero tap', init: .5},
+    {id: 'tail', native: 'trailtime', type: 'number', desc: 'Tail', unit: 's', range: [0, Infinity], rangeText: '0 s or more', init: 1, common: 'duration'},
+    {id: 'float', flag: '-f', type: 'switch', desc: 'Floating-point output', init: true}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'delayTaps', key: 'taps', file: '/taps.txt', gain: 'tapgain', feedback: 'feedback', mix: 'mix',
+    label: 'Delay taps (taps.txt: time ≥ 0 s, amp 0–1, optional pan: −1 left to +1 right, beyond ±1 for distance)',
+    init: '; Time (s), amplitude, optional pan\n0.1 0.5 -1\n0.3 0.8 0\n0.55 0.4 1\n'}],
+  argv: ['tapgain', 'feedback', 'mix', '@module:taps', 'tail', 'float'],
+  //: transformCommand. Changes the finished command just before it runs.
+  transformCommand(cmd, ctx) {
+    if (ctx.state.float) cmd.argv.unshift(cmd.argv.pop());
+    return cmd;
+  },
+  // An RTX TAPDELAY preset: same tap file; it stores no tapgain or mix, so CDP's typical values are used.
+  importPreset: p => p?.parameters && p.parameters.tapgain === undefined ? {...p, parameters: {tapgain: .25, mix: .5, ...p.parameters}} : p,
+  sourceCheck: (_s, c) => c.source.channels > 2 ? 'CDP requires a mono or stereo source.' : '',
+  //: check. Rules between parameters that a single range cannot express.
+  check(s, c) {
+    if (s.tapgain <= 0) return 'Delay output gain (tapgain) must be above 0.';
+    if (Math.fround(s.mix) >= 1) return 'Dry proportion (mix) must stay below 1.';
+    return '';
+  },
+  readout: (_s, c) => c.module('taps').summary(),
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [{id: 'TAPDELAY-001', text: 'CDP sums a stereo source to mono for the delay line. The third value on any tap makes the output stereo. A time-zero tap sets the direct level and pan, and repeated nonzero times are ignored.'},
+    {id: 'TAPDELAY-002', text: 'Pan is not limited to ±1. Between the speakers CDP pans at constant power. Beyond ±1 the tap goes to one speaker only, at 1/distance² with distance = √(1 + pan²)/√2 (level 2/(1 + pan²): pan ±2 gives −8.0 dB, ±4 gives −18.6 dB, against 0 dB at ±1). If every tap is at +1 or beyond, or every tap at −1 or beyond, CDP fails to build the delay line of the silent channel and the render stops. The editor blocks this.'},
+    {id: 'TAPDELAY-003', text: 'Output level: CDP scales by G = tapgain × number of taps / the larger channel sum of amp × pan gain, and applies G twice to the delay output (once in the delay line, once to the mix). A tap is heard at amp × pan gain × G² × (1 − mix) / number of taps, the dry signal at mix × G. Distance attenuation is therefore relative: if all taps move away together, G rises and the overall level returns. The Heard level column and the Heard echoes lane use this rule.'},
+    {id: 'TAPDELAY-004', text: 'With a stereo source and no pan values (mono output), the delay line reads the mono sum of the source, but the dry signal is the left channel only.'},
+    {id: 'TAPDELAY-005', text: 'Engine fault: in mono output (no pan values) CDP does not apply G to the tail written after the end of the source (tdelaymain.cpp, mono trailer loop), so the echoes change level by 1/G at that point (G = 1/3, for example, gives +9.5 dB). Stereo output is scaled correctly. Workaround within CDP: write pan values; pan 0 on every tap gives two identical channels. The Heard echoes lane states the jump.'}]
+});
+
+

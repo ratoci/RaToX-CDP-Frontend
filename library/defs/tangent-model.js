@@ -54,11 +54,13 @@
     const foc = wrap(p.left ? p.foc - 1 : p.foc + 1);   // CDP moves the focus one speaker on, then extends back to it
     const timestep = p.dur / (stepcnt + extension), rand = rng(), events = [];
     let thistime = 0, swapped = false, l, r;
+    // Event time with CDP's random jitter.
     const at = () => {
       let time = thistime;
       if (time > 0) { const j = p.jitter(thistime); if (j > 0) time += (rand() * 2 - 1) * j * timestep / 2; }
       return time;
     };
+    // Stores one event with its pan gains.
     const push = (time, pos, name, g, part, index, second) => {
       const [lg, rg] = pancalc(pos);
       events.push({time, l, r, lg: lg * g, rg: rg * g, pos, name, part, index, second: !!second, gain: g});

@@ -17,6 +17,7 @@ window.ITERATED_FAULTS = {
   fits(src, pshift, kb) { return this.floatsNeeded(src, pshift) <= Math.floor(kb * 1024 / 4); },
   // The environment for the run: none when CDP's default works.
   env(src, pshift) { return !src || this.fits(src, pshift, this.DEFAULT_KB) ? null : {CDP_MEMORY_BBSIZE: String(this.MAX_KB)}; },
+  // Longest source, in seconds, that fits the largest buffer CDP allows.
   maxSeconds(src, pshift) {
     const floats = Math.floor(this.MAX_KB * 1024 / 4), k = pshift > 0 ? 2 ** (pshift / 12) : 1;
     return (floats - 3 * this.SAFETY) / ((2 + k) * src.channels) / src.rate;

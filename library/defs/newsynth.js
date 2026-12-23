@@ -75,6 +75,7 @@
       if (Math.round(ctx.duration * state.sr) * (ctx.mode === 3 ? state.chans : 1) > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
       return '';
     },
+    // Mode 3 needs a duration of more than twice the change interval.
     curveCheck({highest, ctx, duration}) {
       if (ctx.mode === 3 && highest('rate') * 2 >= duration) return 'Mean change interval must be shorter than half the duration.';
       return '';

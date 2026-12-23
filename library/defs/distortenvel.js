@@ -28,6 +28,7 @@
       }
       return m;
     }
+    // Envelope rows sent to CDP. With the smooth option, each segment is sampled from the spline.
     function rows() {
       if (!spline || pts.length < 3) return pts.map(n => [n.t, n.v]);
       const m = tangents(), out = [];
@@ -56,6 +57,7 @@
       c.strokeStyle = '#ad502a'; c.lineWidth = 2.2; c.beginPath(); r.forEach(([t, v], i) => { const [x, y] = xy(t, v, w, h); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
       for (const n of pts) { const [x, y] = xy(n.t, n.v, w, h); c.fillStyle = '#ad502a'; c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill(); if (n === sel) { c.strokeStyle = '#172d31'; c.lineWidth = 1.5; c.stroke(); } }
     }
+    // Updates the point fields; the two end points keep their times.
     function sync() {
       const i = pts.indexOf(sel), inner = i > 0 && i < pts.length - 1;
       $('envDrawV').disabled = !sel; $('envDrawT').disabled = !inner; $('envDrawDel').disabled = !inner;
@@ -66,11 +68,13 @@
       draw();
     }
     function changed() { sync(); ctx.markChanged(); ctx.update(); }
+    // Pointer position in pixels and as time and value from 0 to 1.
     function pointer(e) {
       const b = $('envDraw').getBoundingClientRect(), w = b.width, h = b.height;
       return {px: e.clientX - b.left, py: e.clientY - b.top, w, h, t: clamp((e.clientX - b.left - 6) / (w - 12), 0, 1), v: clamp(1 - (e.clientY - b.top - PAD) / (h - 2 * PAD), 0, 1)};
     }
     const hitAt = p => pts.find(n => { const [x, y] = xy(n.t, n.v, p.w, p.h); return Math.hypot(x - p.px, y - p.py) < 9; });
+    // Moves a point between its neighbours.
     function move(n, t, v) {
       const i = pts.indexOf(n); n.v = Math.round(clamp(v, 0, 1) * 1e4) / 1e4;
       if (i > 0 && i < pts.length - 1) n.t = Math.round(clamp(t, pts[i - 1].t + 1e-4, pts[i + 1].t - 1e-4) * 1e6) / 1e6;
@@ -101,6 +105,7 @@
         '<p class="subtle">Click to add a point. Drag a point to move it. Double-click a point, or select it and press Delete, to remove it. The first and last points stay at times 0 and 1.</p>'});
       holder.append(panel);
       const cv = $('envDraw');
+      // Pointer down: selects a point or adds one.
       cv.onpointerdown = e => {
         if (e.button !== 0) return; cv.focus(); const p = pointer(e), hit = hitAt(p);
         if (hit) sel = hit;

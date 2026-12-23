@@ -9,6 +9,7 @@
       mount(holder) {
         status = el('span', {role: 'status', text: 'Choose the impulse response WAV.'});
         const picker = el('input', {id: 'impulseWav', type: 'file', accept: '.wav,.wave,audio/wav', 'aria-label': 'Load impulse response WAV'});
+        // Loads the impulse response. A newer choice cancels an older one that is still loading.
         picker.onchange = async () => {
           const file = picker.files[0], request = ++loadSequence;
           picker.value = '';

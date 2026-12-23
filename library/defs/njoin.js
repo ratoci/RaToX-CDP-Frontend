@@ -2,12 +2,14 @@
   const {el, $, download} = CDP.util;
   const manifest = '/filelist.txt', output = 'out.wav', cue = '/out.wav.cue', report = 2;
   const files = ctx => ctx.bank.map((_, i) => '/in' + i + '.wav');
+  // MODULE: file list. Writes the names of the sounds to the text file NJOIN reads.
   CDP.modules.njoinFiles = ctx => ({
     argument(tables) {
       tables[manifest] = files(ctx).join('\n') + '\n';
       return manifest;
     }
   });
+  // MODULE: report. In the report mode the result is the text CDP prints.
   CDP.modules.njoinReport = (ctx, opts) => {
     const result = CDP.modules.textResult(ctx, opts);
     const rendered = result.rendered;
@@ -16,6 +18,7 @@
     };
     return result;
   };
+  // MODULE: cue sheet. Shows and saves the cue file that NJOIN writes next to the sound.
   CDP.modules.njoinCue = ctx => {
     let panel, preview, text;
     return {
@@ -26,6 +29,7 @@
         holder.append(panel);
       },
       update() { panel.hidden = ctx.mode === report || !text; },
+      // Shows the cue sheet if CDP wrote one.
       rendered({outs}) {
         if (ctx.mode === report) return;
         const sheet = outs.find(file => '/' + file.name === cue);

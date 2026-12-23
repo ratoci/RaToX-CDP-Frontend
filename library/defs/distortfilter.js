@@ -17,6 +17,7 @@
       D.skip()
     ],
     argv: ['freq', 'freq1', 'freq2', 'skip'],
+    // Mode 3 needs freq1 below freq2 at all times.
     curveCheck: ({values, ctx}) => {
       if (ctx.mode !== 3) return '';
       const a = values('freq1'), b = values('freq2');

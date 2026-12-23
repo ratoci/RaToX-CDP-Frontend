@@ -19,6 +19,7 @@
       ...P.modules({
         chunks: (cuts, c) => P.grains(cuts),
         help: 'Grains of infile1 found by CDP with the pitch trace above; each gives its envelope to infile2. Drag to pan; Ctrl-wheel zooms.',
+        // Predicted output: the grains of the first sound that start inside the second.
         predict: (list, c) => {
           const r = c.source.rate, two = P.second(c); if (!two) return {segments: [], caption: 'Load infile2.'};
           const N2 = two.samples.length, s0 = list.length ? list[0].b : 0, segments = [];

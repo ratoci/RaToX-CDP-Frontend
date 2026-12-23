@@ -9,6 +9,7 @@
   const i = (id, native, desc, range, init, rangeText, extra = {}) => ({id, native, desc, type: 'integer', range, init, rangeText, ...extra});
   // Worker job: multimix writes the mixfile (kept unchanged), newmix multichan plays it.
   const JOB = CUSTOM => {
+    // Worker: MULTIMIX CREATE writes the mixfile and NEWMIX MULTICHAN renders it, so the page returns sound.
     CUSTOM.multimix = async (data, run, stdout) => {
       const step = (prog, argv, inputs, tables, out) => cdpRun({...data, side: {[prog + '.wasm']: data.side[prog + '.wasm']}}, argv, inputs, tables, stdout, stdout, out);
       const [mix] = await step('multimix', data.argv, data.inputs, data.tables, /^out\.mmx$/);
@@ -18,6 +19,7 @@
   };
   // The render: CDP's own two commands; the maquette shows the mixfile multimix wrote.
   CDP.modules.multimixJob = ctx => ({
+    // The render job; the shown command text has both steps.
     renderJob() {
       const {argv, tables} = ctx.command();
       return {message: {custom: 'multimix', argv, tables, inputs: maq(ctx).inputFiles()}, tables,

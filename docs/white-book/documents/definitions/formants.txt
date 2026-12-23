@@ -1,0 +1,176 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · FORMANTS
+====================================================================================================
+6 pages: Get, Getsee, Put, See, Vocode, Specenv
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FORMANTS · Get
+====================================================================================================
+Page:        library/FormantsGet.html
+Engines:     formants, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), formants-common.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/formantsget.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FORMANTS', 'formantsget', 'formants', 'get', {
+    intro: 'Extract the evolving spectral envelope and save the binary formant file for FORMANTS PUT or SEE.',
+    textResult: true, resultTitle: 'Formant data', outputPath: () => '/out.for', outPattern: '^out\\.for$',
+    params: S.formants, argv: ['@out', ...S.formantArgs],
+    modules: [{use: 'formantFileResult', key: 'textResult', suffix: 'formants-get'}],
+    notes: [FORMANTS.quickNote]
+  });
+})();
+
+====================================================================================================
+FORMANTS · Getsee
+====================================================================================================
+Page:        library/FormantsGetsee.html
+Engines:     formants, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), formants-common.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/formantsgetsee.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FORMANTS', 'formantsgetsee', 'formants', 'getsee', {
+    ...FORMANTS.display('formants-getsee'),
+    intro: 'Extract a spectral envelope from the analysis and display the pseudo-WAV that CDP writes.',
+    params: [...S.formants, S.toggle('semitones', '-s', 'Display semitone bands')],
+    argv: ['@out', ...S.formantArgs, 'semitones'],
+    notes: [FORMANTS.quickNote,
+      {id: 'FORMANTS-002', text: 'The stock engine can reject semitone display (-s) with “Invalid formant_cnt: get_formant_sample_points()”. The equal-Hz display uses the same extracted envelope.'}]
+  });
+})();
+
+====================================================================================================
+FORMANTS · Put
+====================================================================================================
+Page:        library/FormantsPut.html
+Engines:     formants, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), formants-common.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/formantsput.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, F = FORMANTS;
+  const result = S.result('Analysis with applied formants');
+  S.process('FORMANTS', 'formantsput', 'formants', 'put', {
+    ...result,
+    intro: 'Apply the evolving envelope of a binary FORMANTS GET file to the loaded analysis.',
+    modes: S.modes('Replace the source envelope', 'Impose on the source envelope'),
+    params: [S.toggle('quick', '-i', 'Quick formant search'), ...F.limits(40)],
+    argv: ['quick', ...F.limitArgs],
+    check: state => state.hif <= state.lof ? 'CDP: “Frequency limits incompatible.” Set hif above lof.' : '',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...result.modules, {use: 'formantReference', source: F.source, label: 'Envelope (fmntfile, binary FORMANTS GET file, or a mono WAV)',
+      missing: 'Load a binary formant file from FORMANTS GET.',
+      check: (envelope, analysis) => {
+        if (envelope.rate !== analysis.rate) return 'CDP: “Incompatible original-sample-rate in input file /in2.for.”';
+        if (envelope.rate / envelope.hop !== analysis.frameRate) return 'CDP: “Incompatible analysis-sample-rate in input file /in2.for.”';
+        if (envelope.window !== analysis.window) return 'CDP: “Incompatible analysis-window-length in input file /in2.for.”';
+        return '';
+      }}],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'FORMANTS-003', text: 'The engine accepts -i in both modes. Quick search is used when CDP extracts the source envelope for replacement in mode 1.'}]
+  });
+})();
+
+====================================================================================================
+FORMANTS · See
+====================================================================================================
+Page:        library/FormantsSee.html
+Engines:     formants, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), formants-common.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/formantssee.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FORMANTS', 'formantssee', 'formants', 'see', {
+    ...FORMANTS.display('formants-see'), sourceFile: CDP.wavInput(FORMANTS.source, 'formants'),
+    intro: 'Load a binary formant file made by FORMANTS GET and view the pseudo-WAV. The displayed values show envelope shape.',
+    params: [S.toggle('verbose', '-v', 'Show formant band centres')], argv: ['verbose']
+  });
+})();
+
+====================================================================================================
+FORMANTS · Vocode
+====================================================================================================
+Page:        library/FormantsVocode.html
+Engines:     formants, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), formants-common.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/formantsvocode.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL, F = FORMANTS;
+  const result = S.result('Vocoded analysis');
+  S.process('FORMANTS', 'formantsvocode', 'formants', 'vocode', {
+    ...result,
+    intro: 'Impose the envelope from the second analysis on the first. CDP stops when it reaches the end of either source.',
+    params: [...S.formants, ...F.limits(10)],
+    argv: ['@out', ...S.formantArgs, ...F.limitArgs],
+    modules: [...result.modules, F.roles('Carrier (infile)', 'Envelope source (infile2)')],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [F.quickNote, {id: 'FORMANTS-004', text: 'CDP accepts reversed cutoff frequencies in VOCODE. When a window is reduced to zero, CDP substitutes the original window.'}]
+  });
+})();
+
+====================================================================================================
+FORMANTS · Specenv
+====================================================================================================
+Page:        library/Specenv.html
+Engines:     specenv, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), formants-common.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specenv.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const result = S.result('Analysis with transferred envelope');
+  S.process('FORMANTS', 'specenv', 'specenv', 'specenv', {
+    ...result,
+    intro: 'Apply the envelope of the second analysis to the first, with optional mixing of either source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.integer('windowsize', 'Spectral window', [1, S.bins], (d, r, c, a) => Math.min(60, S.bins(d, r, c, a)), '',
+        {rangeText: '1 to the number of analysis channels, or 1 to 4 octaves with -p'}),
+      S.number('bal', 'Mix with original analysis', [-1, 1], 0, '', {flag: '-b',
+        rangeText: 'greater than −1 to less than +1', note: 'negative mixes in source 2, positive mixes in source 1'}),
+      S.toggle('octaves', '-p', 'Count window size in octaves'),
+      S.toggle('impose', '-i', 'Impose the second envelope'),
+      S.toggle('keepLoudness', '-k', 'Keep the second source loudness contour')
+    ],
+    argv: ['windowsize', 'bal', 'octaves', 'impose', 'keepLoudness'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      const [first, second] = ctx.module('labelledSources').list();
+      if (first.frames > second.frames) return 'CDP: “First file is longer than 2nd: cannot proceed.”';
+      if (state.octaves && state.windowsize > 4) return 'CDP: “For octave-wise spectral envelope, max octaves-per-window is 4.”';
+      if (state.bal === 1) return 'CDP: “Input file1 is not affected, if balance is set at 1.”';
+      if (state.bal === -1) return 'CDP: “Input file1 is merely replace by file2, if balance is set at -1.”';
+      return '';
+    },
+    modules: [...result.modules, FORMANTS.roles('Carrier (inanalfil1)', 'Envelope source (inanalfil2)')],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'FORMANTS-005', text: 'Positive balance mixes in file 1. Negative balance mixes in file 2. CDP rejects the endpoints and limits octave windows to four.'}]
+  });
+})();
+
+

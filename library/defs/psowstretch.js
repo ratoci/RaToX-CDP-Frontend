@@ -15,6 +15,7 @@
       P.segcnt(256)],
     modules: P.modules({
       chunks: (cuts, c) => P.chunks(cuts, c.state.segcnt).map(ch => ({...ch, label: '→' + P.secs(c, pos(c, ch))})),
+      // Predicted output: the chunks at their stretched positions, with a note when they overlap.
       predict: (list, c) => {
         const segments = list.map(ch => ({t0: pos(c, ch) / c.source.rate, t1: (pos(c, ch) + ch.b - ch.a) / c.source.rate, chunk: ch.i}));
         const overlap = segments.some((s, i) => i && s.t0 < segments[i - 1].t1);

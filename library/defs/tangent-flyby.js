@@ -16,6 +16,7 @@
   const TAU = 2 * Math.PI, N = 8, ONE = '#ffb178', TWO = '#7fb8ff', EXT = '#8fa3a0';
   const spk = k => (k - 1) / N * TAU;   // speaker k at angle (1 at the top, clockwise)
 
+  // MODULE: Fly-by. Shows the tangent path past the speakers with every event CDP will write.
   CDP.modules.tangentFlyby = function (ctx, opts) {
     const S = ctx.state, multi = opts.process === 'list' || opts.process === 'sequence', two = opts.process === 'twofiles';
     let ring, strip, readout, status, model = null, problem = '', hover = -1, drag = null, playT = null, playRaf = 0;
@@ -28,6 +29,7 @@
     }
     // TANGENT-004: floor(steps × (1 − skew)) = 0 gives no step between the first two speakers.
     function between(p) { return Math.floor((multi ? p.names.length : p.steps) * (1 - p.skew)); }
+    // Recomputes the model and looks for settings that make CDP write invalid levels.
     function compute() {
       const p = params();
       problem = ctx.mode === 2 && between(p) < 1 ? 'No step lies between the first two speakers (steps × (1 − skew) < 1). CDP writes “-nan” levels and newmix multichan refuses the mixfile. Lower skew or add steps.' : '';
@@ -44,6 +46,7 @@
     // Far end of the path (mode 1 handle): the path event furthest from the focus.
     function farEnd() { const ev = model?.events.filter(e => e.part === 'path' && !e.second) || []; return S.recede ? ev.at(-1) : ev[0]; }
 
+    // Top view: speakers, path, events and the handles for the parameters.
     function drawRing() {
       const s = surface(ring); if (!s) return; const {ctx: c, w, h} = s, g = geom(w, h);
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -81,6 +84,7 @@
       ring.dataset.geom = JSON.stringify({...g, arrow, mirror, handle});
     }
 
+    // Time strip: the level of each event.
     function drawStrip() {
       const s = surface(strip); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -106,6 +110,7 @@
       strip.dataset.geom = JSON.stringify({L, Rm, T, divider});
     }
 
+    // Status text, and the details of the event under the pointer.
     function say() {
       const ev = model?.events || [], path = ev.filter(e => e.part === 'path' && !e.second);
       status.textContent = problem || (model ? path.length + ' events on the path + ' + model.extension + ' extension events at full level, every ' + fmt(model.timestep, 3) + ' s. ' +
@@ -121,11 +126,13 @@
     const set = (id, v) => { S[id] = v; ctx.touch?.(id); ctx.sync(); redraw(); };
 
     function ringPoint(e) { const r = ring.getBoundingClientRect(), g = JSON.parse(ring.dataset.geom || '{}'); return {x: e.clientX - r.left, y: e.clientY - r.top, g}; }
+    // Index of the event within 14 px of the pointer.
     function nearest(p) {
       if (!model) return -1; let best = -1, d = 14;
       model.events.forEach((ev, i) => { const [x, y] = place(p.g, ev), dd = Math.hypot(x - p.x, y - p.y); if (dd < d) { d = dd; best = i; } });
       return best;
     }
+    // Click on a speaker, the arrow or the side box changes a parameter; the yellow handle starts a drag.
     function ringDown(e) {
       const p = ringPoint(e), g = p.g; if (!g.R) return;
       const near = (q, r) => q && Math.hypot(q[0] - p.x, q[1] - p.y) < r;
@@ -134,6 +141,7 @@
       if (g.mirror && Math.abs(p.x - g.mirror[0]) < 24 && Math.abs(p.y - g.mirror[1]) < 12) return set('left', !S.left);
       for (let k = 1; k <= N; k++) if (near(spkXY(g, k), 13)) return set('foc', k);
     }
+    // Drags the maximum angle, or marks the event under the pointer.
     function ringMove(e) {
       const p = ringPoint(e);
       if (drag === 'maxangle') {
@@ -144,10 +152,12 @@
       }
       const k = nearest(p); if (k !== hover) { hover = k; drawRing(); drawStrip(); say(); }
     }
+    // Grabs the skew divider.
     function stripDown(e) {
       const r = strip.getBoundingClientRect(), g = JSON.parse(strip.dataset.geom || '{}'), y = e.clientY - r.top;
       if (g.divider && y >= g.divider.y0 - 4 && y <= g.divider.y1) { drag = 'skew'; strip.setPointerCapture(e.pointerId); stripMove(e); }
     }
+    // Drags the skew, or marks the nearest event in time.
     function stripMove(e) {
       const r = strip.getBoundingClientRect(), g = JSON.parse(strip.dataset.geom || '{}'), x = e.clientX - r.left;
       if (drag === 'skew' && g.divider) { S.skew = Math.round(clamp(1 - (x - g.divider.x0) / (g.divider.x1 - g.divider.x0), 0, 1) * 1000) / 1000; ctx.touch?.('skew'); ctx.sync(); redraw(); return; }
@@ -155,9 +165,11 @@
       let best = -1, d = T * 0.02; model.events.forEach((ev, i) => { const dd = Math.abs(ev.time - t); if (dd < d) { d = dd; best = i; } });
       if (best !== hover) { hover = best; drawRing(); drawStrip(); say(); }
     }
+    // Follows playback of the result.
     function wirePlay() {
       const out = document.getElementById('outAudio'); if (!out || out.dataset.tangent) return; out.dataset.tangent = '1';
       let last = 0;
+      // One animation step, limited to about 30 redraws a second.
       const tick = ts => {
         if (out.paused) { playT = null; drawRing(); drawStrip(); playRaf = 0; return; }
         if (ts - last > 33) { playT = out.currentTime; drawRing(); drawStrip(); last = ts; }

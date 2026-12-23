@@ -25,6 +25,7 @@
       if (ctx.bank.length || !slots[1]) slots = [ctx.bank[0] || null, ctx.bank[1] || null];
       lastBank = sig(ctx.bank);
     }
+    // Loads one of the two sounds. Both must be mono and have the same sample rate.
     async function open(i, file) {
       const msg = $('interactMsg'); msg.textContent = '';
       try {

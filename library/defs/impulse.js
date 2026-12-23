@@ -20,6 +20,7 @@
       if (Math.round(duration * state.sr) * state.chans > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
       return '';
     },
+    // Blocks pitches above a quarter of the sample rate, where an impulse gets too few samples.
     curveCheck({highest, ctx}) {
       if (440 * 2 ** ((highest('pitch') - 69) / 12) > ctx.state.sr / 4) return 'CDP fault: use a pitch below one quarter of the sample rate so each impulse has enough samples.';
       return '';

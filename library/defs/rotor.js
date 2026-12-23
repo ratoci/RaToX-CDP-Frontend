@@ -10,12 +10,14 @@
   const mtoh = m => 8.175798915643707 * Math.pow(2, m / 12);
   const blobURL = (parts, type) => URL.createObjectURL(new Blob(parts, {type}));
   function download(name, content, type) { const a = el('a', {href: blobURL([content], type), download: name}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+  // Number as text without an exponent, which CDP cannot read.
   function cdpText(value) {
     if (!Number.isFinite(value)) throw Error('CDP needs a finite numeric value.');
     const text = String(value); if (!text.includes('e')) return text;
     return value.toFixed(12).replace(/0+$/, '').replace(/\.$/, '');
   }
   window.ROTOR_TEXT = cdpText;
+  // A mono 32-bit float WAV from samples.
   function floatWave(samples, rate) {
     const n = samples.length, buf = new ArrayBuffer(44 + n * 4), v = new DataView(buf), put = (p, s) => { for (let i = 0; i < 4; i++) v.setUint8(p + i, s.charCodeAt(i)); };
     put(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); put(8, 'WAVE'); put(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, 1, true);
@@ -75,6 +77,7 @@
     return {events: ev, sets, hang: false, capped: false};
   }
 
+  // MODULE: Rotor editor. The wave table, the event envelope and the predicted score.
   CDP.modules.rotorTable = function (ctx) {
     const state = ctx.state;
     let model = null, modelKey = '', regionDrag = null, lastSource = null;
@@ -87,6 +90,7 @@
       for (let r = 0; r < n; r++) { for (const k of [i - r, i + r]) if (k > 0 && k < n && s[k - 1] < 0 && s[k] >= 0) return k; if (i - r <= 0 && i + r >= n) break; }
       return i;
     }
+    // Moves the region to rising zero crossings, so that the cycle joins without a click.
     function snapRegion() {
       if (!source() || !region.snap) return;
       const s = source().samples, a = risingZero(s, region.start); let b = risingZero(s, region.start + region.length);
@@ -95,6 +99,7 @@
     }
     function tableSamples() { if (!source()) return null; if (!region.use) return source().samples; return source().samples.subarray(region.start, region.start + region.length); }
     function tableBytes() { if (!region.use) return source().bytes; return floatWave(tableSamples(), source().rate); }
+    // Checks that the region lies inside the file.
     function regionProblem() {
       if (!region.use || !source()) return '';
       const n = source().samples.length;
@@ -102,6 +107,7 @@
         return 'The table region must lie inside the file: start 0–' + (n - 2) + ', length 2 frames or more.';
       return '';
     }
+    // Shows the region in its fields.
     function syncRegion() {
       $('useRegion').checked = region.use; $('regionStart').value = region.start; $('regionLength').value = region.length; $('regionSnap').checked = region.snap;
       for (const id of ['regionStart', 'regionLength', 'regionSnap']) $(id).disabled = !region.use || !source();
@@ -131,6 +137,7 @@
       c.fillStyle = '#50625b'; c.font = '10px ui-monospace,monospace'; c.fillText('cycle 1', 4, 11); c.fillText('cycle 2 · wrap', w / 2 + 4, 11);
       tableReadout(n);
     }
+    // Text about the table: its length and the pitches at which it is read.
     function tableReadout(n) {
       const ms = n / source().rate * 1000;
       let text = 'Table: ' + n + ' frames (' + fmt(ms, 3) + ' ms), read as one cycle.';
@@ -158,6 +165,7 @@
     const envLength = () => env[env.length - 1].t;
     const ENV_PAD = 10;
     function envXY(n, w, h) { return [n.t / envLength() * (w - 12) + 6, h - ENV_PAD - n.v * (h - 2 * ENV_PAD)]; }
+    // Draws the event envelope.
     function drawEnv() {
       const box = surface('env'); if (!box) return; const {ctx: c, w, h} = box, L = envLength();
       c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h);
@@ -172,6 +180,7 @@
       c.lineTo(w - 6, h - ENV_PAD); c.lineTo(6, h - ENV_PAD); c.fill();
       for (const n of env) { const [x, y] = envXY(n, w, h); c.fillStyle = '#ad502a'; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); if (n === envSel) { c.strokeStyle = '#172d31'; c.lineWidth = 1.5; c.stroke(); } }
     }
+    // Shows the selected envelope point in its fields.
     function syncEnv() {
       $('envDur').value = fmt(envLength(), 6);
       const i = env.indexOf(envSel);
@@ -183,10 +192,12 @@
     }
     function envChanged() { syncEnv(); modelKey = ''; ctx.markChanged(); ctx.update(); }
     function envPointer(e) { const b = $('env').getBoundingClientRect(), w = b.width, h = b.height; return {px: e.clientX - b.left, py: e.clientY - b.top, w, h, t: clamp((e.clientX - b.left - 6) / (w - 12), 0, 1) * envLength(), v: clamp(1 - (e.clientY - b.top - ENV_PAD) / (h - 2 * ENV_PAD), 0, 1)}; }
+    // Moves an envelope point; the two ends keep their times.
     function moveEnvPoint(n, t, v) {
       const i = env.indexOf(n); n.v = Math.round(v * 1e4) / 1e4;
       if (i > 0 && i < env.length - 1) n.t = clamp(t, env[i - 1].t + 1e-5, env[i + 1].t - 1e-5);
     }
+    // Envelope presets, scaled to the event length.
     function envShape(kind, L) {
       const f = Math.min(.005, L / 4);
       const rel = {pluck: [[0, 0], [Math.min(.003, L / 10) / L, 1], [1, 0]], bell: [[0, 0], [Math.min(.005, L / 10) / L, 1], [.33, .4], [1, 0]], swell: [[0, 0], [.75, 1], [1, 0]], even: [[0, 0], [f / L, 1], [1 - f / L, 1], [1, 0]]}[kind];
@@ -214,6 +225,7 @@
       if (!arg.startsWith('/')) return Number(arg);
       return {rows: tables[arg].trim().split('\n').map(r => r.split(' ').map(Number))};
     }
+    // Recomputes the predicted events when a parameter has changed.
     function refreshModel() {
       if (!TL()) { model = null; return; }
       let P;
@@ -236,6 +248,7 @@
       model = m;
     }
     const scoreRange = () => { let lo = Math.floor(model.lo) - 2, hi = Math.ceil(model.hi) + 2; if (hi - lo < 12) { const c = (hi + lo) / 2; lo = c - 6; hi = c + 6; } return [lo, hi]; };
+    // Score view: the predicted events by time and pitch, with their pan when the output is stereo.
     function drawScore() {
       const box = surface('score'), pan = $('panstrip'); pan.hidden = !state.stereo;
       if (!box) return; const {ctx: c, w, h} = box;
@@ -264,6 +277,7 @@
           for (const e of model.events) { g.fillStyle = colors[e.set % 2]; g.fillRect(X(e.t) - 1, b.h / 2 + e.pan[2] * (b.h / 2 - 4) - 1, 2.5, 2.5); } }
       }
     }
+    // Text about the prediction, including the file size.
     function readoutLines() {
       const lines = [];
       if (!model?.events?.length) return lines;
@@ -305,6 +319,7 @@
       lanes.append(el('p', {class: 'subtle', text: 'CDP reads these values once per note set. Ticks mark set starts. Dots on the pitch lanes are predicted events.'}));
       lanes.after(el('section', {class: 'section', html:
         '<div class="head"><h2>Predicted events</h2><output id="scoreread"></output></div><canvas id="score" class="canvas paper-plot" aria-label="Predicted events: time against MIDI pitch"></canvas><canvas id="panstrip" class="canvas paper-plot" aria-label="Predicted stereo positions" hidden></canvas><div class="axis"><span>0 s</span><span id="scoreend"></span></div><div class="subtle" id="rotorRead"></div>'}));
+      // Pointer on the envelope: selects a point or adds one.
       $('env').onpointerdown = e => {
         if (e.button !== 0) return; $('env').setPointerCapture(e.pointerId);
         const p = envPointer(e);
@@ -321,6 +336,7 @@
       $('envT').onchange = () => { const v = $('envT').valueAsNumber; if (envSel && Number.isFinite(v)) moveEnvPoint(envSel, v, envSel.v); envChanged(); };
       $('envV').onchange = () => { const v = $('envV').valueAsNumber; if (envSel && Number.isFinite(v)) moveEnvPoint(envSel, envSel.t, clamp(v, 0, 1)); envChanged(); };
       $('envDel').onclick = () => { const i = env.indexOf(envSel); if (i > 0 && i < env.length - 1) env.splice(i, 1); envSel = null; envChanged(); };
+      // Changes the event length and scales the envelope with it.
       $('envDur').onchange = () => {
         const L = $('envDur').valueAsNumber;
         if (!Number.isFinite(L) || L < .001 || L > 60) { $('envmsg').textContent = 'Event length must be between 0.001 and 60 s.'; syncEnv(); return; }
@@ -330,6 +346,7 @@
       $('envSave').onclick = () => download(($('presetName').value.trim() || 'ROTOR') + '-env.txt', envText(), 'text/plain');
       $('envLoad').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         try { env = parseEnvText(await f.text()); envSel = null; $('envmsg').textContent = 'Loaded ' + f.name + '.'; envChanged(); } catch (err) { $('envmsg').textContent = err.message; } };
+      // Hover on the score describes the nearest event.
       $('score').onpointermove = e => {
         if (!model?.events?.length) return;
         const b = $('score').getBoundingClientRect(), w = b.width, h = b.height, span = Math.max(model.end, TL().duration);
@@ -367,6 +384,7 @@
       if (model?.hang) return 'In mode ' + ctx.mode + ', a set starts at ' + seconds(model.hangAt) + ' where step is 0, so the next set never advances and CDP does not finish. Raise step there.';
       return '';
     }
+    // Shades the table region on the source waveform.
     function drawSource(box) {
       if (region.use) {
         const {ctx: c, w, h} = box, n = source().samples.length, x = region.start / n * w, x2 = (region.start + region.length) / n * w;
@@ -377,12 +395,14 @@
     }
     // Drag on the source to select a table region.
     function pointerDown(e) { if (e.button !== 0 || !source()) return false; $('source').setPointerCapture(e.pointerId); regionDrag = {id: e.pointerId, from: sourceFrame(e)}; return true; }
+    // Dragging on the source selects the table region.
     function pointerMove(e) {
       if (!regionDrag || e.pointerId !== regionDrag.id) return false;
       const f = sourceFrame(e), a = Math.min(f, regionDrag.from), b = Math.max(f, regionDrag.from);
       if (b - a < 2) return true; region.use = true; region.start = a; region.length = b - a; syncRegion(); ctx.redrawSource(); return true;
     }
     function pointerLost() { if (regionDrag && region.use) { snapRegion(); regionChanged(); } regionDrag = null; return true; }
+    // Status text: rendered length compared with the predicted length.
     function rendered(data) {
       const out = CDP.util.parseWave(data.out, true), predicted = model?.end && !model.capped ? ' · predicted ' + seconds(model.end) : '';
       return 'Rendered · ' + seconds(out.d) + predicted + ' · ' + out.channels + ' ch · ' + out.rate + ' Hz';

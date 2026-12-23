@@ -5,6 +5,7 @@
 (() => {
   const R = REPITCH;
   const values = c => (c.module('qset')?.text() || '').split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  // Pitches of the set, repeated in all octaves when that option is on.
   const shown = c => {
     const v = values(c); if (!c.state.octaves) return v;
     const out = new Set(); for (const m of v) for (let k = -11; k <= 11; k++) { const x = m + 12 * k; if (x >= 0 && x <= 127) out.add(x); }

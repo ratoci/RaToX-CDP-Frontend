@@ -2,6 +2,7 @@
 // ap_mix.c read_mixgrid_file: nondecreasing nonnegative times, x-marked subset, at least one time per sound.
 (function () {
   const S = window.SUBMIX_COMMON;
+  // Reads the grid file. After the first line marked with x, only marked times are used.
   function grid(text, count) {
     const marks = []; let marked = false, previous = 0, selected = 0, problem = '';
     for (const [i, line] of String(text).split(/\r?\n/).entries()) {

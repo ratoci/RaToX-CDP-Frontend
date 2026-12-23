@@ -4,8 +4,10 @@
 (function () {
   const {$, el} = CDP.util;
   const validCounts = rows => Array.isArray(rows) && rows.length >= 2 && rows.every(n => Number.isSafeInteger(n) && n > 0 && n <= 2147483647) && new Set(rows).size === rows.length;
+  // MODULE: Cycle counts. The ordered list of cycle counts CERACU reads, with add, set, move, remove, load and save.
   CDP.modules.cycleCounts = function (ctx) {
     let counts = [3, 4], selected = 0;
+    // Redraws the list, the value field and the enabled state of the buttons.
     function listView() {
       const list = $('countList'); list.replaceChildren(...counts.map((n, i) => new Option((i + 1) + '.   ' + n, i)));
       list.selectedIndex = selected; $('countValue').value = counts[selected] ?? '';
@@ -17,6 +19,7 @@
         el('span', {class: 'subtle', role: 'status', id: 'countMsg'}));
       const mutate = () => { listView(); ctx.markChanged(); ctx.update(); };
       $('countList').onchange = e => { selected = e.target.selectedIndex; listView(); };
+      // Add and Set. A count must be a positive 32-bit integer that is not yet in the list.
       for (const action of ['Add', 'Set']) $('count' + action).onclick = () => {
         const v = $('countValue').valueAsNumber;
         if (!Number.isSafeInteger(v) || v < 1 || v > 2147483647 || counts.some((n, i) => n === v && (action === 'Add' || i !== selected))) { $('countMsg').textContent = 'Choose a distinct positive integer.'; return; }
@@ -26,6 +29,7 @@
       for (const [id, delta] of [['countUp', -1], ['countDown', 1]]) $(id).onclick = () => { const to = selected + delta; [counts[to], counts[selected]] = [counts[selected], counts[to]]; selected = to; mutate(); };
       $('countRemove').onclick = () => { counts.splice(selected, 1); selected = Math.min(selected, counts.length - 1); mutate(); };
       $('countsOut').onclick = () => { const a = el('a', {href: URL.createObjectURL(new Blob([counts.join('\n') + '\n'], {type: 'text/plain'})), download: 'counts.txt'}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+      // Loads a counts file. Lines starting with ';' are comments. The current list is kept if the file is not valid.
       $('countsIn').onchange = async e => {
         const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         try {

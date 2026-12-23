@@ -30,6 +30,7 @@
       if (state.force && !state.maxdur) return 'Looping requires a maximum duration of at least 1 s.';
       return '';
     },
+    // Converts a preset of the earlier page.
     convertLegacy(p, {fields}) {
       const f = fields.tstr;
       const automate = f?.kind !== 'Fixed';

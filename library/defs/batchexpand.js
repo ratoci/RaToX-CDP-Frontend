@@ -20,6 +20,8 @@
       return 'Mode 1 requires the same input filename and parameter value on every line of the template.';
     }
     const encoder = new TextEncoder();
+    // True when the expanded command line stays under 200 bytes. File name, output name and value replace three
+    // columns.
     const fits = (row, rowIndex, file, fileIndex) => {
       const expanded = [...row];
       const dot = file.name.lastIndexOf('.');

@@ -1,0 +1,334 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · BLUR
+====================================================================================================
+13 pages: Avrg, Blur, Chorus, Drunk, Noise, Scatter, Shuffle, Spread, Suppress, Weave, Caltrain, Selfsim,
+SuppressPartials
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+BLUR · Avrg
+====================================================================================================
+Page:        library/BlurAvrg.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bluravrg.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'bluravrg', 'blur', 'avrg', {
+    ...S.result('BlurAvrg analysis'),
+    intro: "Average energy across adjacent analysis channels.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.curve('N', 'Adjacent channels', [2, S.bins], (d, r, c, a) => Math.min(13, S.bins(d, r, c, a)), 'channels', {rangeText: '2 to the analysis channel count', integer: true})],
+    argv: ['N'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'BLUR-001', text: "The manual asks for an odd N. The source range starts at 2 and the processing routine rounds the width to its effective odd value. The page sends the entered value."}]
+  });
+})();
+
+====================================================================================================
+BLUR · Blur
+====================================================================================================
+Page:        library/BlurBlur.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurblur.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurblur', 'blur', 'blur', {
+    ...S.result('BlurBlur analysis'),
+    intro: "Average the spectrum across successive analysis frames.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.curve('blurring', 'Averaging width', [1, S.frames], (d, r, c, a) => Math.min(16, S.frames(d, r, c, a)), 'frames', {rangeText: '1 to the frame count', integer: true})],
+    argv: ['blurring']
+  });
+})();
+
+====================================================================================================
+BLUR · Chorus
+====================================================================================================
+Page:        library/BlurChorus.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurchorus.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurchorus', 'blur', 'chorus', {
+    ...S.result('BlurChorus analysis'),
+    intro: "Randomise the amplitude, frequency or both for each partial.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.curve('aspread', 'Amplitude scatter', [1, 1028], 2, '', {modes: [1, 5, 6, 7]}),
+      S.curve('fspread', 'Frequency scatter', [1, 4], 1.1, '', {modes: [2, 3, 4, 5, 6, 7]})],
+    argv: ['aspread', 'fspread'],
+    modes: S.modes('Amplitude', 'Frequency both ways', 'Frequency upward', 'Frequency downward',
+      'Amplitude and frequency both ways', 'Amplitude and frequency upward', 'Amplitude and frequency downward')
+  });
+})();
+
+====================================================================================================
+BLUR · Drunk
+====================================================================================================
+Page:        library/BlurDrunk.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurdrunk.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurdrunk', 'blur', 'drunk', {
+    ...S.result('BlurDrunk analysis'),
+    intro: "Walk randomly through the frames of the source analysis.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.integer('range', 'Maximum step', [1, (d, r, c, a) => Math.floor(S.frames(d, r, c, a) / 2)],
+        (d, r, c, a) => Math.min(32, Math.floor(S.frames(d, r, c, a) / 2)), 'frames', {rangeText: '1 to half the frame count'}),
+      S.number('starttime', 'Starting position', [0, d => d], 0, 's', {rangeText: '0 s to file length'}),
+      S.number('duration', 'Output duration', [S.hop, 32767], 2, 's', {rangeText: 'one analysis frame to 32767 s', common: 'duration'}),
+      S.toggle('norepeats', '-z', 'Disallow repeated frames')],
+    argv: ['range', 'starttime', 'duration', 'norepeats'],
+    errorHint: (_state, ctx, error) => ctx.source?.ext === 'pvx' && /sndseekEx\(\) failed|Seek problem/.test(error)
+      ? ' · CDP could not seek in the PVOC-EX file. Render again, or use a .ana analysis of the same sound.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'BLUR-003', text: 'CDP engine fault. With PVOC-EX input, some random walks stop with "sndseekEx() failed". In CDP\'s PVOC-EX reader a backward seek that would pass the first frame returns an error; with .ana input the same seek stops at the first frame and DRUNK reflects the walk. CDP seeds the walk from the clock, so the failure comes and goes. Render again, or analyse the sound to .ana for DRUNK. Successful renders write PVOC-EX output.'}]
+  });
+})();
+
+====================================================================================================
+BLUR · Noise
+====================================================================================================
+Page:        library/BlurNoise.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurnoise.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurnoise', 'blur', 'noise', {
+    ...S.result('BlurNoise analysis'),
+    intro: "Introduce noise into the analysis spectrum.",
+    params: [S.curve('noise', 'Noise amount', [0, 1], 0.5, '')],
+    argv: ['noise']
+  });
+})();
+
+====================================================================================================
+BLUR · Scatter
+====================================================================================================
+Page:        library/BlurScatter.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurscatter.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurscatter', 'blur', 'scatter', {
+    ...S.result('BlurScatter analysis'),
+    intro: "Keep randomly selected groups of spectral channels.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.curve('keep', 'Blocks to retain', [1, S.bins], (d, r, c, a) => Math.min(S.bins(d, r, c, a), Math.max(16, Math.floor(S.bins(d, r, c, a) / 4))), 'blocks', {rangeText: '1 to the analysis channel count', integer: true}),
+      S.curve('blocksize', 'Block frequency width', [S.width, (d, r) => S.nyq(d, r) / 2], S.width, 'Hz', {rangeText: 'one channel width to half Nyquist', flag: '-b'}),
+      S.toggle('vary', '-r', 'Randomise retained block count'), S.toggle('raw', '-n', 'Disable normalisation')],
+    argv: ['keep', 'blocksize', 'vary', 'raw']
+  });
+})();
+
+====================================================================================================
+BLUR · Shuffle
+====================================================================================================
+Page:        library/BlurShuffle.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurshuffle.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurshuffle', 'blur', 'shuffle', {
+    ...S.result('BlurShuffle analysis'),
+    intro: "Apply a repeated mapping to groups of analysis frames.",
+    params: [S.integer('grpsize', 'Frames per letter', [1, 32767], 1, 'frames')],
+    argv: ['@module:mapping', 'grpsize'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...S.result('Shuffled analysis').modules, {...S.textFile('mapping',
+      'Frame mapping (domain-image, successive lowercase letters and their output order)', 'abc-acb',
+      text => {
+        const [domain, image] = text.trim().split('-');
+        if (!/^[a-z]{1,26}-[a-z]+$/.test(text.trim())) return 'Enter a domain-image such as abc-acb.';
+        if (domain !== 'abcdefghijklmnopqrstuvwxyz'.slice(0, domain.length) || [...image].some(c => !domain.includes(c)))
+          return 'Use successive letters starting at a and select only those letters in the image.';
+        return '';
+      }), inline: text => text.trim(), rows: 1}]
+  });
+})();
+
+====================================================================================================
+BLUR · Spread
+====================================================================================================
+Page:        library/BlurSpread.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurspread.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurspread', 'blur', 'spread', {
+    ...S.result('BlurSpread analysis'),
+    intro: "Spread energy around peaks in the formant envelope.",
+    params: [...S.formants,
+      S.curve('spread', 'Degree of spreading', [0, 1], 1, '', {flag: '-s'})],
+    argv: [...S.formantArgs, 'spread']
+  });
+})();
+
+====================================================================================================
+BLUR · Suppress
+====================================================================================================
+Page:        library/BlurSuppress.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blursuppress.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blursuppress', 'blur', 'suppress', {
+    ...S.result('BlurSuppress analysis'),
+    intro: "Remove the strongest partials in each frame.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.curve('N', 'Partials to remove', [1, S.bins], (d, r, c, a) => Math.min(16, S.bins(d, r, c, a)), 'channels', {rangeText: '1 to the analysis channel count', integer: true})],
+    argv: ['N']
+  });
+})();
+
+====================================================================================================
+BLUR · Weave
+====================================================================================================
+Page:        library/BlurWeave.html
+Engines:     blur, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/blurweave.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'blurweave', 'blur', 'weave', {
+    ...S.result('BlurWeave analysis'),
+    intro: "Repeat a sequence of forward and backward steps through analysis frames.",
+    params: [],
+    argv: ['@module:weavfile'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...S.result('').modules.map(m => ({...m, label: () => 'Rendered analysis'})),
+      S.textFile('weavfile', 'Frame steps (weavfile, signed integer offsets, ending after the start)', "2 -1 2\n", (text, ctx) => {
+        const steps = text.trim().split(/\s+/), limit = ctx.source.frames;
+        if (!steps.every(s => /^-?\d+$/.test(s) && Number.isSafeInteger(Number(s)) && Math.abs(Number(s)) < limit))
+          return 'Enter integer steps smaller than the source in frames.';
+        let position = 0;
+        for (const step of steps) {
+          position += Number(step);
+          if (position < 0) return 'The weave cannot step before its start.';
+        }
+        return position > 0 ? '' : 'The weave must end after its start.';
+      })], dataPanel: true
+  });
+})();
+
+====================================================================================================
+BLUR · Caltrain
+====================================================================================================
+Page:        library/Caltrain.html
+Engines:     caltrain, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/caltrain.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'caltrain', 'caltrain', 'caltrain', {
+    ...S.result('Caltrain analysis'),
+    intro: "Time-average high frequencies and optionally remove low frequencies.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('blurfact', 'Averaging time', [S.hop, d => d], d => Math.min(1, d), 's', {rangeText: 'one analysis frame to file length'}),
+      S.number('blurabov', 'Blur above', [0, S.nyq], 440, 'Hz', {rangeText: '0 Hz to Nyquist'}),
+      S.number('locut', 'Low cut', [0, S.nyq], 0, 'Hz', {flag: '-l', rangeText: '0 Hz to Nyquist'})],
+    argv: ['blurfact', 'blurabov', 'locut']
+  });
+})();
+
+====================================================================================================
+BLUR · Selfsim
+====================================================================================================
+Page:        library/Selfsim.html
+Engines:     selfsim, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/selfsim.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'selfsim', 'selfsim', 'selfsim', {
+    ...S.result('Selfsim analysis'),
+    intro: "Replace each frame with a louder frame of similar spectral content.",
+    params: [S.integer('self-similarity-index', 'Number of similar frames', [1, (d, r, c, a) => S.frames(d, r, c, a) - 1], 1,
+      'frames', {rangeText: '1 to frame count minus one'})],
+    argv: ['self-similarity-index']
+  });
+})();
+
+====================================================================================================
+BLUR · SuppressPartials
+====================================================================================================
+Page:        library/SuppressPartials.html
+Engines:     suppress, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/suppresspartials.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('BLUR', 'suppresspartials', 'suppress', 'partials', {
+    ...S.result('SuppressPartials analysis'),
+    intro: "Remove strong partials within a frequency band and during specified time spans.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('lofrq', 'Lowest frequency', [0, S.nyq], 0, 'Hz', {rangeText: '0 Hz to Nyquist'}),
+      S.number('hifrq', 'Highest frequency', [0, S.nyq], S.nyq, 'Hz', {rangeText: '0 Hz to Nyquist'}),
+      S.integer('chancnt', 'Partials to remove', [1, S.bins], 1, 'channels', {rangeText: '1 to the analysis channel count'})],
+    argv: ['@module:timeslots', 'lofrq', 'hifrq', 'chancnt'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...S.result('').modules.map(m => ({...m, label: () => 'Rendered analysis'})),
+      S.textFile('timeslots', 'Suppression spans (timeslots, start/end pairs in seconds)', "0.1 0.3\n", (text, ctx) => {
+        const tokens = text.split(/\r?\n/).flatMap(line => line.split(';')[0].trim().split(/\s+/).filter(Boolean));
+        const values = tokens.map(Number);
+        return !values.length || values.length % 2 || values.some((v, i) => !Number.isFinite(v) || v < 0 || v > ctx.d ||
+          (i && (i % 2 ? v <= values[i - 1] : v < values[i - 1]))) ? 'Enter ordered start/end pairs within the source.' : '';
+      })], dataPanel: true, check: s => s.hifrq <= s.lofrq ? 'Highest frequency must exceed lowest frequency.' : ''
+  });
+})();
+
+

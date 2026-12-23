@@ -7,6 +7,7 @@
 (() => {
   const R = REPITCH, S = SPECTRAL;
   const rows = text => text.split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number));
+  // One level per harmonic; harmonics that are not listed get 0.
   function levels(text) {
     const r = rows(text), top = Math.max(0, ...r.map(([h]) => h)), out = new Array(top).fill(0);
     for (const [h, l] of r) out[h - 1] = l;

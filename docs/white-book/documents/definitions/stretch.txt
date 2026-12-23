@@ -1,0 +1,165 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · STRETCH
+====================================================================================================
+4 pages: Spectstr, Stretcha, Spectrum, Time
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+STRETCH · Spectstr
+====================================================================================================
+Page:        library/Spectstr.html
+Engines:     spectstr, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectstr.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('STRETCH', 'spectstr', 'spectstr', 'stretch', {
+    ...S.result('Spectstr analysis'),
+    intro: 'Time-stretch the analysis, with partial decoherence of channels to reduce artefacts when stretching.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.curve('timestretch', 'Time stretch', [0.0001, 10000], 2, '×', {note: 'above 1 lengthens, below 1 shortens'}),
+      S.number('dratio', 'Proportion of channels to discohere', [0, 1], 0.75, '', {native: 'd-ratio'}),
+      S.number('drand', 'Frequency randomisation of discohered channels', [0, 1], 0.5, '', {native: 'd-rand'})],
+    argv: ['timestretch', 'dratio', 'drand'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'SPECTSTR-001', text: 'The usage text the program prints reads “spectstr stretch time infile …”. The program and the manual use “spectstr stretch infile …”, with no “time”. The page sends that form.'}]
+  });
+})();
+
+====================================================================================================
+STRETCH · Stretcha
+====================================================================================================
+Page:        library/Stretcha.html
+Engines:     stretcha
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/stretcha.js
+----------------------------------------------------------------------------------------------------
+// STRETCHA: time-stretch calculator (CDP8 dev/misc/stretcha.c). It reads no sound in the -d, -b and -t forms and
+// prints its answer, so the page has no source and shows CDP's printed line.
+(() => {
+  const S = SPECTRAL;
+  const pos = (id, flag, desc, init, unit, when) => S.number(id, desc, [0.0001, 100000], init, unit,
+    {flag, native: flag, rangeText: 'above 0', activeWhen: when});
+  CDP.process({key: 'stretcha', title: 'STRETCHA', processId: 'cdp.stretcha', program: 'stretcha', argv0: '', engine: ['stretcha'],
+    paths: {cdp: 'Spectral domain › STRETCH › STRETCHA', command: 'stretcha'}, manual: 'stretcha',
+    input: 'none', textResult: true, renderLabel: 'Calculate', outputPath: () => '',
+    intro: 'Calculate the time-stretch factor between two durations or tempi, or the number of crotchet beats a duration fills at a new tempo.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'calc', type: 'choice', desc: 'Calculation', label: 'Calculation (-s stretch factor or -c crotchet count)',
+        options: ['Stretch factor', 'Crotchet count at a new tempo'], args: ['-s', '-c'], init: 0},
+      {id: 'inkind', type: 'choice', desc: 'Input given as', label: 'Input given as (-d duration, -b beats with -t tempo, or -t tempo)',
+        options: ['Duration', 'Beats and tempo', 'Tempo only'], args: [null, null, null], init: 0},
+      pos('dur', '-d', 'Input duration', 4, 's', s => s.inkind === 0),
+      pos('beats', '-b', 'Input crotchet count', 8, 'beats', s => s.inkind === 1),
+      pos('tempo', '-t', 'Input tempo', 120, 'crotchets/min', s => s.inkind > 0),
+      {id: 'outkind', type: 'choice', desc: 'Output given as', label: 'Output given as (-D duration, -B beats with -T tempo, or -T tempo)',
+        options: ['Duration', 'Beats and tempo', 'Tempo only'], args: [null, null, null], init: 0},
+      pos('odur', '-D', 'Output duration', 6, 's', s => s.outkind === 0),
+      pos('obeats', '-B', 'Output crotchet count', 12, 'beats', s => s.outkind === 1),
+      pos('otempo', '-T', 'Output tempo', 90, 'crotchets/min', s => s.outkind > 0)],
+    argv: ['calc', '@out', 'dur', 'beats', 'tempo', 'odur', 'obeats', 'otempo'],
+    // The combinations stretcha.c refuses, in its own order.
+    check: s => {
+      if (s.calc === 1 && s.outkind !== 2) return 'A crotchet count (-c) needs an output tempo (-T) only.';
+      if (s.calc === 0 && s.inkind === 2 && s.outkind !== 2) return 'A tempo-only input (-t) needs a tempo-only output (-T).';
+      if (s.calc === 1 && s.inkind === 2) return 'A tempo-only input (-t) can only be used with the stretch factor (-s).';
+      if (s.calc === 0 && s.inkind !== 2 && s.outkind === 2) return 'Stretching a duration needs an output duration (-D, or -B with -T).';
+      return '';
+    },
+    modules: [{use: 'printedResult', name: 'stretcha.txt'}, {use: 'textResult', name: 'stretcha.txt',
+      label: 'Result printed by CDP', summary: t => 'Rendered · ' + t.trim()}],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'STRETCHA-001', text: 'stretcha also accepts -fsndfile, which reads only the duration of a sound file. The page has no sound input and offers the duration (-d) instead. Read a duration with SNDINFO LEN.'}]
+  });
+})();
+
+====================================================================================================
+STRETCH · Spectrum
+====================================================================================================
+Page:        library/StretchSpectrum.html
+Engines:     stretch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/stretchspectrum.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('STRETCH', 'stretchspectrum', 'stretch', 'spectrum', {
+    ...S.result('StretchSpectrum analysis'),
+    intro: 'Stretch the frequencies of the spectrum above or below a dividing frequency.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('frq_divide', 'Dividing frequency', [5, S.nyq], 440, 'Hz', {rangeText: '5 Hz to Nyquist'}),
+      S.number('maxstretch', 'Transposition ratio of the topmost component', [(d, r) => 10 / (r / 2), (d, r) => (r / 2) / 10], 1.4, '×',
+        {rangeText: '10 Hz/Nyquist to Nyquist/10, not 1', note: '1 is refused: no change'}),
+      S.number('exponent', 'Stretch exponent', [0.02, 50], 1, '', {note: '1 is a linear stretch'}),
+      S.curve('depth', 'Depth', [0, 1], 1, '', {flag: '-d', note: '0 no effect, 1 full effect'})],
+    argv: ['frq_divide', 'maxstretch', 'exponent', 'depth'],
+    modes: S.modes('Stretch above the dividing frequency', 'Stretch below the dividing frequency'),
+    // check_viability_and_compatibility_of_stretch_params() in CDP8 dev/stretch/ap_stretch.c
+    check: (s, c) => {
+      if (Math.abs(s.maxstretch - 1) < 1e-6) return 'A transposition ratio of 1 makes no change. CDP refuses it.';
+      const bins = c.source?.bins; if (!bins) return '';
+      const width = (c.rate / 2) / (bins - 1), fdcno = Math.floor((s.frq_divide + width / 2) / width), shift = s.maxstretch;
+      const bad = c.mode === 1
+        ? (shift > 1 ? Math.round((bins - 1) / shift) < fdcno : Math.round((bins - 1) * shift) < fdcno)
+        : (shift >= fdcno || (shift <= 1 && 1 / shift >= fdcno));
+      return bad ? 'This transposition ratio does not fit the dividing frequency (CDP: “Maxstretch incompatible with frq_split”).' : '';
+    }
+  });
+})();
+
+====================================================================================================
+STRETCH · Time
+====================================================================================================
+Page:        library/StretchTime.html
+Engines:     stretch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/stretchtime.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  // Mode 1 writes an analysis file; mode 2 writes no file and prints the output length (TSTR_LENGTH, SCREEN_MESSAGE).
+  // stretchTimeResult (process-specific): shows the Analysis file result in mode 1 and CDP's printed text in mode 2.
+  CDP.modules.stretchTimeResult = (ctx, opts) => {
+    const analysis = CDP.modules.analysisResult(ctx, {label: () => 'Stretched analysis', suffix: () => 'stretch-time'});
+    const text = CDP.modules.textResult(ctx, {label: 'Output length printed by CDP', name: 'stretch-time-length.txt', modes: [2],
+      summary: t => 'Rendered · ' + (t.trim().split(/\r?\n/).pop() || 'no output')});
+    let a, b;
+    const sync = () => { if (a) a.hidden = ctx.mode !== 1; if (b) b.hidden = ctx.mode !== 2; };
+    return {
+      mountResult(holder) {
+        a = document.createElement('div'); b = document.createElement('div'); holder.append(a, b);
+        analysis.mountResult(a); text.mountResult(b); sync();
+      },
+      rendered: data => ctx.mode === 1 ? analysis.rendered(data) : text.rendered(data),
+      update: () => { sync(); text.update?.(); },
+      hasData: () => ctx.mode === 1 ? analysis.hasData() : text.hasData(),
+      get bytes() { return analysis.bytes; }, get analysis() { return analysis.analysis; }, get text() { return text.text; }
+    };
+  };
+  const base = S.result('StretchTime analysis');
+  S.process('STRETCH', 'stretchtime', 'stretch', 'time', {
+    ...base,
+    intro: 'Stretch or shrink the analysis in time without changing its frequencies. Mode 2 only reports the output length.',
+    params: [S.curve('timestretch', 'Time stretch', [0.0001, 10000], 2, '×', {note: 'above 1 lengthens, below 1 shortens'})],
+    argv: ['@out', 'timestretch'],
+    outputPath: mode => mode === 2 ? '' : '/out.ana',
+    modes: S.modes('Stretch the analysis', 'Calculate the output length only'),
+    modules: [{use: 'stretchTimeResult', key: 'textResult'}, {use: 'printedResult', modes: [2], name: 'stretch-time-length.txt'}],
+    notes: [{id: 'STRETCH-001', text: 'Mode 2 writes no file. CDP prints the output length, which the page shows as text.'}]
+  });
+})();
+
+

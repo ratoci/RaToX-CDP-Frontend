@@ -66,6 +66,7 @@
   }
 
   const modes = [{label: 'Pitch + pitch → transposition'}, {label: 'Pitch + transposition → pitch'}, {label: 'Transposition + transposition → transposition'}];
+  // One definition for the COMBINE processes. Input 2 is a file or a drawn line.
   REPITCH.combine = (key, argv0, def) => R.process(key, argv0, {
     sourceFile: source, modes, timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'}, dataPanel: true,
     params: [

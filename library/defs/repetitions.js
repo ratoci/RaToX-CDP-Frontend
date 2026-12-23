@@ -18,12 +18,15 @@
     return s.lo + v * (s.hi - s.lo);
   }
   const validDistribution = s => s == null || (['exp', 'log'].includes(s.kind) && Number.isFinite(s.lo) && Number.isFinite(s.hi) && s.hi > s.lo && Number.isFinite(s.k) && s.k > 0 && s.k <= 1e8);
+  // Value between two timepoints, on the lane's own scale if it has one.
   function between(s, a, b, w) {
     if (a === b || w === 0) return a; if (w === 1) return b; if (!s) return a + (b - a) * w;
     const x = distribution(s, a), y = distribution(s, b); return clamp(distribution(s, x + (y - x) * w, true), Math.min(a, b), Math.max(a, b));
   }
   const affineScale = (s, from, to, lo, hi) => s ? {...s, lo: lo + (s.lo - from) / (to - from) * (hi - lo), hi: lo + (s.hi - from) / (to - from) * (hi - lo)} : null;
 
+  // MODULE: Repetitions editor. The attack times on a timeline and the level envelope on the source, with their
+  // files.
   CDP.modules.repetitionsEditor = function (ctx) {
     let onsets = [], selected = null, pointsel = null, span = 4, unit = 's', bpm = 60, nextId = 1, pendingSpan = 0, incoming = null;
     let fresh = false, queuedAudition = null, dragging = null, pointDrag = null;
@@ -31,6 +34,7 @@
     let axis = [0, 1];
     const src = () => ctx.source, duration = () => src()?.d ?? 1, factor = () => unit === 'b' ? bpm / 60 : 1;
     const note = t => { $('feedback').textContent = t; };
+    // Value of the envelope at time t.
     function at(p, t) {
       if (!p.curve || !p.points.length) return p.value;
       const pts = p.points; let low = 0, high = pts.length; while (low < high) { const mid = (low + high) >> 1; if (pts[mid].t <= t) low = mid + 1; else high = mid; }
@@ -38,9 +42,11 @@
       const a = pts[low - 1], b = pts[low]; return between(p.distribution, a.v, b.v, (t - a.t) / (b.t - a.t));
     }
     const activePoints = p => [...p.points.filter(n => n.t < duration()), {t: duration(), v: at(p, duration())}];
+    // Envelope points sent to CDP. CDP draws straight lines, so a curved scale gets extra points.
     function enginePoints(p) {
       const points = activePoints(p); if (!p.distribution || points.length < 2) return points;
       const dense = [points[0]];
+      // Splits a segment until a straight line is close enough to the curve.
       function add(a, b, depth) {
         const mid = {t: (a.t + b.t) / 2, v: between(p.distribution, a.v, b.v, .5)}, tolerance = 1e-8 + 0.0001 * Math.max(Math.abs(mid.v), 1e-8);
         if (depth < 18 && b.t - a.t > 1e-9 && Math.abs(mid.v - (a.v + b.v) / 2) > tolerance) { add(a, mid, depth + 1); add(mid, b, depth + 1); } else dense.push(b);
@@ -48,11 +54,13 @@
       for (let i = 1; i < points.length; i++) add(points[i - 1], points[i], 0);
       return dense;
     }
+    // The envelope as a shareable curve document.
     function curveDocument() {
       const points = activePoints({...level, curve: true}); if (!level.points.length) points.unshift({t: 0, v: level.value});
       let [lo, hi] = axis; for (const n of points) { lo = Math.min(lo, n.v); hi = Math.max(hi, n.v); }
       return {format: 'cdp.breakpoint-curve', version: 1, parameter: 'level', distribution: level.distribution ?? null, durationSeconds: duration(), range: [lo, hi], points: points.map(n => [n.t, n.v])};
     }
+    // Checks a curve document before import.
     function validCurve(s) {
       const finite = Number.isFinite;
       if (!validDistribution(s?.distribution) || s?.format !== 'cdp.breakpoint-curve' || s.version !== 1 || !finite(s.durationSeconds) || s.durationSeconds <= 0 ||
@@ -60,6 +68,7 @@
       let prev = -1; for (const pair of s.points) { if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(finite) || pair[0] <= prev || pair[1] < s.range[0] || pair[1] > s.range[1]) return false; prev = pair[0]; }
       return s.points[0][0] === 0 && prev === s.durationSeconds;
     }
+    // Fits an imported curve to this source and value range.
     function remapCurve(s, xMode, yMode) {
       const [lo, hi] = axis, [from, to] = s.range, d = duration();
       const points = s.points.map(([t, v]) => ({t: xMode === 'scale' ? t / s.durationSeconds * d : t, v: yMode === 'scale' ? lo + (v - from) / (to - from) * (hi - lo) : v}));
@@ -79,6 +88,7 @@
     const eventTable = () => table(onsets.map(e => [e.t]));
     function eventId() { let id; do { id = 'onset-' + nextId++; } while (onsets.some(e => e.id === id)); return id; }
     const eventLimit = () => src() ? Math.min(7200, Math.floor((2147483647 - src().samples.length * src().channels) / src().channels) / src().rate) : 7200;
+    // Checks the attack times: increasing, inside the limit, each on its own sample frame.
     function checkEvents(events) {
       let last = -1;
       for (const {t} of events) {
@@ -93,6 +103,7 @@
     function updateEvents(list, pick) { const msg = checkEvents(list); if (msg) { note(msg); return false; } onsets = list; selected = pick; edit(); return true; }
     function place(t, old = null) { const event = {id: old?.id ?? eventId(), t}, list = onsets.filter(e => e !== old).concat(event).sort((a, b) => a.t - b.t); return updateEvents(list, event); }
     function removeEvent() { if (!selected) return; const i = onsets.indexOf(selected), next = onsets.filter(e => e !== selected); updateEvents(next, next[Math.min(i, next.length - 1)] ?? null); }
+    // Loads an attack list from text.
     function readOnsets(txt) {
       const str = txt.split(/\r?\n/).filter(l => !l.trimStart().startsWith(';')).join(' ').trim(), tokens = str ? str.split(/\s+/) : [];
       if (!tokens.every(s => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s))) throw Error('The list must contain times in seconds, separated by spaces or new lines.');
@@ -103,6 +114,7 @@
     const tryEdit = fn => { try { fn(); } catch (e) { note(e.message); } };
     const fromFile = (id, fn) => { $(id).onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) try { await fn(f); } catch (err) { note(err.message); } }; };
     const download = (name, content, type) => { const a = el('a', {href: URL.createObjectURL(new Blob([content], {type})), download: name}); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    // Fills the grid menu for seconds or beats.
     function gridOptions(value) {
       const divisions = unit === 's' ? [.01, .05, .1, .25, .5, 1, 2, 5] : [.125, 1 / 6, .25, 1 / 3, .5, 2 / 3, 1, 2, 4];
       $('grid').replaceChildren(...divisions.map(n => new Option(({[1 / 6]: '1/6', [1 / 3]: '1/3', [2 / 3]: '2/3'})[n] || String(n), String(n))));
@@ -132,6 +144,7 @@
         incoming = s; $('curveInfo').textContent = f.name + ' · ' + seconds(s.durationSeconds) + ' → ' + seconds(duration()) + ' · Y ' + s.range.join('…') + ' → ' + axis.join('…');
         $('curveDialog').showModal();
       });
+      // Imports the curve with the chosen fitting.
       $('curveImport').onclick = () => {
         const s = incoming, ym = $('curveY').value;
         level.points = remapCurve(s, $('curveX').value, ym);
@@ -139,6 +152,7 @@
         pointsel = null; level.curve = true; $('curveDialog').close(); ctx.rebase(); edit();
       };
     }
+    // Adds or moves an envelope point.
     function editPoint(t, v, old) {
       if (!Number.isFinite(t) || !Number.isFinite(v) || t < 0 || t > duration() || v < 0 || v > 1) { note('Use source seconds within the file and a level from 0 to 1.'); return; }
       if (old === level.points[0] && old) t = 0;
@@ -148,6 +162,7 @@
       if (list.every(p => p.t > 0)) list.push({t: 0, v: level.value});
       level.points = list.sort((a, b) => a.t - b.t); edit();
     }
+    // Changes the value axis; 'fit' also rescales the points.
     function axisChange(fit) {
       const lo = $('yMin').valueAsNumber, hi = $('yMax').valueAsNumber;
       if (!(0 <= lo && lo < hi && hi <= 1)) { note('Choose two increasing Y limits between 0 and 1.'); return; }
@@ -159,6 +174,7 @@
     const fromY = y => clamp(distribution(level.distribution, tr(axis[1]) + (tr(axis[0]) - tr(axis[1])) * y, true), ...axis);
     const xy = (e, canvas) => { const r = canvas.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
     function canvasPoint(e) { const c = $('source'), [x, y] = xy(e, c); return [round(x * duration()), round(fromY(clamp((y * c.clientHeight - 2) / (c.clientHeight - 4), 0, 1)))]; }
+    // Draws the envelope over the source waveform.
     function drawSource(box) {
       if (!level.curve) return;
       const {ctx: g, w, h} = box, d = duration(), pts = [{t: 0, v: at(level, 0)}, ...activePoints(level)];
@@ -170,6 +186,7 @@
         g.beginPath(); g.arc(clamp(p.t / d * w, 3, w - 3), 2 + axisY(p.v) * (h - 4), p === pointsel ? 5 : 3, 0, 2 * Math.PI); g.fillStyle = p === pointsel ? '#fff' : '#ffb178'; g.fill();
       }
     }
+    // Pointer on the source: selects, moves or adds an envelope point. Without an envelope it sets the play position.
     function pointerDown(e) {
       if (!src() || e.button !== 0) return true;
       const c = $('source'), [x, y] = xy(e, c);
@@ -206,6 +223,7 @@
       $('unit').onchange = () => { unit = $('unit').value; gridOptions(); ctx.sync(); };
       $('bpm').onchange = () => { const v = $('bpm').valueAsNumber; if (Number.isFinite(v) && v > 0) bpm = v; ctx.sync(); };
       $('grid').onchange = () => drawTimeline();
+      // Changes the timeline span; asks first when attacks exist.
       $('span').onchange = () => {
         const t = $('span').valueAsNumber / factor();
         if (t > 0 && t <= 7200 && t !== span) { if (onsets.length) { pendingSpan = t; $('spanDialog').showModal(); } else span = t; }
@@ -213,11 +231,13 @@
         ctx.sync();
       };
       $('keepSpan').onclick = () => { span = pendingSpan; $('spanDialog').close(); ctx.sync(); };
+      // Rescales the attacks to the new span.
       $('fitSpan').onclick = () => {
         const list = onsets.map(e => ({...e, t: round(e.t * pendingSpan / span)})), err = checkEvents(list), i = onsets.indexOf(selected);
         $('spanDialog').close(); if (err) { note(err); return; } span = pendingSpan; updateEvents(list, list[i] ?? null);
       };
       const ev = $('events');
+      // Pointer on the timeline: selects an attack or adds one.
       ev.onpointerdown = e => {
         if (e.button !== 0) return;
         const x = xy(e, ev)[0], hit = onsets.filter(n => n.t <= span).reduce((best, n) => Math.abs(n.t - x * span) < Math.abs((best?.t ?? Infinity) - x * span) ? n : best, null);
@@ -237,6 +257,7 @@
     function audition(t) { const out = $('outAudio'); out.currentTime = t; out.play().catch(e => note(e.message)); }
     function rendered() { fresh = true; update(); drawTimeline(); if (queuedAudition !== null) { const t = queuedAudition; queuedAudition = null; audition(t); }
       const r = CDP.page.result; return 'Rendered · ' + seconds(r.d) + ' · ' + r.channels + ' ch · ' + r.rate + ' Hz'; }
+    // Draws the ruler, the grid and the attacks.
     function drawTimeline() {
       const step = Number($('grid').value) / factor();
       for (const id of ['ruler', 'events']) {
@@ -248,6 +269,7 @@
           if (id === 'ruler' && i % labels === 0 && x < w - 50) g.fillText(String(round(i * interval * factor())), x + 2, h - 10);
         }
         if (id === 'ruler') { g.textAlign = 'right'; g.fillText(String(round(span * factor())), w - 2, h - 10); g.textAlign = 'left'; continue; }
+        // One attack marker, with a bar for the length of the sound.
         const marker = (e, i) => {
           const x = clamp(e.t * w / span, 1, w - 1), y = 24 + (i % 4) * 14, ink = e === selected ? '#ad4b2e' : '#416957';
           if (src()) { g.fillStyle = ink; g.globalAlpha = e === selected ? .72 : .38; g.fillRect(x, y, Math.min(w - x, src().d * w / span), 6); g.globalAlpha = 1; }

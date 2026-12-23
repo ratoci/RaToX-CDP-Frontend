@@ -6,6 +6,7 @@
 // first sound at the spacing (pitch) of the second. It stops at the end of the shorter grain list.
 (function () {
   const P = window.PSOW_COMMON;
+  // Grain groups: the waveform of the first sound at the spacing of the second.
   function plan(c) {
     const a = c.module('fofMap')?.cuts, b = c.module('fofMap2')?.cuts, j = c.state.grpcnt; if (!a?.length || !b?.length) return null;
     const lim = Math.min(a.length, b.length), segments = []; let opos = 0, end = 0;
@@ -25,6 +26,7 @@
       check: list => CDP.util.parseWave(list[1].bytes).channels !== 1 ? 'infile2 must be mono.' : ''},
       ...P.modules2({segcnt: 'grpcnt', chunks: (cuts, c) => two(cuts, c, c.module('fofMap2')?.cuts),
         help: 'Grains of infile1 in chunks of grpcnt. Each chunk is written at the start of the matching chunk of infile2 (map below). Chunks after the end of the shorter list are dropped (dark). Drag to pan; Ctrl-wheel zooms.',
+        // Predicted output of the replacement.
         predict: (list, c) => {
           const p = plan(c), r = c.source.rate; if (!p) return {segments: [], caption: 'The prediction needs the grains of both sounds.'};
           return {segments: p.segments.map(s => ({t0: s.t0 / r, t1: s.t1 / r, chunk: s.chunk})), caption: 'Output ' + Number((p.end / r).toFixed(4)) + ' s: ' + p.segments.length + ' chunks of infile1 at the spacing of infile2. CDP then removes very short events and smooths bad grain edges.'};

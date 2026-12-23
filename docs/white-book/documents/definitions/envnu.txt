@@ -1,0 +1,91 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · ENVNU
+====================================================================================================
+2 pages: Expdecay, Peakchop
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+ENVNU · Expdecay
+====================================================================================================
+Page:        library/Expdecay.html
+Engines:     envnu
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/expdecay.js
+----------------------------------------------------------------------------------------------------
+// ENVNU EXPDECAY · envnu expdecay infile outfile starttime endtime
+CDP.process({
+  key: 'expdecay', program: 'envnu', argv0: 'expdecay', title: 'EXPDECAY', processId: 'cdp.envnu.expdecay',
+  paths: {cdp: 'Time domain › ENVNU › EXPDECAY', command: 'envnu expdecay'},
+  manual: 'expdecay', engine: ['envnu'], output: '-f', dataPanel: true,
+  intro: 'Start an exponential fade at a point on the source waveform. CDP ends the output at the end marker or at the source end, whichever comes first.',
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'start', native: 'starttime', type: 'number', desc: 'Decay start', unit: 's', range: [0, d => d], rangeText: '0 to source duration, before end', init: 0},
+    {id: 'end', native: 'endtime', type: 'number', desc: 'Decay end', unit: 's', range: [0, Infinity], rangeText: '0 s or more, 0 or at/beyond source duration = source end', init: 0}
+  ],
+  //: markers. Handles drawn on the source waveform and the parameters they set.
+  markers: [
+    {id: 'start', label: 'Start', get: s => s.start, set: (s, t) => { s.start = t; }, scale: (s, k) => { s.start *= k; }},
+    {id: 'end', label: 'End', get: (s, c) => Math.min(s.end || c.d, c.d), set: (s, t, c) => { s.end = Math.max(1 / c.rate, t); }, scale: (s, k) => { s.end *= k; }}
+  ],
+  argv: ['start', 'end'],
+  check: (s, c) => s.start >= Math.min(s.end || c.d, c.d) ? 'Decay end (endtime) must be after the start.' : '',
+  readout: (s, c) => 'Output ends at ' + CDP.util.seconds(Math.min(s.end || c.d, c.d)) + ' · level approaches −100 dB at the end of the fade',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [{id: 'EXPDECAY-001', text: 'CDP treats an endtime of 0 as end of file, just as for an endtime past the file. EXPDECAY multiplies down towards 0.00001 (−100 dB), then ends the sound.'}]
+});
+
+====================================================================================================
+ENVNU · Peakchop
+====================================================================================================
+Page:        library/Peakchop.html
+Engines:     envnu
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/peakchop-faults.js
+----------------------------------------------------------------------------------------------------
+// PEAKCHOP engine fault notes. Preserve the actual CDP envelope and its event times.
+const PEAKCHOP_NOTES = [
+  {id: 'PEAKCHOP-001', text: 'Published usage shows -norm. The native option is -n followed by a number or breakpoint file. The engine accepts wsize up to the lesser of one second and the source duration, and rounds the window to fit its sample buffers.'},
+  {id: 'PEAKCHOP-002', text: 'Envelope mode reads width and rise on the source clock. For multichannel input, CDP calculates the final zero row in interleaved samples instead of frames, so a stereo source ending at 2.5 s can give a final row at 5 s. The page preserves the exact file.'},
+  {id: 'PEAKCHOP-003', text: 'Scatter leaves the last two scheduled event positions unchanged. The page sends its amount or breakpoint file without altering the engine’s timing.'}
+];
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/peakchop.js
+----------------------------------------------------------------------------------------------------
+// ENVNU PEAKCHOP · mode 1 retimes selected peaks, mode 2 writes a time/level envelope file
+CDP.process({
+  key: 'peakchop', program: 'envnu', argv0: 'peakchop', title: 'PEAKCHOP', processId: 'cdp.envnu.peakchop',
+  paths: {cdp: 'Time domain › ENVNU › PEAKCHOP', command: 'envnu peakchop'},
+  manual: 'peakchop', engine: ['envnu'], dataPanel: true, plotsBesideTimeline: true,
+  modes: [{label: 'Extract and retime peaks'}, {label: 'Write a peak envelope'}],
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: mode => mode === 1
+    ? 'Find peaks in the source envelope and replay the surrounding sound at the requested tempo. Breakpoint times refer to the output.'
+    : 'Write a text envelope at the original peak times. Width and rise curves use source seconds. The envelopes need enough space between peaks to fit.',
+  timeline: {label: m => m === 1 ? 'Output automation span' : 'Source automation span', init: d => d},
+  outputPath: mode => mode === 1 ? '-f/out.wav' : '/out.txt',
+  textResult: mode => mode === 2, outPattern: mode => mode === 2 ? '^out\\.txt$' : undefined,
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'window', native: 'wsize', type: 'number', desc: 'Envelope window', unit: 'ms', range: [1, d => Math.min(d, 1) * 1000], rangeText: '1 to source duration, up to 1000 ms', init: d => Math.min(50, d * 500)},
+    {id: 'width', native: 'pkwidth', type: 'curve', desc: 'Retained peak width', unit: 'ms', range: [0, 1000], init: 2, group: 'Peak shape'},
+    {id: 'rise', native: 'risetime', type: 'curve', desc: 'Rise and fall time', unit: 'ms', range: [1, 200], init: 10, group: 'Peak shape'},
+    {id: 'tempo', native: 'tempo', type: 'curve', desc: 'Tempo', unit: 'events/min', range: [20, 3000], init: 120, modes: [1], group: 'Event timing'},
+    {id: 'gain', native: 'gain', type: 'curve', desc: 'Output gain', range: [0, 1], init: 1, modes: [1], group: 'Level'},
+    {id: 'gate', native: 'gate', flag: '-g', type: 'number', desc: 'Minimum peak level relative to loudest', range: [0, 1], init: 0},
+    {id: 'skew', native: 'skew', flag: '-q', type: 'number', desc: 'Shift the retained window relative to the detected peak', range: [0, 1], note: '0 = earlier, 0.5 = unshifted, 1 = later', init: .25},
+    {id: 'scatter', native: 'scatter', flag: '-s', type: 'curve', desc: 'Event time scatter', range: [0, 1], init: 0, modes: [1], group: 'Event timing'},
+    {id: 'norm', native: 'norm', flag: '-n', type: 'curve', desc: 'Match levels to the loudest peak', range: [0, 1], init: 0, modes: [1], group: 'Level'},
+    {id: 'repeat', native: 'repeat', flag: '-r', type: 'curve', integer: true, desc: 'Repetitions per peak', range: [0, 256], init: 0, modes: [1], group: 'Event timing'},
+    {id: 'miss', native: 'miss', flag: '-m', type: 'curve', integer: true, desc: 'Peaks skipped after each group', range: [0, 64], init: 0, modes: [1], group: 'Event timing'}
+  ],
+  modules: [{use: 'textResult', name: 'peak-envelope.txt', label: 'Peak envelope written by CDP', modes: [2]}],
+  argv: ['window', 'width', 'rise', 'tempo', 'gain', 'gate', 'skew', 'scatter', 'norm', 'repeat', 'miss'],
+  notes: PEAKCHOP_NOTES
+});
+
+

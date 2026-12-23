@@ -8,6 +8,7 @@
     const maximum = () => ctx.state.ochans;
     let routing = new WeakMap(), pending = [], rows = [], panel;
 
+    // Output position of each loaded sound. The position stays with its sound when the order changes.
     function positions() {
       return sources().map((source, i) => {
         const initial = i in pending ? pending[i] : 1;
@@ -27,6 +28,7 @@
         rows = current.map((source, i) => {
           const caption = el('span');
           const input = el('input', {id: 'ochandata-' + (i + 1), type: 'number', min: 1, step: 1});
+          // Stores the typed position for this sound.
           input.oninput = () => {
             const value = input.value === '' ? null : input.valueAsNumber;
             if (source) routing.set(source.bytes, value);
@@ -45,6 +47,7 @@
       });
     }
 
+    // Checks that every sound has an existing output channel.
     function assignmentProblem(values) {
       if (values.some(value => !Number.isInteger(value))) return 'Enter a whole output channel for each sound (ochandata).';
       const bad = values.find(value => value < 1 || value > maximum());

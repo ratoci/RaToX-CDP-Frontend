@@ -1,6 +1,7 @@
 (() => {
   const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),rot=[3];
   const count=c=>c.mode===3&&c.state.filter?3:2;
+  // MODULE: space files. Stops when CDP printed an error or wrote fewer files than expected.
   CDP.modules.spaceFiles=(ctx,opts)=>{
     const result=CDP.modules.miscTimeFiles(ctx,opts);
     return {...result, rendered(data){if(/ERROR:/.test([data.stdout,data.stderr].flat().join('\n'))||data.outs.length!==count(ctx))throw Error('SPACEDESIGN did not produce the expected control files.');return result.rendered(data);},get text(){return result.text;}};

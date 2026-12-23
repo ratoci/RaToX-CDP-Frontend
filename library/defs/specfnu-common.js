@@ -39,6 +39,7 @@
   const rows = text => text.split(/\r?\n/).map(row => row.trim()).filter(row => row && !row.startsWith(';'));
   const nums = lines => lines.flatMap(line => line.split(/\s+/).map(Number));
   const midi = value => Number.isFinite(value) && value >= 0 && value <= 127;
+  // Checks the pitch-field text: a marker (#HS, #HF, …) and its rows.
   function pitchField(text, ctx, filter = false) {
     if (!filter && [18, 23].includes(ctx.mode) && ['0', '0.0'].includes(text.trim())) return '';
     const lines = rows(text), markerAt = lines.findIndex(row => row.startsWith('#'));
@@ -69,6 +70,7 @@
     return '';
   }
   const zero = text => ['0', '0.0'].includes(text.trim()) ? text.trim() : null;
+  // Checks the pairs of the mapping text.
   function mappingProblem(text) {
     if (text.trim() === '0') return '';
     const values = nums(rows(text));
@@ -78,6 +80,7 @@
   const field = {...S.textFile('pitchfield', 'Pitch field (#HS, #HF, #THF, #SCALE, #ELACS; MIDI 0–127, scale division 1–100, pseudo-octave 4–48 semitones)', '#HF\n60 64 67\n'), modes: [17]};
   const optionalField = {...S.textFile('hffile', 'Pitch field (hffile, 0 for none, or #HS, #HF, #THF, #SCALE, #ELACS data)', '0'), modes: [18, 23], inline: zero};
   const filter = {...S.textFile('filterdata', 'Filter data (datafile, increasing segmentation times in seconds, then #HS, #HF, #SCALE or #ELACS and pitch data)', '0\n#HF\n60 64 67\n'), modes: [7]};
+  // MODULE: SPECFNU result. Text in the data modes, analysis in the others.
   CDP.modules.specfnuResult = ctx => {
     const analysis = CDP.modules.analysisResult(ctx, {label: () => 'Modified analysis', suffix: () => 'specfnu-' + ctx.mode});
     const text = CDP.modules.textResult(ctx, {name: 'specfnu-data.txt'});
@@ -129,6 +132,7 @@
   const digits = n => /^[1-4]+$/.test(String(n)) && new Set(String(n)).size === String(n).length;
   const startValue = (ctx, id) => ctx.curves.rows(id)[0].v;
   const baseModules = [{use: 'specfnuResult', key: 'textResult'}, mapping, field, optionalField, filter];
+  // One definition for SPECFNU and Specfnu+; extra holds what differs.
   const define = (extra = {}) => S.process('SPECFNU', extra.key || 'specfnu', 'specfnu', 'specfnu', {
     ...S.result('Modified analysis'), title: 'SPECFNU', paths: {cdp: 'Spectral domain › SPECFNU', command: 'specfnu specfnu'},
     intro: 'Modify the spectral envelope and pitch in relation to four formants, or extract formant and loudness data. Plain faithful page. A dedicated interface for this process is planned.',

@@ -56,6 +56,7 @@
       .map((r, i) => ({t: i / frameRate, f: [r[1], r[3], r[5], r[7]], tr: [r[0], r[2], r[4], r[6], r[8]]}));
   }
   const parseBrk = text => text.trim().split(/\r?\n/).map(r => r.trim().split(/\s+/).map(Number)).filter(r => r.length >= 2 && r.every(Number.isFinite));
+  // Value of a breakpoint table at time t; a straight line between rows.
   function brkAt(rows, t) {
     if (!rows?.length) return null;
     let lo = 0, hi = rows.length - 1;
@@ -89,6 +90,8 @@
   const FIELD = {7: 'filterdata', 17: 'pitchfield', 18: 'hffile', 23: 'hffile'};   // the text module holding each mode's pitch field
   const nearest = (list, m) => list.reduce((best, p) => Math.abs(p - m) < Math.abs(best - m) ? p : best, list[0]);
 
+  // MODULE: Formant map. Shows the sonogram with formants and pitch found by CDP; the lines can be dragged in the
+  // modes that use them.
   CDP.modules.formantMap = ctx => {
     let plot, readout, viewSel, status, tools, raster, rasterOf, drag, pending, active = 0, revision = 0;
     const data = {source: null, result: null};   // {peaks, pitch, short}
@@ -102,6 +105,7 @@
     const curve = id => t => ctx.curves.valueAt(id, t);
     const view = () => viewSel?.value || 'source';
 
+    // Finds the formant peaks (SPECFNU 21) and the pitch (GETPITCH 2) of the source or the result.
     async function analyse(which, bytes, ext) {
       const short = !!ctx.state.short, request = ++revision, path = '/in.' + (ext || 'ana');
       status.textContent = 'Running specfnu specfnu 21 and repitch getpitch 2 on the ' + which + '…';
@@ -124,6 +128,7 @@
     }
     const analyseSource = () => { if (ctx.source) analyse('source', ctx.source.bytes, ctx.source.ext); };
 
+    // Draws the formant and pitch tracks.
     function drawTracks(c, d, dashed) {
       if (!d?.peaks?.length) return;
       const step = Math.max(1, Math.floor(d.peaks.length / (W() - left - right)));
@@ -145,6 +150,7 @@
       c.setLineDash([]);
     }
 
+    // Draws one line over the visible time.
     function polyline(c, f, ink, width = 2, dash = []) {
       c.beginPath(); let pen = false;
       for (let px = left; px <= W() - right; px += 2) {
@@ -205,6 +211,7 @@
       ctx.curves.sync(); changed();
     }
 
+    // Pointer down: grabs what the mode allows, such as a formant line, a pitch limit or a cut-off.
     function pointerDown(e) {
       if (e.button !== 0 || !ctx.source || !ctx.curves) return;
       const [px, py] = coords(e); if (px < left || px > W() - right || py < top || py > H() - bottom) return;
@@ -262,6 +269,7 @@
       if (node) node.v = Math.round(hz); else lane.points.push({t: t1, v: Math.round(hz)});
       lane.points.sort((x, y) => x.t - y.t);
     }
+    // Dragging draws or moves the grabbed line.
     function pointerMove(e) {
       if (!drag) return;
       const [px, py] = coords(e), t = timeFor(px);
@@ -304,6 +312,7 @@
         plot.onpointerup = plot.onpointercancel = () => { drag = null; };
       },
       sourceLoaded() { data.result = null; viewSel.value = 'source'; analyseSource(); },
+      // After a render: analyses the result and shows it over the source.
       rendered(d) {
         if (d?.out && ![7, 21, 22].includes(ctx.mode) && ctx.mode !== 20) {
           const ext = /^out\.pvx$/.test(d.outs?.[0]?.name || '') ? 'pvx' : 'ana';

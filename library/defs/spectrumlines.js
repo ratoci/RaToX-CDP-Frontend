@@ -1,6 +1,7 @@
 // SPECTRUM LINES · new/spectrum.c:751–757, 788–834, 1388–1419, 1720–1747.
 (() => {
   const S=SPECTRUM_TEXT,{N,I}=S;
+  // MODULE: spectrum lines result. Analysis in mode 1, text in mode 2.
   CDP.modules.spectrumLinesResult=ctx=>{
     const a=CDP.modules.generatedAnalysis(ctx,{label:()=> 'Spectrum analysis',suffix:()=> 'lines'}),t=CDP.modules.textResult(ctx,{name:'spectrum-lines.txt',label:'Filter breakpoint file',modes:[2]});
     let ap,tp;

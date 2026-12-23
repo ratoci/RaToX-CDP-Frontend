@@ -3,6 +3,7 @@
   const {el,download,zipFiles,fmt}=CDP.util;
   // Worker job: tangent writes the mixfile (CDP's own file, kept unchanged), newmix multichan plays it.
   window.TANGENT_JOB = function (CUSTOM) {
+    // Worker: TANGENT writes a mixfile and NEWMIX MULTICHAN renders it, so the page returns sound.
     CUSTOM.tangent = async (data, run, stdout) => {
       const step = (prog, argv, inputs, tables, out) => cdpRun({...data, side: {[prog + '.wasm']: data.side[prog + '.wasm']}}, argv, inputs, tables, stdout, stdout, out);
       const [mix] = await step('tangent', data.argv, data.inputs, data.tables, /^out\.mmx$/);
@@ -22,12 +23,14 @@
   CDP.modules.tangentMix = (ctx, opts) => {
     let mmx = null, snapshot = null, pending = null, pre, save, zip, msg;
     const key = 'tangent-' + opts.process;
+    // The input sounds with safe, unique names.
     function sounds() {
       const files = ctx.module('labelledSources')?.list() || [ctx.source];
       const used = new Set(), out = [];
       opts.staged(ctx).forEach((path, i) => { const f = files[i]; if (f) out.push({path, bytes: f.bytes, name: safeName(f.name, used)}); });
       return out;
     }
+    // A ZIP with the mixfile and its sounds. Real file names replace the names used in the engine.
     function zipped() {
       const {files, list} = snapshot, map = new Map(files.map(f => [f.path, f.name]));
       const rename = text => text.split('\n').map(line => { const m = line.match(/^(\S+)(.*)$/); return m && map.has(m[1]) ? map.get(m[1]) + m[2] : line; }).join('\n');
@@ -50,12 +53,14 @@
         msg = el('p', {class: 'subtle', id: 'mixNames'});
         holder.append(el('div', {}, el('h3', {text: 'CDP mixfile (played with newmix multichan)'}), pre, el('div', {class: 'controls'}, save, zip), msg));
       },
+      // Shows the mixfile and enables the downloads.
       rendered(data) {
         if (typeof data.mmx !== 'string') return;
         mmx = data.mmx; snapshot = pending;
         pre.textContent = mmx; save.disabled = zip.disabled = false;
         msg.textContent = 'Names in the ZIP: ' + snapshot.files.map(f => f.path + ' \u2192 ' + f.name).join(' \u00b7 ');
       },
+      // The render job; the shown command text has both steps.
       renderJob() {
         const {argv, tables} = ctx.command();
         pending = {files: sounds(), list: opts.process === 'list' ? tables['/sources.txt'] ?? null : null};

@@ -1,9 +1,11 @@
 // PULSERSYNTH-001 · Mode 1 in the shipped WebAssembly engine divides by zero.
 window.PULSERSYNTH_FAULTS = {
+  // Text added to CDP's error when the fixed-spectrum fault is the likely cause.
   errorHint(ctx, error) {
     return ctx.mode === 1 && !ctx.module('pulserFixedSpectrum').enabled && /divide by zero|memory|bounds|unreachable/i.test(error) ?
       '\nCDP fault: enable Render fixed spectrum through mode 2.' : '';
   },
+  // Fault layer: a fixed spectrum is sent through mode 2, which renders it without the fault.
   transform({argv, tables}, ctx) {
     if (ctx.mode !== 1 || !ctx.module('pulserFixedSpectrum').enabled) return null;
     const {rowsIn, cdpNumber} = SYNTH_FIELDS;
@@ -12,6 +14,7 @@ window.PULSERSYNTH_FAULTS = {
     return {argv: [argv[0], '2', ...argv.slice(2)],
       tables: {...tables, [file]: '0 ' + spectrum + '\n' + cdpNumber(ctx.duration) + ' ' + spectrum + '\n'}};
   },
+  // Checks the fixed spectrum: partial number and level on each row.
   fixedProblem(ctx) {
     const rows = SYNTH_FIELDS.rowsIn(ctx, 'fixed').map(line => line.split(/\s+/).map(Number));
     if (!rows.length || rows.some(([partial, level, ...rest]) =>
@@ -22,6 +25,7 @@ window.PULSERSYNTH_FAULTS = {
   }
 };
 
+// MODULE: fault switch. Lets the user turn the mode 2 route off and hear CDP's own result.
 CDP.modules.pulserFixedSpectrum = function (ctx) {
   const {el} = CDP.util;
   const input = el('input', {type: 'checkbox', checked: true});

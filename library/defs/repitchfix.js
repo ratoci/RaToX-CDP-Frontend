@@ -1,5 +1,6 @@
 (() => {
   const {number, integer, toggle, nyq} = SPECTRAL;
+  // An optional flag: a switch and the value it enables.
   const enabled = (id, flag, desc, range, init, unit, rangeText) => [
     toggle('use_' + id, flag, 'Set ' + desc.toLowerCase(), {states: ['use CDP default', 'set value'], init: false}),
     (id === 'N' ? integer : number)(id, desc, range, init, unit, {flag, rangeText, activeWhen: s => s['use_' + id]})

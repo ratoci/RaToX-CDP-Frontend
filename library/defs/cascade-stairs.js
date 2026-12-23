@@ -15,16 +15,20 @@
   const {el, surface, clamp, fmt, parseWave, waveform} = CDP.util;
   const SPLICE = .005, MINECHO = .01, PANCURVE = .4;
   const outChans = (mode, src) => [1, 6].includes(mode) ? src : [2, 3, 7, 8].includes(mode) ? 2 : 8;
+  // CDP's stereo pan law: left and right gain for a position from −1 to 1.
   function pancalc(position) {
     const ROOT2 = 1.4142136, rel = Math.abs(position);
     const d = ROOT2 / Math.sqrt(1 + rel * rel), t = (position + 1) / 2; return [(1 - t) * d, t * d];
   }
 
+  // MODULE: Cascade stairs. Shows the source clips and the echo set each clip produces, on one lane per output
+  // channel.
   CDP.modules.cascadeStairs = function (ctx) {
     const S = ctx.state;
     let src, lanes, info, plan = null, measured = null, drag = null;
     const cutMode = () => ctx.mode >= 6, kind = () => (ctx.mode - 1) % 5;   // 0 keep, 1 spread, 2 alternate stereo, 3 clockwise, 4 alternate 8-ch
     const val = (id, t) => ctx.curves?.lane(id) ? ctx.curves.valueAt(id, t) : Number(S[id]);
+    // Cut times as numbers, read from the CUTS data file in the panel.
     function cuts() {
       const text = ctx.module('cuts')?.text() ?? '';
       return text.split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite);
@@ -65,6 +69,7 @@
       const [l, r] = pancalc(pan); g[0] = l; g[1] = r; return g;
     }
 
+    // Source view: waveform, clip boundaries and, in the cut modes, the draggable cut times.
     function drawSource() {
       const s = surface(src); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -75,6 +80,7 @@
       c.fillStyle = '#e8efe7'; c.font = '11px ui-monospace,monospace'; c.fillText((plan?.clips.length || 0) + ' clips' + (cutMode() ? ' · click to add a cut, drag to move, Alt-click to remove' : ''), 6, 14);
       src.dataset.geom = JSON.stringify({w, d: ctx.source.d, cuts: cutMode() ? cuts() : []});
     }
+    // Output view: every echo as a block on its channel. After a render, the measured level is drawn behind.
     function drawLanes() {
       const s = surface(lanes); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
@@ -94,6 +100,7 @@
       });
       c.fillStyle = '#9db5b0'; c.textAlign = 'start'; c.fillText('0 s', L, h - 2); c.textAlign = 'end'; c.fillText(fmt(T, 2) + ' s', w - 8, h - 2);
     }
+    // Status line: channels, clips and echoes, and whether CDP adds random values the plan cannot show.
     function say() {
       if (!plan) { info.textContent = ''; return; }
       const echoes = plan.sets.reduce((a, s) => a + s.echoes.length - 1, 0);
@@ -103,6 +110,7 @@
     function redraw() { compute(); drawSource(); drawLanes(); say(); }
 
     function srcPoint(e) { const r = src.getBoundingClientRect(), g = JSON.parse(src.dataset.geom || '{}'); return {t: clamp((e.clientX - r.left) / r.width, 0, 1) * (g.d || 0), px: e.clientX - r.left, g, w: r.width}; }
+    // Click adds a cut time, drag moves one, Option-click removes one.
     function srcDown(e) {
       if (!cutMode() || !ctx.source) return;
       const p = srcPoint(e), list = cuts(), near = list.findIndex(t => Math.abs(t / p.g.d * p.w - p.px) < 6);
@@ -110,6 +118,7 @@
       if (near >= 0) { drag = near; src.setPointerCapture(e.pointerId); return; }
       list.push(Math.round(p.t * 1000) / 1000); list.sort((a, b) => a - b); setCuts(list);
     }
+    // A dragged cut time stays between its neighbours, at least 11 ms from each.
     function srcMove(e) {
       if (drag === null) return;
       const p = srcPoint(e), list = cuts(), lo = (list[drag - 1] ?? 0) + .011, hi = (list[drag + 1] ?? Infinity) - .011;
@@ -129,6 +138,7 @@
       },
       sourceLoaded() { measured = null; redraw(); },
       update() { redraw(); },
+      // After a render: the RMS level of each output channel in 300 columns, for the output view.
       rendered(data) {
         if (!data?.out) return;
         const wav = parseWave(data.out, false, true), cols = 300, frames = wav.pcm[0].length, per = Math.max(1, Math.floor(frames / cols));

@@ -6,6 +6,7 @@ const ENVEL_FAULTS = {
   replace: {id: 'REPLACE-001', text: 'The manual omits wsize for modes 3 and 4. CDP requires it to extract the envelope being replaced. The page passes it after the output name.'},
   spike: {id: 'SPIKE-001', text: 'The usage prints -m for the ascent limit. CDP parses -u for this parameter. The page sends -u.'},
   tremolo: {id: 'TREMOLO-001', text: 'In mode 2, CDP floors values in a frequency breakpoint file before logarithmic interpolation. A fixed 0 Hz is processed as a fixed parameter.'},
+  // Checks the 'trough peak trough' times: triples inside the source, in increasing order.
   spikeTimes(text, duration) {
     const numbers = text.split(/\r?\n/).flatMap(line => line.split(';')[0].trim().split(/\s+/).filter(Boolean)).map(Number);
     if (!numbers.length || numbers.length % 3 || numbers.some(value => !Number.isFinite(value) || value < 0 || value > duration)) {

@@ -9,7 +9,9 @@ window.RTX_CHORD = {
     if (frames * chans * (float ? 4 : 2) > 0xffffffff - 128) return 'The joined WAV exceeds the RIFF file size limit.';
     return '';
   },
+  // Code added to the render worker.
   workerCode: function (CUSTOM) {
+    // Splits a WAV into its format and its samples.
     function waveParts(bytes) {
       const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       let format, pcm, hasFact = false;
@@ -27,6 +29,7 @@ window.RTX_CHORD = {
       const type = fmt.getUint16(0, true) === 0xfffe ? fmt.getUint16(24, true) : fmt.getUint16(0, true);
       return {format, pcm, stride: fmt.getUint16(12, true), fact: hasFact || type !== 1};
     }
+    // Builds the header of the joined file.
     function joinedWave(format, fact, frames, bytes) {
       const data = 12 + format.length + (fact ? 12 : 0), out = new Uint8Array(data + 8 + bytes);
       const v = new DataView(out.buffer), tag = (at, name) => out.set(new TextEncoder().encode(name), at);
@@ -35,6 +38,7 @@ window.RTX_CHORD = {
       tag(data, 'data'); v.setUint32(data + 4, bytes, true);
       return {out, offset: data + 8};
     }
+    // Worker: runs CHORD once per chord and writes the parts one after another. This avoids CHORD-002.
     CUSTOM.rtxChord = async ({runs, tables, totalFrames}, run) => {
       let joined, format, offset = 0;
       for (const [i, {argv, file, frames}] of runs.entries()) {
@@ -56,7 +60,9 @@ window.RTX_CHORD = {
   }
 };
 
+// MODULE: RTX chord. Splits the sequence into single chords for the worker.
 CDP.modules.rtxChord = function (ctx) {
+  // One run per chord, with lengths that add up to the exact total.
   function renderJob() {
     if (ctx.mode !== 3) return null;
     const {cdpNumber} = CDP.util, {argv} = ctx.command(), {dur, sr} = ctx.state;

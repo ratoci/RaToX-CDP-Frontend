@@ -16,6 +16,7 @@
     ],
     modules: [output('cyclic', () => true)],
     argv: mode => ['@out', ...(mode === 4 ? ['shape'] : []), 'window', '@duration', 'cell', 'phase', 'trough', 'exponent'],
+    // CDP needs more than two envelope windows in the output and in each cell.
     curveCheck({lowest, duration, ctx}) {
       const frames = ctx.state.window * .001;
       return duration <= frames * 2 || lowest('cell') <= frames * 2 ? 'Output and cell durations need more than two envelope windows.' : '';

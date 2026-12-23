@@ -6,6 +6,7 @@
 // The page loads defs/envspeak-faults.js (ENVSPEAK_FAULTS) before this file: the CDP page shows what the engine
 // plays. RTX EnvSpeak uses the same definition without the fault layer.
 window.CDP_DEFS = window.CDP_DEFS || {};
+// One definition for ENVSPEAK and RTX ENVSPEAK; opts holds what differs.
 CDP_DEFS.envspeak = function (opts = {}) {
   const base = m => m > 12 && m < 25 ? m - 12 : m;
   const ops = ['Repeat each syllable', 'Forwards then backwards', 'Attenuate N in every N+1', 'Attenuate all but N in every N+1', 'Repeat, shrinking from the end', 'Repeat, shrinking from the start', 'Repeat one fraction of each syllable', 'Repeat, each shorter, cutting the end', 'Repeat, each shorter, cutting the start', 'Extract each syllable to a file', 'Shuffle syllable order', 'Reverse order in groups'];

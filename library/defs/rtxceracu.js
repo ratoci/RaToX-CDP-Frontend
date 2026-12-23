@@ -16,6 +16,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
     function between(value, min, max, integer = false) {
       return Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value));
     }
+    // Checks a setting before it is used, also for loaded presets.
     function validate(s) {
       if (!s || !between(s.fast, 0, 3600) || !between(s.cycles, 1, 1024, true) ||
           !between(s.channels, 1, 16, true) || !between(s.seed, 0, 4294967295, true) ||
@@ -44,6 +45,8 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       x = Math.imul(x ^ x>>>15,0x735a2d97);
       return ((x ^ x>>>15)>>>0) / 4294967296;
     }
+    // Computes every event of the piece: the exact cycle length, the start frames, the lengths and the output
+    // channels.
     function schedule(s, frames, hz) {
       validate(s);
       if (!Number.isSafeInteger(frames) || frames < 1 || !Number.isInteger(hz) || hz < 1) throw Error('Invalid source format.');
@@ -59,6 +62,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       let end, boundaries;
       // RTX Ceracu 2: integrate the local interval multiplier over the unwarped score clock.
       const total = cycle*s.cycles;
+      // Frame on a clock that speeds up or slows down along the curve (RTX Ceracu 2 only).
       function clock(frame) {
         if (s.rateRatio===1) return frame;
         return frame*(1+(1/s.rateRatio-1)*(frame/total)**s.warp/(s.warp+1));
@@ -100,12 +104,14 @@ window.CDP_DEFS = window.CDP_DEFS || {};
     // Blackman-windowed sinc, widened in source samples on upward transpositions.
     const radius = 16, resolution = 2048;
     let kernel = null;
+    // Reads the source at a fractional position with a windowed sinc kernel.
     function interpolate(input, pos, scale) {
       const span=radius/scale, first=Math.max(0,Math.ceil(pos-span)), last=Math.min(input.length-1,Math.floor(pos+span));
       let sample=0;
       for(let k=first;k<=last;k++) sample+=input[k]*kernel[Math.min(radius*resolution,Math.round(Math.abs(pos-k)*scale*resolution))];
       return sample*scale;
     }
+    // Coefficients of a second-order low-pass or high-pass filter.
     function biquad(type,cutoff,hz) {
       const angle=2*Math.PI*cutoff/hz, c=Math.cos(angle), alpha=Math.sin(angle)/Math.SQRT2;
       const b0=(type==='LP' ? 1-c : 1+c)/(2*(1+alpha));
@@ -171,6 +177,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       catch (err) { return err.message; }
     }
     function changed() { ctx.markChanged(); ctx.update(); }
+    // Builds one table row for each layer.
     function fields() {
       $('rows').replaceChildren();
       rows.forEach((r, i) => {
@@ -183,6 +190,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
           else { input.type = 'number'; input.step = key === 'count' ? '1' : 'any'; }
           input.value = r[key]; input.setAttribute('aria-label', 'Stream ' + (i + 1) + ' ' + label);
           inputs[key] = input;
+          // Stores a changed cell.
           input.oninput = () => {
             r[key] = key === 'filter' ? input.value : input.valueAsNumber;
             if (key === 'filter') inputs.low.disabled = inputs.high.disabled = r.filter === 'off';
@@ -221,6 +229,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       $('showLength').onchange = drawLanes;
       $('prev').onclick = () => selectEvent(-1); $('next').onclick = () => selectEvent(1);
       $('lanes').onkeydown = e => { if (['ArrowRight', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); selectEvent(e.key === 'ArrowRight' ? 1 : -1); } };
+      // Click on a lane selects the nearest event.
       $('lanes').onclick = e => {
         if (!plan) return; const rect = e.target.getBoundingClientRect(), y = e.clientY - rect.top, lane = clamp(Math.floor((y - 6) / 35), 0, rows.length - 1);
         const t = (e.clientX - rect.left - 53) / (rect.width - 59) * span();
@@ -234,6 +243,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
     const cycleSpan = () => v2 ? plan.boundaries.at(-1) : plan.cycle * state.cycles;
     const span = () => $('showLength').checked ? plan.end : cycleSpan();
     function selectEvent(delta) { if (plan) { selected = clamp(selected + delta, 0, plan.events.length - 1); drawLanes(); } }
+    // Draws the spacing curve and the final spacing.
     function drawTiming() {
       const {rateRatio, warp} = state, path = $('curvePath'), label = $('finalSpacing');
       if (!(rateRatio >= .1 && rateRatio <= 10 && warp >= .1 && warp <= 10)) { path.removeAttribute('d'); label.textContent = ''; return; }
@@ -245,6 +255,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       });
       path.setAttribute('d', coords.join(' ')); label.textContent = 'Final spacing ×' + Number(final.toFixed(3));
     }
+    // Draws the predicted events, one lane per layer.
     function drawLanes() {
       const canvas = $('lanes'), n = rows.length, source = ctx.source;
       canvas.style.height = (n * 35 + 12) + 'px';
@@ -264,6 +275,7 @@ window.CDP_DEFS = window.CDP_DEFS || {};
       const toX = t => margin + t / total * width;
       if (v2) for (const t of plan.boundaries) line(c, toX(t), 2, toX(t), h - 3, '#879d91');
       else for (let t = 0; t <= plan.cycle * state.cycles; t += plan.cycle) line(c, toX(t), 2, toX(t), h - 3, '#879d91');
+      // One event bar; the active one also shows its length.
       function bar(e, active) {
         const x = toX(e.start), y = 12 + e.lane * 35;
         c.fillStyle = active ? '#ffd080' : ['#9dcbb7', '#7cbcc3', '#bdabc8'][e.lane % 3];

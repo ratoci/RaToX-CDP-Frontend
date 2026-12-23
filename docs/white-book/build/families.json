@@ -1,0 +1,2098 @@
+{
+"Abfdcode.html": [
+"M-C TOOLKIT",
+"Abfdcode"
+],
+"Abfpan.html": [
+"M-C TOOLKIT",
+"Abfpan"
+],
+"Abfpan2.html": [
+"M-C TOOLKIT",
+"Abfpan2"
+],
+"Analjoin.html": [
+"SPEC",
+"Analjoin"
+],
+"Asciiget.html": [
+"SYSUTILS",
+"Asciiget"
+],
+"Attack.html": [
+"ENVEL",
+"Attack"
+],
+"Baktobak.html": [
+"EXTEND",
+"Baktobak"
+],
+"Bakup.html": [
+"HOUSEKEEP",
+"Bakup"
+],
+"Bank.html": [
+"FILTER",
+"Bank"
+],
+"Bankfrqs.html": [
+"FILTER",
+"Bankfrqs"
+],
+"Batchexpand.html": [
+"HOUSEKEEP",
+"Batchexpand"
+],
+"BlurAvrg.html": [
+"BLUR",
+"Avrg"
+],
+"BlurBlur.html": [
+"BLUR",
+"Blur"
+],
+"BlurChorus.html": [
+"BLUR",
+"Chorus"
+],
+"BlurDrunk.html": [
+"BLUR",
+"Drunk"
+],
+"BlurNoise.html": [
+"BLUR",
+"Noise"
+],
+"BlurScatter.html": [
+"BLUR",
+"Scatter"
+],
+"BlurShuffle.html": [
+"BLUR",
+"Shuffle"
+],
+"BlurSpread.html": [
+"BLUR",
+"Spread"
+],
+"BlurSuppress.html": [
+"BLUR",
+"Suppress"
+],
+"BlurWeave.html": [
+"BLUR",
+"Weave"
+],
+"Bounce.html": [
+"EXTEND",
+"Bounce"
+],
+"Brassage.html": [
+"MODIFY",
+"Brassage"
+],
+"Brktoenv.html": [
+"ENVEL",
+"Brktoenv"
+],
+"Brktopi.html": [
+"REPITCH",
+"Brktopi"
+],
+"Brownian.html": [
+"MULTICHANNEL",
+"Brownian"
+],
+"Bundle.html": [
+"HOUSEKEEP",
+"Bundle"
+],
+"Caltrain.html": [
+"BLUR",
+"Caltrain"
+],
+"Cantor.html": [
+"SFEDIT",
+"Cantor"
+],
+"Cascade.html": [
+"MULTICHANNEL",
+"Cascade"
+],
+"CascadePlus.html": [
+"MULTICHANNEL",
+"Cascade+"
+],
+"Ceracu.html": [
+"EXTEND",
+"Ceracu"
+],
+"Channelx.html": [
+"M-C TOOLKIT",
+"Channelx"
+],
+"Chanphase.html": [
+"HOUSEKEEP",
+"Chanphase"
+],
+"Chans.html": [
+"HOUSEKEEP",
+"Chans"
+],
+"Chirikov.html": [
+"GENERATORS",
+"Chirikov"
+],
+"Chord.html": [
+"SYNTH",
+"Chord"
+],
+"Chorder.html": [
+"M-C TOOLKIT",
+"Chorder"
+],
+"Chxformat.html": [
+"M-C TOOLKIT",
+"Chxformat"
+],
+"Clicknew.html": [
+"SYNTH",
+"Clicknew"
+],
+"Clicks.html": [
+"SYNTH",
+"Clicks"
+],
+"Clip.html": [
+"DISTORT",
+"Clip"
+],
+"Columns.html": [
+"SYSUTILS",
+"Columns"
+],
+"CombineCross.html": [
+"COMBINE",
+"Cross"
+],
+"CombineDiff.html": [
+"COMBINE",
+"Diff"
+],
+"CombineInterleave.html": [
+"COMBINE",
+"Interleave"
+],
+"CombineMake.html": [
+"COMBINE",
+"Make"
+],
+"CombineMake2.html": [
+"COMBINE",
+"Make2"
+],
+"CombineMax.html": [
+"COMBINE",
+"Max"
+],
+"CombineMean.html": [
+"COMBINE",
+"Mean"
+],
+"CombineSum.html": [
+"COMBINE",
+"Sum"
+],
+"Constrict.html": [
+"SFEDIT",
+"Constrict"
+],
+"Convolve.html": [
+"MODIFY",
+"Convolve"
+],
+"Copy.html": [
+"HOUSEKEEP",
+"Copy"
+],
+"Copysfx.html": [
+"M-C TOOLKIT",
+"Copysfx"
+],
+"Create.html": [
+"ENVEL",
+"Create"
+],
+"Crumble.html": [
+"MULTICHANNEL",
+"Crumble"
+],
+"CrumblePlus.html": [
+"MULTICHANNEL",
+"Crumble+"
+],
+"Crystal.html": [
+"MULTICHANNEL",
+"Crystal"
+],
+"Cubicspline.html": [
+"MISC",
+"Cubicspline"
+],
+"Curtail.html": [
+"ENVEL",
+"Curtail"
+],
+"Cyclic.html": [
+"ENVEL",
+"Cyclic"
+],
+"DVDWind.html": [
+"EXTEND",
+"DVDWind"
+],
+"Dbtoenv.html": [
+"ENVEL",
+"Dbtoenv"
+],
+"Dbtogain.html": [
+"ENVEL",
+"Dbtogain"
+],
+"Deglitch.html": [
+"HOUSEKEEP",
+"Deglitch"
+],
+"Disk.html": [
+"HOUSEKEEP",
+"Disk"
+],
+"Distcut.html": [
+"DISTORT",
+"Distcut"
+],
+"Distmark.html": [
+"DISTORT",
+"Distmark"
+],
+"DistmoreBright.html": [
+"DISTORT",
+"DistmoreBright"
+],
+"DistmoreDouble.html": [
+"DISTORT",
+"DistmoreDouble"
+],
+"DistmoreSegsbkwd.html": [
+"DISTORT",
+"DistmoreSegsbkwd"
+],
+"DistmoreSegszig.html": [
+"DISTORT",
+"DistmoreSegszig"
+],
+"DistortAverage.html": [
+"DISTORT",
+"Average"
+],
+"DistortCyclecnt.html": [
+"DISTORT",
+"Cyclecnt"
+],
+"DistortDelete.html": [
+"DISTORT",
+"Delete"
+],
+"DistortDivide.html": [
+"DISTORT",
+"Divide"
+],
+"DistortEnvel.html": [
+"DISTORT",
+"Envel"
+],
+"DistortFilter.html": [
+"DISTORT",
+"Filter"
+],
+"DistortFractal.html": [
+"DISTORT",
+"Fractal"
+],
+"DistortHarmonic.html": [
+"DISTORT",
+"Harmonic"
+],
+"DistortInteract.html": [
+"DISTORT",
+"Interact"
+],
+"DistortInterpolate.html": [
+"DISTORT",
+"Interpolate"
+],
+"DistortMultiply.html": [
+"DISTORT",
+"Multiply"
+],
+"DistortOmit.html": [
+"DISTORT",
+"Omit"
+],
+"DistortOverload.html": [
+"DISTORT",
+"Overload"
+],
+"DistortPitch.html": [
+"DISTORT",
+"Pitch"
+],
+"DistortPulsed.html": [
+"DISTORT",
+"Pulsed"
+],
+"DistortReform.html": [
+"DISTORT",
+"Reform"
+],
+"DistortRepeat.html": [
+"DISTORT",
+"Repeat"
+],
+"DistortRepeat2.html": [
+"DISTORT",
+"Repeat2"
+],
+"DistortReplace.html": [
+"DISTORT",
+"Replace"
+],
+"DistortReplim.html": [
+"DISTORT",
+"Replim"
+],
+"DistortReverse.html": [
+"DISTORT",
+"Reverse"
+],
+"DistortShuffle.html": [
+"DISTORT",
+"Shuffle"
+],
+"DistortTelescope.html": [
+"DISTORT",
+"Telescope"
+],
+"Distortt.html": [
+"DISTORT",
+"Distortt"
+],
+"Distrep.html": [
+"DISTORT",
+"Distrep"
+],
+"Distshift.html": [
+"DISTORT",
+"Distshift"
+],
+"Distwarp.html": [
+"DISTORT",
+"Distwarp"
+],
+"Doublets.html": [
+"EXTEND",
+"Doublets"
+],
+"Dovetail.html": [
+"ENVEL",
+"Dovetail"
+],
+"Drunk.html": [
+"EXTEND",
+"Drunk"
+],
+"Dshift.html": [
+"MODIFY",
+"Dshift"
+],
+"Endclicks.html": [
+"HOUSEKEEP",
+"Endclicks"
+],
+"EnvSpeak.html": [
+"EXTEND",
+"EnvSpeak"
+],
+"Envcut.html": [
+"SFEDIT",
+"Envcut"
+],
+"Envtobrk.html": [
+"ENVEL",
+"Envtobrk"
+],
+"Envtodb.html": [
+"ENVEL",
+"Envtodb"
+],
+"Expdecay.html": [
+"ENVNU",
+"Expdecay"
+],
+"Extract.html": [
+"ENVEL",
+"Extract"
+],
+"Extspeak.html": [
+"GENERATORS",
+"Extspeak"
+],
+"Fastconv.html": [
+"REVERB",
+"Fastconv"
+],
+"Filtrage.html": [
+"FILTER",
+"Filtrage"
+],
+"Findpan.html": [
+"MODIFY",
+"Findpan"
+],
+"Fixed.html": [
+"FILTER",
+"Fixed"
+],
+"Flatten.html": [
+"ENVEL",
+"Flatten"
+],
+"Flutter.html": [
+"MULTICHANNEL",
+"Flutter"
+],
+"Fmdcode.html": [
+"M-C TOOLKIT",
+"Fmdcode"
+],
+"FocusAccu.html": [
+"FOCUS",
+"Accu"
+],
+"FocusExag.html": [
+"FOCUS",
+"Exag"
+],
+"FocusFocus.html": [
+"FOCUS",
+"Focus"
+],
+"FocusFold.html": [
+"FOCUS",
+"Fold"
+],
+"FocusFreeze.html": [
+"FOCUS",
+"Freeze"
+],
+"FocusHold.html": [
+"FOCUS",
+"Hold"
+],
+"FocusStep.html": [
+"FOCUS",
+"Step"
+],
+"FofexConstruct.html": [
+"PSOW",
+"FofexConstruct"
+],
+"FofexExtract.html": [
+"PSOW",
+"FofexExtract"
+],
+"FormantsGet.html": [
+"FORMANTS",
+"Get"
+],
+"FormantsGetsee.html": [
+"FORMANTS",
+"Getsee"
+],
+"FormantsPut.html": [
+"FORMANTS",
+"Put"
+],
+"FormantsSee.html": [
+"FORMANTS",
+"See"
+],
+"FormantsVocode.html": [
+"FORMANTS",
+"Vocode"
+],
+"Fractal.html": [
+"DISTORT",
+"FractalWave"
+],
+"FractalSpectrum.html": [
+"SPECNU",
+"FractalSpectrum"
+],
+"Fracture.html": [
+"MULTICHANNEL",
+"Fracture"
+],
+"FracturePlus.html": [
+"MULTICHANNEL",
+"Fracture+"
+],
+"FrameShift.html": [
+"MULTICHANNEL",
+"FrameShift"
+],
+"FrameShiftPlus.html": [
+"MULTICHANNEL",
+"FrameShift+"
+],
+"Freeze.html": [
+"EXTEND",
+"Freeze"
+],
+"Frfractal.html": [
+"MISC",
+"Frfractal"
+],
+"FturanalAnal.html": [
+"PVOC",
+"FturanalAnal"
+],
+"FturanalSynth.html": [
+"PVOC",
+"FturanalSynth"
+],
+"Gaintodb.html": [
+"ENVEL",
+"Gaintodb"
+],
+"Gate.html": [
+"HOUSEKEEP",
+"Gate"
+],
+"GetPartials.html": [
+"SPECINFO",
+"GetPartials"
+],
+"Getcol.html": [
+"SYSUTILS",
+"Getcol"
+],
+"Glisten.html": [
+"HILITE",
+"Glisten"
+],
+"GrainAlign.html": [
+"GRAIN",
+"Align"
+],
+"GrainAssess.html": [
+"GRAIN",
+"Assess"
+],
+"GrainCount.html": [
+"GRAIN",
+"Count"
+],
+"GrainDuplicate.html": [
+"GRAIN",
+"Duplicate"
+],
+"GrainFind.html": [
+"GRAIN",
+"Find"
+],
+"GrainGrev.html": [
+"GRAIN",
+"Grev"
+],
+"GrainNoiseExtend.html": [
+"GRAIN",
+"NoiseExtend"
+],
+"GrainOmit.html": [
+"GRAIN",
+"Omit"
+],
+"GrainRExtend.html": [
+"GRAIN",
+"RExtend"
+],
+"GrainRemotif.html": [
+"GRAIN",
+"Remotif"
+],
+"GrainReorder.html": [
+"GRAIN",
+"Reorder"
+],
+"GrainRepitch.html": [
+"GRAIN",
+"Repitch"
+],
+"GrainReposition.html": [
+"GRAIN",
+"Reposition"
+],
+"GrainRerhythm.html": [
+"GRAIN",
+"Rerhythm"
+],
+"GrainReverse.html": [
+"GRAIN",
+"Reverse"
+],
+"GrainTimewarp.html": [
+"GRAIN",
+"Timewarp"
+],
+"Grainex.html": [
+"GRAIN",
+"Grainex"
+],
+"HfpermHfchords.html": [
+"MISC",
+"HfpermHfchords"
+],
+"HfpermHfchords2.html": [
+"MISC",
+"HfpermHfchords2"
+],
+"HiliteArpeg.html": [
+"HILITE",
+"Arpeg"
+],
+"HiliteBand.html": [
+"HILITE",
+"Band"
+],
+"HiliteBltr.html": [
+"HILITE",
+"Bltr"
+],
+"HiliteFilter.html": [
+"HILITE",
+"Filter"
+],
+"HiliteGreq.html": [
+"HILITE",
+"Greq"
+],
+"HilitePluck.html": [
+"HILITE",
+"Pluck"
+],
+"HiliteTrace.html": [
+"HILITE",
+"Trace"
+],
+"HiliteVowels.html": [
+"HILITE",
+"Vowels"
+],
+"HousekeepExtract.html": [
+"HOUSEKEEP",
+"Extract"
+],
+"HousekeepGate.html": [
+"HOUSEKEEP",
+"HousekeepGate"
+],
+"Hover.html": [
+"EXTEND",
+"Hover"
+],
+"Hover2.html": [
+"EXTEND",
+"Hover2"
+],
+"Impose.html": [
+"ENVEL",
+"Impose"
+],
+"Impulse.html": [
+"SYNTH",
+"Impulse"
+],
+"Interlx.html": [
+"M-C TOOLKIT",
+"Interlx"
+],
+"Isolate.html": [
+"SFEDIT",
+"Isolate"
+],
+"Iterate.html": [
+"EXTEND",
+"Iterate"
+],
+"Iterated.html": [
+"FILTER",
+"Iterated"
+],
+"Iterfof.html": [
+"MISC",
+"Iterfof"
+],
+"Iterline.html": [
+"EXTEND",
+"Iterline"
+],
+"IterlineF.html": [
+"EXTEND",
+"IterlineF"
+],
+"Logistic.html": [
+"GENERATORS",
+"Logistic"
+],
+"Lohi.html": [
+"FILTER",
+"Lohi"
+],
+"Loop.html": [
+"EXTEND",
+"Loop"
+],
+"Loudness.html": [
+"MODIFY",
+"Loudness"
+],
+"Madrid.html": [
+"EXTEND",
+"Madrid"
+],
+"Manysil.html": [
+"SFEDIT",
+"Manysil"
+],
+"Matrix.html": [
+"SPECNU",
+"Matrix"
+],
+"Mchanpan.html": [
+"MULTICHANNEL",
+"Mchanpan"
+],
+"Mchanrev.html": [
+"MULTICHANNEL",
+"Mchanrev"
+],
+"Mchiter.html": [
+"MULTICHANNEL",
+"Mchiter"
+],
+"Mchshred.html": [
+"MULTICHANNEL",
+"Mchshred"
+],
+"Mchstereo.html": [
+"MULTICHANNEL",
+"Mchstereo"
+],
+"Mchzig.html": [
+"MULTICHANNEL",
+"Mchzig"
+],
+"MchzigPlus.html": [
+"MULTICHANNEL",
+"Mchzig+"
+],
+"MorphBridge.html": [
+"MORPH",
+"Bridge"
+],
+"MorphGlide.html": [
+"MORPH",
+"Glide"
+],
+"MorphMorph.html": [
+"MORPH",
+"Morph"
+],
+"Motor.html": [
+"EXTEND",
+"Motor"
+],
+"Mton.html": [
+"MULTICHANNEL",
+"Mton"
+],
+"MultimixCreate.html": [
+"MULTICHANNEL",
+"MultimixCreate"
+],
+"Multiosc.html": [
+"SYNTH",
+"Multiosc"
+],
+"Multisynth.html": [
+"SYNTH",
+"Multisynth"
+],
+"Newdelay.html": [
+"MODIFY",
+"Newdelay"
+],
+"NewmixMultichan.html": [
+"MULTICHANNEL",
+"NewmixMultichan"
+],
+"Newmorph.html": [
+"MORPH",
+"Newmorph"
+],
+"Newmorph2.html": [
+"MORPH",
+"Newmorph2"
+],
+"Newscales.html": [
+"SYNTH",
+"Newscales"
+],
+"Newsynth.html": [
+"SYNTH",
+"Newsynth"
+],
+"Newtex.html": [
+"GRAIN",
+"Newtex"
+],
+"Njoin.html": [
+"M-C TOOLKIT",
+"Njoin"
+],
+"Nmix.html": [
+"M-C TOOLKIT",
+"Nmix"
+],
+"Noise.html": [
+"SYNTH",
+"Noise"
+],
+"Notchinvert.html": [
+"MISC",
+"Notchinvert"
+],
+"OneformCombine.html": [
+"ONEFORM",
+"Combine"
+],
+"OneformGet.html": [
+"ONEFORM",
+"Get"
+],
+"OneformPut.html": [
+"ONEFORM",
+"Put"
+],
+"Onset.html": [
+"SNDINFO",
+"Onset"
+],
+"Packet.html": [
+"SFEDIT",
+"Packet"
+],
+"Pairex.html": [
+"HOUSEKEEP",
+"Pairex"
+],
+"Panorama.html": [
+"MULTICHANNEL",
+"Panorama"
+],
+"Partition.html": [
+"SFEDIT",
+"Partition"
+],
+"PeakExtract.html": [
+"SPECINFO",
+"PeakExtract"
+],
+"Peakchop.html": [
+"ENVNU",
+"Peakchop"
+],
+"Peakfind.html": [
+"SNDINFO",
+"Peakfind"
+],
+"Peakiso.html": [
+"MISC",
+"Peakiso"
+],
+"Phase.html": [
+"MODIFY",
+"Phase"
+],
+"Phasing.html": [
+"FILTER",
+"Phasing"
+],
+"Phasor.html": [
+"FILTER",
+"Phasor"
+],
+"PitchAltharms.html": [
+"PITCH",
+"Altharms"
+],
+"PitchChord.html": [
+"PITCH",
+"Chord"
+],
+"PitchChordf.html": [
+"PITCH",
+"Chordf"
+],
+"PitchOctmove.html": [
+"PITCH",
+"Octmove"
+],
+"PitchPick.html": [
+"PITCH",
+"Pick"
+],
+"PitchTransp.html": [
+"PITCH",
+"Transp"
+],
+"PitchTune.html": [
+"PITCH",
+"Tune"
+],
+"PitchinfoConvert.html": [
+"PITCHINFO",
+"Convert"
+],
+"PitchinfoHear.html": [
+"PITCHINFO",
+"Hear"
+],
+"PitchinfoInfo.html": [
+"PITCHINFO",
+"Info"
+],
+"PitchinfoSee.html": [
+"PITCHINFO",
+"See"
+],
+"PitchinfoZeros.html": [
+"PITCHINFO",
+"Zeros"
+],
+"Pluck.html": [
+"ENVEL",
+"Pluck"
+],
+"PrefixSilence.html": [
+"SFEDIT",
+"PrefixSilence"
+],
+"PsowChop.html": [
+"PSOW",
+"Chop"
+],
+"PsowCutatgrain.html": [
+"PSOW",
+"Cutatgrain"
+],
+"PsowDelete.html": [
+"PSOW",
+"Delete"
+],
+"PsowDupl.html": [
+"PSOW",
+"Dupl"
+],
+"PsowFeatures.html": [
+"PSOW",
+"Features"
+],
+"PsowGrab.html": [
+"PSOW",
+"Grab"
+],
+"PsowImpose.html": [
+"PSOW",
+"Impose"
+],
+"PsowInterleave.html": [
+"PSOW",
+"Interleave"
+],
+"PsowInterp.html": [
+"PSOW",
+"Interp"
+],
+"PsowLocate.html": [
+"PSOW",
+"Locate"
+],
+"PsowReinforce.html": [
+"PSOW",
+"Reinforce"
+],
+"PsowReplace.html": [
+"PSOW",
+"Replace"
+],
+"PsowSpace.html": [
+"PSOW",
+"Space"
+],
+"PsowSplit.html": [
+"PSOW",
+"Split"
+],
+"PsowStretch.html": [
+"PSOW",
+"Stretch"
+],
+"PsowStrtrans.html": [
+"PSOW",
+"Strtrans"
+],
+"PsowSustain.html": [
+"PSOW",
+"Sustain"
+],
+"PsowSustain2.html": [
+"PSOW",
+"Sustain2"
+],
+"PsowSynth.html": [
+"PSOW",
+"Synth"
+],
+"Ptobrk.html": [
+"PSOW",
+"Ptobrk"
+],
+"Pulser.html": [
+"EXTEND",
+"Pulser"
+],
+"PulserMulti.html": [
+"EXTEND",
+"PulserMulti"
+],
+"PulserSynth.html": [
+"SYNTH",
+"PulserSynth"
+],
+"Putcol.html": [
+"SYSUTILS",
+"Putcol"
+],
+"PvocAnal.html": [
+"PVOC",
+"Anal"
+],
+"PvocExtract.html": [
+"PVOC",
+"Extract"
+],
+"PvocSynth.html": [
+"PVOC",
+"Synth"
+],
+"Quirk.html": [
+"DISTORT",
+"Quirk"
+],
+"RTXCeracu.html": [
+"EXTEND",
+"RTX Ceracu"
+],
+"RTXCeracu2.html": [
+"EXTEND",
+"RTX Ceracu 2"
+],
+"RTXChord.html": [
+"SYNTH",
+"RTX Chord"
+],
+"RTXCycles.html": [
+"WAVETABLE",
+"RTX Cycles"
+],
+"RTXCyclesPlus.html": [
+"WAVETABLE",
+"RTX Cycles+"
+],
+"RTXEnvSpeak.html": [
+"EXTEND",
+"RTX EnvSpeak"
+],
+"RTXIterlineF.html": [
+"EXTEND",
+"RTX IterlineF"
+],
+"RTXMorphWorkspace.html": [
+"MORPH",
+"RTX Morph Workspace"
+],
+"RTXRepitchGetpitch.html": [
+"REPITCH",
+"RTX Getpitch"
+],
+"RTXSynfilt.html": [
+"SYNTH",
+"RTX Synfilt"
+],
+"RTXTapdelay.html": [
+"REVERB",
+"RTX Tapdelay"
+],
+"Radical.html": [
+"MODIFY",
+"Radical"
+],
+"Refocus.html": [
+"MISC",
+"Refocus"
+],
+"Rejoin.html": [
+"SFEDIT",
+"Rejoin"
+],
+"Remove.html": [
+"HOUSEKEEP",
+"Remove"
+],
+"Repair.html": [
+"HOUSEKEEP",
+"Repair"
+],
+"Repeater.html": [
+"EXTEND",
+"Repeater"
+],
+"Repetitions.html": [
+"EXTEND",
+"Repetitions"
+],
+"RepitchAnalenv.html": [
+"REPITCH",
+"Analenv"
+],
+"RepitchApprox.html": [
+"REPITCH",
+"Approx"
+],
+"RepitchCombine.html": [
+"REPITCH",
+"Combine"
+],
+"RepitchCombineb.html": [
+"REPITCH",
+"Combineb"
+],
+"RepitchCut.html": [
+"REPITCH",
+"Cut"
+],
+"RepitchExag.html": [
+"REPITCH",
+"Exag"
+],
+"RepitchFix.html": [
+"REPITCH",
+"Fix"
+],
+"RepitchGenerate.html": [
+"REPITCH",
+"Generate"
+],
+"RepitchGetpitch.html": [
+"REPITCH",
+"Getpitch"
+],
+"RepitchInsertsil.html": [
+"REPITCH",
+"Insertsil"
+],
+"RepitchInsertzeros.html": [
+"REPITCH",
+"Insertzeros"
+],
+"RepitchInterp.html": [
+"REPITCH",
+"Interp"
+],
+"RepitchInvert.html": [
+"REPITCH",
+"Invert"
+],
+"RepitchNoisetosil.html": [
+"REPITCH",
+"Noisetosil"
+],
+"RepitchPchshift.html": [
+"REPITCH",
+"Pchshift"
+],
+"RepitchPchtotext.html": [
+"REPITCH",
+"Pchtotext"
+],
+"RepitchPitchtosil.html": [
+"REPITCH",
+"Pitchtosil"
+],
+"RepitchQuantise.html": [
+"REPITCH",
+"Quantise"
+],
+"RepitchRandomise.html": [
+"REPITCH",
+"Randomise"
+],
+"RepitchSmooth.html": [
+"REPITCH",
+"Smooth"
+],
+"RepitchSynth.html": [
+"REPITCH",
+"Synth"
+],
+"RepitchTranspose.html": [
+"REPITCH",
+"Transpose"
+],
+"RepitchTransposef.html": [
+"REPITCH",
+"Transposef"
+],
+"RepitchVibrato.html": [
+"REPITCH",
+"Vibrato"
+],
+"RepitchVowels.html": [
+"REPITCH",
+"Vowels"
+],
+"Replace.html": [
+"ENVEL",
+"Replace"
+],
+"Replot.html": [
+"ENVEL",
+"Replot"
+],
+"Reshape.html": [
+"ENVEL",
+"Reshape"
+],
+"Respec.html": [
+"HOUSEKEEP",
+"Respec"
+],
+"Retime.html": [
+"SFEDIT",
+"Retime"
+],
+"Revecho.html": [
+"MODIFY",
+"Revecho"
+],
+"Reverb.html": [
+"REVERB",
+"Reverb"
+],
+"Rmsinfo.html": [
+"M-C TOOLKIT",
+"Rmsinfo"
+],
+"Roomresp.html": [
+"REVERB",
+"Roomresp"
+],
+"Roomverb.html": [
+"REVERB",
+"Roomverb"
+],
+"Rotor.html": [
+"EXTEND",
+"Rotor"
+],
+"SFEcho.html": [
+"EXTEND",
+"SFEcho"
+],
+"Sausage.html": [
+"MODIFY",
+"Sausage"
+],
+"Scaled.html": [
+"ENVEL",
+"Scaled"
+],
+"Scaledpan.html": [
+"MODIFY",
+"Scaledpan"
+],
+"Scramble.html": [
+"EXTEND",
+"Scramble"
+],
+"Scrub.html": [
+"MODIFY",
+"Scrub"
+],
+"SearchSigstart.html": [
+"SNDINFO",
+"SearchSigstart"
+],
+"Selfsim.html": [
+"BLUR",
+"Selfsim"
+],
+"Sequence.html": [
+"EXTEND",
+"Sequence"
+],
+"Sequence2.html": [
+"EXTEND",
+"Sequence2"
+],
+"SfeditCut.html": [
+"SFEDIT",
+"Cut"
+],
+"SfeditCutend.html": [
+"SFEDIT",
+"Cutend"
+],
+"SfeditCutmany.html": [
+"SFEDIT",
+"Cutmany"
+],
+"SfeditExcise.html": [
+"SFEDIT",
+"Excise"
+],
+"SfeditExcises.html": [
+"SFEDIT",
+"Excises"
+],
+"SfeditInsert.html": [
+"SFEDIT",
+"Insert"
+],
+"SfeditInsil.html": [
+"SFEDIT",
+"Insil"
+],
+"SfeditJoin.html": [
+"SFEDIT",
+"Join"
+],
+"SfeditJoindyn.html": [
+"SFEDIT",
+"Joindyn"
+],
+"SfeditJoinseq.html": [
+"SFEDIT",
+"Joinseq"
+],
+"SfeditMasks.html": [
+"SFEDIT",
+"Masks"
+],
+"SfeditNoisecut.html": [
+"SFEDIT",
+"Noisecut"
+],
+"SfeditRandchunks.html": [
+"SFEDIT",
+"Randchunks"
+],
+"SfeditRandcuts.html": [
+"SFEDIT",
+"Randcuts"
+],
+"SfeditReplace.html": [
+"SFEDIT",
+"Replace"
+],
+"SfeditSphinx.html": [
+"SFEDIT",
+"Sphinx"
+],
+"SfeditSyllables.html": [
+"SFEDIT",
+"Syllables"
+],
+"SfeditTwixt.html": [
+"SFEDIT",
+"Twixt"
+],
+"SfeditZcut.html": [
+"SFEDIT",
+"Zcut"
+],
+"SfeditZcuts.html": [
+"SFEDIT",
+"Zcuts"
+],
+"Sfprops.html": [
+"M-C TOOLKIT",
+"Sfprops"
+],
+"Shifter.html": [
+"EXTEND",
+"Shifter"
+],
+"Shrink.html": [
+"EXTEND",
+"Shrink"
+],
+"Shudder.html": [
+"MODIFY",
+"Shudder"
+],
+"Silence.html": [
+"SYNTH",
+"Silence"
+],
+"Silend.html": [
+"SFEDIT",
+"Silend"
+],
+"SndinfoChandiff.html": [
+"SNDINFO",
+"Chandiff"
+],
+"SndinfoDiff.html": [
+"SNDINFO",
+"Diff"
+],
+"SndinfoFindhole.html": [
+"SNDINFO",
+"Findhole"
+],
+"SndinfoLen.html": [
+"SNDINFO",
+"Len"
+],
+"SndinfoLens.html": [
+"SNDINFO",
+"Lens"
+],
+"SndinfoLoudchan.html": [
+"SNDINFO",
+"Loudchan"
+],
+"SndinfoMaxi.html": [
+"SNDINFO",
+"Maxi"
+],
+"SndinfoMaxsamp.html": [
+"SNDINFO",
+"Maxsamp"
+],
+"SndinfoMaxsamp2.html": [
+"SNDINFO",
+"Maxsamp2"
+],
+"SndinfoPrntsnd.html": [
+"SNDINFO",
+"Prntsnd"
+],
+"SndinfoProps.html": [
+"SNDINFO",
+"Props"
+],
+"SndinfoSmptime.html": [
+"SNDINFO",
+"Smptime"
+],
+"SndinfoSumlen.html": [
+"SNDINFO",
+"Sumlen"
+],
+"SndinfoTimediff.html": [
+"SNDINFO",
+"Timediff"
+],
+"SndinfoTimesmp.html": [
+"SNDINFO",
+"Timesmp"
+],
+"SndinfoUnits.html": [
+"SNDINFO",
+"Units"
+],
+"SndinfoZcross.html": [
+"SNDINFO",
+"Zcross"
+],
+"Sort.html": [
+"HOUSEKEEP",
+"Sort"
+],
+"Sorter.html": [
+"EXTEND",
+"Sorter"
+],
+"Space.html": [
+"MODIFY",
+"Space"
+],
+"Spacedesign.html": [
+"MISC",
+"Spacedesign"
+],
+"Spaceform.html": [
+"MODIFY",
+"Spaceform"
+],
+"SpecBare.html": [
+"SPEC",
+"Bare"
+],
+"SpecClean.html": [
+"SPEC",
+"Clean"
+],
+"SpecCut.html": [
+"SPEC",
+"Cut"
+],
+"SpecGain.html": [
+"SPEC",
+"Gain"
+],
+"SpecGate.html": [
+"SPEC",
+"Gate"
+],
+"SpecGrab.html": [
+"SPEC",
+"Grab"
+],
+"SpecMagnify.html": [
+"SPEC",
+"Magnify"
+],
+"Specanal.html": [
+"MISC",
+"Specanal"
+],
+"Specav.html": [
+"MISC",
+"Specav"
+],
+"Specenv.html": [
+"FORMANTS",
+"Specenv"
+],
+"Specfnu.html": [
+"SPECFNU",
+"Specfnu"
+],
+"SpecfnuPlus.html": [
+"SPECFNU",
+"Specfnu+"
+],
+"Specfold.html": [
+"FOCUS",
+"Specfold"
+],
+"Specgrids.html": [
+"SPECNU",
+"Specgrids"
+],
+"SpecinfoChannel.html": [
+"SPECINFO",
+"Channel"
+],
+"SpecinfoFrequency.html": [
+"SPECINFO",
+"Frequency"
+],
+"SpecinfoLevel.html": [
+"SPECINFO",
+"Level"
+],
+"SpecinfoOctvu.html": [
+"SPECINFO",
+"Octvu"
+],
+"SpecinfoPeak.html": [
+"SPECINFO",
+"Peak"
+],
+"SpecinfoPrint.html": [
+"SPECINFO",
+"Print"
+],
+"SpecinfoReport.html": [
+"SPECINFO",
+"Report"
+],
+"SpecinfoWindowcnt.html": [
+"SPECINFO",
+"Windowcnt"
+],
+"SpecnuClean.html": [
+"SPECNU",
+"Clean"
+],
+"SpecnuRand.html": [
+"SPECNU",
+"Rand"
+],
+"SpecnuRemove.html": [
+"SPECNU",
+"Remove"
+],
+"SpecnuSlice.html": [
+"SPECNU",
+"Slice"
+],
+"SpecnuSqueeze.html": [
+"SPECNU",
+"Squeeze"
+],
+"SpecnuSubtract.html": [
+"SPECNU",
+"Subtract"
+],
+"Specross.html": [
+"COMBINE",
+"Specross"
+],
+"Specsphinx.html": [
+"COMBINE",
+"Specsphinx"
+],
+"Spectra.html": [
+"SYNTH",
+"Spectra"
+],
+"SpectrumFixed.html": [
+"MISC",
+"SpectrumFixed"
+],
+"SpectrumFormat.html": [
+"MISC",
+"SpectrumFormat"
+],
+"SpectrumLines.html": [
+"MISC",
+"SpectrumLines"
+],
+"Spectstr.html": [
+"STRETCH",
+"Spectstr"
+],
+"Spectune.html": [
+"PITCH",
+"Spectune"
+],
+"Spectwin.html": [
+"COMBINE",
+"Spectwin"
+],
+"Speculate.html": [
+"SPECNU",
+"Speculate"
+],
+"Specvu.html": [
+"MISC",
+"Specvu"
+],
+"Speed.html": [
+"MODIFY",
+"Speed"
+],
+"Spike.html": [
+"ENVEL",
+"Spike"
+],
+"SpinPlus.html": [
+"MULTICHANNEL",
+"Spin+"
+],
+"SpinQuad.html": [
+"MULTICHANNEL",
+"SpinQuad"
+],
+"SpinStereo.html": [
+"MULTICHANNEL",
+"SpinStereo"
+],
+"Splinter.html": [
+"DISTORT",
+"Splinter"
+],
+"SqueezedTremolo.html": [
+"ENVEL",
+"SqueezedTremolo"
+],
+"Stack.html": [
+"MODIFY",
+"Stack"
+],
+"Strands.html": [
+"MISC",
+"Strands"
+],
+"StrangeGlis.html": [
+"STRANGE",
+"Glis"
+],
+"StrangeInvert.html": [
+"STRANGE",
+"Invert"
+],
+"StrangeShift.html": [
+"STRANGE",
+"Shift"
+],
+"StrangeWaver.html": [
+"STRANGE",
+"Waver"
+],
+"StransMulti.html": [
+"MULTICHANNEL",
+"StransMulti"
+],
+"StretchSpectrum.html": [
+"STRETCH",
+"Spectrum"
+],
+"StretchTime.html": [
+"STRETCH",
+"Time"
+],
+"Stretcha.html": [
+"STRETCH",
+"Stretcha"
+],
+"Stutter.html": [
+"EXTEND",
+"Stutter"
+],
+"SubmixAddtomix.html": [
+"SUBMIX",
+"Addtomix"
+],
+"SubmixAtstep.html": [
+"SUBMIX",
+"Atstep"
+],
+"SubmixAttenuate.html": [
+"SUBMIX",
+"Attenuate"
+],
+"SubmixBalance.html": [
+"SUBMIX",
+"Balance"
+],
+"SubmixCrossfade.html": [
+"SUBMIX",
+"Crossfade"
+],
+"SubmixDummy.html": [
+"SUBMIX",
+"Dummy"
+],
+"SubmixFaders.html": [
+"SUBMIX",
+"Faders"
+],
+"SubmixFileformat.html": [
+"SUBMIX",
+"Fileformat"
+],
+"SubmixGetlevel.html": [
+"SUBMIX",
+"Getlevel"
+],
+"SubmixInbetween.html": [
+"SUBMIX",
+"Inbetween"
+],
+"SubmixInbetween2.html": [
+"SUBMIX",
+"Inbetween2"
+],
+"SubmixInterleave.html": [
+"SUBMIX",
+"Interleave"
+],
+"SubmixMerge.html": [
+"SUBMIX",
+"Merge"
+],
+"SubmixMergemany.html": [
+"SUBMIX",
+"Mergemany"
+],
+"SubmixMix.html": [
+"SUBMIX",
+"Mix"
+],
+"SubmixModel.html": [
+"SUBMIX",
+"Model"
+],
+"SubmixOngrid.html": [
+"SUBMIX",
+"Ongrid"
+],
+"SubmixPan.html": [
+"SUBMIX",
+"Pan"
+],
+"SubmixShuffle.html": [
+"SUBMIX",
+"Shuffle"
+],
+"SubmixSpacewarp.html": [
+"SUBMIX",
+"Spacewarp"
+],
+"SubmixSync.html": [
+"SUBMIX",
+"Sync"
+],
+"SubmixSyncattack.html": [
+"SUBMIX",
+"Syncattack"
+],
+"SubmixTest.html": [
+"SUBMIX",
+"Test"
+],
+"SubmixTimewarp.html": [
+"SUBMIX",
+"Timewarp"
+],
+"Subtract.html": [
+"SFEDIT",
+"Subtract"
+],
+"Superaccu.html": [
+"FOCUS",
+"Superaccu"
+],
+"SuppressPartials.html": [
+"BLUR",
+"SuppressPartials"
+],
+"Sweeping.html": [
+"FILTER",
+"Sweeping"
+],
+"Swell.html": [
+"ENVEL",
+"Swell"
+],
+"Synfilt.html": [
+"SYNTH",
+"Synfilt"
+],
+"Synspline.html": [
+"SYNTH",
+"Synspline"
+],
+"TangentList.html": [
+"MULTICHANNEL",
+"TangentList"
+],
+"TangentOnefile.html": [
+"MULTICHANNEL",
+"TangentOnefile"
+],
+"TangentPlus.html": [
+"MULTICHANNEL",
+"Tangent+"
+],
+"TangentSequence.html": [
+"MULTICHANNEL",
+"TangentSequence"
+],
+"TangentTwofiles.html": [
+"MULTICHANNEL",
+"TangentTwofiles"
+],
+"Tapdelay.html": [
+"REVERB",
+"Tapdelay"
+],
+"Tesselate.html": [
+"EXTEND",
+"Tesselate"
+],
+"Texmchan.html": [
+"MULTICHANNEL",
+"Texmchan"
+],
+"TextureDecorated.html": [
+"TEXTURE",
+"Decorated"
+],
+"TextureGrouped.html": [
+"TEXTURE",
+"Grouped"
+],
+"TextureMotifs.html": [
+"TEXTURE",
+"Motifs"
+],
+"TextureOrnate.html": [
+"TEXTURE",
+"Ornate"
+],
+"TextureSimple.html": [
+"TEXTURE",
+"Simple"
+],
+"TextureTgrouped.html": [
+"TEXTURE",
+"Tgrouped"
+],
+"TextureTimed.html": [
+"TEXTURE",
+"Timed"
+],
+"TextureTmotifs.html": [
+"TEXTURE",
+"Tmotifs"
+],
+"Timegrid.html": [
+"ENVEL",
+"Timegrid"
+],
+"Topantail2.html": [
+"ENVEL",
+"Topantail2"
+],
+"Tostereo.html": [
+"HOUSEKEEP",
+"Tostereo"
+],
+"TransitDoplfilt.html": [
+"MULTICHANNEL",
+"TransitDoplfilt"
+],
+"TransitDoppler.html": [
+"MULTICHANNEL",
+"TransitDoppler"
+],
+"TransitFiltered.html": [
+"MULTICHANNEL",
+"TransitFiltered"
+],
+"TransitList.html": [
+"MULTICHANNEL",
+"TransitList"
+],
+"TransitSequence.html": [
+"MULTICHANNEL",
+"TransitSequence"
+],
+"TransitSimple.html": [
+"MULTICHANNEL",
+"TransitSimple"
+],
+"Tremenv.html": [
+"ENVEL",
+"Tremenv"
+],
+"Tremolo.html": [
+"ENVEL",
+"Tremolo"
+],
+"TsOscil.html": [
+"SYNTH",
+"TsOscil"
+],
+"TsTrace.html": [
+"SYNTH",
+"TsTrace"
+],
+"Tsconvert.html": [
+"SYNTH",
+"Tsconvert"
+],
+"Tunevary.html": [
+"PITCH",
+"Tunevary"
+],
+"Tweet.html": [
+"PSOW",
+"Tweet"
+],
+"Unknot.html": [
+"MISC",
+"Unknot"
+],
+"Userbank.html": [
+"FILTER",
+"Userbank"
+],
+"Variable.html": [
+"FILTER",
+"Variable"
+],
+"Varibank.html": [
+"FILTER",
+"Varibank"
+],
+"Varibank2.html": [
+"FILTER",
+"Varibank2"
+],
+"Vectors.html": [
+"SYSUTILS",
+"Vectors"
+],
+"Verges.html": [
+"MODIFY",
+"Verges"
+],
+"Vfilters.html": [
+"FILTER",
+"Vfilters"
+],
+"Warp.html": [
+"ENVEL",
+"Warp"
+],
+"Wave.html": [
+"SYNTH",
+"Wave"
+],
+"Waveform.html": [
+"SFEDIT",
+"Waveform"
+],
+"WavesetScramble.html": [
+"DISTORT",
+"WavesetScramble"
+],
+"Wrappage.html": [
+"GRAIN",
+"Wrappage"
+],
+"ZigZag.html": [
+"EXTEND",
+"ZigZag"
+]
+}

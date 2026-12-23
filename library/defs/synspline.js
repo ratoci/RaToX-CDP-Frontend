@@ -22,6 +22,7 @@
     // The spline shapes the waveform. Frequency uses CDP's linear breakpoint reader.
     rollLookupRate: ({state}) => state.sr,
     check: (_s, ctx) => ctx.duration > 0 ? '' : 'Enter a positive output duration.',
+    // The engine accepts at most three optional arguments (known fault).
     curveCheck({values, ctx}) {
       const lanes = ctx.curves.snapshot().parameters;
       const used = extra.filter(p => values(p.id).some(v => v !== 0) || (lanes[p.id].curve && lanes[p.id].points.length)).length + Number(ctx.state.normalise);

@@ -1,0 +1,860 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · MISC
+====================================================================================================
+17 pages: Cubicspline, Frfractal, HfpermHfchords, HfpermHfchords2, Iterfof, Notchinvert, Peakiso, Refocus,
+Spacedesign, Specanal, Specav, SpectrumFixed, SpectrumFormat, SpectrumLines, Specvu, Strands,
+Unknot
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF MISC
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/misc-common.js
+Used by 15 pages: Cubicspline, HfpermHfchords, HfpermHfchords2, Notchinvert, Peakiso, Refocus, Spacedesign, Specanal, Specav, SpectrumFixed, SpectrumFormat, SpectrumLines, Specvu, Strands, Unknot
+----------------------------------------------------------------------------------------------------
+// Helpers for MISC definitions, using the existing Text result interface module.
+// Read-only views of native time/value files. No data are rewritten.
+window.MISC_PLOT = '#182d30';   // background of the read-only plots, as in the Source and Render views
+window.MISC_FIELDS = {
+  number(id, desc, range, init, unit = '', extra = {}) { return {id, native: id, type: 'number', desc, range, init, unit, ...extra}; },
+  integer(id, desc, range, init, extra = {}) { return this.number(id, desc, range, init, '', {type: 'integer', ...extra}); },
+  curve(id, desc, range, init, unit = '', extra = {}) { return this.number(id, desc, range, init, unit, {type: 'curve', ...extra}); },
+  rows(text) { return text.split(/\r?\n/).map(s => s.split(';')[0].trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number)); }
+};
+// MODULE: time files. Shows the text files of a process as text and as curves over time.
+CDP.modules.miscTimeFiles = (ctx, opts) => {
+  const {el, surface, line} = CDP.util;
+  const text = CDP.modules.textResult(ctx, {...opts, set: true});
+  let canvas, info, panel, traces = [], duration = 1, axes = [0, 1], stacked = false;
+  // Draws the curves, on one pair of axes or stacked.
+  function paint() {
+    const box = surface(canvas.id); if (!box || !traces.length) return;
+    const {ctx: g, w, h} = box, l = 40, top = 15, right = w - 12, bottom = h - 25;
+    g.clearRect(0, 0, w, h); g.font = '11px system-ui'; g.fillStyle = '#b9cbca';
+    const X = t => l + t / duration * (right - l);
+    for (let k = 0; k <= 4; k++) { const y = top + k * (bottom - top) / 4; line(g, l, y, right, y, '#44595a'); if (!stacked) g.fillText((axes[1] - k*(axes[1]-axes[0])/4).toFixed(1), 2, y + 4); }
+    for (let k = 0; k <= 4; k++) { const t = duration*k/4; g.fillText(t.toFixed(2) + ' s', Math.min(right-38,X(t)), h-5); }
+    const n = traces.length;
+    g.save(); g.beginPath(); g.rect(0, 0, right + 1, h); g.clip();
+    traces.forEach((tr, i) => {
+      const rowH = stacked ? (bottom - top)/n : bottom-top;
+      const Y = v => top + (stacked ? i*rowH : 0) + (1-(v-axes[0])/(axes[1]-axes[0] || 1))*rowH;
+      g.strokeStyle = 'hsl(' + (tr.group*67%360) + ' 64% 66%)'; g.lineWidth = 1.15; g.beginPath();
+      tr.rows.forEach(([t,v], j) => { if (j) g.lineTo(X(t),Y(v)); else g.moveTo(X(t),Y(v)); }); g.stroke();
+      if (stacked) { g.fillText(String(i+1), 2, top+i*rowH+Math.min(rowH,12)); line(g,l,top+(i+1)*rowH,right,top+(i+1)*rowH,'#44595a'); }
+    });
+    g.restore();
+  }
+  return {
+    ...text,
+    mountResult(holder) {
+      text.mountResult(holder);
+      canvas = el('canvas', {id: ctx.key+'TimeFiles', class: 'canvas lane', 'aria-label': opts.plotLabel});
+      canvas.style.background = MISC_PLOT; if (!opts.stacked) canvas.style.height = '260px';
+      info = el('p', {class:'subtle'});
+      panel = el('div', {hidden:true}, el('h3', {text: opts.plotLabel}), canvas, info);
+      holder.append(panel); new ResizeObserver(paint).observe(canvas);
+    },
+    update() { text.update(); if (panel) panel.hidden = !traces.length || !!opts.modes && !opts.modes.includes(ctx.mode); },
+    // Reads the files CDP wrote and groups them into traces.
+    rendered(data) {
+      if (opts.modes && !opts.modes.includes(ctx.mode)) return;
+      const status = text.rendered(data), files = text.files(), groups = opts.groups(ctx), count = groups.reduce((a,b)=>a+b,0);
+      stacked = !!opts.stacked; duration = opts.duration ? opts.duration(ctx) : ctx.duration || 1;
+      let group = 0, index = 0;
+      traces = files.slice(0,count).map(f => {
+        while (group < groups.length-1 && index >= groups[group]) { group++; index=0; }
+        index++;
+        const rows = MISC_FIELDS.rows(new TextDecoder().decode(f.bytes)).filter(r=>r.length===2 && r.every(Number.isFinite));
+        return {rows, group};
+      });
+      // Fixed axes, or the range of the values CDP wrote. Values held past the duration (a last row at 10000 s) are clipped.
+      const all = traces.flatMap(tr => tr.rows.filter(r => r[0] <= duration).map(r => r[1]));
+      axes = opts.axes || [all.reduce((a, b) => Math.min(a, b), Infinity), all.reduce((a, b) => Math.max(a, b), -Infinity)];
+      const select = document.getElementById('textFile');
+      if (select) Array.from(select.options).forEach((o,i) => { o.textContent = files[i].name + ' · ' + (opts.fileRole ? opts.fileRole(i,count,ctx) : 'band '+(i+1)); });
+      info.textContent = opts.caption || ''; panel.hidden = false;
+      if (stacked) canvas.style.height = Math.min(12000,Math.max(180,traces.length*32))+'px';
+      paint(); return status;
+    },
+    get text() { return text.text; }, files: text.files
+  };
+};
+
+// HFPERM pages share Chord input and native output modes.
+window.MISC_HFPERM = (second = false) => {
+  const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),sound=[1,2],text=[3,4],process=second?'hfchords2':'hfchords',key='hfperm'+process;
+  const values=c=>F.rows(c.module('notes').text()).flat();
+  const bounds=s=>[60+s.bn+12*s.bo,60+s.tn+12*s.to].sort((a,b)=>a-b);
+  // How many times each pitch class fits in the chosen range; HFCHORDS2 uses each note once.
+  function multiplicities(s,c) {
+    const notes=values(c);
+    if(second)return [...new Set(notes)].map(()=>1);
+    const [lo,hi]=bounds(s),pcs=[...new Set(notes.map(n=>(n%12+12)%12))];
+    return pcs.map(pc=>Math.max(0,Math.floor((hi-pc)/12)-Math.ceil((lo-pc)/12)+1));
+  }
+  function estimate(s,c){const counts=multiplicities(s,c),p=[1];for(const k of counts){p.push(0);for(let i=p.length-1;i>0;i--)p[i]+=p[i-1]*k;}return s.minonly?p[s.minset]||0:p.slice(s.minset).reduce((a,b)=>a+b,0);}
+  CDP.process({
+    key,program:'hfperm',argv0:process,title:process.toUpperCase(),manual:key,manualLabel:'CDP usage text',engine:['hfperm'],input:'none',dataPanel:true,
+    paths:{cdp: 'Outside the CDP manuals › MISC › HFPERM › '+process.toUpperCase(),command:'hfperm '+process},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro:second?'Enumerate subsets of the entered notes, using their given MIDI pitches.':'Enumerate combinations of pitch classes and their octave placements in the selected pitch range.',
+    modes:[{label:'One sound file'},{label:'Sound files by chord group'},{label:'Note-name text'},{label:'MIDI text'}],
+    outputPath:m=>m<3?'/out.wav':'/out.txt',outPattern:m=>m===2?'^out[0-9]+\\.wav$':m>2?'^out\\.txt$':undefined,textResult:m=>m>2,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      {id:'sr',type:'choice',label:'Sample rate (sr, 16000–96000 Hz, standard rates)',options:[16000,22050,24000,32000,44100,48000,88200,96000].map(String),args:[16000,22050,24000,32000,44100,48000,88200,96000].map(String),init:4,modes:sound},
+      N('nd','Chord duration',[.04,10],1,'s',{modes:sound}),N('gd','Chord gap',[.02,10],1,'s',{modes:sound}),N('pd','Group gap',[.02,10],1,'s',{modes:[1]}),
+      I('minset','Minimum chord size',[1,48],1),
+      ...(!second?[I('bn','Bottom pitch class',[0,11],0),I('bo','Bottom octave relative to middle C',[-4,4],0),I('tn','Top pitch class',[0,11],0),I('to','Top octave relative to middle C',[-4,4],1)]:[]),
+      {id:'srt',type:'choice',label:'Sort order (srt, 0–4)',options:['Root','Top note','Pitch class','Chord type','One of each chord type'],args:['0','1','2','3','4'],init:0},
+      {id:'minonly',type:'switch',flag:'-m',desc:'Only minimum-size chords'},{id:'smallfirst',type:'switch',flag:'-s',desc:'Smallest span first'},
+      {id:'altsort',type:'switch',flag:'-a',desc:'Alternative final sort'},{id:'octelim',type:'switch',flag:'-o',desc:'Eliminate octave-equivalent chords'}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules:[{use:'chordInput',files:Array.from({length:4},()=>({key:'notes',unit:'midi',range:[0,127]}))},
+      {use:'textFile',key:'notes',file:'/notes.txt',label:'Input notes (ifil, MIDI 0–127)',init:'60 64 67\n',loadFromPanel:true},
+      {use:'numberedWavs',modes:[2]},{use:'textResult',modes:text,name:process+'.txt',label:'CDP chord list'}],
+    argv:['@module:notes','@out','sr','nd','gd','pd','minset',...(!second?['bn','bo','tn','to']:[]),'srt','minonly','smallfirst','altsort','octelim'],
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(s,c){const n=estimate(s,c);return 'Estimated maximum candidates before sorting and duplicate elimination: '+n.toLocaleString()+ (c.mode<3?' · up to '+CDP.util.fmt(n*(s.nd+s.gd),1)+' s of sound (before group pauses).':'');},
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c){const ns=values(c);if(!ns.length||ns.some(v=>!Number.isFinite(v)||v<0||v>127))return 'Enter MIDI pitches from 0 to 127.';
+      const counts=multiplicities(s,c);if(counts.some(n=>n===0))return 'Entered range does not span the given harmonic field.';
+      if(counts.length<s.minset)return 'Minimum chord size exceeds the distinct note set.';
+      const n=estimate(s,c);if(n>100000||c.mode<3&&n*(s.nd+s.gd)>3600)return 'Estimated render is too large; reduce the note set, pitch range or durations.';return '';},
+    notes:[{id:'HFPERM-001',text:'DELPERM and DELPERM2 deliberately exit with “This program is currently malfunctioning” (dev/hfperm/hfperm.c:1865); omitted.'},
+      {id:'HFPERM-002',text:'Text modes omit sample rate despite usage text (ap_hfperm.c:366–380); HFCHORDS swaps reversed pitch limits (358–364), then removes duplicate pitch classes. The estimate counts candidates before sorting and duplicate elimination.'}]
+  });
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectrum-text-common.js
+Used by 9 pages: Cubicspline, Notchinvert, Peakiso, Specanal, Specav, SpectrumFixed, SpectrumFormat, SpectrumLines, Specvu
+----------------------------------------------------------------------------------------------------
+// Shared numeric spectrum text support. Native pairs, not resampled.
+window.SPECTRUM_TEXT = (() => {
+  const N=MISC_FIELDS.number.bind(MISC_FIELDS),I=MISC_FIELDS.integer.bind(MISC_FIELDS),rows=MISC_FIELDS.rows;
+  const rate=s=>[44100,48000,88200,96000][s.rate];
+  const rateField={id:'rate',native:'srate',type:'choice',label:'Sample rate (srate, 44100 / 48000 / 88200 / 96000 Hz)',options:['44100','48000','88200','96000'],args:['44100','48000','88200','96000'],init:0};
+  const pointsField=I('points','Analysis points',[2,32768],1024,{native:'pointcnt',rangeText:'powers of two, 2–32768; .ana maximum 8192'});
+  const graph=Array.from({length:4411},(_,i)=>i*5+' '+(0.1+0.9*Math.exp(-(((i*5-440)/100)**2))).toFixed(6)).join('\n')+'\n';
+  const lines='110 0.9\n440 0.6\n1200 0.3\n';
+  const field=(init=graph,label='Frequency/amplitude graph (indatafile, frequency 0–Nyquist Hz, amplitude ≥0)')=>({use:'textFile',key:'spectrum',file:'/data.txt',init,label,loadFromPanel:true});
+  // Checks rows of frequency and amplitude.
+  function validate(t,nyquist=Infinity,{signed=false,increasing=true,ampmax=Infinity}={}) {
+    const a=rows(t);
+    if(!a.length||a.some((r,i)=>r.length!==2||!r.every(Number.isFinite)||(!signed&&r[0]<0)||Math.abs(r[0])>nyquist||r[1]<0||r[1]>ampmax||(increasing&&i&&r[0]<a[i-1][0])))return 'Enter valid frequency/amplitude pairs within the stated range and order.';
+    return '';
+  }
+  // Number of values that CDP's FORMAT step writes for this spectrum and FFT size.
+  function countFormat(t,p,sr){
+    const a=rows(t);if(a[0][0]!==0)a.unshift([0,0]);if(Math.abs(a.at(-1)[0]-sr/2)>0.000002)a.push([sr/2,0]);
+    const width=sr/2/(p/2+1);let top=width/2,n=0;for(const [f] of a)if(f>=top){n++;top+=width;}return n;
+  }
+  function pointsProblem(p,ana=true){return p<2||p>32768||(p&(p-1))!==0?'Analysis points must be a power of two.':ana&&p>8192?'Requested analysis points are too large for .ana (maximum 8192).':'';}
+  return {N,I,rows,rate,rateField,pointsField,graph,lines,field,validate,countFormat,pointsProblem};
+})();
+
+// A single selected native analysis window is decoded for plotting; the native file set is retained for ZIP.
+CDP.modules.spectralTextWindows=(ctx,opts={})=>{
+  const {el,surface,line}=CDP.util,t=CDP.modules.textResult(ctx,{...opts,set:true});
+  let canvas,slider,caption,panel,select;
+  // Draws the spectrum text as a curve.
+  function paint(){if(!canvas||!t.hasData())return;const b=surface(canvas.id);if(!b)return;const {ctx:g,w,h}=b;g.clearRect(0,0,w,h);
+    const r=MISC_FIELDS.rows(t.text).filter(r=>r.length===2&&r.every(Number.isFinite));if(!r.length)return;
+    const xmin=Math.min(...r.map(x=>x[0])),xmax=Math.max(...r.map(x=>x[0])),ymin=Math.min(0,...r.map(x=>x[1])),ymax=Math.max(...r.map(x=>x[1]));
+    g.font='11px system-ui';g.fillStyle='#b9cbca';g.fillText('Native first column',42,h-5);g.fillText(String(ymax.toPrecision(3)),2,16);g.fillText(String(ymin.toPrecision(3)),2,h-23);g.fillText(String(xmin.toPrecision(3)),42,h-23);g.fillText(String(xmax.toPrecision(3)),w-62,h-23);
+    line(g,40,12,40,h-37,'#647b7b');line(g,40,h-37,w-15,h-37,'#647b7b');g.strokeStyle='#7ed6d0';g.beginPath();r.forEach(([x,y],i)=>{const a=40+(x-xmin)/(xmax-xmin||1)*(w-55),b=12+(ymax-y)/(ymax-ymin||1)*(h-49);if(i)g.lineTo(a,b);else g.moveTo(a,b);});g.stroke();
+  }
+  function selectWindow(){select.value=slider.value;select.dispatchEvent(new Event('change'));}
+  return {mountResult(holder){t.mountResult(holder);select=document.getElementById('textFile');slider=el('input',{type:'range',min:0,max:0,value:0,step:1,'aria-label':'Analysis window',oninput:selectWindow});caption=el('span',{});canvas=el('canvas',{class:'canvas lane',id:ctx.key+'WindowPlot','aria-label':'Selected native spectrum'});canvas.style.background=MISC_PLOT;panel=el('div',{hidden:true},el('div',{class:'controls'},el('label',{},'Analysis window ',slider),caption),canvas);holder.append(panel);select.addEventListener('change',()=>{slider.value=select.value;caption.textContent=(Number(select.value)+1)+' / '+t.files().length;paint();});new ResizeObserver(paint).observe(canvas);},
+    update(){t.update();if(panel)panel.hidden=!t.hasData()||!opts.modes.includes(ctx.mode);},rendered(data){if(!opts.modes.includes(ctx.mode))return;const status=t.rendered(data);slider.max=t.files().length-1;slider.value=0;slider.parentElement.hidden=t.files().length<2;caption.textContent='1 / '+t.files().length;panel.hidden=false;paint();return status;},get text(){return t.text;},files:t.files,hasData:t.hasData};
+};
+
+// Read-only input/output overlay for the standalone spectrum text transformations.
+CDP.modules.spectrumPairResult=(ctx,opts)=>{
+  const {el,surface,line}=CDP.util,t=CDP.modules.textResult(ctx,{name:ctx.key+'.txt'});let canvas,panel,original=[],output=[],nyq=22050;
+  // Draws the original and the output spectrum together.
+  function paint(){if(!canvas||!output.length)return;const b=surface(canvas.id);if(!b)return;const {ctx:g,w,h}=b,l=39,r=w-14,top=12,bot=h-28;g.clearRect(0,0,w,h);g.font='11px system-ui';g.fillStyle='#b9cbca';
+    for(let i=0;i<=4;i++){const y=top+(bot-top)*i/4;line(g,l,y,r,y,'#44595a');g.fillText((1-i/4).toFixed(2),2,y+4);const x=l+(r-l)*i/4;g.fillText(Math.round(nyq*i/4)+' Hz',Math.min(r-45,x),h-5);}
+    for(const [rows,color] of [[original,'#c7a77b'],[output,'#6ed3d0']]){g.strokeStyle=color;g.lineWidth=1.5;g.beginPath();rows.forEach(([f,a],i)=>{const x=l+f/nyq*(r-l),y=bot-a*(bot-top);if(i)g.lineTo(x,y);else g.moveTo(x,y);});g.stroke();}
+  }
+  return {mountResult(holder){t.mountResult(holder);canvas=el('canvas',{id:ctx.key+'PairPlot',class:'canvas lane','aria-label':'Frequency/amplitude input and output overlay'});canvas.style.background=MISC_PLOT;panel=el('div',{hidden:true},el('h3',{text:'Input and output spectra'}),el('p',{class:'subtle',text:'Input (ochre) · Output (teal)'}),canvas);holder.append(panel);new ResizeObserver(paint).observe(canvas);},rendered(data){const s=t.rendered(data);original=MISC_FIELDS.rows(ctx.command().tables['/data.txt']);output=MISC_FIELDS.rows(t.text).filter(r=>r.length===2&&r.every(Number.isFinite));nyq=SPECTRUM_TEXT.rate(ctx.state)/2;panel.hidden=false;paint();if(opts.clipSummary){const n=(data.stdout||'').match(/INFO: SMOOTHED DATA CLIPPED/g)?.length||0;if(n){document.getElementById('stdout').textContent=(data.stdout||'').replace(/^INFO: SMOOTHED DATA CLIPPED\s*$/gm,'').trim()+'\nINFO: SMOOTHED DATA CLIPPED ('+n+' points)';}}return s;},get text(){return t.text;},hasData:t.hasData};
+};
+window.SPECTRUM_GRAPH='0 0\n100 0.1\n400 1\n800 0.2\n1200 0.9\n3500 0.1\n8000 0\n22050 0\n';
+// Checks the spectrum for the standalone programs.
+window.SPECTRUM_STANDALONE_CHECK=(s,c)=>{
+ const raw=c.module('spectrum').text(),r=MISC_FIELDS.rows(raw),nyq=SPECTRUM_TEXT.rate(s)/2;
+ if(r.length<2||r.some(row=>row.length!==2||!row.every(Number.isFinite)))return 'Enter at least two frequency/amplitude pairs.';
+ const bad=r.findIndex(([f,a])=>f<0||f>nyq||a<0||a>1);if(bad>=0)return 'Frequency or amplitude out of range at pair '+(bad+1)+' (frequency 0 to Nyquist, amplitude 0–1).';
+ if(r.some(([f],i)=>i&&f<=r[i-1][0]))return 'Frequencies must increase strictly.';return '';
+};
+
+// Analysis file result for a page without a source sound: the download name comes from the page key, not from a source.
+CDP.modules.generatedAnalysis=(ctx,opts)=>CDP.modules.analysisResult(Object.create(ctx,{source:{get:()=>ctx.source||{name:'spectrum'}}}),opts);
+
+====================================================================================================
+MISC · Cubicspline
+====================================================================================================
+Page:        library/Cubicspline.html
+Engines:     cubicspline
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/cubicspline.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const S=SPECTRUM_TEXT;
+ CDP.process({key:'cubicspline',program:'cubicspline',title:'CUBICSPLINE',manual:'cubicspline',manualLabel:'CDP usage text',engine:['cubicspline'],input:'none',dataPanel:'editor',paths:{cdp: 'Outside the CDP manuals › MISC › CUBICSPLINE',command:'cubicspline'},intro:'Smooth native frequency/amplitude pairs using cubic spline interpolation at the requested analysis resolution.',textResult:true,outputPath:()=>'/out.txt',outPattern:'^out\\.txt$',
+ //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+ params:[S.I('points','Analysis points',[2,32768],1024,{native:'pointcnt',rangeText:'power of two, at least 2; editor limit 32768'}),S.rateField,{id:'zeroTail',type:'switch',flag:'-s',desc:'Preserve zeroed high-frequency tail'}],
+ //: modules. The interface modules mounted on the page, by name, with their options.
+ modules:[S.field(SPECTRUM_GRAPH,'Spectrum data (datafile, increasing frequency 0–Nyquist Hz, amplitude 0–1)'),{use:'spectrumPairResult',key:'textResult',clipSummary:true}],argv:['@module:spectrum','@out','points','rate','zeroTail'],check(s,c){if(s.points<2||(s.points&(s.points-1))!==0)return 'Analysis points must be a power of two.';return SPECTRUM_STANDALONE_CHECK(s,c);},
+ //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+ notes:[{id:'CUBICSPLINE-001',text:'science/cubicspline.c:430–435 prints an INFO for each clipped smoothed point. The page groups these messages into one count without changing the generated data.'}]
+ });
+})();
+
+====================================================================================================
+MISC · Frfractal
+====================================================================================================
+Page:        library/Frfractal.html
+Engines:     frfractal
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/frfractal.js
+----------------------------------------------------------------------------------------------------
+// FRFRACTAL · standnew/frfractal.c:501–556, 968–990, 1115–1311.
+(() => {
+  function maxCuts(d,rate,ms){const frames=Math.round(d*rate),splice=Math.round(ms*rate/1000);let seg=2,cuts=1;while(seg<Math.floor(frames/(3*splice))){seg*=2;cuts++;}return cuts-1;}
+  function estimate(s,c){return c.d*2**s.layers;}
+  CDP.process({
+    key:'frfractal',program:'frfractal',argv0:'fractal',title:'FRFRACTAL',manual:'frfractal',manualLabel:'CDP usage text',engine:['frfractal'],
+    paths:{cdp: 'Outside the CDP manuals › MISC › FRFRACTAL',command:'frfractal fractal'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro:'Split the sound into progressively smaller segments, copy and reverse the segment order at each layer, joining with splices. This is separate from DISTORT FRACTAL WAVE.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      {id:'layers',native:'layers',type:'integer',desc:'Fractal layers',range:[2,100],init:(d,r)=>Math.max(2,Math.min(8,maxCuts(d,r,15)))},
+      {id:'splice',native:'splicelen',flag:'-s',type:'integer',desc:'Splice length',range:[2,50],unit:'ms',init:15,common:'splice'}
+    ],
+    argv:['layers','splice'],readout(s,c){return 'Native maximum layers for this source and splice: '+maxCuts(c.d,c.rate,s.splice)+'. Estimated duration before splice overlap: '+CDP.util.fmt(estimate(s,c),2)+' s.';},
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c){const cuts=maxCuts(c.d,c.rate,s.splice);if(s.layers>cuts)return 'Maximum number of fractal cuts for this file = '+cuts+'.';
+      const bytes=estimate(s,c)*c.rate*c.source.channels*4, pattern=2**(2*s.layers-1)*8;
+      if(bytes+pattern>128*1024*1024)return 'Estimated output and pattern storage exceed the 128 MiB browser safety limit. Reduce layers or use a shorter source.';return '';},
+    notes:[{id:'FRFRACTAL-001',text:'The executable is frfractal, even though usage says fractal (frfractal.c:995, 1052).'},
+      {id:'FRFRACTAL-002',text:'The pattern doubles at each layer and uses 2^(layers−1) segments, so the approximate output length is source duration × 2^layers before splice overlaps and the tail. Pattern arrays grow as 2^(2×layers−1) (1120–1168). CDP also limits cuts according to source length and splice (968–990). The page refuses estimates above its browser limit.'}]
+  });
+})();
+
+====================================================================================================
+MISC · HfpermHfchords
+====================================================================================================
+Page:        library/HfpermHfchords.html
+Engines:     hfperm
+Also loads:  misc-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/hfpermhfchords.js
+----------------------------------------------------------------------------------------------------
+MISC_HFPERM(false);
+
+====================================================================================================
+MISC · HfpermHfchords2
+====================================================================================================
+Page:        library/HfpermHfchords2.html
+Engines:     hfperm
+Also loads:  misc-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/hfpermhfchords2.js
+----------------------------------------------------------------------------------------------------
+MISC_HFPERM(true);
+
+====================================================================================================
+MISC · Iterfof
+====================================================================================================
+Page:        library/Iterfof.html
+Engines:     iterfof
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/iterfof.js
+----------------------------------------------------------------------------------------------------
+// ITERFOF · CDP8 dev/new/iterfof.c, setup_iterfof_application and setup_iterfof_param_ranges_and_defaults.
+(() => {
+  const step = [2, 4], pitchIds = ['trans', 'transStep', 'midi', 'midiStep'];
+  const curve = (id, flag, desc, range, init = 0, unit = '', extra = {}) =>
+    ({id, native: id, flag: '-' + flag, type: 'curve', desc, range, init, unit, ...extra});
+  // One pitch lane. The modes differ in unit (MIDI or semitones) and in whether notes are held.
+  const pitch = (id, mode, midi, held) => ({
+    id, native: 'linedata', desc: midi ? 'Pitch' : 'Transposition', type: 'curve',
+    unit: midi ? 'MIDI' : 'semitones', range: midi ? [24, 96] : [-24, 12], init: midi ? 60 : 0,
+    modes: [mode], pitch: midi ? 'midi' : 'st', glissando: true, rollTransitions: true,
+    ...(held ? {rollFile: 'steps'} : {})
+  });
+  // Select the roll on first interactive visit to each step mode. Preset restores retain their editor choice.
+  CDP.modules.iterfofDefaultRoll = ctx => ({
+    mount() {
+      const visited = new Set();
+      queueMicrotask(() => {
+        document.getElementById('mode').addEventListener('change', () => {
+          if (!step.includes(ctx.mode) || visited.has(ctx.mode)) return;
+          visited.add(ctx.mode);
+          const id = pitchIds[ctx.mode - 1], menu = document.getElementById(id + 'mode');
+          if (menu.value === 'fixed') { menu.value = 'roll'; menu.onchange({target: menu}); }
+        });
+      });
+    }
+  });
+  CDP.process({
+    key: 'iterfof', program: 'iterfof', argv0: 'iterfof', title: 'ITERFOF',
+    manual: 'iterfof', manualLabel: 'CDP usage text', engine: ['iterfof'], dataPanel: true,
+    paths: {cdp: 'Outside the CDP manuals › MISC › ITERFOF', soundshaper: 'not in Soundshaper', command: 'iterfof iterfof'},
+    intro: mode => mode < 3 ? 'Repeat a mono packet, treating its entire length as one wavelength. The pitch line sets the period between starts.' :
+      'Repeat a mono packet at intervals derived from MIDI pitch. The source may have any duration.',
+    modes: [{label: 'Semitone transposition, interpolated'}, {label: 'Semitone transposition, held'},
+      {label: 'MIDI pitch, interpolated'}, {label: 'MIDI pitch, held'}],
+    timeline: {native: 'outduration', desc: 'Output duration', range: [0, 32767], unit: 's',
+      rangeText: 'source duration to 32767 s', init: d => Math.max(2, d), commonDuration: true},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pitch('trans', 1, false, false), pitch('transStep', 2, false, true),
+      pitch('midi', 3, true, false), pitch('midiStep', 4, true, true),
+      curve('prand', 'p', 'Packet pitch scatter', [0, 2], 0, 'semitones'),
+      curve('ampcut', 'a', 'Packet amplitude reduction', [0, 1]),
+      curve('trimto', 't', 'Trim packet to', [0, d => d], 0, 's', {rangeText: '0 to source duration, s; 0 = off'}),
+      curve('trimby', 'T', 'Packet fade duration', [0, d => d], 0, 's', {rangeText: '0 to source duration, s; 0 = off'}),
+      {id: 'trimslope', native: 'trimslope', flag: '-E', type: 'number', desc: 'Packet fade slope', range: [1, 4], init: 1},
+      curve('rand', 'r', 'Pitch-line scatter', [0, 1]),
+      curve('vibmin', 'v', 'Minimum vibrato frequency', [0, 20], 0, 'Hz'),
+      curve('vibmax', 'V', 'Maximum vibrato frequency', [0, 20], 0, 'Hz'),
+      curve('depmin', 'd', 'Minimum vibrato depth', [0, 2], 0, 'semitones'),
+      curve('depmax', 'D', 'Maximum vibrato depth', [0, 2], 0, 'semitones'),
+      curve('gainmin', 'g', 'Minimum note gain', [0, 1], 1, '', {modes: step}),
+      curve('gainmax', 'G', 'Maximum note gain', [0, 1], 1, '', {modes: step}),
+      curve('upfade', 'F', 'Note fade in', [0, 10], 0, 's', {modes: step}),
+      curve('fade', 'f', 'Note fade out', [0, 10], 0, 's', {modes: step}),
+      curve('separation', 'S', 'Silent end fraction', [0, 1], 0, '', {modes: step}),
+      {id: 'portamento', native: 'portamento', flag: '-P', type: 'choice',
+        label: 'Portamento direction (-P portamento, -1 down, 0 off, 1 up, 2 random)',
+        options: ['Off', 'Down', 'Up', 'Random'], args: ['-P0', '-P-1', '-P1', '-P2'], init: 0, modes: step},
+      curve('interval', 'i', 'Portamento interval', [0, 2], 0, 'semitones', {modes: step}),
+      {id: 'seed', native: 'seed', flag: '-s', type: 'integer', desc: 'Random seed', range: [0, 32767], init: 0, common: 'seed'}
+    ],
+    groups: {musical: {'Pitch and variation': [...pitchIds, 'prand', 'rand', 'vibmin', 'vibmax', 'depmin', 'depmax', 'interval'],
+      'Packet shape': ['ampcut', 'trimto', 'trimby'], 'Note shape': ['gainmin', 'gainmax', 'upfade', 'fade', 'separation']}},
+    argv: m => [pitchIds[m - 1], '@duration', 'prand', 'ampcut', 'trimto', 'trimby', 'trimslope', 'rand', 'vibmin', 'vibmax',
+      'depmin', 'depmax', 'gainmin', 'gainmax', 'upfade', 'fade', 'separation', 'portamento', 'interval', 'seed'],
+    modules: [{use: 'iterfofDefaultRoll'}],
+    sourceCheck: (_s, c) => c.source.channels !== 1 ? 'ITERFOF requires a mono source.' : '',
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, c) {
+      if (c.duration < c.source.d) return 'Output duration must be at least the source duration.';
+      if (step.includes(c.mode)) {
+        const cmd = c.command(), pitchFile = '/' + pitchIds[c.mode - 1] + '.txt';
+        if ((!cmd.tables[pitchFile] || cmd.tables[pitchFile].trim().split(/\r?\n/).length === 1) &&
+          ['gainmin', 'gainmax', 'fade', 'separation'].some(id => cmd.tables['/' + id + '.txt']))
+          return 'Line portion parameters set as time-varying, but only one note is being generated.';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'ITERFOF-001', text: 'Usage prints [-depmin]; the actual flag is -d (iterfof.c:530–532).'},
+      {id: 'ITERFOF-002', text: 'The interpolated modes convert each pitch timepoint into an integer delay in samples before interpolation (iterfof.c:1227–1255, 1381). Held modes read the last value at or before each packet start (1694–1708); all timepoints of Linear or Curved editors are therefore held by the engine.'},
+      {id: 'ITERFOF-003', text: 'A single pitch value in modes 2 and 4 cannot be combined with breakpoint files for gainmin, gainmax, fade or separation (1260–1266).'},
+      {id: 'ITERFOF-004', text: 'The random seed has no effect. CDP sets the seed and then calls initrand48(), which seeds again from the clock (iterfof.c:1357–1358, 1439–1440; sfsys/osbind.c:331–334). Renders with scatter, random amplitude, vibrato or gain ranges therefore differ from one second to the next, with any seed.'}
+    ]
+  });
+})();
+
+====================================================================================================
+MISC · Notchinvert
+====================================================================================================
+Page:        library/Notchinvert.html
+Engines:     notchinvert
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/notchinvert.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const S=SPECTRUM_TEXT;
+ CDP.process({key:'notchinvert',program:'notchinvert',title:'NOTCHINVERT',manual:'notchinvert',manualLabel:'CDP usage text',engine:['notchinvert'],input:'none',dataPanel:'editor',paths:{cdp: 'Outside the CDP manuals › MISC › NOTCHINVERT',command:'notchinvert'},intro:'Invert spectral notches from frequency/amplitude graph data.',textResult:true,outputPath:()=>'/out.txt',outPattern:'^out\\.txt$',
+ params:[S.rateField,S.N('minnotch','Minimum notch depth',[0,1],0)],modules:[S.field(SPECTRUM_GRAPH,'Spectrum data (datafile, increasing frequency 0–Nyquist Hz, amplitude 0–1)'),{use:'spectrumPairResult',key:'textResult'}],argv:['@module:spectrum','@out','rate','minnotch'],check:SPECTRUM_STANDALONE_CHECK,
+ //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+ notes:[{id:'NOTCHINVERT-001',text:'science/notchinvert.c:76–98 accepts minnotch as an optional final value, not a flag; default 0. The page sends that value explicitly.'}]
+ });
+})();
+
+====================================================================================================
+MISC · Peakiso
+====================================================================================================
+Page:        library/Peakiso.html
+Engines:     peakiso
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/peakiso.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const S=SPECTRUM_TEXT;
+ CDP.process({key:'peakiso',program:'peakiso',title:'PEAKISO',manual:'peakiso',manualLabel:'CDP usage text',engine:['peakiso'],input:'none',dataPanel:'editor',paths:{cdp: 'Outside the CDP manuals › MISC › PEAKISO',command:'peakiso'},intro:'Isolate spectral peaks separated by notches of the specified minimum depth.',textResult:true,outputPath:()=>'/out.txt',outPattern:'^out\\.txt$',
+ params:[S.rateField,S.N('minnotch','Minimum separating notch depth',[0,1],0)],modules:[S.field(SPECTRUM_GRAPH,'Spectrum data (datafile, increasing frequency 0–Nyquist Hz, amplitude 0–1)'),{use:'spectrumPairResult',key:'textResult'}],argv:['@module:spectrum','@out','rate','minnotch'],check:SPECTRUM_STANDALONE_CHECK,
+ //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+ notes:[{id:'PEAKISO-001',text:'science/peakiso.c:75–97 accepts minnotch as an optional final value, not a flag; default 0. The page sends that value explicitly.'}]
+ });
+})();
+
+====================================================================================================
+MISC · Refocus
+====================================================================================================
+Page:        library/Refocus.html
+Engines:     refocus
+Also loads:  misc-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/refocus.js
+----------------------------------------------------------------------------------------------------
+// REFOCUS · science/refocus.c:517–595, 1306–1318.
+(() => {
+  const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),C=F.curve.bind(F);
+  const end=(s,c)=>s.endAuto?Math.min(c.duration,32766):s.end;
+  CDP.process({
+    key:'refocus',program:'refocus',argv0:'refocus',title:'REFOCUS',manual:'refocus',manualLabel:'CDP usage text',
+    engine:['refocus'],input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › REFOCUS',command:'refocus refocus'},
+    intro:'Generate one envelope per band. The envelopes bring individual members of a sound set into focus in turn; they can be applied before mixing.',
+    modes:['Random permutation','Lowest to highest','Highest to lowest','Low–high–low cycle','High–low–high cycle'].map(label=>({label})),
+    timeline:{native:'dur',desc:'Duration',unit:'s',range:[0,32767],init:10,commonDuration:true},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      I('bandcnt','Envelope count',[2,900],8),C('focratio','Focus level ratio',[1,64],2,'×'),C('tstep','Time between focus changes',[.01,3600],1,'s'),
+      C('trand','Time step randomisation',[0,1],0),
+      N('offset','Start of changes',[0,32766],0,'s',{flag:'-o'}),
+      {id:'endAuto',type:'switch',label:'End follows output duration (-e, capped at 32766 s)',init:true},
+      N('end','End of changes',[0,32766],10,'s',{flag:'-e',activeWhen:s=>!s.endAuto}),
+      {id:'not',type:'choice',label:'Excluded band (-n not, -1 lowest, 0 none, 1 highest)',options:['None','Lowest','Highest'],args:['-n0','-n-1','-n1'],init:0},
+      I('seed','Random seed',[0,256],0,{flag:'-s',common:'seed'})
+    ],
+    groups:{musical:{'Focus':['focratio'],'Timing':['tstep','trand']}},
+    textResult:true,outputPath:()=>'/out',outPattern:'^out[0-9]+\\.txt$',
+    argv:['@duration','bandcnt','focratio','tstep','trand','offset','end','not','seed'],
+    transformCommand(cmd,c){if(c.state.endAuto)cmd.argv.splice(cmd.argv.findIndex(a=>a.startsWith('-n')),0,'-e'+CDP.util.cdpNumber(end(c.state,c)));return cmd;},
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules:[{use:'miscTimeFiles',key:'textResult',label:'Band envelopes',plotLabel:'Envelopes by band',stacked:true,groups:c=>Array(c.state.bandcnt).fill(1),axes:[0,1]}],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c){if(s.offset>=c.duration)return 'Offset cannot be greater than or equal to the data duration.';
+      if(end(s,c)>c.duration)return 'Refocus end cannot be greater than duration of output.';
+      if(s.offset>=end(s,c))return 'Refocus offset is beyond start of refocus end.';return '';},
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[{id:'REFOCUS-001',text:'Although usage calls -e optional, the default is 0 and the consistency check then refuses offset >= end (refocus.c:587–589, 1314–1317). The page always passes -e; with End follows output duration it uses the duration, capped at the engine limit of 32766 s.'}]
+  });
+})();
+
+====================================================================================================
+MISC · Spacedesign
+====================================================================================================
+Page:        library/Spacedesign.html
+Engines:     spacedesign
+Also loads:  misc-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spacedesign.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),rot=[3];
+  const count=c=>c.mode===3&&c.state.filter?3:2;
+  // MODULE: space files. Stops when CDP printed an error or wrote fewer files than expected.
+  CDP.modules.spaceFiles=(ctx,opts)=>{
+    const result=CDP.modules.miscTimeFiles(ctx,opts);
+    return {...result, rendered(data){if(/ERROR:/.test([data.stdout,data.stderr].flat().join('\n'))||data.outs.length!==count(ctx))throw Error('SPACEDESIGN did not produce the expected control files.');return result.rendered(data);},get text(){return result.text;}};
+  };
+  CDP.process({key:'spacedesign',program:'spacedesign',argv0:(_s,m)=>['stom','mtos','rotate'][m-1],title:'SPACEDESIGN',manual:'spacedesign',manualLabel:'CDP usage text',engine:['spacedesign'],input:'none',dataPanel:'editor',paths:{cdp: 'Outside the CDP manuals › MISC › SPACEDESIGN',command:'spacedesign'},intro:'Generate native stereo position, level and optional filter balance control files without rendering audio.',
+    modes:[{label:'STOM · stereo to mono'},{label:'MTOS · mono to stereo'},{label:'ROTATE · rotate source'}],textResult:true,outputPath:()=>'/out',outPattern:'^out[1-3]\\.txt$',successCode:1,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[N('start','Start time',[0,9999],1,'s',{native:'starttime'}),N('end','End time',[0,10000],6,'s',{native:'endtime',rangeText:'greater than start time'}),N('pos','Mono image position',[-1,1],0,'',{native:'endpos / startpos'}),N('endpos','Final mono image position',[-1,1],0,'',{modes:rot}),F.curve('width','Width of rotation',[0,1],.9,'',{modes:rot}),I('direction','Rotation direction',[0,1],1,{native:'clokwise',rangeText:'0 anticlockwise, 1 clockwise',modes:rot}),N('linger','Edge linger',[.000001,.999999],.15,'',{modes:rot,rangeText:'greater than 0, less than 1'}),N('depth','Front/rear level ratio',[1,100],1.5,'',{native:'loudnessdepth',rangeText:'1 or greater',modes:rot}),N('lead','Loudness lead',[0,1],.1,'s',{native:'loudnesslead',modes:rot}),N('atten','Attenuation',[.000001,9.999999],1,'',{rangeText:'greater than 0, less than 10',modes:rot}),I('filter','Filter balance file',[0,1],1,{native:'isfilt',rangeText:'0 no, 1 yes',modes:rot}),N('warp','Rear time warp',[1,20],2,'',{modes:rot})],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules:[{use:'textFile',key:'edges',file:'/edges.txt',modes:rot,label:'Edge times (edgetimes, increasing seconds after start)',init:'2\n3\n4\n5\n',loadFromPanel:true},{use:'spaceFiles',key:'textResult',plotLabel:'Native control curves',groups:c=>Array.from({length:count(c)},()=>1),duration:c=>Math.max(1,c.state.end),fileRole:(i,_n,c)=>c.mode===3?['Pan position','Gain','Filter balance'][i]:['Left source position','Right source position'][i]}],
+    argv:['@out','start','end','pos','endpos','@module:edges','width','direction','linger','depth','lead','atten','filter','warp'],transformCommand(cmd){cmd.argv.splice(1,1);return cmd;},
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c){if(s.end<=s.start)return 'End time must follow start time.';if(c.mode===3){const e=F.rows(c.module('edges').text()).flat();if(!e.length||e.some((v,i)=>!Number.isFinite(v)||v<=(i?e[i-1]:s.start)))return 'Edge times must increase strictly after start time.';}return '';},
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[{id:'SPACEDESIGN-001',text:'spacedesign.c:263–277 returns 1 for success, 0 for refusal. The worker expects 1; the result also checks the files and ERROR messages.'}]
+  });
+})();
+
+====================================================================================================
+MISC · Specanal
+====================================================================================================
+Page:        library/Specanal.html
+Engines:     specanal, pvoc
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specanal.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const {N,I}=SPECTRUM_TEXT,windows=[2,3,4,5,6],txt=[2,3,4,5,6,7,8,9,10],pitch=[9,10],flag=(id,desc,f,modes)=>({id,type:'switch',desc,flag:f,modes});
+ // MODULE: SPECANAL results. An analysis file or text windows, according to the mode.
+ CDP.modules.specanalResults=ctx=>{
+   const a=CDP.modules.analysisResult(ctx,{label:()=> 'PVOC analysis',suffix:()=> 'specanal'}),t=CDP.modules.spectralTextWindows(ctx,{modes:txt});let ap,tp;
+   return {mountResult(h){ap=CDP.util.el('div',{});tp=CDP.util.el('div',{});h.append(ap,tp);a.mountResult(ap);t.mountResult(tp);},update(){ap.hidden=ctx.mode!==1;tp.hidden=ctx.mode===1;t.update();},rendered(d){return ctx.mode===1?a.rendered(d):t.rendered(d);},get bytes(){return a.bytes;},get text(){return t.text;},files:t.files,hasData:()=>a.hasData()||t.hasData()};
+ };
+ CDP.process({key:'specanal',program:'specanal',argv0:'specanal',title:'SPECANAL',manual:'specanal',manualLabel:'CDP usage text',engine:['specanal','pvoc'],paths:{cdp: 'Outside the CDP manuals › MISC › SPECANAL',command:'specanal specanal'},intro:'Extract spectral windows, cepstra, formant envelopes or tempered pitch and harmonic-field data from a mono sound.',
+  //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+  modes:['PVOC analysis file','FFT magnitude and frequency','PVOC amplitude and frequency','Log FFT magnitude','Cepstrum','Formant envelope','Mean semitone spectrum','Harmonic field','Time-varying pitch','Time-varying harmonic field'].map(label=>({label})),textResult:true,outputPath:m=>m===1?'/out.ana':'/out.txt',outPattern:m=>m===1?'^out\\.ana$':windows.includes(m)?'^out_[0-9]+\\.txt$':'^out\\.txt$',
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params:[I('chs','Analysis points',[4,32768],1024,{rangeText:'multiple of 4, 4–32768; maximum 8192 for .ana'}),I('ovlp','Window overlap',[1,4],3),I('fbands','Formant bands',[1,12],4,{modes:[6]}),I('pkcnt','Peak count',[1,128],6,{modes:[8,10]}),N('tstep','Time step',[5,(d)=>Math.max(5,d*500)],100,'ms',{rangeText:'5 ms to half source duration',modes:pitch}),I('bot','Lowest pitch',[0,127],0,{flag:'-b',modes:pitch}),I('top','Highest pitch',[0,127],127,{flag:'-t',modes:pitch}),N('gate','Relative gate',[0,.5],.1,'',{flag:'-g',modes:pitch}),flag('normalize','Normalise output','-n',windows),flag('sort','Ascending frequencies','-f',[3]),flag('equal','Ignore relative amplitude','-a',[8]),flag('harmonics','Eliminate harmonic peaks','-h',[8]),flag('chromatic','Remove quieter semitone neighbours','-c',[8]),flag('midi','MIDI list output','-m',[8]),flag('down','Transpose down one octave','-d',[8,10]),flag('down2','Transpose down two octaves','-D',[8])],
+  modules:[{use:'specanalResults',key:'textResult'}],argv:['chs','ovlp','fbands','pkcnt','tstep','bot','top','gate','normalize','sort','equal','harmonics','chromatic','midi','down','down2'],
+  sourceCheck(_s,c){return c.source&&c.source.channels!==1?'SPECANAL requires a mono sound.':'';},check(s,c){if(s.chs%4)return 'Analysis points must be a multiple of 4.';if(c.mode===1&&s.chs>8192)return 'Analysis points exceed the .ana limit of 8192.';if(pitch.includes(c.mode)&&s.top-s.bot<=12)return 'Pitch range must exceed one octave.';if(c.mode===8&&s.down&&s.down2)return 'Select only one octave transposition.';if(windows.includes(c.mode)&&c.source&&c.d*c.rate*16*2**(s.ovlp-1)>128e6)return 'Estimated text output exceeds the memory budget; shorten the source or reduce overlap.';return '';},
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes:[{id:'SPECANAL-001',text:'Mode 10 refuses -D although usage lists it (science/specanal.c:640), so the page offers -d only.'},
+   {id:'SPECANAL-002',text:'Mode 10 can stop with “ERROR IN OUT-OF-RANGE PITCH PROCESSING” when Lowest pitch is above 0. CDP drops the pitch strands that lie wholly outside the range, but the list of strands to drop is not moved when the first one goes, so it keeps a wrong one (science/specanal.c:3952–3963). Keep Lowest pitch at 0 or reduce Peak count.'},
+   {id:'SPECANAL-003',text:'Mode 10 answers “OCTAVE DOWN TRANSPOSITION NOT POSSIBLE” to -d on short sounds even when there is room: the test reads a time value instead of the pitches (science/specanal.c:4021–4035). The output is then not transposed.'}]
+ });
+})();
+
+====================================================================================================
+MISC · Specav
+====================================================================================================
+Page:        library/Specav.html
+Engines:     specav, pvoc
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specav.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const {N,I}=SPECTRUM_TEXT,avg=[1,2],hop=(_d,_r,_c,a)=>a?1/a.frameRate:128/44100,frames=(_d,_r,_c,a)=>a?.frames??690;
+ CDP.process({key:'specav',program:'specav',argv0:'specav',title:'SPECAV',manual:'specav',manualLabel:'CDP usage text',engine:['specav','pvoc'],sourceFile:CDP.analysisSource.wav,refreshInitials:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECAV',command:'specav specav'},intro:'Average one or more matching analyses, or extract successive averaged spectra. Load WAV or analysis for the first source; additional sources use matching analysis files.',
+ modes:[{label:'Average one source'},{label:'Average multiple sources'},{label:'Successive spectral groups'}],textResult:true,outputPath:m=>m===3?'/out':'/out.txt',outPattern:m=>m===3?'^out_[0-9]+\\.txt$':'^out\\.txt$',
+ //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+ params:[N('starttime','Start time',[hop,(d,r,c,a)=>Math.max(hop(d,r,c,a),d-hop(d,r,c,a))],hop,'s',{rangeText:'one analysis window to duration minus one window',modes:avg}),N('endtime','End time',[(d,r,c,a)=>2*hop(d,r,c,a),d=>d],d=>d,'s',{rangeText:'two analysis windows to duration',modes:avg}),I('groupcnt','Windows per averaged spectrum',[1,(d,r,c,a)=>Math.max(1,frames(d,r,c,a)-1)],1,{flag:'-g',rangeText:'1 to analysis window count minus one',modes:[3]}),{id:'normalize',type:'switch',desc:'Normalise peak to 1',flag:'-n'}],
+ //: modules. The interface modules mounted on the page, by name, with their options.
+ modules:[{use:'labelledSources',analysis:true,modes:[2],roles:['Source analysis (inafil1)','Source analysis (inafil2)'],more:i=>'Additional source (inafil'+i+')',check(all){if(all.some(f=>f.ext!==all[0].ext))return 'Use analysis files of the same container type.';return '';}},{use:'spectralTextWindows',key:'textResult',modes:[1,2,3],label:'Average spectrum data'}],argv:['starttime','endtime','groupcnt','normalize'],
+ //: readout. The line of calculated information under the fields, for example the predicted length.
+ readout(s,c){if(c.mode===2){const all=c.module('labelledSources').list();if(all.some(f=>f&&s.endtime>f.d))return 'CDP clamps the time range to the shortest source.';}return '';},
+ //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+ notes:[{id:'SPECAV-001',text:'SPECAV mode 2 requires matching analysis inputs (specav.c:1003–1012). The native source picker converts a mono WAV via PVOC ANAL; additional source slots currently load .ana or .pvx.'}]
+ });
+})();
+
+====================================================================================================
+MISC · SpectrumFixed
+====================================================================================================
+Page:        library/SpectrumFixed.html
+Engines:     spectrum, pvoc
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectrumfixed.js
+----------------------------------------------------------------------------------------------------
+// SPECTRUM FIXED · new/spectrum.c:723–743, 788–870, 1388–1452, 1799–1804, 2615–2705.
+(() => {
+  const S=SPECTRUM_TEXT,{N,I}=S, {el}=CDP.util;
+  const formatArgs=s=>['format','/converted.txt','/data.txt',String(s.points),String(S.rate(s))];
+  // Worker: converts the drawn spectrum with FORMAT first when that option is on, then makes the analysis file.
+  function worker(jobs){jobs.spectrumFixed=async({argv,tables,format},run)=>{
+    if(!format)return {outs:await run(argv,{},tables,/^out\.ana$/)};
+    const out=(await run(format,{},tables,/^converted\.txt$/))[0];
+    const converted=new TextDecoder().decode(out.bytes);
+    const outs=await run(argv,{'/converted.txt':out.bytes},tables,/^out\.ana$/);
+    return {outs,converted};
+  };}
+  // MODULE: fixed spectrum job. Sends both steps to the worker and shows the converted text.
+  CDP.modules.spectrumFixedJob=ctx=>{
+    let result;
+    return {
+      mountResult(holder){result=el('details',{hidden:true},el('summary',{text:'Converted FORMAT text'}),el('pre',{class:'textresult'}));holder.append(result);},
+      renderJob(){const {argv,tables}=ctx.command(),format=ctx.state.graph?formatArgs(ctx.state):null;
+        return {message:{custom:'spectrumFixed',argv,tables,inputs:{},format},commandText:(format?'spectrum '+format.join(' ')+'\n':'')+'spectrum '+argv.join(' '),tables};},
+      rendered(data){result.hidden=!data.converted;result.lastChild.textContent=data.converted||'';}
+    };
+  };
+  CDP.process({
+    key:'spectrumfixed',program:'spectrum',argv0:'fixed',title:'SPECTRUM FIXED',manual:'spectrumfixed',manualLabel:'CDP usage text',engine:['spectrum','pvoc'],
+    input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECTRUM › FIXED',command:'spectrum fixed'},intro:'Generate a fixed spectral analysis from native FORMAT data or a frequency/amplitude graph. In graph mode the page runs FORMAT first and shows its converted text.',
+    outputPath:()=>'/out.ana',outPattern:'^out\\.ana$',textResult:true,resultTitle:'Analysis result',workerCode:worker,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      {id:'graph',type:'switch',label:'Input is a plain graph (run spectrum format first)',init:true},S.pointsField,S.rateField,N('dur','Output duration',[.1,3600],10,'s',{common:'duration'}),
+      I('harmonics','Harmonics to emphasise',[0,64],0,{flag:'-h',native:'H'}),N('brightness','Relative harmonic brightness',[0,1],0,'',{flag:'-b',native:'B'}),
+      N('fraction','Non-peak channels to attenuate',[0,1],0,'',{flag:'-f',native:'F'}),N('random','Maximum attenuation excursion',[.1,1],null,'',{flag:'-r',native:'R',optional:true,rangeText:'0.1–1; blank = native default 0'}),
+      N('spread','Frequency spread of peaks',[0,.1],0,'',{flag:'-s',native:'S'}),N('gain','Spectrum gain',[.001,1],1,'',{flag:'-a',native:'A',common:'gain'}),
+      {id:'type',type:'choice',label:'Spectrum type (-t T, 0–5)',options:['Fixed brightness','Brightness by width','Random within peak width','Independent harmonic randomisation','Brightness + peak variation','Brightness + independent variation'],args:['-t0','-t1','-t2','-t3','-t4','-t5'],init:0},
+      N('maxaspect','Maximum peak aspect',[0,96000],0,'',{flag:'-m',native:'M'}),
+      {id:'dove',type:'switch',flag:'-d',desc:'Minimal dovetail'}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules:[S.field(S.graph,'Spectrum data (datafile, graph 0–Nyquist Hz or FORMAT signed frequencies, amplitude ≥0)'),
+      {use:'textFile',key:'aspect',file:'/aspect.txt',label:'Peak-width aspect (-w W, 0 = no data; or increasing frequency Hz / aspect pairs 0–96000)',flag:'-w',init:'0',inline:t=>t.trim()==='0'?'0':null,loadFromPanel:true},
+      {use:'spectrumFixedJob'},{use:'generatedAnalysis',key:'textResult',label:()=> 'Fixed spectrum',suffix:()=> 'fixed'}],
+    argv:['@out','@module:spectrum','points','rate','dur','harmonics','brightness','fraction','random','spread','gain','type','@module:aspect','maxaspect','dove'],
+    transformCommand(cmd,c){if(c.state.graph)cmd.argv[2]='/converted.txt';return cmd;},
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c){const p=S.pointsProblem(s.points);if(p)return p;
+      const t=c.module('spectrum').text(),err=S.validate(t,S.rate(s)/2,{signed:!s.graph,increasing:s.graph});if(err)return err;
+      if(s.graph&&S.countFormat(t,s.points,S.rate(s))!==s.points/2+1)return 'FORMAT emits too few channels from this graph: supply denser data spanning 0–Nyquist (one crossing per input pair).';
+      if(!s.graph&&S.rows(t).length!==s.points/2+1)return 'FIXED requires exactly analysis points ÷ 2 + 1 pairs.';
+      const aspect=c.module('aspect').text();if(s.type&&aspect.trim()==='0')return 'Spectrum types 1–5 need peak-width aspect pairs (-w): CDP crashes without them.';if(aspect.trim()!=='0'){const rows=S.rows(aspect);if(rows.some((r,i)=>r.length!==2||!r.every(Number.isFinite)||r[0]<=0||i&&r[0]<=rows[i-1][0]||r[1]<0||r[1]>s.maxaspect))return 'Peak aspect frequencies must increase and aspects must not exceed the maximum.';}
+      return '';},
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[
+      {id:'SPECTRUM-002',text:'SPECTRUM VARYING is omitted: specvary() returns FINISHED without writing any windows (spectrum.c:2615–2618).'},
+      {id:'SPECTRUM-003',text:'FORMAT advances only one channel per incoming pair even if the pair jumps across several channel boundaries (2622–2705); FIXED requires exactly points/2 + 1 pairs (1799–1804). The page checks the expected count and never resamples silently.'},
+      {id:'SPECTRUM-006',text:'Types 1–5 without a peak-width file stop with “memory access out of bounds”: read_nearest_value_from_brktable() reads a table that was never loaded (spectrum.c:2788–2797). The page asks for the pairs first.'},
+      {id:'SPECTRUM-004',text:'PVOC synthesis can clip; use -a gain to attenuate. The analysis result supports listening and WAV download.'}
+    ]
+  });
+})();
+
+====================================================================================================
+MISC · SpectrumFormat
+====================================================================================================
+Page:        library/SpectrumFormat.html
+Engines:     spectrum
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectrumformat.js
+----------------------------------------------------------------------------------------------------
+// SPECTRUM FORMAT · new/spectrum.c:741–743, 1388–1410, 1720–1797, 2622–2705.
+(() => {
+  const S=SPECTRUM_TEXT;
+  CDP.process({
+    key:'spectrumformat',program:'spectrum',argv0:'format',title:'SPECTRUM FORMAT',manual:'spectrumformat',manualLabel:'CDP usage text',engine:['spectrum'],
+    input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECTRUM › FORMAT',command:'spectrum format'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro:'Convert a graph of frequency and amplitude to the native FIXED format. The output encodes peaks as positive frequencies, troughs as negative, and unspecified channel-centre frequencies as zero.',
+    params:[S.pointsField,S.rateField,{id:'a',type:'switch',flag:'-a',desc:'Undocumented option (no effect in this engine)'}],
+    modules:[S.field(),{use:'textResult',label:'Formatted spectrum',name:'spectrum-format.txt'}],
+    outputPath:()=>'/out.txt',outPattern:'^out\\.txt$',textResult:true,argv:['@out','@module:spectrum','points','rate','a'],
+    check(s,c){return S.pointsProblem(s.points,false)||S.validate(c.module('spectrum').text(),S.rate(s)/2);},
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(s,c){const t=c.module('spectrum').text(),n=S.countFormat(t,s.points,S.rate(s));return 'Estimated FORMAT pairs: '+n+'; FIXED requires '+(s.points/2+1)+'.'+(n!==s.points/2+1?' The graph is too sparse for FIXED.':'');},
+    notes:[{id:'SPECTRUM-003',text:'FORMAT advances only one channel per incoming pair (2622–2705). A sparse graph can give fewer pairs than FIXED requires. FORMAT itself accepts it.'},
+      {id:'SPECTRUM-005',text:'The unlisted -a switch is parsed (743), but specformat() never reads it; checked with and without the flag.'}]
+  });
+})();
+
+====================================================================================================
+MISC · SpectrumLines
+====================================================================================================
+Page:        library/SpectrumLines.html
+Engines:     spectrum, pvoc
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectrumlines.js
+----------------------------------------------------------------------------------------------------
+// SPECTRUM LINES · new/spectrum.c:751–757, 788–834, 1388–1419, 1720–1747.
+(() => {
+  const S=SPECTRUM_TEXT,{N,I}=S;
+  // MODULE: spectrum lines result. Analysis in mode 1, text in mode 2.
+  CDP.modules.spectrumLinesResult=ctx=>{
+    const a=CDP.modules.generatedAnalysis(ctx,{label:()=> 'Spectrum analysis',suffix:()=> 'lines'}),t=CDP.modules.textResult(ctx,{name:'spectrum-lines.txt',label:'Filter breakpoint file',modes:[2]});
+    let ap,tp;
+    return {mountResult(holder){ap=CDP.util.el('div',{});tp=CDP.util.el('div',{});holder.append(ap,tp);a.mountResult(ap);t.mountResult(tp);},
+      update(){ap.hidden=ctx.mode!==1;tp.hidden=ctx.mode!==2;t.update();},
+      rendered(data){return ctx.mode===1?a.rendered(data):t.rendered(data);},get bytes(){return a.bytes;},get text(){return t.text;},hasData:()=>a.hasData()||t.hasData()};
+  };
+  CDP.process({
+    key:'spectrumlines',program:'spectrum',argv0:'lines',title:'SPECTRUM LINES',manual:'spectrumlines',manualLabel:'CDP usage text',engine:['spectrum','pvoc'],
+    input:'none',dataPanel:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECTRUM › LINES',command:'spectrum lines'},
+    intro:'Generate a spectral analysis or a corresponding filter file from individual frequency/amplitude lines.',
+    modes:[{label:'Spectral analysis'},{label:'Filter data'}],textResult:true,outputPath:m=>m===1?'/out.ana':'/out.txt',
+    outPattern:m=>m===1?'^out\\.ana$':'^out\\.txt$',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[{...S.pointsField,modes:[1]},S.rateField,N('duration','Output duration',[0,32767],10,'s',{common:'duration'}),
+      I('harmonics','Added harmonics',[0,64],0,{modes:[1]}),N('rolloff','Harmonic rolloff',[-96,0],0,'dB',{modes:[1]}),
+      N('datafoot','Input lowest frequency',[0,48000],0,'Hz'),N('datatop','Input highest frequency',[0,48000],22050,'Hz'),
+      N('specfoot','Output lowest frequency',[0,48000],0,'Hz'),N('spectop','Output highest frequency',[0,48000],22050,'Hz'),
+      N('max','Maximum channel amplitude',[.001,1],1,'',{modes:[1],common:'gain'}),N('datawarp','Frequency warp',[.1,10],1),N('ampwarp','Amplitude warp',[1,100],1)],
+    modules:[S.field(S.lines,'Spectral lines (indatafile, increasing frequency ≥0 Hz, amplitude ≥0)'),{use:'spectrumLinesResult',key:'textResult'}],
+    argv:['@out','@module:spectrum','points','rate','duration','harmonics','rolloff','datafoot','datatop','specfoot','spectop','max','datawarp','ampwarp'],
+    check(s,c){if(c.mode===1){const err=S.pointsProblem(s.points);if(err)return err;}return S.validate(c.module('spectrum').text());},
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[{id:'SPECTRUM-001',text:'Mode 2 requires sample rate immediately after the data file, although omitted in usage. The setup string retains the sample rate field (spectrum.c:754), and the page sends it.'}]
+  });
+})();
+
+====================================================================================================
+MISC · Specvu
+====================================================================================================
+Page:        library/Specvu.html
+Engines:     specvu, pvoc
+Also loads:  misc-common.js (above), spectrum-text-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specvu.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const {I}=SPECTRUM_TEXT,last=a=>Math.floor(((a?.frames??690)-1)/4);   // SPECVU-002: window n of the command is window 4n of the file
+ CDP.modules.specvuResult=ctx=>{
+  const t=CDP.modules.spectralTextWindows(ctx,{modes:[1,2],label:'Native analysis text'}),{el}=CDP.util;let extrema;
+  return {mountResult(holder){t.mountResult(holder);extrema=el('dl',{hidden:true});holder.append(extrema);},update(){t.update();extrema.hidden=ctx.mode!==2||!t.hasData();},rendered(data){const status=t.rendered(data);extrema.replaceChildren();if(ctx.mode===2){const a=MISC_FIELDS.rows(t.text).flat();['Minimum absolute frequency (Hz)','Maximum absolute frequency (Hz)','Minimum amplitude','Maximum amplitude'].forEach((label,i)=>extrema.append(el('dt',{text:label}),el('dd',{text:String(a[i]??'—')})));extrema.hidden=false;}return status;},get text(){return t.text;},hasData:t.hasData};
+ };
+ CDP.process({key:'specvu',program:'specvu',argv0:'specvu',title:'SPECVU',manual:'specvu',manualLabel:'CDP usage text',engine:['specvu','pvoc'],sourceFile:CDP.analysisSource.wav,refreshInitials:true,paths:{cdp: 'Outside the CDP manuals › MISC › SPECVU',command:'specvu specvu'},intro:'Extract one native amplitude/frequency window, or report the analysis frequency and amplitude extrema.',modes:[{label:'One analysis window'},{label:'Frequency and amplitude limits'}],textResult:true,outputPath:()=>'/out.txt',outPattern:'^out\\.txt$',
+ //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+ params:[I('windowno','Analysis window index',[0,(_d,_r,_c,a)=>last(a)],(_d,_r,_c,a)=>Math.floor(last(a)/2),{rangeText:'0 to a quarter of the window count, see Engine notes',modes:[1]})],modules:[{use:'specvuResult',key:'textResult'}],argv:['windowno'],
+ //: readout. The line of calculated information under the fields, for example the predicted length.
+ readout(s,c){return c.mode===1&&c.source?'CDP will extract window '+4*s.windowno+' of 0–'+(c.source.frames-1)+', at '+CDP.util.fmt(4*s.windowno/c.source.frameRate,3)+' s.':'';},
+ notes:[{id:'SPECVU-001',text:'new/specvu.c:620–622 sets the upper bound to the window count, but its seek in 1074–1089 uses a zero-based window offset. Neither the last value nor any value above a quarter of the count is a valid window.'},
+  {id:'SPECVU-002',text:'Mode 1 extracts window 4 × windowno, not windowno. get_window() multiplies the seek by sizeof(float), but sndseekEx() already counts samples (new/specvu.c:1074–1079). Checked: 1 gives window 4, 10 gives window 40, 174 gives window 696 of a 698-window file, 175 stops the engine. Only every fourth window can be reached.'}]
+ });
+})();
+
+====================================================================================================
+MISC · Strands
+====================================================================================================
+Page:        library/Strands.html
+Engines:     strands
+Also loads:  misc-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/strands.js
+----------------------------------------------------------------------------------------------------
+// STRANDS · CDP8 dev/science/strands.c:599–719, 1293–1329, 2760–3008.
+(() => {
+  const F = MISC_FIELDS, N = F.number.bind(F), I = F.integer.bind(F), C = F.curve.bind(F);
+  const threads = ctx => ctx.mode === 3 ? F.rows(ctx.module('threads').text()).flat() : Array(ctx.state.bands).fill(ctx.state.threads);
+  const pitchModes = [1,3];
+  CDP.process({
+    key:'strands', program:'strands', argv0:'strands', title:'STRANDS', manual:'strands', manualLabel:'CDP usage text',
+    engine:['strands'], input:'none', dataPanel:true, paths:{cdp: 'Outside the CDP manuals › MISC › STRANDS',command:'strands strands'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro:'Generate intertwining pitch threads within bands. Modes 1 and 3 write pitch data and optional distance controls. Mode 2 synthesises the threads for audition.',
+    modes:[{label:'Equal threads per band • pitch data'},{label:'Sound audition'},{label:'Individual thread counts • pitch data'}],
+    timeline:{native:'dur',desc:'Duration',unit:'s',range:[0,32767],init:10,commonDuration:true},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      I('bands','Pitch bands',[1,16],4), I('threads','Threads per band',[2,100],3,{modes:[1,2]}),
+      N('tstep','Data time step',[1,500],100,'ms'),N('bot','Lowest pitch',[0,127],36,'MIDI'),N('top','Highest pitch',[0,127],84,'MIDI'),
+      C('twist','Cycling rate',[0,10],3,'Hz'),C('rand','Band cycling variation',[0,1],0),C('scat','Thread cycle warp',[0,1],0),
+      C('vamp','Band boundary displacement',[0,1],0),C('vmin','Minimum boundary oscillation',[0,4],0,'Hz'),
+      C('vmax','Maximum boundary oscillation',[0,4],0,'Hz'),C('turb','Turbulence',[0,2],0,'',{rangeText:'0 none; >0 to 1 within bands; >1 to 2 across bands'}),
+      I('seed','Random seed',[0,256],0,{common:'seed'}),
+      N('gap','Minimum gap between bands',[0,12],0,'semitones',{flag:'-g'}),N('minband','Minimum band width',[1,24],12,'semitones',{flag:'-m'}),
+      {id:'depth',type:'choice',label:'3D motion (-f, -1 bottom band down, 0 off, 1 bottom band up)',options:['Off','Bottom band up at front','Bottom band down at front'],args:['-f0','-f1','-f-1'],init:0},
+      {id:'successive',type:'switch',flag:'-s',desc:'Play bands successively',modes:[2]}
+    ],
+    groups:{musical:{'Twist and turbulence':['twist','rand','scat','turb'],'Band boundary movement':['vamp','vmin','vmax']}},
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules:[
+      {use:'textFile',key:'threads',file:'/threads.txt',label:'Band thread counts (thrdsfile: one integer 2–100 per band)',init:'3\n3\n3\n3\n',modes:[3],loadFromPanel:true},
+      {use:'miscTimeFiles',key:'textResult',modes:pitchModes,label:'Native thread data',plotLabel:'Pitch threads • MIDI',groups:threads,
+        caption:'One colour per pitch band. Control set 1 follows all pitch files; control set 2 follows set 1.',
+        fileRole:(i,n)=>i<n?'pitch':i<2*n?'control set 1':'control set 2'},
+      {use:'numberedWavs',modes:[2]}
+    ],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv:m=>[...(m===3?['@module:threads']:[]),'@duration','bands','threads','tstep','bot','top','twist','rand','scat','vamp','vmin','vmax','turb','seed','gap','minband','depth','successive'],
+    textResult:m=>m!==2,outputPath:m=>m===2?'/out.wav':'/out',
+    outPattern:m=>m===2?'^out[0-9]+\\.wav$':'^out[0-9]+\\.txt$',
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c) {
+      if (s.bot>=s.top) return 'Bottom pitch must be below top pitch.';
+      const counts=threads(c);
+      if (c.mode===3&&(counts.length!==s.bands||counts.some(n=>!Number.isInteger(n)||n<2||n>100))) return 'Supply one thread count (2–100) per band.';
+      if ((s.top-s.bot-s.gap*(s.bands-1))/s.bands<s.minband) return 'Pitch range of a band is incompatible with minimum bandwidth and gaps.';
+      const cmd=c.command(), entries=id => cmd.tables['/'+id+'.txt']?F.rows(cmd.tables['/'+id+'.txt']):[[0,c.curves.valueAt(id,0)]];
+      const tw=entries('twist'),tb=entries('turb');
+      const times=[0,c.duration,...tw.map(r=>r[0]),...tb.map(r=>r[0])].filter(t=>t>=0&&t<=c.duration).sort((a,b)=>a-b);
+      for(let i=1;i<times.length;i++) {
+        const a=times[i-1],b=times[i]; if(a===b)continue;
+        const mid=(a+b)/2, seg=tw.findIndex(r=>r[0]>mid);
+        const nonTwisted=seg<0?tw.at(-1)[1]===0:tw[Math.max(0,seg-1)][1]===0||tw[seg][1]===0;
+        const va=c.curves.valueAt('turb',a),vb=c.curves.valueAt('turb',b),point=t=>tb.some(r=>r[0]===t);
+        // As in check_turbulence_values(): a turbulence timepoint above zero, or turbulence held across the segment.
+        if(nonTwisted&&(va>0&&vb>0||va>0&&point(a)||vb>0&&point(b))) return 'Turbulence cannot exceed zero during laminar flow or transitions.';
+      }
+      return '';
+    },
+    notes:[{id:'STRANDS-001',text:'Mode 2 writes out0.wav, not out.wav. Modes 1 and 3 write numbered pitch files; -f adds two sets in order (strands.c:2615–2678).'},
+      {id:'STRANDS-002',text:'Two successive zero twist values give laminar flow. A transition to or from zero is not twisted flow; positive turbulence is valid only between nonzero twist values (strands.c:2760–3008).'}]
+  });
+})();
+
+====================================================================================================
+MISC · Unknot
+====================================================================================================
+Page:        library/Unknot.html
+Engines:     unknot
+Also loads:  misc-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/unknot.js
+----------------------------------------------------------------------------------------------------
+// UNKNOT · science/unknot.c:592–655, 904–1077.
+(() => {
+  const F=MISC_FIELDS,N=F.number.bind(F),I=F.integer.bind(F),{el,surface,line}=CDP.util;
+  const initial=['0 60 0.8 1\n0.4 62 0.8 2\n2.2 67 0.8 3\n4 60 0.8 4\n','0 64 0.8 5\n0.7 65 0.8 6\n3.1 64 0.8 7\n4 72 0.8 8\n'];
+  // MODULE: patterns. An ordered list of rhythm patterns as text files.
+  CDP.modules.unknotPatterns=ctx=>{
+    let patterns=initial.slice(), list;
+    function change(){ctx.markChanged();ctx.update();}
+    function draw(){list.replaceChildren(...patterns.map((p,i)=>{
+      const area=el('textarea',{rows:5,spellcheck:'false','aria-label':'Pattern '+(i+1),oninput:e=>{patterns[i]=e.target.value;change();}});area.value=p;
+      const load=el('input',{type:'file',accept:'.txt,text/plain',onchange:async e=>{if(e.target.files[0]){patterns[i]=await e.target.files[0].text();draw();change();}}});
+      const move=d=>{[patterns[i],patterns[i+d]]=[patterns[i+d],patterns[i]];draw();change();};
+      return el('div',{class:'data-text'},el('label',{text:'Pattern '+(i+1)+' (time ≥ 0 s, MIDI integer 0–127, level >0 to 1, position 0–8)'}),area,
+        el('div',{class:'controls'},load,el('button',{text:'Up',disabled:i===0,onclick:()=>move(-1)}),el('button',{text:'Down',disabled:i===patterns.length-1,onclick:()=>move(1)}),
+        el('button',{text:'Remove',disabled:patterns.length<=2,onclick:()=>{patterns.splice(i,1);draw();change();}})));
+    }));}
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder){list=el('div',{});holder.append(el('h3',{text:'Ordered pattern files'}),list,el('button',{text:'Add pattern',onclick:()=>{patterns.push(initial[0]);draw();change();}}));draw();},
+      argument(tables){return patterns.map((p,i)=>{const path='/pattern'+(i+1)+'.txt';tables[path]=p;return path;});},
+      //: loadText. Accepts a pasted data file.
+      loadText(path,t){const m=path.match(/^\/pattern(\d+)\.txt$/);if(!m||Number(m[1])>patterns.length)return;patterns[m[1]-1]=t;draw();change();return 'pattern '+m[1];},
+      patterns:()=>patterns,save:()=>({patterns:patterns.slice()}),restore(p){if(!Array.isArray(p.patterns)||p.patterns.length<2||p.patterns.some(t=>typeof t!=='string'))throw Error('At least two pattern files required.');patterns=p.patterns.slice();draw();}
+    };
+  };
+  // MODULE: plot. Draws the MIDI events of the result.
+  CDP.modules.unknotPlot=ctx=>{
+    let canvas,rows=[];
+    function draw(){const b=surface(canvas.id);if(!b||!rows.length)return;const {ctx:g,w,h}=b;
+      g.clearRect(0,0,w,h);const max=rows.reduce((a,r)=>Math.max(a,r[0]),0)||1;
+      const ps=rows.map(r=>r[1]),lo=Math.max(0,ps.reduce((a,b)=>Math.min(a,b))-2),hi=Math.min(127,ps.reduce((a,b)=>Math.max(a,b))+2);g.font='11px system-ui';
+      for(let j=0;j<=4;j++){let y=10+j*(h-35)/4;line(g,35,y,w-12,y,'#44595a');g.fillStyle='#b9cbca';g.fillText((hi-j*(hi-lo)/4).toFixed(0),2,y);}
+      g.fillStyle='#b9cbca';for(let j=0;j<=4;j++)g.fillText((max*j/4).toFixed(1)+' s',Math.min(w-42,35+j*(w-47)/4),h-5);
+      for(const [t,m,lev,pos] of rows){g.fillStyle='hsl('+Math.round(pos*45)+' 65% 65% / '+Math.max(.15,lev)+')';g.fillRect(35+t/max*(w-47),10+(hi-m)/(hi-lo)*(h-35)-1,3,3);}
+    }
+    return {mountResult(holder){canvas=el('canvas',{id:'unknotPlot',class:'canvas lane','aria-label':'Event time and MIDI pitch, colour by position'});canvas.style.background=MISC_PLOT;canvas.hidden=true;holder.append(canvas);new ResizeObserver(draw).observe(canvas);},
+      update(){canvas.hidden=ctx.mode===3||!rows.length;},
+      //: rendered. Receives the finished result.
+      rendered(data){if(ctx.mode===3)return;rows=F.rows(new TextDecoder().decode(data.out)).filter(r=>r.length===4&&r.every(Number.isFinite));canvas.hidden=false;draw();}};
+  };
+  const out=[1,2],repeat=(id,desc,lo=0)=>I(id,desc,[lo,256],2,{modes:out});
+  CDP.process({
+    key:'unknot',program:'unknot',argv0:'unknot',title:'UNKNOT',manual:'unknot',manualLabel:'CDP usage text',engine:['unknot'],input:'none',dataPanel:true,
+    paths:{cdp: 'Outside the CDP manuals › MISC › UNKNOT',command:'unknot unknot'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro:'Combine event patterns, gradually regularising their timing and spatial distribution, or reverse this process. The last row of each pattern marks its end.',
+    modes:[{label:'Unknot'},{label:'Knot'},{label:'Count steps'}],textResult:true,outputPath:m=>m===3?'':'/out.txt',outPattern:m=>m===3?undefined:'^out\\.txt$',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[repeat('r_pats','Original pattern repetitions'),repeat('r_combos','Combination repetitions'),repeat('r_all','Combined pattern repetitions'),repeat('r_unknots','Repetitions per step',1),repeat('r_goal','Goal repetitions'),
+      {id:'spacetyp',type:'choice',label:'Spatial redistribution (spacetyp, 0–5)',options:['None','Alternating','Clockwise','Anticlockwise','Clockwise/anticlockwise','Anticlockwise/clockwise'],args:['0','1','2','3','4','5'],init:0,modes:out},
+      N('cha','First channel position',[0,8],1,'',{modes:out}),N('chb','Second channel position',[0,8],1,'',{modes:out}),
+      N('min','Regular-pulse tolerance',[.000002,.1],.1,'s',{flag:'-m'}),I('clip','Events moved per step',[1,16],1,{flag:'-c'}),
+      {id:'titles',type:'switch',flag:'-t',desc:'Include pattern titles',modes:out},{id:'endspace',type:'switch',flag:'-e',desc:'Redistribute at end',modes:out}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv:m=>['@module:unknotPatterns','@out',...(m===3?[]:['@module:combos','r_pats','r_combos','r_all','r_unknots','r_goal','spacetyp','cha','chb']),'min','clip','titles','endspace'],
+    modules:[{use:'unknotPatterns'},{use:'textFile',key:'combos',file:'/combos.txt',label:'Pattern combinations (combos: 0 = none; each row two or more distinct pattern numbers)',init:'0',modes:out,inline:t=>t.trim()==='0'?'0':null,loadFromPanel:true},
+      {use:'printedResult',modes:[3],name:'unknot-count.txt'},{use:'textResult',label:'Native events or printed count',name:'unknot.txt'},{use:'unknotPlot'}],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c){const p=c.module('unknotPatterns').patterns();
+      for(const [i,t] of p.entries()){const rows=F.rows(t);if(rows.length<2||rows.some((r,j)=>r.length!==4||!r.every(Number.isFinite)||(j===0?r[0]!==0:r[0]<rows[j-1][0])||!Number.isInteger(r[1])||r[1]<0||r[1]>127||r[2]<=0||r[2]>1||r[3]<0||r[3]>8))return 'Pattern '+(i+1)+' must have at least two valid time MIDI level position rows, starting at zero.';}
+      if(c.mode!==3){const t=c.module('combos').text();if(t.trim()!=='0'){const rows=F.rows(t);if(!rows.length||rows.some(r=>r.length<2||r.some(n=>!Number.isInteger(n)||n<1||n>p.length)||new Set(r).size!==r.length))return 'Each combination must list two or more distinct valid pattern numbers.';}}
+      return '';},
+    notes:[{id:'UNKNOT-001',text:'Mode 3 counts steps and writes no file (unknot.c:592–600); the page sends only -m and -c after the pattern files and shows printed output.'},
+      {id:'UNKNOT-002',text:'The last row of each pattern is an end marker, not a sounding event (unknot.c:1130–1170). The engine warns when pattern end times differ.'}]
+  });
+})();
+
+

@@ -4,6 +4,8 @@
   const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
   const maximumTime = 32767, minimumGap = .010001;
 
+  // Reads 'time level' pairs. A level that starts with 'e' marks an exponential segment. Returns null when the text
+  // is incomplete.
   function readPoints(text) {
     const words = text.match(/\S+/g) || [], points = [];
     if (words.length % 2) return null;
@@ -32,6 +34,7 @@
     });
   }
 
+  // MODULE: Create envelope. A drawn view of the native envelope text; every edit rewrites that text.
   CDP.modules.createEnvelope = (ctx, {file, editor}) => {
     const nativeEditor = () => ctx.module(editor);
     let points = [], raw, span = 1, selected = -1, drag = null, override;
@@ -89,16 +92,19 @@
       draw();
     }
 
+    // Writes the points back to the text panel, one 'time level' pair per line.
     function write(next) {
       const text = next.map(p => p.time + ' ' + p.level).join('\n');
       nativeEditor().setText(text ? text + '\n' : '');
     }
+    // Deletes the selected point. The button is disabled when no point is selected or pasted text is active.
     function deletePoint() {
       if (deleteButton.disabled) return;
       const next = points.filter((_, i) => i !== selected);
       selected = -1;
       write(next);
     }
+    // Pointer position as time and gain, limited to the drawing area.
     function pointer(e) {
       const rect = graph.getBoundingClientRect(), box = bounds(rect.width, rect.height);
       const dx = clamp(e.clientX - rect.left, box.left, box.right) - box.left;
@@ -106,6 +112,8 @@
       return {t: dx * span / (box.right - box.left), gain: 1 - dy / (box.bottom - box.top),
         width: box.right - box.left, height: box.bottom - box.top};
     }
+    // A valid point between two neighbours for this pointer position, or null when there is no room. Keeps the
+    // point's notation (dB, exponential).
     function pointAt(cursor, previous, next, old) {
       const lo = previous ? previous.t + minimumGap : 0;
       const hi = next ? next.t - minimumGap : span;
@@ -115,6 +123,7 @@
         ? fmt(20 * Math.log10(gain), 6) + old.suffix : fmt(gain, 6);
       return {time: fmt(t, 7), level: (old?.exponential ? 'e' : '') + level};
     }
+    // Pointer down: selects the nearest point, or adds one where there is none.
     function start(e) {
       if (e.button !== 0 || !points || override) return;
       graph.focus();
@@ -150,12 +159,14 @@
         holder.append(el('section', {class: 'graph', 'aria-label': 'Envelope graph'},
           el('div', {class: 'controls'}, el('label', {}, 'View span (s) ', spanField), deleteButton, clearButton),
           help, graph, status));
+        // Changes the visible time span, never to less than the last point.
         spanField.onchange = () => {
           span = clamp(spanField.valueAsNumber || span, Math.max(.02, points?.at(-1)?.t || 0), maximumTime);
           spanField.value = span;
           draw();
         };
         graph.onpointerdown = start;
+        // Dragging moves the selected point between its neighbours.
         graph.onpointermove = e => {
           if (drag !== e.pointerId || selected < 0 || override) return;
           const next = points.slice();

@@ -21,6 +21,7 @@
   const LABEL = {cdp: 'CDP', yin: 'YIN', partial: 'Partial', edit: 'Edited'};
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
+  // Note name with the deviation in cents.
   function noteName(hz) {
     const m = midiOf(hz), r = Math.round(m), c = Math.round((m - r) * 100);
     return NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : '');
@@ -64,6 +65,7 @@
     return {lo, hi, cdpLo: lo, cdpHi: Math.min(hi, nyq8), points: $('points').value, overlap: $('overlap').value, alt: $('alt').checked,
       gate: +$('gate').value || 50, voicing: +$('voicing').value || .3, range: +$('range').value || 20};
   }
+  // Runs the three pitch methods: CDP's GETPITCH, YIN and the lowest strong partial.
   async function analyse() {
     if (!S.w) return;
     const run = ++S.run, o = settings(), num = x => String(+x.toFixed(3));
@@ -119,6 +121,7 @@
     const p = S.cdp.parsed, rate = S.w.rate;
     return p.window && p.hop ? (-p.window / 2 + p.hop / 2) / rate : 0;
   }
+  // Finds the time offset between CDP's trace and YIN by the best agreement.
   function autoOffset() {
     const cdp = S.series.cdp, yin = S.tracks.yin, base = modelOffset(), span = 2 / AR();
     let best = base, score = Infinity, pitched = 0;
@@ -159,12 +162,14 @@
   // ------------------------------------------------------------ view
   // view: {t0, t1, f0, f1}: time in seconds, frequency in Hz (logarithmic axis).
   const PAD = {l: 48, r: 44, t: 6, b: 18};
+  // Shows the whole sound and a pitch range around the traces.
   function fitView() {
     const d = S.w.d; let lo = Infinity, hi = 0;
     for (const k of ['cdp', 'yin', 'partial']) for (const v of S.series[k] || []) if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     if (!(hi > 0)) { lo = 80; hi = 800; }
     S.view = {t0: 0, t1: d, f0: Math.max(20, lo / 1.6), f1: Math.min(S.w.rate / 2, Math.max(hi * 4, lo * 8))};
   }
+  // Conversion between time and frequency and the pixels of the view.
   function geom(canvas) {
     const w = canvas.clientWidth, h = canvas.clientHeight, v = S.view, pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b;
     const L0 = Math.log(v.f0), L1 = Math.log(v.f1);
@@ -172,11 +177,13 @@
       x: t => PAD.l + (t - v.t0) / (v.t1 - v.t0) * pw, t: x => v.t0 + (x - PAD.l) / pw * (v.t1 - v.t0),
       y: f => PAD.t + (L1 - Math.log(f)) / (L1 - L0) * ph, f: y => Math.exp(L1 - (y - PAD.t) / ph * (L1 - L0))};
   }
+  // Zooms in time around a point.
   function zoomTime(factor, at) {
     const v = S.view, d = S.w.d, c = at ?? (v.t0 + v.t1) / 2;
     let span = clamp((v.t1 - v.t0) * factor, Math.max(.02, 8 / AR()), d), t0 = c - (c - v.t0) * span / (v.t1 - v.t0);
     t0 = clamp(t0, 0, d - span); v.t0 = t0; v.t1 = t0 + span; refresh();
   }
+  // Zooms in pitch around a point.
   function zoomPitch(factor, at) {
     const v = S.view, top = S.w.rate / 2, c = Math.log(at ?? Math.sqrt(v.f0 * v.f1));
     let L0 = Math.log(v.f0), L1 = Math.log(v.f1), span = clamp((L1 - L0) * factor, Math.log(2) / 4, Math.log(top / 15));
@@ -185,6 +192,7 @@
   }
   function pan(dt) { const v = S.view, span = v.t1 - v.t0; v.t0 = clamp(v.t0 + dt, 0, S.w.d - span); v.t1 = v.t0 + span; refresh(); }
 
+  // The spectrogram image for the current view; kept until the view changes.
   function specImage(g) {
     const sp = S.spec, v = S.view, W = Math.max(1, Math.round(g.pw)), H = Math.max(1, Math.round(g.ph));
     const key = [v.t0, v.t1, v.f0, v.f1, W, H].join();
@@ -202,11 +210,13 @@
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.getContext('2d').putImageData(img, 0, 0);
     sp.key = key; sp.image = cv; return cv;
   }
+  // Fits a canvas to its size on screen.
   function fit(canvas) {
     const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     const c = canvas.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); return c;
   }
+  // Main view: spectrogram, the traces and the selection.
   function drawMain() {
     const canvas = $('main'), c = fit(canvas), w = canvas.clientWidth, h = canvas.clientHeight;
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
@@ -233,6 +243,7 @@
     c.save(); c.beginPath(); c.rect(PAD.l, PAD.t, g.pw, g.ph); c.clip();
     if (S.sel) { const a = g.x(tOf(S.sel[0]) - .5 / AR()), b = g.x(tOf(S.sel[1]) + .5 / AR()); c.fillStyle = 'rgba(255,243,107,.12)'; c.fillRect(a, PAD.t, b - a, g.ph); c.strokeStyle = 'rgba(255,243,107,.6)'; c.strokeRect(a, PAD.t, b - a, g.ph); }
     const i0 = Math.max(0, iOf(v.t0) - 1), i1 = Math.min(N() - 1, iOf(v.t1) + 1);
+    // Draws one trace.
     const trace = (vals, ink, width, mult = 1, outline = false) => {
       if (!vals) return;
       const path = () => { c.beginPath(); let on = false; for (let i = i0; i <= i1; i++) { const f = vals[i]; if (f > 0) { const X = g.x(tOf(i)), Y = g.y(f * mult); if (on) c.lineTo(X, Y); else c.moveTo(X, Y); on = true; } else on = false; } };
@@ -250,6 +261,7 @@
     if (S.cursor !== null) { c.fillStyle = '#fff'; c.fillRect(g.x(S.cursor), PAD.t, 1, g.ph); }
     c.restore();
   }
+  // Overview of the whole sound with the visible part marked.
   function drawOver() {
     const canvas = $('over'), c = fit(canvas), w = canvas.clientWidth, h = canvas.clientHeight;
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -302,6 +314,7 @@
       i = q - 1;
     }
   }
+  // Copies the selected method's values into the edited trace.
   function take() {
     const src = S.series[$('from').value]; if (!src) return;
     apply((a, b) => { for (let i = a; i <= b; i++) S.edit[i] = src[i]; });
@@ -310,6 +323,7 @@
   // pointer editing on the main view
   let drag = null;
   function at(e) { const canvas = $('main'), b = canvas.getBoundingClientRect(), g = geom(canvas), x = e.clientX - b.left, y = e.clientY - b.top; return {g, x, y, t: g.t(x), f: g.f(y), i: iOf(g.t(x))}; }
+  // Pointer down: starts a selection, a move of the selected values or a drawing.
   function down(e) {
     if (!S.edit || !S.view || e.button !== 0) return;
     const p = at(e); $('main').setPointerCapture(e.pointerId); e.preventDefault();
@@ -320,6 +334,7 @@
     } else if (S.tool === 'draw') { snapshot(); drag = {kind: 'draw', i: p.i, f: snapHz(p.f)}; S.edit[p.i] = drag.f; refresh(); }
     else { snapshot(); drag = {kind: 'erase', i: p.i}; S.edit[p.i] = NOT_PITCH; refresh(); }
   }
+  // Continues the selection, the move or the drawing.
   function move(e) {
     const p = S.view && at(e);
     if (p) hover(p);
@@ -339,10 +354,12 @@
     } else if (drag.kind === 'erase') { for (let i = Math.min(drag.i, p.i); i <= Math.max(drag.i, p.i); i++) S.edit[i] = NOT_PITCH; drag.i = p.i; }
     refresh();
   }
+  // Ends the gesture; a click without movement clears the selection.
   function up() {
     if (drag?.kind === 'select' && !drag.moved) S.sel = null;
     drag = null; refresh();
   }
+  // Shows time, frequency and the value of every trace.
   function hover(p) {
     if (p.x < PAD.l || p.x > PAD.l + p.g.pw) return;
     const parts = [p.t.toFixed(3) + ' s', 'cursor ' + hzText(p.f)];
@@ -379,11 +396,13 @@
     }
     return out;
   }
+  // The values to export; gaps are filled when that option is on.
   function exportValues() {
     const v = Float32Array.from(S.edit);
     if ($('gaps').value === 'interp') fillGaps(v, 0, v.length - 1);
     return v;
   }
+  // Builds a CDP pitch file: the header of CDP's own file with the edited values as data.
   function frqBytes(values) {
     const fmt = S.cdp.fmt.bytes, list = S.cdp.list.bytes, dataLen = values.length * 4;
     const out = new Uint8Array(12 + fmt.length + list.length + 8 + dataLen), dv = new DataView(out.buffer);
@@ -395,6 +414,7 @@
   }
   const safeStem = () => (S.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'sound');
   const quote = n => /^[\w.-]+$/.test(n) ? n : "'" + n.replace(/'/g, "'\\''") + "'";
+  // The CDP commands behind the page, as a shell script.
   function script() {
     const stem = safeStem();
     return ['#!/bin/sh', '# RTX REPITCH GETPITCH · CDP commands for the CDP trace and the analysis grid of ' + stem + '-rtx.frq.',
@@ -402,6 +422,7 @@
       '# ' + stem + '-rtx.frq: the header of ' + stem + '-cdp.frq with the edited trace as data (' + N() + ' windows, ' + AR().toFixed(5) + ' windows/s).',
       '# YIN, the lowest strong partial and the editing are not CDP processes. Use the pitch file with an analysis made by the pvoc anal line above.', ''].join('\n');
   }
+  // The trace as breakpoint text, pitched windows only.
   function brkText(values) {
     const lines = [];
     for (let i = 0; i < values.length; i++) if (values[i] > 0) lines.push((i / AR()).toFixed(6) + ' ' + values[i].toFixed(4));
@@ -410,10 +431,12 @@
 
   // ------------------------------------------------------------ listening (own mixer; the .frq layer runs CDP)
   let playing = null, heard = {bytes: null, wav: null};
+  // Stops playback.
   function stopPlay() {
     if (playing) { playing.ac.close(); cancelAnimationFrame(playing.frame); playing = null; }
     S.cursor = null; $('play').textContent = 'Play'; if (S.view) drawMain();
   }
+  // Plays the original and the edited pitch together.
   async function play() {
     if (playing) return stopPlay();
     if (!S.bytes || !S.edit) return;
@@ -478,6 +501,7 @@
     else if (e.shiftKey) zoomPitch(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.f);
     else zoomTime(e.deltaY > 0 ? 1.25 : 1 / 1.25, p.t);
   }, {passive: false});
+  // Keyboard: undo, redo and clear selection.
   main.onkeydown = e => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (e.key === 'Escape') { S.sel = null; refresh(); }
@@ -492,6 +516,7 @@
   $('zsel').onclick = () => { if (!S.sel || !S.view) return; const a = tOf(S.sel[0]), b = tOf(S.sel[1]), m = Math.max(.01, (b - a) * .1); S.view.t0 = Math.max(0, a - m); S.view.t1 = Math.min(S.w.d, b + m); refresh(); };
   $('offset').onchange = () => { S.offset = clamp(+$('offset').value || 0, -50, 50) / 1000; resample(); refresh(); };
   $('autoOffset').onclick = () => { if (S.cdp) { autoOffset(); refresh(); } };
+  // Selects the editing tool.
   for (const b of $('tool').querySelectorAll('button[data-tool]')) b.onclick = () => {
     S.tool = b.dataset.tool; for (const x of $('tool').querySelectorAll('button[data-tool]')) x.setAttribute('aria-pressed', String(x === b));
     main.classList.toggle('draw', S.tool !== 'select');

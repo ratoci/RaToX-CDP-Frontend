@@ -1,0 +1,2425 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · REPITCH
+====================================================================================================
+27 pages: Brktopi, Analenv, Approx, Combine, Combineb, Cut, Exag, Fix, Generate, Getpitch, Insertsil,
+Insertzeros, Interp, Invert, Noisetosil, Pchshift, Pchtotext, Pitchtosil, Quantise, Randomise,
+Smooth, Synth, Transpose, Transposef, Vibrato, Vowels, RTX Getpitch
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF REPITCH
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitch-combine.js
+Used by 2 pages: Combine, Combineb
+----------------------------------------------------------------------------------------------------
+// REPITCH COMBINE and COMBINEB · shared page builder (design: docs/proposals/repitch-remaining-design.md, section 2C).
+// CDP: repitch combine  1 pitchfile    pitchfile2    outtransposfile
+//      repitch combine  2 pitchfile    transposfile  outpitchfile
+//      repitch combine  3 transposfile transposfile2 outtransposfile
+//      repitch combineb 1-3 (same inputs) outbrkfile [-dI]
+// Modes (get_maxmode REPITCH = 3, REPITCHB = 3). Each input is a binary file or a time/value breakpoint file (time Hz for
+// pitch, time ratio for transposition); CDP cannot write binary output from breakpoint inputs only (usage text). On this
+// page input 1 is always a binary file (the page source), so that case cannot arise. Input 2 is a file, or drawn: a pitch
+// line in MIDI (mode 1) or a transposition line in semitones (modes 2–3), converted to Hz or ratio before the render.
+// COMBINEB -d: acceptable pitch error in the data reduction, in semitones, 0.00002–12, default an eighth-tone, 0.25
+// (tklib1.c REPITCHB, PW_MIN_DRED–PW_MAX_DRED; the usage text says "Range > 1.0", REPITCH-011).
+(() => {
+  const R = REPITCH, {el, fmt} = CDP.util;
+  const needs = mode => mode === 1 ? ['pitch', 'pitch'] : mode === 2 ? ['pitch', 'transpos'] : ['transpos', 'transpos'];
+  const kindName = k => k === 'pitch' ? 'pitch file' : 'transposition file';
+  const source = CDP.wavInput({
+    label: 'Load input 1', prompt: 'Load input 1: a binary pitch file (.frq) or transposition file (.trn) from REPITCH', accept: '.frq,.trn',
+    parse: bytes => R.parsePitchData(bytes), summary: R.summary, path: () => '/in.frq'
+  }, 'pitch', 'Load WAV or input 1');
+
+  // ---- MODULE: Second input (COMBINE, COMBINEB). A binary pitch or transposition file, or the drawn line (state.draw2).
+  CDP.modules.combineInput2 = ctx => {
+    let file = null, msg, wrap;
+    const slot = CDP.wavAnalysis.slot(ctx, {kind: 'pitch', parse: R.parsePitchData, use: data => { file = data; }, say: text => { msg.textContent = text; }});
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        const input = el('input', {type: 'file', id: 'combineInput2', accept: '.wav,.wave,.frq,.trn'});
+        input.onchange = () => { const f = input.files[0]; input.value = ''; if (f) slot.load(f); };
+        msg = el('span', {role: 'status', text: 'Choose a file, or switch on “Draw input 2”.'});
+        wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load WAV or input 2', input), msg);
+        holder.append(wrap);
+      },
+      sourceLoaded: slot.sourceLoaded,
+      update() { if (wrap) wrap.hidden = !!ctx.state.draw2; },
+      //: inputFiles. The files the module gives to the engine, under the names used in the command.
+      inputFiles() {
+        if (!ctx.source) return {};
+        const second = !ctx.state.draw2 && file, [a, b] = CDP.wavAnalysis.sameType([ctx.source, ...(second ? [file] : [])]);
+        const inputs = {'/in.frq': a};
+        if (second) inputs['/in2.frq'] = b;
+        return inputs;
+      },
+      earlyProblem() {
+        const [k1, k2] = needs(ctx.mode);
+        if (ctx.source && ctx.source.kind !== k1) return 'Mode ' + ctx.mode + ' needs a ' + kindName(k1) + ' as input 1.';
+        if (ctx.state.draw2) return '';
+        if (slot.pending) return slot.pending;
+        if (!file) return 'Load input 2, or switch on “Draw input 2”.';
+        return file.kind !== k2 ? 'Mode ' + ctx.mode + ' needs a ' + kindName(k2) + ' as input 2.' : '';
+      },
+      get data() { return ctx.state.draw2 ? null : file; }
+    };
+  };
+
+  // The drawn line is written by the curve module after the output; move it to input 2 and convert MIDI → Hz or
+  // semitones → ratio (CDP reads Hz and ratios in breakpoint inputs).
+  function placeDrawn(cmd, ctx) {
+    if (!ctx.state.draw2) return cmd;
+    const argv = [...cmd.argv], at = argv.findIndex(a => /^\/out\./.test(a)), token = argv[at + 1], tables = {...cmd.tables};
+    const conv = ctx.mode === 1 ? m => R.hzOf(m) : st => 2 ** (st / 12);
+    let rows;
+    if (tables[token] !== undefined) { rows = tables[token].trim().split(/\r?\n/).map(l => l.trim().split(/\s+/).map(Number)); delete tables[token]; }
+    else rows = [[0, Number(token)], [Math.max(ctx.source?.d || 1, .01), Number(token)]];
+    tables['/in2.brk'] = rows.map(([t, v]) => fmt(t, 6) + ' ' + fmt(conv(v), 6)).join('\n') + '\n';
+    argv.splice(at + 1, 1); argv.splice(at, 0, '/in2.brk');
+    return {...cmd, argv, tables};
+  }
+
+  const modes = [{label: 'Pitch + pitch → transposition'}, {label: 'Pitch + transposition → pitch'}, {label: 'Transposition + transposition → transposition'}];
+  // One definition for the COMBINE processes. Input 2 is a file or a drawn line.
+  REPITCH.combine = (key, argv0, def) => R.process(key, argv0, {
+    sourceFile: source, modes, timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'}, dataPanel: true,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'draw2', type: 'switch', desc: 'Draw input 2 (written as a breakpoint file)', init: false},
+      {id: 'pitch2', native: 'pitchfile2', type: 'curve', desc: 'Input 2: pitch line', unit: 'MIDI', range: R.midiRange, rangeText: 'MIDI 0–127, written as Hz',
+        init: 60, view: [36, 84], pitch: 'midi', glissando: true, rollTransitions: true, modes: [1], activeWhen: s => s.draw2},
+      {id: 'trans2', native: 'transposfile', type: 'curve', desc: 'Input 2: transposition', unit: 'semitones', range: [-96, 96], rangeText: '−96 to 96 semitones, written as ratios',
+        init: 0, view: [-12, 12], pitch: 'st', glissando: true, rollTransitions: true, modes: [2, 3], activeWhen: s => s.draw2},
+      ...(def.params || [])
+    ],
+    argv: ['pitch2', 'trans2', ...(def.argv || [])],
+    transformCommand: placeDrawn,
+    ...def.result,
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'combineInput2'},
+      {use: 'pitchView', input: c => c.source?.kind === 'pitch' ? c.source : null, mean: 'pitch2', meanOn: c => c.state.draw2 && c.mode === 1,
+        help: 'Grey: input 1 (pitch files only). Blue: the drawn input 2 (mode 1). Colour: the result; a transposition result is drawn applied to input 1, so in mode 1 it should follow input 2. Mode 3 has no pitch line to draw. Bottom strip: orange = no pitch (−1), dark = no sound (−2).'},
+      ...def.result.modules],
+    intro: def.intro, notes: def.notes
+  });
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitch-common.js
+Used by 26 pages: Brktopi, Analenv, Approx, Combine, Combineb, Cut, Exag, Fix, Generate, Getpitch, Insertsil, Insertzeros, Interp, Invert, Noisetosil, Pchshift, Pchtotext, Pitchtosil, Quantise, Randomise, Smooth, Synth, Transpose, Transposef, Vibrato, Vowels
+----------------------------------------------------------------------------------------------------
+// REPITCH pages · shared source, interface modules and settings (design: docs/proposals/repitch-design.md).
+// Pitch data in CDP8 is a float WAV with one value per analysis window: Hz, or −1 (no pitch, NOT_PITCH) and −2 (no sound,
+// NOT_SOUND) (include/globcon.h). A transposition file has the same layout with a frequency ratio per window. The header's
+// sfif properties give "is a pitch file" or "is a transpos file", "arate" (windows per second, float) and the original
+// sample rate. Ranges below come from CDP8 dev/cdp2k/tklib1.c (get_maxmode, set_param_ranges) and dev/repitch/ap_repitch.c.
+(() => {
+  const {el, download, surface, line, fmt, seconds, clamp} = CDP.util;
+  const NOT_PITCH = -1, NOT_SOUND = -2;
+  const shiftRange = [-96, 96];
+  const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
+  const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  // Note name with the deviation in cents.
+  function noteName(m) {
+    const r = Math.round(m), c = Math.round((m - r) * 100);
+    return NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : '');
+  }
+
+  // ---- CDP binary pitch and transposition files: read by the shared reader in defs/pitch-data.js
+  function parsePitchData(bytes) {
+    try { return CDP_PITCH_DATA.parse(bytes); }
+    catch (e) { throw /non-finite/.test(e.message) ? e : Error('Choose a CDP binary pitch file (.frq), made by REPITCH GETPITCH or REPITCH GENERATE.'); }
+  }
+  // Number of pitched, unpitched and silent windows. −1 = no pitch, −2 = no sound.
+  function counts(values, kind) {
+    let pitched = 0, unpitched = 0, silent = 0;
+    for (const v of values) if (kind === 'transpos' || v > 0) pitched++; else if (v === NOT_SOUND) silent++; else unpitched++;
+    return {pitched, unpitched, silent};
+  }
+  // One line of text about a pitch file.
+  function summary(s) {
+    const c = counts(s.values, s.kind);
+    return (s.kind === 'pitch' ? 'CDP pitch data' : 'CDP transposition data') + ' · ' + s.frames + ' windows · ' + seconds(s.d) + ' · ' +
+      fmt(s.frameRate, 5) + ' windows/s · ' + s.rate + ' Hz source' + (s.kind === 'pitch' ? ' · ' + c.pitched + ' pitched, ' + c.unpitched + ' no pitch, ' + c.silent + ' no sound' : '');
+  }
+  const source = CDP.wavInput({
+    label: 'Load pitch file', prompt: 'Load a binary pitch file (.frq) from REPITCH GETPITCH or GENERATE', accept: '.frq',
+    parse(bytes) { const s = parsePitchData(bytes); if (s.kind !== 'pitch') throw Error('This is a transposition file. Load a pitch file (.frq).'); return s; },
+    summary, path: () => '/in.frq'
+  }, 'pitch');
+
+  // ---- MODULE: Pitch view (REPITCH, process-specific to this family)
+  // One pitch axis with note names for the input trace (grey), the rendered result (colour) and the controls that are
+  // pitches. A transposition result is drawn applied to the input trace. Bottom strip: orange = no pitch (−1), dark = no
+  // sound (−2). opts: {key, input(ctx) → pitch data to draw as input (default: the source), lines(ctx) → MIDI values
+  // drawn as dashed lines (QUANTISE q-set), mean: curve id drawn as a pitch line (EXAG, INVERT, SMOOTH meanpch),
+  // shift: {curve, mode → 'ratio'|'oct'|'st'} a transposition lane drawn applied to the input (TRANSPOSE[F] modes 1–3),
+  // shiftField: fixed semitone field edited by dragging the input, bounds: [{id, label, colour}] for draggable MIDI limits,
+  // previous: compare the previous successful render on the same input and relabel Render after success,
+  // help}. Other modules call setResult(data) with parsed pitch data.
+  CDP.modules.pitchView = (ctx, opts = {}) => {
+    let canvas, readout, result = null, previous = null, view = null, playing = null, drag = null, renderedShift = null;
+    const input = () => opts.input ? opts.input(ctx) : ctx.source;
+    // The result as a pitch trace. A transposition result is applied to the input trace first.
+    const resultTrace = (data = result) => {
+      if (!data) return null;
+      if (data.kind === 'pitch') return data;
+      const s = input(); if (!s || s.kind !== 'pitch') return null;   // a transposition result, applied to the input trace
+      return {...data, kind: 'pitch', values: data.values.map((r, i) => { const v = s.values[Math.min(i, s.frames - 1)]; return v > 0 ? v * r : v; })};
+    };
+    // Ratio of the shift being previewed at time t, or null when there is nothing to preview.
+    const shiftAt = t => {
+      if (opts.shiftField) {
+        const semitones = ctx.state[opts.shiftField];
+        return Number.isFinite(semitones) && semitones >= shiftRange[0] && semitones <= shiftRange[1] &&
+          semitones !== 0 && semitones !== renderedShift ? 2 ** (semitones / 12) : null;
+      }
+      if (!opts.shift || !ctx.curves) return null;
+      const m = opts.shift.mode(ctx.mode); if (!m) return null;
+      const v = ctx.curves.valueAt(opts.shift.curve[m], t);
+      return m === 'ratio' ? v : m === 'oct' ? 2 ** v : 2 ** (v / 12);
+    };
+    // Vertical range of the view, from all visible traces.
+    function range() {
+      if (drag) return drag.view;
+      const vals = [];
+      const s0 = input(), step = s0 ? Math.max(1, Math.floor(s0.frames / 2000)) : 1;
+      for (const s of [s0, resultTrace(), resultTrace(previous)]) if (s) for (let i = 0; i < s.frames; i += step) if (s.values[i] > 0) vals.push(midiOf(s.values[i]));
+      if (s0 && shiftAt(0) !== null) for (let i = 0; i < s0.frames; i += step) if (s0.values[i] > 0) vals.push(midiOf(s0.values[i] * shiftAt(i / s0.frameRate)));
+      if (!vals.length) for (const m of opts.lines?.(ctx) || []) vals.push(m);   // the set lines are clipped to the trace's range
+      if (!vals.length) return [48, 72];
+      let lo = Infinity, hi = -Infinity; for (const v of vals) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      lo = Math.floor(lo) - 2; hi = Math.ceil(hi) + 2; if (hi - lo < 12) { const c = (lo + hi) / 2; lo = Math.floor(c - 6); hi = lo + 12; }
+      return [lo, hi];
+    }
+    const duration = () => Math.max(input()?.d || 0, result?.d || 0, previous?.d || 0, ctx.curves && !ctx.source ? ctx.curves.duration : 0) || 1;
+    function draw() {
+      const g = canvas && surface(canvas); if (!g) return;
+      const {ctx: c, w, h} = g, strip = 8, ph = h - strip - 2, D = duration();
+      const [lo, hi] = view = range(), y = m => ph - (m - lo) / (hi - lo) * ph, x = t => t / D * w;
+      c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
+      for (let m = Math.ceil(lo); m <= hi; m++) {
+        const k = (m % 12 + 12) % 12, black = [1, 3, 6, 8, 10].includes(k);
+        if (black && (hi - lo) <= 36) { c.fillStyle = '#1b3437'; c.fillRect(0, y(m + .5), w, y(m - .5) - y(m + .5)); }
+        if (k === 0) line(c, 0, y(m), w, y(m), '#3c5a5c');
+        if (k === 0 || (hi - lo <= 24 && !black)) { c.fillStyle = '#7f9b95'; c.fillText(noteName(m), 3, y(m) + 4); }
+      }
+      for (const m of (opts.lines?.(ctx) || []).filter(m => m >= lo && m <= hi)) { c.setLineDash([5, 4]); line(c, 0, y(m), w, y(m), '#5b8fd8'); c.setLineDash([]); }
+      // Draws one trace. Unpitched windows interrupt the line.
+      const trace = (s, ink, width, map = v => v, showStrip = true) => {
+        if (!s) return; c.strokeStyle = ink; c.lineWidth = width; c.beginPath(); let on = false;
+        const step = Math.max(1, Math.floor(s.frames / (w * 4)));   // a long file (REPITCH-001) is drawn from every step-th window
+        for (let i = 0; i < s.frames; i += step) {
+          const v = map(s.values[i], i / s.frameRate);
+          if (v > 0) { const px = x(i / s.frameRate), py = y(midiOf(v)); if (on) c.lineTo(px, py); else c.moveTo(px, py); on = true; } else on = false;
+        }
+        c.stroke();
+        if (!showStrip) return;
+        for (let i = 0; i < s.frames; i += step) {
+          const v = s.values[i]; if (v > 0) continue;
+            c.fillStyle = v === NOT_SOUND ? '#41504f' : '#c2772e'; c.fillRect(x(i / s.frameRate), h - strip, Math.max(1, w * step / (D * s.frameRate)), strip);
+        }
+      };
+      const s = input(), r = resultTrace();
+      trace(s, r ? '#76908c' : '#c1d4b5', r ? 1 : 1.5);
+      if (s && shiftAt(0) !== null) trace(s, opts.shiftField ? '#7fb6ff' : '#e0a040', 1.5, (v, t) => v > 0 ? v * shiftAt(t) : v);
+      if (opts.mean && ctx.curves && ctx.module && opts.meanOn?.(ctx) !== false) {
+        c.strokeStyle = '#7fb6ff'; c.lineWidth = 2; c.beginPath();
+        for (let px = 0; px <= w; px += 2) { const m = ctx.curves.valueAt(opts.mean, px / w * D); if (px) c.lineTo(px, y(m)); else c.moveTo(px, y(m)); }
+        c.stroke();
+      }
+      trace(resultTrace(previous), '#83755b', 1, undefined, false);
+      trace(r, '#e0a040', 1.5);
+      for (const bound of opts.bounds || []) {
+        const value = ctx.state[bound.id];
+        if (!Number.isFinite(value)) continue;
+        const py = clamp(y(value), 8, ph - 8);
+        c.setLineDash([6, 3]);
+        line(c, 0, py, w, py, bound.colour, 2);
+        c.setLineDash([]);
+        c.fillStyle = bound.colour;
+        c.textAlign = 'right';
+        c.fillText(bound.label + ' ' + fmt(value, 4), w - 5, py < 16 ? py + 11 : py - 4);
+        c.textAlign = 'left';
+      }
+      line(c, 0, h - strip - 1, w, h - strip - 1, '#3f5555');
+    }
+    // Starts a drag of a limit line or of the whole trace.
+    function pitchDrag(e) {
+      if (!view || !input() || e.button !== 0) return;
+      const box = canvas.getBoundingClientRect(), y = e.clientY - box.top, height = box.height - 10;
+      const [lo, hi] = view;
+      const bound = (opts.bounds || []).map(b => ({id: b.id,
+        distance: Math.abs(y - clamp(height * (hi - ctx.state[b.id]) / (hi - lo), 8, height - 8))
+      })).sort((a, b) => a.distance - b.distance)[0];
+      if (!opts.shiftField && !(bound?.distance <= 12)) return;
+      drag = {id: opts.shiftField || bound.id, pointer: e.pointerId, view, y, height, start: ctx.state[opts.shiftField || bound.id]};
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    }
+    // Dragging writes the value into the parameter field.
+    function movePitch(e) {
+      if (!drag || drag.pointer !== e.pointerId) return false;
+      const [lo, hi] = drag.view, y = e.clientY - canvas.getBoundingClientRect().top;
+      const f = document.getElementById('f-' + drag.id);
+      const value = opts.shiftField ? drag.start + (drag.y - y) * (hi - lo) / drag.height : hi - y * (hi - lo) / drag.height;
+      f.value = clamp(Math.round(value * 100) / 100, Number(f.min), Number(f.max));
+      f.dispatchEvent(new Event('input'));
+      return true;
+    }
+    // Hover reads time, input pitch and result pitch.
+    function hover(e) {
+      if (!view) return; const b = canvas.getBoundingClientRect(), t = (e.clientX - b.left) / b.width * duration();
+      const at = s => { if (!s) return null; const v = s.values[clamp(Math.floor(t * s.frameRate), 0, s.frames - 1)]; return v > 0 ? noteName(midiOf(v)) + ' (' + fmt(v, 5) + ' Hz)' : v === NOT_SOUND ? 'no sound' : 'no pitch'; };
+      const a = at(input()), r = at(resultTrace());
+      readout.textContent = fmt(t, 4) + ' s' + (a ? ' · input ' + a : '') + (r ? ' · result ' + r : '');
+    }
+    // Listening aid, not a CDP render: a sine at the trace's pitch, silent where the trace has no pitch.
+    function play(s) {
+      if (playing) { playing.close(); playing = null; return; }
+      if (!s) return; if (s.d > 600) return;   // a listening aid for files up to 10 minutes
+      const ac = new AudioContext(), o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + .05;
+      o.type = 'triangle'; g.gain.value = 0;
+      for (let i = 0; i < s.frames; i++) { const v = s.values[i], t = t0 + i / s.frameRate; if (v > 0) { o.frequency.setValueAtTime(v, t); g.gain.setValueAtTime(.15, t); } else g.gain.setValueAtTime(0, t); }
+      g.gain.setValueAtTime(0, t0 + s.d); o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + s.d + .05);
+      o.onended = () => { ac.close(); if (playing === ac) playing = null; }; playing = ac;
+    }
+    // opts.place 'result': a generator page has no source section, so the view goes with the result.
+    const mount = holder => {
+        canvas = el('canvas', {class: 'canvas', style: 'width:100%;height:220px', 'aria-label': 'Pitch trace: input in grey, result in colour'});
+        readout = el('div', {class: 'subtle', text: opts.help || (opts.noInput ? 'The pitch file CDP writes. Bottom strip: orange = no pitch (−1), dark = no sound (−2).' : 'Grey: input pitch trace. Colour: the rendered result. Bottom strip: orange = no pitch (−1), dark = no sound (−2).')});
+        canvas.onpointermove = e => { if (!movePitch(e)) hover(e); };
+        if (opts.shiftField || opts.bounds) {
+          canvas.style.touchAction = 'none';
+          canvas.onpointerdown = pitchDrag;
+          canvas.onlostpointercapture = () => { drag = null; draw(); };
+        }
+        const playIn = el('button', {text: 'Play input as tone', hidden: !!opts.noInput, onclick: () => play(input())});
+        const playOut = el('button', {text: 'Play result as tone', onclick: () => play(resultTrace())});
+        holder.append(el('div', {}, el('h3', {text: opts.title || 'Pitch trace'}), canvas, readout,
+          el('div', {class: 'controls'}, playIn, playOut, el('span', {class: 'subtle', text: opts.previous ? 'Tones follow the pitch trace. The previous render is shown as a faint line.' : 'A sine at the traced pitch, for listening only.'}))));
+        new ResizeObserver(draw).observe(canvas);
+    };
+    return {
+      [opts.place === 'result' ? 'mountResult' : 'mountSource']: mount,
+      update: draw, render: draw,
+      sourceLoaded() {
+        result = previous = drag = renderedShift = null;
+        draw();
+      },
+      // Takes a new result; the previous one can stay visible for comparison.
+      setResult(data) {
+        if (opts.previous) previous = result;
+        result = data;
+        if (opts.shiftField) renderedShift = ctx.state[opts.shiftField];
+        draw();
+      },
+      get previous() { return previous; },
+      get view() { return view; }
+    };
+  };
+
+  // ---- MODULE: Pitch data result (key 'textResult'). The binary file CDP writes, unchanged; drawn on the Pitch view.
+  // opts: {name(mode) → file stem, textModes (modes that write a text file instead: the standard Text result shows them)}.
+  CDP.modules.pitchResult = (ctx, opts = {}) => {
+    let asset = null, info, save, binaryBox;
+    const text = opts.textModes && CDP.modules.textResult(ctx, {modes: opts.textModes, label: opts.textLabel || 'Text file written by CDP', name: (opts.name?.(ctx.mode) || 'pitch') + '.txt'});
+    const textMode = () => !!opts.textModes?.includes(ctx.mode);
+    return {
+      mountResult(holder) {
+        info = el('p', {class: 'subtle', text: 'Render to see the pitch data CDP writes.'});
+        save = el('button', {id: 'pitchSave', text: 'Download pitch file', disabled: true, onclick: () => download(asset.name, asset.data.bytes, 'application/octet-stream')});
+        binaryBox = el('div', {}, el('h3', {text: 'Pitch data written by CDP'}), info, save); holder.append(binaryBox);
+        if (text) { const t = el('div'); holder.append(t); text.mountResult(t); }
+        this.update();
+      },
+      // Reads the binary file CDP wrote, describes it and offers the download.
+      rendered(data) {
+        if (textMode()) { const t = (data.outs || []).find(o => /\.txt$/.test(o.name)); return text.rendered(t ? {...data, out: t.bytes} : data); }
+        const out = (data.outs || []).find(o => /\.(frq|trn)$/.test(o.name)) || {bytes: data.out};
+        const parsed = parsePitchData(out.bytes), stem = (ctx.source?.name || 'generated').replace(/\.[^.]+$/, '');
+        asset = {data: parsed, name: stem + '-' + (opts.name?.(ctx.mode) || 'repitch') + (parsed.kind === 'pitch' ? '.frq' : '.trn')};
+        info.textContent = summary(parsed); save.disabled = false; save.textContent = 'Download ' + asset.name;
+        ctx.module('pitchView')?.setResult(parsed);
+        const c = counts(parsed.values, parsed.kind);
+        return 'Rendered · ' + parsed.frames + ' windows' + (parsed.kind === 'pitch' ? ', ' + c.pitched + ' pitched' : ' of transposition data');
+      },
+      argument: () => opts.argument?.(ctx) ?? null,
+      update() { if (binaryBox) binaryBox.hidden = textMode(); text?.update?.(); },
+      hasData: () => textMode() ? text.hasData() : asset !== null,
+      get bytes() { return textMode() ? undefined : asset?.data.bytes; }, get text() { return text?.text; }, files: () => text?.files?.() || []
+    };
+  };
+
+  // ---- MODULE: Transposition file input (TRANSPOSE and TRANSPOSEF mode 4). The transposition file (input 2), and an
+  // optional pitch file of the same sound, for display only.
+  CDP.modules.transposfInputs = ctx => {
+    let trn = null, ref = null, msgT, msgR, wrap;
+    // A picker for a second pitch file.
+    const load = (accept, onBytes, msg) => {
+      const input = CDP.util.el('input', {type: 'file', accept});
+      input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;
+        try { onBytes(parsePitchData(new Uint8Array(await f.arrayBuffer())), f.name); msg.textContent = f.name; ctx.markChanged(); ctx.update(); ctx.module('pitchView')?.setResult(ctx.mode === 4 ? trn : null); }
+        catch (e) { msg.textContent = e.message; } };
+      return input;
+    };
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        const el = CDP.util.el;
+        msgT = el('span', {role: 'status', text: 'Choose a file.'}); msgR = el('span', {role: 'status', class: 'subtle', text: 'Optional, for the display.'});
+        const t = load('.trn,.frq', d => { if (d.kind !== 'transpos') throw Error('This is a pitch file. Load a transposition file (mode 2 of SMOOTH, QUANTISE and the other REPITCH processes).'); trn = d; }, msgT);
+        const r = load('.frq', d => { if (d.kind !== 'pitch') throw Error('Load a pitch file (.frq) of the same sound.'); ref = d; }, msgR);
+        wrap = el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load transposition file (transpos)', t), msgT);
+        holder.append(wrap, el('div', {class: 'controls'}, el('label', {class: 'button'}, 'Load pitch file of the source', r), msgR));
+      },
+      update() { if (wrap) wrap.hidden = ctx.mode !== 4; },
+      //: inputFiles. The files the module gives to the engine, under the names used in the command.
+      inputFiles() {
+        const inputs = ctx.source ? {[CDP.analysisSource.path(ctx.source)]: ctx.source.bytes} : {};
+        if (ctx.mode === 4 && trn) inputs['/transpos.trn'] = trn.bytes;
+        return inputs;
+      },
+      earlyProblem: () => ctx.mode === 4 && !trn ? 'Load a transposition file before rendering.' : '',
+      get reference() { return ref; }
+    };
+  };
+  // ---- shared settings
+  const frameMs = (d, r, c, s) => 1000 / (s?.frameRate || 44100 / 128);
+  const outputModes = [{label: 'Pitch file out'}, {label: 'Transposition file out'}];
+  const outName = (key, mode) => key + (mode === 2 ? '-transposition' : '');
+  const midiRange = [0, 127];   // MIDIMIN–MIDIMAX (include/speccon.h)
+  const process = (key, argv0, def) => CDP.process({
+    key, title: 'REPITCH ' + argv0.toUpperCase(), processId: 'cdp.repitch.' + argv0, program: 'repitch', argv0, engine: ['repitch'],
+    paths: {cdp: 'Spectral domain › REPITCH › ' + argv0.toUpperCase(), command: 'repitch ' + argv0}, manual: key,
+    textResult: true, ...def});
+  // The contour pages take the same pitch source and write the same native binary result.
+  function contour(key, def, view = {}) {
+    const isTransposition = def.isTransposition || (mode => mode === 2);
+    process('repitch' + key, key, {
+      sourceFile: source, modes: outputModes, dataPanel: true,
+      timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'},
+      resultTitle: 'Pitch data result',
+      outputPath: mode => isTransposition(mode) ? '/out.trn' : '/out.frq',
+      outPattern: '^out\\.(frq|trn)$',
+      ...def,
+      modules: [
+        {use: 'pitchView', ...view},
+        {use: 'pitchResult', key: 'textResult', name: mode => outName(key, isTransposition(mode) ? 2 : 1)},
+        ...(def.modules || [])
+      ]
+    });
+  }
+  window.REPITCH = {contour, shiftRange,NOT_PITCH, NOT_SOUND, midiOf, hzOf, noteName, parsePitchData, summary, source, frameMs, outputModes, outName, midiRange, process};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitch-plain.js
+Used by 7 pages: Cut, Fix, Insertsil, Insertzeros, Interp, Noisetosil, Pitchtosil
+----------------------------------------------------------------------------------------------------
+// The plain REPITCH transformations share the existing pitch source, trace and native binary result.
+(() => {
+  // Registers one plain REPITCH page that reads and writes binary pitch data.
+  function pitch(key, def) {
+    REPITCH.process('repitch' + key, key, {
+      params: [], argv: [], sourceFile: REPITCH.source, refreshInitials: true, outputPath: () => '/out.frq', outPattern: '^out\\.frq$',
+      resultTitle: 'Pitch data result', ...def,
+      modules: [{use: 'pitchView'}, {use: 'pitchResult', key: 'textResult', name: () => key}, ...(def.modules || [])]
+    });
+  }
+  // One definition for the two processes that mark regions as unpitched (−1) or silent (−2).
+  function insert(key, kind, native) {
+    const path = '/regions.txt';
+    pitch(key, {
+      modes: SPECTRAL.modes('Time in seconds', 'Source sample-frame counts'),
+      intro: 'Mark pairs of boundaries in the binary pitch track as ' + kind + '. The last rounded window of each region is included.',
+      dataPanel: true, argv: ['@module:regions'],
+      //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+      notes: [{id: 'Regions', text: 'CDP replaces every window from the first to the last of a region, both included, with ' + (key === 'insertsil' ? '−2 (no signal)' : '−1 (no pitch)') + ', so even a very short region changes one window. A region after the last window is skipped; when no region lies in the file CDP stops with “No insertions made” (dev/repitch/repitch.c, pitch_insert).'}],
+      modules: [SPECTRAL.textFile('regions', 'Regions (' + native + ', boundary pairs from 0 to file length in seconds or source sample frames)', '0 0.1\n')],
+      //: check. Rules between parameters that a single range cannot express.
+      check(_s, ctx) {
+        const values = ctx.command().tables[path]?.replace(/;[^\n]*/g, '').trim().split(/\s+/).filter(Boolean).map(Number) || [];
+        if (!values.length) return 'No data in textdata file /regions.txt';
+        if (values.length % 2 || values.some(v => !Number.isFinite(v))) return 'Data in textdata file /regions.txt not paired correctly.';
+        const {source, mode} = ctx;
+        if (!source) return '';
+        const max = source.d * (mode === 2 ? source.rate : 1);
+        for (let i = 0; i < values.length; i += 2) {
+          const [a, b] = [values[i], values[i + 1]];
+          if (a < 0 || b > max || b < 0 || a > max) return 'Time in datafile out of range.';
+          if (Math.abs(a - b) < .000002) return 'Times in datafile equivalent.';
+          if (a > b) return 'Times in datafile reversed.';
+        }
+        return '';
+      }
+    });
+  }
+  window.REPITCH_PLAIN = {pitch, insert};
+})();
+
+====================================================================================================
+REPITCH · Brktopi
+====================================================================================================
+Page:        library/Brktopi.html
+Engines:     brktopi
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/brktopi.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {textFile} = SPECTRAL;
+  CDP.process({
+    key: 'brktopi', title: 'BRKTOPI', processId: 'cdp.brktopi.brktopi', program: 'brktopi', argv0: 'brktopi',
+    paths: {cdp: 'Spectral domain › REPITCH › BRKTOPI', command: 'brktopi brktopi'},
+    params: [], engine: ['brktopi'], manual: 'brktopi', input: 'none', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Convert time and frequency pairs to a binary pitch track. CDP writes 344.53125 windows per second, matching a 44.1 kHz PVOC analysis with 1024 points and a 128-sample hop.',
+    textResult: true, resultTitle: 'Pitch data result', outputPath: () => '/out.frq', outPattern: '^out\\.frq$',
+    argv: ['@module:pitch', '@out'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      textFile('pitch', 'Pitch breakpoints (pitch-textfile, seconds from 0, frequency in Hz or −1 for no pitch and −2 for silence)', '0 220\n1 330\n', text => {
+        const words = text.replace(/;[^\n]*/g, '').trim().split(/\s+/);
+        const values = words.map(Number);
+        if (values.length < 4 || values.length % 2 || values.some(x => !Number.isFinite(x))) return 'Supply at least two time and pitch pairs.';
+        if (values[0] !== 0 || values.some((v, i) => i >= 2 && i % 2 === 0 && v <= values[i - 2])) return 'Times must start at zero and increase.';
+        if (values.some((v, i) => i % 2 && v <= 0 && v !== -1 && v !== -2)) return 'Use positive frequencies or the native −1 and −2 markers.';
+        return '';
+      }),
+      {use: 'pitchView', place: 'result', noInput: true},
+      {use: 'pitchResult', key: 'textResult', name: () => 'brktopi'}
+    ],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-013', text: 'standalone/brktopi.c can lose the breakpoint data if the first time is nonzero. Supply a breakpoint at 0 s. The command writes native pitch data, matching the .frq format used by the REPITCH pages.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Analenv
+====================================================================================================
+Page:        library/RepitchAnalenv.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), envel-files.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchanalenv.js
+----------------------------------------------------------------------------------------------------
+REPITCH.process('repitchanalenv', 'analenv', {
+  params: [], argv: [], sourceFile: CDP.analysisSource.wav,
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'Extract the loudness of every analysis window into a CDP binary envelope (.evl). Use the same analysis source to extract matching pitch or formant data.',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [{id: 'Envelope clock', text: 'repitch.c get_anal_envelope and tklib3.c get_totalamp: each output value is the sum of the amplitude components of one analysis frame, not an RMS measurement of the original audio. CDP stores the frame interval in the envelope header as milliseconds.'}],
+  outputPath: () => '/out.evl', outPattern: '^out\\.evl$',
+  modules: [{use: 'envelOutput', key: 'textResult', binary: () => true, name: 'analenv'}]
+});
+
+====================================================================================================
+REPITCH · Approx
+====================================================================================================
+Page:        library/RepitchApprox.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchapprox.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const R = REPITCH;
+  const hasTable = (ctx, id) => '/' + id + '.txt' in ctx.command().tables;
+  // One optional scan range with the minimum number of analysis windows CDP needs.
+  const timeRange = (id, flag, desc, minWindows, value) => ({
+    id, native: id, flag, type: 'curve', desc, unit: 'ms',
+    range: [(...args) => minWindows * R.frameMs(...args), d => d * 1000],
+    rangeText: (minWindows === 1 ? 'one analysis window' : 'eight analysis windows') + ' to file length, in ms',
+    init: (d, rate, channels, s) => Math.min(d * 1000, Math.max(value, minWindows * R.frameMs(d, rate, channels, s))),
+    view: [0, 250], activeWhen: state => state['use_' + id]
+  });
+  const enable = (id, text) => ({id: 'use_' + id, native: id, type: 'switch', desc: text, init: false});
+  R.contour('approx', {
+    intro: 'Make a new pitch contour by varying pitches and moving the original turning points. Leave a setting off to use CDP’s default.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      enable('prange', 'Set pitch deviation'),
+      enable('trange', 'Set turning-point deviation'),
+      enable('srange', 'Set the contour scan interval'),
+      {id: 'prange', native: 'prange', flag: '-p', type: 'curve', desc: 'Pitch deviation', unit: 'semitones',
+        range: [0, 96], init: 0.38, view: [0, 12], activeWhen: s => s.use_prange},
+      timeRange('trange', '-t', 'Turning-point deviation', 1, 50),
+      timeRange('srange', '-s', 'Contour scan interval', 8, 100)
+    ],
+    groups: {musical: {'Pitch deviation': ['prange'], 'Contour timing': ['trange', 'srange']}},
+    argv: ['prange', 'trange', 'srange'],
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout: (s, ctx) => {
+      const bad = ['trange', 'srange'].filter(id => hasTable(ctx, id));
+      return bad.length ? 'CDP misreads ' + bad.join(' and ') + ' curves in milliseconds. Use a fixed value for correct timing.' : '';
+    },
+    errorHint: (s, ctx, error) => hasTable(ctx, 'srange') && /scanning-contour/.test(error) ?
+      ' (use a fixed contour scan interval.)' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-004', text: 'Engine. For trange and srange curves, CDP scales the table times instead of converting the values from ms to seconds. trange can move turning points far past the input length. srange can fail with “scanning-contour time_scale too long for this data”. Fixed values work. The curve controls still send native breakpoints.'}]
+  }, {previous: true});
+})();
+
+====================================================================================================
+REPITCH · Combine
+====================================================================================================
+Page:        library/RepitchCombine.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-combine.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchcombine.js
+----------------------------------------------------------------------------------------------------
+// REPITCH COMBINE · definition for cdp-lib (page builder: defs/repitch-combine.js). Binary output.
+(() => {
+  const R = REPITCH;
+  R.combine('repitchcombine', 'combine', {
+    intro: 'Combine two sets of pitch data into binary data. Mode 1: the transposition that turns input 1 into input 2. Mode 2: input 1 transposed by input 2. Mode 3: the sum of two transpositions. Input 2 may be a file or drawn.',
+    result: {outputPath: mode => mode === 2 ? '/out.frq' : '/out.trn', outPattern: '^out\\.(frq|trn)$',
+      modules: [{use: 'pitchResult', key: 'textResult', name: mode => ['', 'combine-transposition', 'combine-pitch', 'combine-transposition'][mode]}]}
+  });
+})();
+
+====================================================================================================
+REPITCH · Combineb
+====================================================================================================
+Page:        library/RepitchCombineb.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-combine.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchcombineb.js
+----------------------------------------------------------------------------------------------------
+// REPITCH COMBINEB · definition for cdp-lib (page builder: defs/repitch-combine.js). Breakpoint (text) output.
+(() => {
+  const R = REPITCH;
+  R.combine('repitchcombineb', 'combineb', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Combine two sets of pitch data into a breakpoint text file: time and Hz (mode 2) or time and transposition ratio (modes 1 and 3). Mode 1: the transposition that turns input 1 into input 2. Mode 2: input 1 transposed by input 2. Mode 3: the sum of two transpositions. Input 2 may be a file or drawn.',
+    params: [{id: 'dred', native: 'I', flag: '-d', type: 'number', desc: 'Acceptable pitch error in the data reduction', unit: 'semitones',
+      range: [.00002, 12], rangeText: '0.00002–12 semitones, CDP default 0.25 (an eighth-tone)', init: .25}],
+    argv: ['dred'],
+    result: {outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+      modules: [{use: 'pitchResult', key: 'textResult', textModes: [1, 2, 3], textLabel: 'Breakpoint file written by CDP', name: mode => ['', 'combineb-transposition', 'combineb-pitch', 'combineb-transposition'][mode]}]},
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-011', text: 'Documentation. The usage text gives the range of -d as “> 1.0”; CDP accepts 0.00002 to 12 semitones (tklib1.c, PW_MIN_DRED–PW_MAX_DRED) and the default is 0.25, an eighth-tone.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Cut
+====================================================================================================
+Page:        library/RepitchCut.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchcut.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {curve, modes} = SPECTRAL;
+  const frame = (...args) => REPITCH.frameMs(...args) / 1000;
+  REPITCH_PLAIN.pitch('cut', {
+    modes: modes('Keep from start time to end', 'Keep from zero to end time', 'Keep between the times'),
+    intro: 'Keep a segment of a binary pitch track. CDP rounds cut times to the nearest analysis window.',
+    timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'}, dataPanel: true,
+    groups: {musical: {'Cut boundaries': ['starttime', 'endtime']}},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      curve('starttime', 'Start of retained pitch', [0, (d, ...rest) => Math.max(0, d - frame(d, ...rest))], d => d / 4, 's',
+        {modes: [1, 3], rangeText: '0 s to file length minus one window'}),
+      curve('endtime', 'End of retained pitch', [frame, d => d], d => d * .75, 's',
+        {modes: [2, 3], rangeText: 'one window to file length in seconds'})
+    ],
+    argv: ['starttime', 'endtime'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, {mode, curves}) {
+      if (mode === 3 && curves.valueAt('starttime', 0) >= curves.valueAt('endtime', 0)) return 'Start and end cut-times incompatible.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-009', text: 'cdp2k/parstruct.c accepts breakpoint files for the cut times, but repitch/repitch.c applies a single cut without reading the curve over time. Use fixed values to place the cut precisely.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Exag
+====================================================================================================
+Page:        library/RepitchExag.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchexag.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const R = REPITCH;
+  const {el, $} = CDP.util;
+  const changes = ['Range', 'Contour', 'Both'];
+  const outputs = R.outputModes.map(m => m.label);
+  // Keep the shared mode field and preset numbering. Group its six options by what changes.
+  CDP.modules.exagModes = () => ({
+    update() {
+      const mode = $('mode');
+      if (mode.options.length !== 6 || mode.querySelector('optgroup')) return;
+      const options = [...mode.options], value = mode.value;
+      changes.forEach((change, i) => {
+        const group = el('optgroup', {label: change});
+        for (const [j, output] of outputs.entries()) {
+          const option = options[i * 2 + j];
+          option.textContent = output;
+          group.append(option);
+        }
+        mode.append(group);
+      });
+      mode.value = value;
+    }
+  });
+  R.contour('exag', {
+    modes: changes.flatMap(change => outputs.map(output => ({label: change + ' · ' + output}))),
+    modeLabel: 'Change and output',
+    isTransposition: mode => mode % 2 === 0,
+    intro: 'Stretch or compress intervals around a mean pitch, reshape the contour, or do both.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'meanpch', native: 'meanpch', type: 'curve', desc: 'Mean pitch', unit: 'MIDI', range: R.midiRange,
+        init: 60, view: [36, 84], pitch: 'midi', glissando: true, rollTransitions: true},
+      {id: 'range', native: 'range', type: 'curve', desc: 'Interval multiplier', unit: '×', range: [0, 128], init: 1,
+        view: [0, 4], modes: [1, 2, 5, 6]},
+      {id: 'contour', native: 'contour', type: 'curve', desc: 'Contour exponent', range: [0, 1], init: 0.5,
+        modes: [3, 4, 5, 6]}
+    ],
+    groups: {musical: {'Pitch and interval range': ['meanpch', 'range'], Contour: ['contour']}},
+    argv: ['meanpch', 'range', 'contour'],
+    modules: [{use: 'exagModes'}],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-006', text: 'Engine. EXAG reads breakpoints on a clock that advances only on pitched windows. Silence and unpitched windows remain in the file but pause the automation. On a continuous pitched source this is the source clock.'}]
+  }, {mean: 'meanpch', help: 'Grey: input pitch trace. Blue: mean pitch. Gold: rendered result.'});
+})();
+
+====================================================================================================
+REPITCH · Fix
+====================================================================================================
+Page:        library/RepitchFix.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchfix.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {number, integer, toggle, nyq} = SPECTRAL;
+  // An optional flag: a switch and the value it enables.
+  const enabled = (id, flag, desc, range, init, unit, rangeText) => [
+    toggle('use_' + id, flag, 'Set ' + desc.toLowerCase(), {states: ['use CDP default', 'set value'], init: false}),
+    (id === 'N' ? integer : number)(id, desc, range, init, unit, {flag, rangeText, activeWhen: s => s['use_' + id]})
+  ];
+  REPITCH_PLAIN.pitch('fix', {
+    intro: 'Remove pitches by time or frequency, smooth glitches, force endpoint pitches or interpolate missing pitch.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      ...enabled('t1', '-r', 'Removal start', [0, d => d], 0, 's', '0 s to file length'),
+      ...enabled('t2', '-x', 'Removal end', [0, d => d], d => d / 2, 's', '0 s to file length'),
+      ...enabled('bf', '-l', 'Lower frequency limit', [5, nyq], 80, 'Hz', '5 Hz to Nyquist'),
+      ...enabled('tf', '-h', 'Upper frequency limit', [5, nyq], nyq, 'Hz', '5 Hz to Nyquist'),
+      ...enabled('N', '-s', 'Smoothing passes', [1, 100], 1, 'passes'),
+      ...enabled('f1', '-b', 'Forced start frequency', [10, nyq], 220, 'Hz', '10 Hz to Nyquist'),
+      ...enabled('f2', '-e', 'Forced end frequency', [10, nyq], 220, 'Hz', '10 Hz to Nyquist'),
+      toggle('wide', '-w', 'Smooth two-window glitches', {states: ['one window', 'two windows, with -s']}),
+      toggle('interp', '-i', 'Interpolate all non-pitch windows', {states: ['keep markers', 'interpolate pitch'], init: true})
+    ],
+    argv: ['t1', 't2', 'bf', 'tf', 'N', 'f1', 'f2', 'wide', 'interp'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-012', text: 'In cdp-wasm 0.7.0 the two-window switch with -s1 reports that -s is missing. -s2 with -w works. The page passes the selected smoothing count unchanged.'}],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, {source}) {
+      if (s.wide && !s.use_N) return '-w flag cannot be used without -s flag.';
+      if (source && (s.use_t1 || s.use_t2)) {
+        const from = s.use_t1 ? Math.round(s.t1 * source.frameRate) : 0;
+        const to = s.use_t2 ? Math.round(s.t2 * source.frameRate) : source.frames;
+        if (from >= to) return 'Remove-pitch times incompatible.';
+      }
+      return '';
+    }
+  });
+})();
+
+====================================================================================================
+REPITCH · Generate
+====================================================================================================
+Page:        library/RepitchGenerate.html
+Engines:     repitch
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchgenerate.js
+----------------------------------------------------------------------------------------------------
+// REPITCH GENERATE · definition for cdp-lib
+// CDP: repitch generate outpitchdatafile midipitch-data srate [-cpoints] [-ooverlap]
+// midipitch-data: time and MIDI pairs, times from 0 and increasing (ap_repitch.c get_the_pitches; equal times are refused:
+// “Times do not advance”). srate 16000–96000, points 2–32768 (default 1024), overlap 1–4 (default 3) (tklib1.c P_GEN).
+// REPITCH-001: the length of the file is taken from param[SS_DUR], which for this process is the srate (both index 0,
+// include/pnames.h), so CDP writes srate seconds of windows (44100 s at 44.1 kHz, about 60 MB), holding the last pitch.
+(() => {
+  const R = REPITCH;
+  // Fault layer REPITCH-001 (marked option, on by default): cut the file to the timeline duration with repitch cut 2.
+  CDP.modules.generateTrim = ctx => ({
+    // The page opens with the pitch line in the Monophonic roll (design note: GENERATE is a roll page).
+    mount() { setTimeout(() => { const m = document.getElementById('pitchmode'); if (m && m.value !== 'roll') { m.value = 'roll'; m.dispatchEvent(new Event('change')); } }); },
+    // REPITCH-001 fault layer: GENERATE writes a file that is far too long, so REPITCH CUT trims it to the drawn
+    // length.
+    renderJob() {
+      if (!ctx.state.trim) return null;
+      const {argv, tables} = ctx.command(), end = String(Number(ctx.curves.duration.toFixed(6)));
+      return {message: {custom: 'generateTrim', argv, tables, inputs: {}, end}, tables,
+        commandText: 'repitch ' + argv.join(' ') + ' · repitch cut 2 /out.frq /cut.frq ' + end + '   (cut to the pitch-line length)'};
+    }
+  });
+  R.process('repitchgenerate', 'generate', {
+    input: 'none', dataPanel: true,
+    timeline: {native: 'last time', desc: 'Length of the drawn pitch line', unit: 's', range: [.01, 3600], init: 4, sectionTitle: 'Pitch line'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Make a binary pitch file from a line of MIDI pitches over time, as REPITCH GETPITCH would write it for a sound. Draw notes in the roll or a continuous line. The file can be used by the other REPITCH processes, for example COMBINE with the pitch of a sound to retune it.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'pitch', native: 'midipitch-data', type: 'curve', desc: 'Pitch line', unit: 'MIDI', range: R.midiRange, rangeText: 'MIDI 0–127 (note names are also accepted in a loaded text)',
+        init: 60, view: [48, 84], pitch: 'midi', glissando: true, rollTransitions: true, alwaysFile: true, startAsCurve: true},
+      {id: 'srate', native: 'srate', type: 'integer', desc: 'Sample rate of the sound the pitch file is meant for', unit: 'Hz', range: [16000, 96000], init: 44100},
+      {id: 'points', native: 'points', flag: '-c', type: 'integer', desc: 'FFT points', range: [2, 32768], rangeText: '2–32768, a power of 2', init: 1024},
+      {id: 'overlap', native: 'overlap', flag: '-o', type: 'integer', desc: 'Overlap factor', range: [1, 4], init: 3},
+      {id: 'trim', native: 'repitch cut 2', type: 'switch', desc: 'Cut the file to the pitch-line length', init: true}
+    ],
+    argv: ['@out', 'pitch', 'srate', 'points', 'overlap'], outputPath: () => '/out.frq', outPattern: '^(out|cut)\\.frq$',
+    check: s => (s.points & (s.points - 1)) ? 'FFT points must be a power of 2 (CDP usage).' : '',
+    // Code added to the render worker.
+    workerCode: function (CUSTOM) {
+      // Worker: GENERATE, then CUT.
+      CUSTOM.generateTrim = async (data, run) => {
+        const made = await run(data.argv, {}, data.tables, /^out\.frq$/);
+        return {outs: await run(['cut', '2', '/out.frq', '/cut.frq', data.end], {'/out.frq': made[0].bytes}, {}, /^cut\.frq$/)};
+      };
+    },
+    modules: [{use: 'generateTrim'}, {use: 'pitchView', input: () => null, noInput: true, place: 'result', title: 'Pitch file written by CDP'},
+      {use: 'pitchResult', key: 'textResult', name: () => 'generate'}],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-001', text: 'Engine. GENERATE sets the length of the file from the sample rate parameter instead of from the pitch data (both are parameter 0 in CDP8), so it writes srate seconds of windows: 44100 s (12¼ hours, about 60 MB) at 44.1 kHz, holding the last pitch. The page, on by default, then runs repitch cut 2 at the length of the pitch line. Turn it off to get CDP’s file unchanged.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Getpitch
+====================================================================================================
+Page:        library/RepitchGetpitch.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchgetpitch.js
+----------------------------------------------------------------------------------------------------
+// REPITCH GETPITCH · definition for cdp-lib
+// CDP: repitch getpitch 1 infile outfile pfil [-tR] [-gM] [-sS] [-nH] [-lL] [-hT] [-a] [-z]
+//      repitch getpitch 2 infile outfile bfil [-tR] [-gM] [-sS] [-nH] [-lL] [-hT] [-di] [-a]
+// parstruct.c PITCH: "tgsnlh" (mode 1) and "tgsnlhd" (mode 2) with "az" / "a". Ranges tklib1.c case PITCH: t 0–6 (1),
+// g 0 to the number of windows (2, BLIPLEN), s 0–1000 dB (80), n 1–8 (5), l and h 10 Hz to nyquist/8 (10, nyquist/8),
+// d 0.00002–12 semitones (0.25, an eighth tone). outfile is an analysis file: a tone at the detected pitch.
+(() => {
+  const R = REPITCH, S = SPECTRAL;
+  const top = (d, rate, c, a) => (a?.rate || rate) / 2 / 8;
+  // The second output: the analysis file of a tone at the detected pitch (process-specific).
+  CDP.modules.getpitchTone = ctx => {
+    const tone = CDP.modules.analysisResult(ctx, {label: () => 'Tone at the detected pitch (outfile)', suffix: () => 'getpitch-tone'});
+    return {
+      mountResult: tone.mountResult,
+      rendered(data) { const o = (data.outs || []).find(x => /^out\.(ana|pvx)$/.test(x.name)); if (o) tone.rendered({out: o.bytes}); },   // the status line stays with the pitch result
+      get bytes() { return tone.bytes; }
+    };
+  };
+  const el = CDP.util.el;
+  const {surface, line, fmt, clamp} = CDP.util;
+
+  // ---- MODULE: Spectrum and pitch trace (process-specific to REPITCH GETPITCH)
+  // The loaded analysis file drawn as a spectrogram on a logarithmic frequency axis (Hz on the left, note names on the
+  // right), with the pitch CDP finds drawn on top after a run: the binary pitch file (mode 1) or the breakpoint file
+  // (mode 2). Faint lines at 2–8 × the pitch show where the harmonics CDP matched should lie. The -l and -h limits are
+  // dashed lines that can be dragged. The spectrogram uses the amplitude and frequency CDP stored in each channel.
+  // Display only: the command and the files are unchanged.
+  CDP.modules.getpitchSpectrum = ctx => {
+    let canvas, readout, topSel, harmonicsBox, image = null, imageKey = '', trace = null, drag = null, playing = null;
+    const BOTTOM = 25, STRIP = 8, LEFT = 46, RIGHT = 34;
+    const topHz = () => { const n = (ctx.source?.rate || 44100) / 2, v = topSel?.value || '4000'; return v === 'nyquist' ? n : Math.min(n, Number(v)); };
+    // Conversion between time and frequency and the pixels of the view.
+    const geometry = (w, h) => {
+      const lo = Math.log(BOTTOM), hi = Math.log(topHz()), ph = h - STRIP - 2, pw = w - LEFT - RIGHT;
+      return {ph, pw, y: hz => ph - (Math.log(hz) - lo) / (hi - lo) * ph, hz: y => Math.exp(lo + (ph - y) / ph * (hi - lo)), x: t => LEFT + t / (ctx.source?.d || 1) * pw};
+    };
+    // Byte position of the sample data in a RIFF file.
+    function dataStart(bytes) {
+      const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let at = 12; at + 8 <= bytes.length;) { const n = v.getUint32(at + 4, true); if (v.getUint32(at) === 0x64617461) return at + 8; at += 8 + n + n % 2; }
+      return -1;
+    }
+    // Raster: the loudest channel amplitude in each cell, at the channel's stored frequency; drawn in dB (70 dB range).
+    function spectrogram(pw, ph) {
+      const s = ctx.source, key = [s?.bytes?.length, s?.name, topHz(), pw, ph].join();
+      if (!s || key === imageKey) return image;
+      const view = new DataView(s.bytes.buffer, s.bytes.byteOffset, s.bytes.byteLength), start = dataStart(s.bytes);
+      const W = Math.max(1, Math.min(Math.round(pw), s.frames)), H = Math.max(1, Math.round(ph)), cells = new Float32Array(W * H);
+      const lo = Math.log(BOTTOM), hi = Math.log(topHz());
+      let max = 0;
+      for (let x = 0; x < W; x++) {
+        const first = Math.floor(x * s.frames / W), last = Math.max(first, Math.floor((x + 1) * s.frames / W) - 1);
+        for (let f = first; f <= last; f++) {
+          const base = start + f * s.bins * 8;
+          for (let i = 0; i < s.bins; i++) {
+            const amp = view.getFloat32(base + i * 8, true), hz = Math.abs(view.getFloat32(base + i * 8 + 4, true));
+            if (!(amp > 0) || !(hz >= BOTTOM) || !(hz <= topHz())) continue;
+            const y = Math.round((hi - Math.log(hz)) / (hi - lo) * (H - 1)), k = y * W + x;
+            if (amp > cells[k]) cells[k] = amp;
+            if (amp > max) max = amp;
+          }
+        }
+      }
+      image = document.createElement('canvas'); image.width = W; image.height = H;
+      const c = image.getContext('2d'), px = c.createImageData(W, H);
+      for (let i = 0; i < cells.length; i++) {
+        const v = max && cells[i] > 0 ? clamp(1 + Math.log10(cells[i] / max) / 3.5, 0, 1) : 0;
+        px.data.set([23 + 150 * v, 46 + 170 * v, 49 + 130 * v, 255], i * 4);
+      }
+      c.putImageData(px, 0, 0); imageKey = key;
+      return image;
+    }
+    const midi = hz => REPITCH.midiOf(hz), note = hz => REPITCH.noteName(midi(hz));
+    function draw() {
+      const g = canvas && surface(canvas); if (!g) return;
+      const {ctx: c, w, h} = g, G = geometry(w, h);
+      c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+      c.font = '11px ui-monospace,monospace';
+      const s = ctx.source;
+      if (!s) { c.fillStyle = '#7f9b95'; c.fillText('Load an analysis file to see its spectrum.', LEFT + 8, 20); return; }
+      const img = spectrogram(G.pw, G.ph);
+      if (img) { c.imageSmoothingEnabled = false; c.drawImage(img, LEFT, 0, G.pw, G.ph); }
+      // Hz axis (left) and note axis (right)
+      c.fillStyle = '#9fb7b1'; c.textAlign = 'right';
+      for (const hz of [30, 50, 100, 200, 300, 500, 1000, 2000, 3000, 5000, 10000, 20000]) {
+        if (hz > topHz()) break;
+        const y = G.y(hz); line(c, LEFT - 4, y, LEFT, y, '#9fb7b1'); c.fillText(hz >= 1000 ? hz / 1000 + 'k' : String(hz), LEFT - 6, y + 4);
+      }
+      c.textAlign = 'left';
+      for (let m = 24; m <= 132; m += 12) {
+        const hz = REPITCH.hzOf(m); if (hz < BOTTOM || hz > topHz()) continue;
+        const y = G.y(hz); line(c, w - RIGHT, y, w - RIGHT + 4, y, '#9fb7b1'); c.fillText(REPITCH.noteName(m), w - RIGHT + 6, y + 4);
+      }
+      c.save(); c.beginPath(); c.rect(LEFT, 0, G.pw, G.ph); c.clip();
+      // -l and -h limits
+      for (const [id, label] of [['l', '-l'], ['h', '-h']]) {
+        const hz = ctx.state[id]; if (!(hz > 0)) continue;
+        const y = G.y(hz); c.setLineDash([6, 4]); line(c, LEFT, y, LEFT + G.pw, y, '#5b8fd8', 1.5); c.setLineDash([]);
+        c.fillStyle = '#9cc2f5'; c.fillText(label + ' ' + fmt(hz, 5) + ' Hz', LEFT + 6, y < 14 ? y + 12 : y - 4);
+      }
+      if (trace) {
+        // Draws the pitch trace, or a multiple of it.
+        const path = (mult, ink, width) => {
+          c.strokeStyle = ink; c.lineWidth = width; c.beginPath(); let on = false;
+          for (const [t, hz] of trace.points) { if (hz > 0) { const X = G.x(t), Y = G.y(hz * mult); if (on) c.lineTo(X, Y); else c.moveTo(X, Y); on = true; } else on = false; }
+          c.stroke();
+        };
+        if (harmonicsBox.checked) for (let k = 2; k <= 8; k++) path(k, 'rgba(255,226,163,.35)', 1);
+        path(1, '#1d1d1d', 4); path(1, '#ffb347', 2);
+      }
+      if (cursorT !== null) line(c, G.x(cursorT), 0, G.x(cursorT), G.ph, '#ffffff', 1);
+      c.restore();
+      // bottom strip: no pitch / no sound (mode 1)
+      if (trace?.points && trace.kind === 'frq') for (const [t, hz] of trace.points) {
+        if (hz > 0) continue;
+        c.fillStyle = hz === REPITCH.NOT_SOUND ? '#41504f' : '#c2772e'; c.fillRect(G.x(t), h - STRIP, Math.max(1, G.pw / trace.points.length), STRIP);
+      }
+      line(c, LEFT, h - STRIP - 1, w - RIGHT, h - STRIP - 1, '#3f5555');
+    }
+    // Pitch found by CDP at time t.
+    function valueAt(t) {
+      if (!trace) return null;
+      const p = trace.points; let lo = 0, hi = p.length - 1;
+      if (!p.length) return null;
+      if (trace.kind === 'frq') return p[clamp(Math.round(t * trace.rate), 0, p.length - 1)][1];
+      if (t <= p[0][0]) return p[0][1]; if (t >= p[hi][0]) return p[hi][1];
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (p[m][0] > t) hi = m; else lo = m; }
+      const [a, u] = p[lo], [b, v] = p[hi]; return u * Math.pow(v / u, (t - a) / (b - a));
+    }
+    // Pointer position as time and frequency.
+    function pointer(e) {
+      const b = canvas.getBoundingClientRect(), G = geometry(b.width, b.height), X = e.clientX - b.left, Y = e.clientY - b.top;
+      return {G, X, Y, t: clamp((X - LEFT) / G.pw, 0, 1) * (ctx.source?.d || 0), hz: G.hz(Y)};
+    }
+    // Hover reads the cursor and CDP's pitch at that time.
+    function hover(e) {
+      if (!ctx.source) return;
+      const {t, hz, Y, G} = pointer(e), p = valueAt(t);
+      readout.textContent = fmt(t, 4) + ' s · cursor ' + (Y < G.ph ? fmt(hz, 5) + ' Hz (' + note(hz) + ')' : '—') +
+        (trace ? ' · CDP pitch ' + (p > 0 ? fmt(p, 5) + ' Hz (' + note(p) + ')' : p === REPITCH.NOT_SOUND ? 'no sound (−2)' : 'no pitch (−1)') : '');
+    }
+    // Grabs the low or high search limit.
+    function down(e) {
+      if (!ctx.source || e.button !== 0) return;
+      const {G, Y} = pointer(e);
+      const near = ['l', 'h'].map(id => ({id, d: Math.abs(G.y(ctx.state[id]) - Y)})).sort((a, b) => a.d - b.d)[0];
+      if (!(near.d <= 8)) return;
+      drag = {id: near.id, pointer: e.pointerId}; canvas.setPointerCapture(e.pointerId); e.preventDefault();
+    }
+    // Writes the dragged limit into its field.
+    function move(e) {
+      if (drag?.pointer !== e.pointerId) return hover(e);
+      const f = document.getElementById('f-' + drag.id), {hz} = pointer(e);
+      f.value = clamp(Math.round(hz * 10) / 10, Number(f.min) || 10, Number(f.max) || Infinity); f.dispatchEvent(new Event('input'));
+    }
+    // Listening: the original (pvoc synth of the loaded analysis file) and the pitch, each with its own switch and level.
+    // The pitch layer is CDP's tone outfile (resynthesised with pvoc synth after each run) or a sine following the trace.
+    // Listening aids only: the CDP command and the files are unchanged.
+    let wavs = {}, synthJob = null, toneBytes = null, cursorT = null;
+    const layers = {};
+    // Resynthesises an analysis file for listening and keeps the result.
+    async function synth(key, bytes, ext) {
+      if (wavs[key]) return wavs[key];
+      const path = '/in.' + ext;
+      synthJob = CDP.batch(['pvoc'], [['synth', path, '/out.wav']], {[path]: bytes});
+      try { wavs[key] = (await synthJob.done)[0].bytes; } finally { synthJob = null; }
+      return wavs[key];
+    }
+    // Stops playback.
+    function stop() {
+      if (playing) { playing.ac.close(); cancelAnimationFrame(playing.frame); playing = null; }
+      cursorT = null; layers.play.textContent = 'Play'; draw();
+    }
+    // Plays the original and the found pitch together.
+    async function play() {
+      if (playing) return stop();
+      const s = ctx.source; if (!s) return;
+      const wantOrig = layers.origOn.checked, wantPitch = layers.pitchOn.checked && !!trace;
+      if (!wantOrig && !wantPitch) { readout.textContent = 'Switch on the original, the pitch or both.'; return; }
+      layers.play.disabled = true;
+      try {
+        const ac = new AudioContext(), t0 = ac.currentTime + .1, gains = {}, nodes = [];
+        const gain = (key, slider) => { const g = ac.createGain(); g.gain.value = Number(slider.value); g.connect(ac.destination); gains[key] = g; return g; };
+        let end = s.d;
+        if (wantOrig) {
+          readout.textContent = 'Resynthesising the analysis file with pvoc synth…';
+          const buf = await ac.decodeAudioData((await synth('orig', s.bytes, s.ext)).slice().buffer);
+          const n = ac.createBufferSource(); n.buffer = buf; n.connect(gain('orig', layers.origVol)); nodes.push(n); end = Math.max(end, buf.duration);
+        }
+        if (wantPitch && layers.pitchKind.value === 'tone' && toneBytes) {
+          readout.textContent = 'Resynthesising CDP’s tone file with pvoc synth…';
+          const buf = await ac.decodeAudioData((await synth('tone', toneBytes.bytes, toneBytes.ext)).slice().buffer);
+          const n = ac.createBufferSource(); n.buffer = buf; n.connect(gain('pitch', layers.pitchVol)); nodes.push(n);
+        } else if (wantPitch) {
+          const o = ac.createOscillator(), env = ac.createGain(); o.type = 'sine'; env.gain.value = 0;
+          for (const [t, hz] of trace.points) { if (hz > 0) { o.frequency.setValueAtTime(hz, t0 + t); env.gain.setValueAtTime(.5, t0 + t); } else env.gain.setValueAtTime(0, t0 + t); }
+          env.gain.setValueAtTime(0, t0 + s.d); o.connect(env).connect(gain('pitch', layers.pitchVol)); nodes.push(o);
+        }
+        for (const n of nodes) { n.start(t0); if (n.stop) n.stop(t0 + end + .05); }
+        playing = {ac, gains, frame: 0};
+        const tick = () => { if (!playing || playing.ac !== ac) return; cursorT = ac.currentTime - t0; if (cursorT > end) return stop(); draw(); playing.frame = requestAnimationFrame(tick); };
+        tick(); layers.play.textContent = 'Stop';
+        readout.textContent = 'Playing' + (wantOrig ? ' the original' : '') + (wantOrig && wantPitch ? ' and' : '') + (wantPitch ? ' the pitch (' + (layers.pitchKind.value === 'tone' && toneBytes ? 'CDP tone file' : 'sine') + ')' : '') + '.';
+      } catch (e) { if (!/cancelled/.test(e.message)) readout.textContent = 'Listening failed: ' + e.message; stop(); }
+      finally { layers.play.disabled = false; }
+    }
+    // Builds the two-layer mixer.
+    function mixer() {
+      const vol = (id, v) => { const r = el('input', {type: 'range', id, min: 0, max: 1, step: .01, value: v, style: 'width:110px', 'aria-label': id === 'getpitchOrigVol' ? 'Original level' : 'Pitch level'}); r.oninput = () => { const g = playing?.gains[id === 'getpitchOrigVol' ? 'orig' : 'pitch']; if (g) g.gain.value = Number(r.value); }; return r; };
+      layers.origOn = el('input', {type: 'checkbox', id: 'getpitchOrigOn', checked: true});
+      layers.pitchOn = el('input', {type: 'checkbox', id: 'getpitchPitchOn', checked: true});
+      layers.origVol = vol('getpitchOrigVol', .8); layers.pitchVol = vol('getpitchPitchVol', .35);
+      layers.pitchKind = el('select', {id: 'getpitchPitchKind', 'aria-label': 'Pitch layer'}, new Option('CDP tone file (outfile, pvoc synth)', 'tone'), new Option('Sine at the pitch', 'sine'));
+      layers.play = el('button', {type: 'button', id: 'getpitchPlay', text: 'Play', onclick: play});
+      return el('div', {class: 'controls'}, el('strong', {text: 'Listen'}),
+        el('label', {}, layers.origOn, ' Original (pvoc synth of the analysis file) '), layers.origVol,
+        el('label', {}, layers.pitchOn, ' Pitch '), layers.pitchKind, layers.pitchVol, layers.play);
+    }
+    return {
+      mountSource(holder) {
+        canvas = el('canvas', {id: 'getpitchSpectrum', class: 'canvas', style: 'width:100%;height:300px;touch-action:none', 'aria-label': 'Spectrum of the analysis file with the pitch found by CDP'});
+        readout = el('div', {class: 'subtle', role: 'status', text: 'Spectrum of the analysis file (amplitude of each channel at its frequency). After a run, the pitch CDP finds is drawn in orange. Drag the dashed lines to set -l and -h.'});
+        topSel = el('select', {id: 'getpitchTop', 'aria-label': 'Highest frequency shown'}, ...[['1000', '1 kHz'], ['2000', '2 kHz'], ['4000', '4 kHz'], ['8000', '8 kHz'], ['nyquist', 'Nyquist']].map(([v, t]) => new Option('Show up to ' + t, v)));
+        topSel.value = '4000'; topSel.onchange = draw;
+        harmonicsBox = el('input', {type: 'checkbox', id: 'getpitchHarmonics', checked: true}); harmonicsBox.onchange = draw;
+        canvas.onpointermove = move; canvas.onpointerdown = down; canvas.onlostpointercapture = () => { drag = null; draw(); };
+        holder.append(el('div', {}, el('h3', {text: 'Spectrum and pitch found by CDP'}), canvas, readout,
+          el('div', {class: 'controls'}, topSel, el('label', {}, harmonicsBox, ' Show harmonics 2–8 of the pitch'),
+            el('span', {class: 'subtle', text: 'Bottom strip (mode 1): orange = no pitch (−1), dark = no sound (−2).'})), mixer(),
+          el('p', {class: 'subtle', text: 'Listening only. The pitch layer follows the last run: CDP’s tone file (the outfile, resynthesised with pvoc synth) or a sine. Unpitched windows sound as noise in CDP’s tone file and as silence in the sine.'})));
+        new ResizeObserver(draw).observe(canvas);
+      },
+      sourceLoaded() { stop(); synthJob?.cancel(); trace = null; toneBytes = null; wavs = {}; imageKey = ''; draw(); },
+      update: draw, render: draw,
+      // Reads the outputs of the mode: tone file, binary pitch file or breakpoint text.
+      rendered(data) {
+        stop(); trace = null; delete wavs.tone;
+        const tone = (data.outs || []).find(o => /^out\.(ana|pvx)$/.test(o.name));
+        toneBytes = tone ? {bytes: tone.bytes, ext: tone.name.split('.').pop()} : null;
+        const frq = (data.outs || []).find(o => /\.frq$/.test(o.name)), txt = (data.outs || []).find(o => /\.txt$/.test(o.name));
+        if (frq) {
+          const p = REPITCH.parsePitchData(frq.bytes);
+          trace = {kind: 'frq', rate: p.frameRate, points: Array.from(p.values, (v, i) => [i / p.frameRate, v])};
+        } else if (txt) {
+          const points = new TextDecoder().decode(txt.bytes).split('\n').map(l => l.trim().split(/\s+/).map(Number)).filter(r => r.length >= 2 && r.every(Number.isFinite));
+          trace = {kind: 'brk', points};
+        }
+        draw();
+      },
+      get trace() { return trace; }
+    };
+  };
+  R.process('repitchgetpitch', 'getpitch', {
+    sourceFile: CDP.analysisSource.wav, modes: [{label: 'Binary pitch file (.frq)'}, {label: 'Breakpoint text file (time, Hz)'}],
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Find the pitch of each analysis window. Mode 1 writes a binary pitch file for the other REPITCH processes; mode 2 writes a text file of time and frequency pairs. Load a mono WAV, or an analysis file from PVOC ANAL mode 1.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('t', 'Tuning range within which harmonics count as in tune', [0, 6], 1, 'semitones', {flag: '-t', native: 'R'}),
+      S.integer('g', 'Adjacent pitched windows needed to register a pitch', [0, S.frames], 2, 'windows', {flag: '-g', native: 'M'}),
+      S.number('s', 'Signal to noise ratio: quieter windows count as noise', [0, 1000], 80, 'dB', {flag: '-s', native: 'S'}),
+      S.integer('n', 'How many of the 8 loudest peaks must be harmonics', [1, 8], 5, '', {flag: '-n', native: 'H'}),
+      S.number('l', 'Lowest acceptable pitch', [10, top], 10, 'Hz', {flag: '-l', native: 'L', rangeText: '10 Hz to nyquist ÷ 8'}),
+      S.number('h', 'Highest acceptable pitch', [10, top], top, 'Hz', {flag: '-h', native: 'T', rangeText: '10 Hz to nyquist ÷ 8'}),
+      S.number('d', 'Pitch error accepted in data reduction', [.00002, 12], .25, 'semitones', {flag: '-d', native: 'i', modes: [2], note: 'default an eighth tone'}),
+      S.toggle('a', '-a', 'Alternative pitch-finding algorithm (avoid with fewer than 2 harmonics)'),
+      S.toggle('z', '-z', 'Keep unpitched windows as −1 (default: interpolate between pitched windows)', {modes: [1]})
+    ],
+    argv: ['@out', '@module:textResult', 't', 'g', 's', 'n', 'l', 'h', 'd', 'a', 'z'],
+    outputPath: () => '/out.ana', outPattern: '^out\\.(ana|frq|txt)$',
+    transformCommand: (cmd, ctx) => ctx.source?.ext === 'pvx' ? {...cmd, argv: cmd.argv.map(a => a === '/out.ana' ? '/out.pvx' : a)} : cmd,
+    check: s => s.h <= s.l ? 'The highest pitch must be above the lowest (CDP: “Impossible pitch range”).' : '',
+    resultTitle: 'Pitch analysis',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'getpitchSpectrum'},
+      {use: 'pitchResult', key: 'textResult', name: () => 'pitch', textModes: [2], textLabel: 'Breakpoint file written by CDP (time, Hz)',
+        argument: c => c.mode === 1 ? '/out.frq' : '/out.txt'},
+      {use: 'getpitchTone'}],
+    notes: [{id: 'BLUR-002', text: 'The tone analysis file keeps the container of the input: .pvx in, .pvx out.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Insertsil
+====================================================================================================
+Page:        library/RepitchInsertsil.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchinsertsil.js
+----------------------------------------------------------------------------------------------------
+REPITCH_PLAIN.insert('insertsil', 'silent', 'silence-data');
+
+====================================================================================================
+REPITCH · Insertzeros
+====================================================================================================
+Page:        library/RepitchInsertzeros.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchinsertzeros.js
+----------------------------------------------------------------------------------------------------
+REPITCH_PLAIN.insert('insertzeros', 'unpitched', 'zeros-data');
+
+====================================================================================================
+REPITCH · Interp
+====================================================================================================
+Page:        library/RepitchInterp.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchinterp.js
+----------------------------------------------------------------------------------------------------
+REPITCH_PLAIN.pitch('interp', {
+  modes: SPECTRAL.modes('Glide between valid pitches', 'Hold the previous valid pitch'),
+  intro: 'Replace noise or silence with pitch from the neighbouring pitched windows.',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [{id: 'Interpolation', text: 'repitch.c remove_pitch_zeros: mode 1 interpolates linearly in Hz, not semitones. Mode 2 holds the previous valid pitch across each gap. Leading and trailing gaps receive the nearest valid pitch in both modes. CDP refuses a track with no pitched data.'}]
+});
+
+====================================================================================================
+REPITCH · Invert
+====================================================================================================
+Page:        library/RepitchInvert.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchinvert.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const R = REPITCH;
+  const {el, $, clamp, line, surface} = CDP.util;
+  const mirror = '-96 96\n0 0\n96 -96\n';
+  const unmapped = text => text.trim() === '0';
+  // CDP reads consecutive decimal values as pairs, then sorts by the input interval.
+  function readMap(text) {
+    if (unmapped(text)) return [];
+    const tokens = text.split(/\r?\n/).flatMap(row => row.split(';')[0].trim().split(/\s+/).filter(Boolean));
+    if (!tokens.length || tokens.length % 2 || tokens.some(value => !/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || Math.abs(Number(value)) > 96)) return null;
+    const pairs = [];
+    for (let i = 0; i < tokens.length; i += 2) pairs.push([Number(tokens[i]), Number(tokens[i + 1])]);
+    return pairs.sort((a, b) => a[0] - b[0]);
+  }
+
+  // MODULE: INVERT interval map. The graph and the native text file edit the same interval pairs.
+  CDP.modules.invertIntervalMap = ctx => {
+    const file = () => ctx.module('map');
+    const inset = 24;
+    let canvas, geometry, gesture;
+    const round = value => Math.round(clamp(value, -96, 96) * 100) / 100;
+    const write = pairs => file().setText(pairs.length ? pairs.map(pair => pair.join(' ')).join('\n') + '\n' : '0');
+    function draw() {
+      const area = canvas && surface(canvas);
+      if (!area || !file()) return;
+      const {ctx: c, w, h} = area, width = w - 2 * inset, height = h - 2 * inset;
+      if (width <= 0 || height <= 0) return;
+      const x = value => inset + (value + 96) * width / 192, y = value => inset + (96 - value) * height / 192;
+      geometry = {x, y, width, height};
+      c.fillStyle = '#172e31';
+      c.fillRect(0, 0, w, h);
+      c.font = '11px ui-monospace,monospace';
+      for (const v of [-96, -48, 0, 48, 96]) {
+        const ink = v === 0 ? '#758f8d' : '#39565a';
+        line(c, x(v), y(96), x(v), y(-96), ink);
+        line(c, x(-96), y(v), x(96), y(v), ink);
+        c.fillStyle = '#aec4bd';
+        c.fillText(String(v), x(v) - 8, h - 8);
+        c.fillText(String(v), 3, y(v) - 3);
+      }
+      const pairs = gesture?.pairs || readMap(file().text());
+      if (!pairs) return;
+      c.save();
+      c.beginPath();
+      c.rect(inset, inset, width, height);
+      c.clip();
+      const anchors = pairs.length ? pairs : [[0, 0]];
+      // CDP mirrors the difference from the nearest input anchor, switching at each midpoint.
+      anchors.forEach(([a, b], i) => {
+        const start = i ? (anchors[i - 1][0] + a) / 2 : -96;
+        const end = i + 1 < anchors.length ? (a + anchors[i + 1][0]) / 2 : 96;
+        line(c, x(start), y(b + a - start), x(end), y(b + a - end), pairs.length ? '#bfcf83' : '#819d95', 2);
+      });
+      c.restore();
+      pairs.forEach(([a, b]) => {
+        c.fillStyle = '#ffb178';
+        c.beginPath();
+        c.arc(x(a), y(b), 4, 0, 2 * Math.PI);
+        c.fill();
+      });
+    }
+    // Pointer position in pixels.
+    function position(e) {
+      const box = canvas.getBoundingClientRect();
+      return [e.clientX - box.left, e.clientY - box.top];
+    }
+    const values = ([x, y]) => [round((x - inset) * 192 / geometry.width - 96), round(96 - (y - inset) * 192 / geometry.height)];
+    // Selects, adds or (with Option) removes a pair of the interval map.
+    function start(e) {
+      const pairs = readMap(file().text());
+      if (e.button !== 0 || !geometry || !pairs) return;
+      const p = position(e);
+      const index = pairs.findIndex(([a, b]) => Math.hypot(geometry.x(a) - p[0], geometry.y(b) - p[1]) <= 9);
+      if (e.altKey) {
+        if (index >= 0) { pairs.splice(index, 1); write(pairs); }
+        return;
+      }
+      if (index < 0) pairs.push(values(p));
+      gesture = {pointer: e.pointerId, pairs, index: index < 0 ? pairs.length - 1 : index, added: index < 0};
+      canvas.setPointerCapture(e.pointerId);
+      draw();
+    }
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        canvas = el('canvas', {id: 'invertMapPlot', class: 'canvas', style: 'width:100%;height:230px;touch-action:none',
+          'aria-label': 'Interval map: input semitones horizontally, output semitones vertically'});
+        canvas.onpointerdown = start;
+        // Dragging moves the pair.
+        canvas.onpointermove = e => {
+          if (gesture?.pointer !== e.pointerId) return;
+          gesture.pairs[gesture.index] = values(position(e));
+          gesture.moved = true;
+          draw();
+        };
+        // Writes the sorted pairs back to the text file.
+        canvas.onpointerup = e => {
+          if (gesture?.pointer !== e.pointerId) return;
+          const {pairs, added, moved} = gesture;
+          gesture = null;
+          if (added || moved) write(pairs.sort((a, b) => a[0] - b[0]));
+        };
+        canvas.onlostpointercapture = () => { gesture = null; draw(); };
+        holder.append(el('div', {}, el('h3', {text: 'Interval map (map, −96 to 96 semitones on each axis)'}), canvas,
+          el('p', {class: 'subtle', text: 'Input left to right, output bottom to top. Click to add, drag to move, or Option-click to remove a point. CDP mirrors around the nearest map entry.'}),
+          el('div', {class: 'controls'},
+            el('button', {text: 'No map', onclick: () => write([])}),
+            el('button', {text: 'Mirror', onclick: () => file().setText(mirror)}))));
+        new ResizeObserver(draw).observe(canvas);
+      },
+      //: update. Redraws the module after any change on the page.
+      update() {
+        const load = $('loadDataText-map');
+        load.parentElement.firstChild.textContent = 'Load map file';
+        draw();
+      }
+    };
+  };
+
+  R.contour('invert', {
+    dataPanel: 'editor',
+    intro: 'Invert the contour around its mean pitch, or supply a mean pitch. Add an interval map to change how individual intervals invert.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'use_mean', native: '-m', type: 'switch', desc: 'Set the mean pitch', init: false},
+      {id: 'meanpch', native: 'meanpch', flag: '-m', type: 'curve', desc: 'Mean pitch', unit: 'MIDI', range: R.midiRange,
+        init: 60, view: [36, 84], pitch: 'midi', glissando: true, rollTransitions: true, activeWhen: s => s.use_mean},
+      {id: 'bot', native: 'bot', flag: '-b', type: 'number', desc: 'Bottom pitch', unit: 'MIDI', range: R.midiRange,
+        init: 0, omitWhen: s => s.bot === 0},
+      {id: 'top', native: 'top', flag: '-t', type: 'number', desc: 'Top pitch', unit: 'MIDI', range: R.midiRange,
+        init: 127, omitWhen: s => s.top === 127}
+    ],
+    argv: ['@module:map', 'meanpch', 'bot', 'top'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'invertIntervalMap'},
+      {use: 'textFile', key: 'map', file: '/map.txt', label: 'Interval pairs (map, input and output in −96 to 96 semitones)',
+        init: '0', inline: text => unmapped(text) ? '0' : null, loadFromPanel: true,
+        check: text => readMap(text) === null ? 'Enter input and output intervals in semitone pairs from −96 to 96, or choose No map.' : ''}],
+    readout: (s, ctx) => '/meanpch.txt' in ctx.command().tables ?
+      'CDP does not follow the mean-pitch curve. Use a fixed mean pitch for a predictable inversion.' : '',
+    errorHint: (s, ctx, error) => /mean values in brkpntfile/.test(error) && '/meanpch.txt' in ctx.command().tables && '/map.txt' in ctx.command().tables ?
+      ' (try a fixed mean pitch when combining a map and pitch limits.)' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'REPITCH-007', text: 'Engine. With a map and a mean-pitch curve, CDP validates pitch limits using the curve’s time column and the number of interval pairs. It can reject a valid limit. A fixed mean pitch avoids this check on the curve.'},
+      {id: 'REPITCH-008', text: 'Engine. INVERT captures the mean pitch before reading the table and does not update it from the breakpoint values. In a pitch-file render, a moving mean can collapse the traced pitches to the engine minimum (10 Hz). The page sends the curve as entered and warns to use a fixed mean.'}
+    ]
+  }, {mean: 'meanpch', meanOn: c => c.state.use_mean,
+    bounds: [{id: 'bot', label: 'Bottom', colour: '#8ec1ae'}, {id: 'top', label: 'Top', colour: '#8ec1ae'}],
+    help: 'Drag the top or bottom line to set a MIDI limit. Blue: the supplied mean pitch. Gold: the rendered inversion.'});
+})();
+
+====================================================================================================
+REPITCH · Noisetosil
+====================================================================================================
+Page:        library/RepitchNoisetosil.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchnoisetosil.js
+----------------------------------------------------------------------------------------------------
+REPITCH_PLAIN.pitch('noisetosil', {
+  intro: 'Replace unpitched windows (−1) with silence (−2).',
+  notes: [{id: 'Native refusal', text: 'repitch.c unpitch_to_silence changes only windows marked NOT_PITCH (−1), preserving pitch and existing silence. When none of those windows exist, CDP refuses the operation with “No silence inserted.”'}]
+});
+
+====================================================================================================
+REPITCH · Pchshift
+====================================================================================================
+Page:        library/RepitchPchshift.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchpchshift.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  REPITCH.contour('pchshift', {
+    modes: undefined, timeline: undefined, dataPanel: false,
+    intro: 'Transpose every pitched window by a fixed interval. Drag the pitch trace up or down, or enter the interval in semitones.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'transposition', native: 'transposition', type: 'number', desc: 'Pitch shift', unit: 'semitones',
+        range: REPITCH.shiftRange, init: 0}
+    ],
+    argv: ['transposition']
+  }, {shiftField: 'transposition', help: 'Drag vertically to set the shift. Blue: the selected displacement. Gold: the rendered pitch file.'});
+})();
+
+====================================================================================================
+REPITCH · Pchtotext
+====================================================================================================
+Page:        library/RepitchPchtotext.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchpchtotext.js
+----------------------------------------------------------------------------------------------------
+REPITCH.process('repitchpchtotext', 'pchtotext', {
+  params: [], argv: [], sourceFile: REPITCH.source, intro: 'Write the binary pitch track as native breakpoint text.',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [{id: 'Converted pitch data', text: 'repitch.c convert_pitch_from_binary_to_text calls interpolate_pitch before making the breakpoint table. Silent and unpitched gaps are filled from valid pitches; a track without any valid pitch is refused. The output is tab-separated time in seconds and pitch in Hz, not a window-for-window dump of the original markers.'}],
+  outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+  modules: [{use: 'pitchView'}, {use: 'textResult', name: 'pitch.txt', label: 'Pitch breakpoint text'}]
+});
+
+====================================================================================================
+REPITCH · Pitchtosil
+====================================================================================================
+Page:        library/RepitchPitchtosil.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above), repitch-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchpitchtosil.js
+----------------------------------------------------------------------------------------------------
+REPITCH_PLAIN.pitch('pitchtosil', {
+  intro: 'Replace pitched windows with silence (−2), leaving unpitched windows (−1) in place.',
+  notes: [{id: 'Native refusal', text: 'repitch.c pitch_to_silence sets every window other than NOT_PITCH (−1) to NOT_SOUND (−2), including windows already marked silent. Only a file consisting entirely of unpitched windows gives “No silence inserted.”'}]
+});
+
+====================================================================================================
+REPITCH · Quantise
+====================================================================================================
+Page:        library/RepitchQuantise.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchquantise.js
+----------------------------------------------------------------------------------------------------
+// REPITCH QUANTISE · definition for cdp-lib
+// CDP: repitch quantise mode pitchfile outfile q-set [-o]
+// Modes 1–2 (get_maxmode P_QUANTISE = 2). q-set: a text file of (possibly fractional) MIDI pitches, separated by spaces or
+// on separate lines (PITCHQUANTISE_SET, cdp2k/special.c); -o repeats the set in every octave (parstruct.c "o").
+(() => {
+  const R = REPITCH;
+  const values = c => (c.module('qset')?.text() || '').split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  // Pitches of the set, repeated in all octaves when that option is on.
+  const shown = c => {
+    const v = values(c); if (!c.state.octaves) return v;
+    const out = new Set(); for (const m of v) for (let k = -11; k <= 11; k++) { const x = m + 12 * k; if (x >= 0 && x <= 127) out.add(x); }
+    return [...out];
+  };
+  R.process('repitchquantise', 'quantise', {
+    sourceFile: R.source, modes: R.outputModes, dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Snap each pitch of the trace to the nearest pitch of a set. The set is drawn on the trace as dashed lines. With “all octaves” CDP repeats the set in every octave. Mode 2 writes the change as a transposition file, for REPITCH TRANSPOSE or TRANSPOSEF mode 4.',
+    params: [{id: 'octaves', flag: '-o', type: 'switch', desc: 'Repeat the set in all octaves', init: true}],
+    argv: ['@module:qset', 'octaves'],
+    outputPath: mode => mode === 2 ? '/out.trn' : '/out.frq', outPattern: '^out\\.(frq|trn)$',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'chordInput', files: [1, 2].map(() => ({key: 'qset', unit: 'midi', range: R.midiRange}))},
+      {use: 'textFile', key: 'qset', native: 'q-set', file: '/qset.txt', label: 'Pitch set (q-set, MIDI pitches 0–127, fractions allowed)', init: '60 62 64 65 67 69 71\n', loadFromPanel: true,
+        check: t => { const v = t.split(/[\s,]+/).filter(Boolean).map(Number); return !v.length ? 'Enter at least one pitch in the set.' : v.some(x => !(x >= 0 && x <= 127)) ? 'Pitches in the set must be MIDI 0–127.' : ''; }},
+      {use: 'pitchView', lines: shown},
+      {use: 'pitchResult', key: 'textResult', name: mode => R.outName('quantise', mode)}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Randomise
+====================================================================================================
+Page:        library/RepitchRandomise.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchrandomise.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const R = REPITCH;
+  const {el, $} = CDP.util;
+  const curve = ctx => '/timestep.txt' in ctx.command().tables;
+  // MODULE: slew slider. Skips the values between −1 and 1, which CDP does not accept.
+  CDP.modules.randomiseSlew = ctx => {
+    let slider;
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        const field = $('f-slew');
+        slider = el('input', {id: 'slewWeight', type: 'range', min: -50, max: 50, step: 'any',
+          'aria-label': 'Variation bias (-s slew, −50 to below −1, above 1 to 50, or Equal)'});
+        slider.style.background = 'linear-gradient(to right, #546c73 48%, #9a9e99 48%, #9a9e99 52%, #546c73 52%)';
+        // Writes the slider value into the parameter field.
+        slider.oninput = () => {
+          const value = slider.valueAsNumber;
+          field.value = Math.abs(value) <= 1 ? 0 : value;
+          field.dispatchEvent(new Event('input'));
+        };
+        holder.append(el('div', {class: 'controls'},
+          el('span', {text: 'Down ×50'}), slider, el('span', {text: 'Up ×50'}),
+          el('button', {text: 'Equal', onclick: () => { field.value = 0; field.dispatchEvent(new Event('input')); }})));
+      },
+      //: update. Redraws the module after any change on the page.
+      update() {
+        const value = ctx.state.slew;
+        slider.value = value ?? 0;
+        slider.setAttribute('aria-valuetext', value ? (value < 0 ? 'Down ×' : 'Up ×') + Math.abs(value) : 'Equal');
+      }
+    };
+  };
+  R.contour('randomise', {
+    intro: 'Randomise the pitch at scattered points and interpolate between them. The timestep limits the spacing between successive points.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'maxinterval', native: 'maxinterval', type: 'curve', desc: 'Maximum pitch deviation', unit: 'semitones',
+        range: [0, 96], init: 1, view: [0, 12]},
+      {id: 'timestep', native: 'timestep', type: 'curve', desc: 'Maximum time between points', unit: 'ms',
+        range: [R.frameMs, d => d * 1000], rangeText: 'one analysis window to file length, in ms',
+        init: (d, rate, channels, s) => Math.min(d * 1000, Math.max(50, R.frameMs(d, rate, channels, s))), view: [0, 250]},
+      {id: 'slew', native: 'slew', flag: '-s', type: 'number', desc: 'Variation bias',
+        range: [-50, 50], rangeText: '−50 to below −1, above 1 to 50, or 0 for equal (flag omitted)',
+        init: 0, omitWhen: s => s.slew === 0}
+    ],
+    groups: {musical: {'Pitch and fluctuation timing': ['maxinterval', 'timestep']}},
+    argv: ['maxinterval', 'timestep', 'slew'],
+    check: s => s.slew && Math.abs(s.slew) <= 1 ? 'CDP requires slew above 1 or below −1. Set 0 for Equal without -s.' : '',
+    modules: [{use: 'randomiseSlew'}],
+    readout: (s, ctx) => curve(ctx) ? 'CDP misreads timestep curves in milliseconds. Use a fixed timestep.' : '',
+    errorHint: (s, ctx, error) => curve(ctx) && /Too much unpitched data/.test(error) ?
+      ' (use a fixed timestep.)' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-005', text: 'Engine. For timestep curves, CDP scales the table times instead of converting the values from ms to seconds. It can skip past the source and report “Too much unpitched data”. A fixed value works. The curve control still sends native breakpoints.'}]
+  }, {previous: true});
+})();
+
+====================================================================================================
+REPITCH · Smooth
+====================================================================================================
+Page:        library/RepitchSmooth.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchsmooth.js
+----------------------------------------------------------------------------------------------------
+// REPITCH SMOOTH · definition for cdp-lib
+// CDP: repitch smooth mode pitchfile outfile timeframe [-pmeanpch] [-h]
+// Modes 1–2 (get_maxmode P_SMOOTH = 2): pitch file or transposition file out. timeframe ms, one window to the whole file
+// (tklib1.c PS_TFRAME), time-varying; meanpch MIDI 0–127 (PS_MEAN), time-varying (parstruct.c "ph", "D0").
+(() => {
+  const R = REPITCH;
+  R.process('repitchsmooth', 'smooth', {
+    sourceFile: R.source, modes: R.outputModes, timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'}, dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Smooth a pitch trace: CDP averages the pitch over each time frame and interpolates between the averages. With a mean pitch, it takes the peak (largest displacement from the mean) in each frame instead. Mode 2 writes the change as a transposition file, for REPITCH TRANSPOSE or TRANSPOSEF mode 4.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'timeframe', native: 'timeframe', type: 'curve', desc: 'Time frame for averaging', unit: 'ms', range: [R.frameMs, d => d * 1000],
+        rangeText: 'one analysis window to the length of the file', init: 100, view: [0, 500]},
+      {id: 'peak', native: '-p', type: 'switch', desc: 'Interpolate between peaks around a mean pitch', init: false},
+      {id: 'meanpch', native: 'meanpch', flag: '-p', type: 'curve', desc: 'Mean pitch for the peaks', unit: 'MIDI', range: R.midiRange, rangeText: 'MIDI 0–127',
+        init: 60, view: [36, 84], pitch: 'midi', glissando: true, rollTransitions: true, activeWhen: s => s.peak},
+      {id: 'hold', flag: '-h', type: 'switch', desc: 'Hold the last interpolated pitch at the end', init: false}
+    ],
+    argv: ['timeframe', 'meanpch', 'hold'],
+    outputPath: mode => mode === 2 ? '/out.trn' : '/out.frq', outPattern: '^out\\.(frq|trn)$',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'pitchView', mean: 'meanpch', meanOn: c => c.state.peak,
+        help: 'Grey: input pitch trace. Blue: mean pitch (with -p). Colour: the rendered result. Bottom strip: orange = no pitch (−1), dark = no sound (−2).'},
+      {use: 'pitchResult', key: 'textResult', name: mode => R.outName('smooth', mode)}],
+    //: errorHint. Explanation added to a CDP error message.
+    errorHint: (s, c, e) => /Too much unpitched data/.test(e) && c.command().argv.includes('/timeframe.txt') ? ' (CDP cannot use a time frame curve; use a fixed value.)' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'REPITCH-002', text: 'Engine. A time frame given as a curve always fails with “Too much unpitched data in file”. CDP converts the breakpoint file from ms to seconds by scaling its times instead of its values (cdp2k/tklib3.c convert_msecs_to_secs, called in ap_repitch.c), so each frame becomes thousands of windows long. A fixed value works. The page keeps the curve lane, as CDP documents it.'},
+      {id: 'REPITCH-003', text: 'Documentation. The mean pitch must lie within the pitch range of every time frame (CDP manual).'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Synth
+====================================================================================================
+Page:        library/RepitchSynth.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchsynth.js
+----------------------------------------------------------------------------------------------------
+// REPITCH SYNTH · definition for cdp-lib
+// CDP: repitch synth binarypitchfile outanalfile harmonics-data
+// No modes (get_maxmode P_SYNTH = 0). harmonics-data: a text file of amplitudes, one per harmonic from harmonic 1 upwards,
+// each 0–1 (PITCH_SPECTRUM, cdp2k/special.c; read with get_and_count_data_from_textfile, checked in ap_repitch.c).
+// The page edits it with the Spectrum editor (untimed). The editor's text is "harmonic level" pairs; before the render
+// the page writes CDP's plain list: harmonics 1 … highest, a missing harmonic at level 0.
+(() => {
+  const R = REPITCH, S = SPECTRAL;
+  const rows = text => text.split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number));
+  // One level per harmonic; harmonics that are not listed get 0.
+  function levels(text) {
+    const r = rows(text), top = Math.max(0, ...r.map(([h]) => h)), out = new Array(top).fill(0);
+    for (const [h, l] of r) out[h - 1] = l;
+    return out.map(v => String(v)).join('\n') + '\n';
+  }
+  const result = S.result('Synthesised analysis');
+  R.process('repitchsynth', 'synth', {
+    sourceFile: R.source, dataPanel: true, ...result,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Make an analysis file whose pitch follows the pitch file, with the harmonic levels you set. Unpitched windows become noise and silent windows silence. Play the result through PVOC SYNTH.',
+    params: [],
+    argv: ['@module:harmonics'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, ctx) {
+      const m = ctx.module('harmonics'); if (!m) return '';
+      const r = rows(m.text());
+      if (!r.length) return 'Set the level of at least one harmonic.';
+      const frac = r.find(([h]) => !Number.isInteger(h) || h < 1);
+      if (frac) return 'Harmonic ' + frac[0] + ' is not a whole number from 1 up. REPITCH SYNTH reads one level per harmonic, in order, so it cannot make detuned partials.';
+      const lvl = r.find(([, l]) => !(l >= 0 && l <= 1));
+      if (lvl) return 'Level ' + lvl[1] + ' (harmonic ' + lvl[0] + ') is outside 0–1, the range CDP accepts.';
+      return '';
+    },
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const c = result.transformCommand(cmd, ctx), t = c.tables || {};
+      return t['/harmonics.txt'] === undefined ? c : {...c, tables: {...t, '/harmonics.txt': levels(t['/harmonics.txt'])}};
+    },
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'pitchView'},
+      {use: 'spectrum', key: 'harmonics', file: '/harmonics.txt', native: 'harmonics-data', timed: false, partialMin: 1, unipolar: true, levelRange: [0, 1],
+        title: 'Harmonic levels (harmonics-data)', init: '1 1\n2 0.5\n3 0.33\n4 0.25\n5 0.2\n',
+        label: 'Harmonic levels (harmonics-data: one level 0–1 per harmonic, from harmonic 1 upwards)',
+        help: 'Whole harmonic numbers only. CDP reads a plain list of levels, harmonic 1 first: the render writes that list (see Data files), with level 0 for a harmonic you leave out.'},
+      ...result.modules],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'REPITCH-010', text: 'Engine. In pitched windows CDP sets every channel amplitude to 0 but leaves the channel frequencies as they were in its buffer (repitch.c, the SYNTH branch of the test-tone loop), so channels without a harmonic carry leftover frequencies at zero amplitude. They are inaudible, but two renders of the same settings can differ byte for byte. Unpitched windows (−1) are filled with noise from an unseeded random generator.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Transpose
+====================================================================================================
+Page:        library/RepitchTranspose.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchtranspose.js
+----------------------------------------------------------------------------------------------------
+// REPITCH TRANSPOSE · definition for cdp-lib
+// CDP: repitch transpose 1-3 infile outfile transpos [-lminfrq] [-hmaxfrq] [-x]
+//      repitch transpose 4   infile transpos outfile [-lminfrq] [-hmaxfrq] [-x]
+// Modes (get_maxmode TRNSP = 4): ratio, octaves, semitones, binary transposition file. The transposition may vary over
+// time, within 8 octaves down and up (MIN_TRANSPOS 0.00383, MAX_TRANSPOS 256, include/speccon.h). -l and -h: 5 Hz
+// (PITCHZERO) to nyquist, time-varying (tklib1.c TRNSP, parstruct.c "lhx", "DD0"). Same page as TRANSPOSEF without the
+// formant flags: here the spectral envelope moves with the pitch.
+(() => {
+  const S = SPECTRAL;
+  const oct = Math.log2(256);
+  const curve = (id, desc, range, init, unit, mode, extra) => S.curve(id, desc, range, init, unit, {native: 'transpos', modes: [mode], group: 'Transposition', ...extra});
+  const bound = (id, desc, flag, init, on) => S.curve(id, desc, [5, S.nyq], init, 'Hz', {flag, rangeText: '5 Hz to nyquist', view: [5, 8000], activeWhen: s => s[on], group: 'Frequency limits'});
+  S.process('REPITCH', 'repitchtranspose', 'repitch', 'transpose', {
+    ...S.result('Transposed analysis'),
+    modes: S.modes('Transposition as a frequency ratio', 'Transposition in octaves', 'Transposition in semitones', 'Transposition from a binary file'), firstMode: 3,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Transpose the spectrum. The spectral envelope (formants) moves with the pitch; REPITCH TRANSPOSEF keeps it in place. Modes 1–3 take a value or a curve; mode 4 takes a transposition file written by another REPITCH process (mode 2 of SMOOTH, QUANTISE and others, or COMBINE). Load a pitch file of the same sound to see the transposition on its pitch trace.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      curve('ratio', 'Transposition ratio', [.00383, 256], 1, '×', 1, {pitch: 'ratio', view: [.25, 4]}),
+      curve('octaves', 'Transposition', [-oct, oct], 0, 'octaves', 2, {view: [-2, 2]}),
+      curve('semitones', 'Transposition', [-12 * oct, 12 * oct], 0, 'semitones', 3, {pitch: 'st', glissando: true, rollTransitions: true, view: [-12, 12]}),
+      {id: 'uselo', native: '-l', type: 'switch', desc: 'Filter out data below a frequency'},
+      bound('lo', 'Lowest frequency kept', '-l', 50, 'uselo'),
+      {id: 'usehi', native: '-h', type: 'switch', desc: 'Filter out data above a frequency'},
+      bound('hi', 'Highest frequency kept', '-h', S.nyq, 'usehi'),
+      S.toggle('x', '-x', 'Fuller spectrum')
+    ],
+    argv: ['ratio', 'octaves', 'semitones', 'lo', 'hi', 'x'],
+    check: s => s.uselo && s.usehi && s.hi <= s.lo ? 'The highest frequency must be above the lowest.' : '',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'transposfInputs'}, ...S.result('Transposed analysis').modules,
+      {use: 'pitchView', input: c => c.module('transposfInputs').reference, title: 'Pitch trace of the source (optional)',
+        shift: {curve: {ratio: 'ratio', oct: 'octaves', st: 'semitones'}, mode: m => ['ratio', 'oct', 'st'][m - 1]},
+        help: 'Load a pitch file of the same sound (REPITCH GETPITCH) to see its trace in grey and the transposition applied to it in colour. Display only: the render uses the analysis file.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Transposef
+====================================================================================================
+Page:        library/RepitchTransposef.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchtransposef.js
+----------------------------------------------------------------------------------------------------
+// REPITCH TRANSPOSEF · definition for cdp-lib
+// CDP: repitch transposef 1-3 infile outfile -fN|-pN [-i] transpos [-lminf] [-hmaxf] [-x]
+//      repitch transposef 4   infile transpos outfile -fN|-pN [-i] [-lminf] [-hmaxf] [-x]
+// Modes (get_maxmode TRNSF = 4): ratio, octaves, semitones, binary transposition file. The transposition may vary over
+// time, within 8 octaves down and up (MIN_TRANSPOS 0.00383, MAX_TRANSPOS 256, include/speccon.h). -l and -h: 5 Hz
+// (PITCHZERO) to nyquist, time-varying (tklib1.c TRNSF, parstruct.c "lhx", "DD0"). The formant flags come before transpos.
+(() => {
+  const R = REPITCH, S = SPECTRAL;
+  const oct = Math.log2(256);
+  const curve = (id, desc, range, init, unit, mode, extra) => S.curve(id, desc, range, init, unit, {native: 'transpos', modes: [mode], group: 'Transposition', ...extra});
+  const bound = (id, desc, flag, init) => S.curve(id, desc, [5, S.nyq], init, 'Hz', {flag, rangeText: '5 Hz to nyquist', view: [5, 8000], activeWhen: s => s['use' + id], group: 'Frequency limits'});
+  S.process('REPITCH', 'repitchtransposef', 'repitch', 'transposef', {
+    ...S.result('Transposed analysis'),
+    modes: S.modes('Transposition as a frequency ratio', 'Transposition in octaves', 'Transposition in semitones', 'Transposition from a binary file'), firstMode: 3,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Transpose the spectrum and keep the spectral envelope (formants) in place. Modes 1–3 take a value or a curve; mode 4 takes a transposition file written by another REPITCH process (mode 2 of SMOOTH, QUANTISE and others). Load a pitch file of the same sound to see the transposition drawn on its pitch trace.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      ...S.formants,
+      curve('ratio', 'Transposition ratio', [.00383, 256], 1, '×', 1, {pitch: 'ratio', view: [.25, 4]}),
+      curve('octaves', 'Transposition', [-oct, oct], 0, 'octaves', 2, {view: [-2, 2]}),
+      curve('semitones', 'Transposition', [-12 * oct, 12 * oct], 0, 'semitones', 3, {pitch: 'st', glissando: true, rollTransitions: true, view: [-12, 12]}),
+      {id: 'uselo', native: '-l', type: 'switch', desc: 'Filter out data below a frequency'},
+      bound('lo', 'Lowest frequency kept', '-l', 50),
+      {id: 'usehi', native: '-h', type: 'switch', desc: 'Filter out data above a frequency'},
+      bound('hi', 'Highest frequency kept', '-h', S.nyq),
+      S.toggle('x', '-x', 'Fuller spectrum')
+    ].map(p => p.id === 'lo' ? {...p, activeWhen: s => s.uselo} : p.id === 'hi' ? {...p, activeWhen: s => s.usehi} : p),
+    argv: [...S.formantArgs, 'ratio', 'octaves', 'semitones', 'lo', 'hi', 'x'],
+    check: s => s.uselo && s.usehi && s.hi <= s.lo ? 'The highest frequency must be above the lowest.' : '',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'transposfInputs'}, ...S.result('Transposed analysis').modules,
+      {use: 'pitchView', input: c => c.module('transposfInputs').reference, title: 'Pitch trace of the source (optional)',
+        shift: {curve: {ratio: 'ratio', oct: 'octaves', st: 'semitones'}, mode: m => ['ratio', 'oct', 'st'][m - 1]},
+        help: 'Load a pitch file of the same sound (REPITCH GETPITCH) to see its trace in grey and the transposition applied to it in colour. Display only: the render uses the analysis file.'}]
+  });
+})();
+
+====================================================================================================
+REPITCH · Vibrato
+====================================================================================================
+Page:        library/RepitchVibrato.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchvibrato.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const R = REPITCH;
+  R.contour('vibrato', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Add vibrato to a pitch trace. The frequency sets the rate and the range sets the largest deviation from the input pitch. Render to see and hear the result.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'vibfreq', native: 'vibfreq', type: 'curve', desc: 'Vibrato frequency', unit: 'Hz',
+        range: [0, (...args) => 1000 / R.frameMs(...args)], rangeText: '0 Hz to the number of analysis windows per second',
+        init: 8, view: [0, 20]},
+      {id: 'vibrange', native: 'vibrange', type: 'curve', desc: 'Vibrato depth', unit: 'semitones',
+        range: [0, 96], init: 0.333333, view: [0, 4]}
+    ],
+    groups: {musical: {'Vibrato rate and depth': ['vibfreq', 'vibrange']}},
+    argv: ['vibfreq', 'vibrange']
+  });
+})();
+
+====================================================================================================
+REPITCH · Vowels
+====================================================================================================
+Page:        library/RepitchVowels.html
+Engines:     repitch, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), repitch-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repitchvowels.js
+----------------------------------------------------------------------------------------------------
+// REPITCH VOWELS · definition for cdp-lib
+// CDP: repitch vowels infile outfile vowel-data halfwidth curve pk_range fweight foffset
+// No modes (get_maxmode P_VOWELS = 0). vowel-data: one vowel, or a text file of time/vowel pairs, times from 0 and
+// increasing (get_the_vowels, cdp2k/tklib3.c; a first time above 0 is moved to 0 with a warning). CDP glides the formants
+// linearly from one timepoint to the next (generate_vowels, repitch/repitch.c). get_vowel accepts 20 names: the 15 of the
+// usage text and oo, oa, m, r, th (include/vowels.h). halfwidth 0.01–10, curve 0.1–10, pk_range 0–1 (fixed); fweight and
+// foffset 0–1, time-varying (tklib1.c P_VOWELS; parstruct.c "dddDD").
+(() => {
+  const R = REPITCH, S = SPECTRAL, {el, surface, line, fmt, clamp} = CDP.util;
+  const VOWELS = [['ee', 'heat'], ['i', 'hit'], ['ai', 'hate'], ['aii', 'Scottish e'], ['e', 'pet'], ['a', 'pat'], ['ar', 'heart'],
+    ['o', 'hot'], ['or', 'taught'], ['u', 'hood'], ['uu', 'Scottish you'], ['ui', 'Scottish could'], ['x', 'herb (neutral)'],
+    ['xx', 'Southern English hub'], ['n', 'mean, can, done'], ['oo', 'not in the usage text'], ['oa', 'not in the usage text'],
+    ['m', 'not in the usage text'], ['r', '“r” on the neutral vowel'], ['th', 'not in the usage text']];
+  const NAMES = VOWELS.map(v => v[0]);
+  // Reads the vowel text: one vowel or 'time vowel' pairs.
+  const parse = text => {
+    const words = text.split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).join(' ').split(/\s+/).filter(Boolean);
+    if (words.length === 1) return {single: words[0], rows: [[0, words[0]]]};
+    const rows = []; for (let i = 0; i + 1 < words.length; i += 2) rows.push([Number(words[i]), words[i + 1]]);
+    return {rows, odd: words.length % 2 === 1};
+  };
+  const write = rows => rows.map(([t, v]) => fmt(t, 4) + ' ' + v).join('\n') + '\n';
+
+  // ---- MODULE: Vowel lane (REPITCH VOWELS, process-specific). Timepoints with a vowel on the pitch file's time axis,
+  // kept in sync with the vowel-data text (module 'vowels'). Click an empty place to add a timepoint with the chosen
+  // vowel, drag a timepoint to move it, click one to select it, then pick a vowel to change it; Option-click removes it.
+  // The first timepoint stays at 0. Between timepoints the bar shades from one vowel to the next: CDP glides the formants.
+  CDP.modules.vowelLane = ctx => {
+    let canvas, pick, sel = -1, drag = null;
+    const text = () => ctx.module('vowels');
+    const D = () => ctx.source?.d || Math.max(1, ...rows().map(([t]) => t + .5));   // no source yet: fit the timepoints
+    const rows = () => { const p = parse(text()?.text() || ''); return p.rows.filter(([t, v]) => Number.isFinite(t) && NAMES.includes(v)); };
+    const set = r => { r.sort((a, b) => a[0] - b[0]); text().setText(r.length === 1 && r[0][0] === 0 ? r[0][1] + '\n' : write(r)); };
+    function draw() {
+      const g = canvas && surface(canvas); if (!g) return;
+      const {ctx: c, w, h} = g, r = rows(), x = t => t / D() * w;
+      c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '12px ui-monospace,monospace';
+      r.forEach(([t, v], i) => {
+        const x0 = x(t), x1 = i + 1 < r.length ? x(r[i + 1][0]) : w;
+        const grad = c.createLinearGradient(x0, 0, x1, 0); grad.addColorStop(0, '#2f5d63'); grad.addColorStop(1, i + 1 < r.length ? '#5b4a7a' : '#2f5d63');
+        c.fillStyle = grad; c.fillRect(x0, 10, x1 - x0, h - 20);
+        line(c, x0, 0, x0, h, i === sel ? '#ffd27a' : '#c1d4b5');
+        c.fillStyle = i === sel ? '#ffd27a' : '#e8f0e0'; c.fillText(v, x0 + 4, h / 2 + 4);
+      });
+    }
+    const near = px => { const b = canvas.getBoundingClientRect(), r = rows(); return r.findIndex(([t]) => Math.abs(t / D() * b.width - px) < 6); };
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        canvas = el('canvas', {class: 'canvas', style: 'width:100%;height:70px', 'aria-label': 'Vowel lane: vowel timepoints on the pitch file time axis'});
+        pick = el('select', {id: 'vowelPick', 'aria-label': 'Vowel for new or selected timepoint'}, ...VOWELS.map(([v, w]) => el('option', {value: v, text: v + ' · ' + w})));
+        pick.onchange = () => { const r = rows(); if (r[sel]) { r[sel][1] = pick.value; set(r); } };
+        // Click adds a vowel, drag moves one, Option-click removes one.
+        canvas.onpointerdown = e => {
+          const b = canvas.getBoundingClientRect(), px = e.clientX - b.left, i = near(px), r = rows();
+          if (i >= 0 && e.altKey) { if (i > 0) { r.splice(i, 1); sel = Math.max(0, i - 1); set(r); } return; }
+          if (i >= 0) { sel = i; pick.value = r[i][1]; drag = i > 0 ? i : null; draw(); canvas.setPointerCapture(e.pointerId); return; }
+          const t = clamp(px / b.width * D(), 0, D()); r.push([r.length ? t : 0, pick.value]); set(r);
+          sel = rows().findIndex(([u]) => Math.abs(u - (r.length > 1 ? t : 0)) < 1e-6); draw();
+        };
+        // A moved vowel stays between its neighbours.
+        canvas.onpointermove = e => {
+          if (drag === null) return; const b = canvas.getBoundingClientRect(), r = rows();
+          const lo = r[drag - 1][0] + .001, hi = drag + 1 < r.length ? r[drag + 1][0] - .001 : D();
+          r[drag][0] = clamp((e.clientX - b.left) / b.width * D(), lo, hi); set(r);
+        };
+        canvas.onpointerup = () => { drag = null; };
+        holder.append(el('div', {}, el('h3', {text: 'Vowel lane (vowel-data)'}), canvas,
+          el('div', {class: 'controls'}, el('label', {text: 'Vowel '}, pick),
+            el('span', {class: 'subtle', text: 'Click to add a timepoint, drag to move it, Option-click to remove it. CDP glides the formants from one vowel to the next; to hold a vowel, place it twice.'}))));
+        new ResizeObserver(draw).observe(canvas);
+      },
+      update: draw, sourceLoaded: draw
+    };
+  };
+
+  const result = S.result('Vowel analysis');
+  const fixed = (id, desc, range, init, rangeText) => ({id, native: id, type: 'number', desc, range, init, rangeText});
+  const varying = (id, desc, init) => ({id, native: id, type: 'curve', desc, range: [0, 1], init, rangeText: '0–1', view: [0, 1]});
+  R.process('repitchvowels', 'vowels', {
+    sourceFile: R.source, dataPanel: true, ...result, timeline: {sourceClock: true, sectionTitle: 'Pitch-file timeline'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Make an analysis file whose pitch follows the pitch file, with vowel formants. Place vowels in time on the vowel lane; CDP glides the formants from one vowel to the next. Unpitched windows become noise, silent windows silence. Play the result through PVOC SYNTH.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      fixed('halfwidth', 'Formant half-width, as a fraction of the formant centre frequency', [.01, 10], .25, '0.01–10'),
+      fixed('curve', 'Steepness of the formant peaks', [.1, 10], 1, '0.1–10'),
+      fixed('pk_range', 'Amplitude range of the formant peaks, as a fraction of the total range', [0, 1], .75, '0–1'),
+      varying('fweight', 'Weight of the fundamental', .5),
+      varying('foffset', 'Scatter of the harmonics from their true frequencies', 0)
+    ],
+    argv: ['@module:vowels', 'halfwidth', 'curve', 'pk_range', 'fweight', 'foffset'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'pitchView'},
+      {use: 'vowelLane'},
+      {use: 'textFile', key: 'vowels', native: 'vowel-data', file: '/vowels.txt', loadFromPanel: true, init: '0 ee\n1 a\n2 o\n',
+        label: 'Vowels (vowel-data: one vowel, or time and vowel pairs from time 0: ' + NAMES.join(' ') + ')',
+        inline: raw => { const p = parse(raw); return p.single || null; },
+        check: (raw, ctx) => {
+          const p = parse(raw);
+          if (!p.rows.length) return 'Enter a vowel, or time and vowel pairs.';
+          if (p.single) return NAMES.includes(p.single) ? '' : '“' + p.single + '” is not a vowel CDP knows.';
+          if (p.odd) return 'Enter a time and a vowel for every timepoint.';
+          let last = -1;
+          for (const [t, v] of p.rows) {
+            if (!NAMES.includes(v)) return '“' + v + '” is not a vowel CDP knows.';
+            if (!Number.isFinite(t) || t < 0) return 'Vowel times must be numbers from 0.';
+            if (t <= last) return 'Vowel times must increase.';
+            last = t;
+          }
+          return '';
+        }},
+      ...result.modules]
+  });
+})();
+
+====================================================================================================
+REPITCH · RTX Getpitch
+====================================================================================================
+Page:        library/RTXRepitchGetpitch.html
+Engines:     housekeep, pvoc, repitch, pitchinfo
+Also loads:  pitch-data.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/rtxrepitchgetpitch.js
+----------------------------------------------------------------------------------------------------
+// RTX REPITCH GETPITCH · RTX tool page (library/RTXRepitchGetpitch.html). Not a faithful CDP page.
+// Three pitch traces of one sound on one spectrogram, an edited trace built from them, and export as a CDP binary pitch file.
+//   CDP            housekeep chans 4 in.wav mono.wav (stereo sources only) · pvoc anal 1 mono.wav in.ana -cN -oM ·
+//                  repitch getpitch 1 in.ana tone.ana cdp.frq -lL -hH [-a]   (harmonic matching, dev/repitch/repitch.c)
+//   YIN            WT.trackPitch (wavetable/dsp.js, as in RTX Cycles+): periodicity, candidate dips + Viterbi path
+//   Partial        WT.trackPartial (wavetable/dsp.js): lowest tonal spectral peak within a dB range of the strongest
+// Everything is held on CDP's window grid: window i of the pvoc analysis, i / arate seconds in CDP's own time convention.
+// The own detectors are sampled at i / arate + offset; the offset aligns their time base with CDP's windows (pvoc's
+// first window is centred before time 0) and is found by matching the YIN trace with CDP's trace.
+// Pitch values follow CDP (include/globcon.h): Hz, −1 no pitch (NOT_PITCH), −2 no sound (NOT_SOUND).
+// The .frq export keeps the RIFF fmt and LIST/adtl "sfif" property chunks CDP wrote for this analysis (cdp2k/writedata.c
+// headwrite, PITCH_OUT: orig channels, original sampsize, original sample rate, arate, analwinlen, decfactor,
+// "is a pitch file") and replaces the float data, one value per window. CDP's PEAK and cue chunks (written because the
+// worker names its output .wav) are left out, as in a file that repitch getpitch writes under a .frq name.
+// Spectrogram: own STFT (4096-point Hann). Display, editing and listening are own code; nothing here changes shared code.
+(() => {
+  const $ = id => document.getElementById(id);
+  const {el, parseWave, download, clamp} = CDP.util;
+  const NOT_PITCH = -1, NOT_SOUND = -2;
+  const INK = {cdp: '#ffb347', yin: '#4fc3f7', partial: '#e57bd8', edit: '#fff36b'};
+  const LABEL = {cdp: 'CDP', yin: 'YIN', partial: 'Partial', edit: 'Edited'};
+  const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
+  // Note name with the deviation in cents.
+  function noteName(hz) {
+    const m = midiOf(hz), r = Math.round(m), c = Math.round((m - r) * 100);
+    return NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : '');
+  }
+  const hzText = v => v > 0 ? v.toFixed(v < 100 ? 2 : 1) + ' Hz ' + noteName(v) : v === NOT_SOUND ? 'no sound' : 'no pitch';
+  const status = t => { $('status').textContent = t; };
+
+  // ------------------------------------------------------------ state
+  const S = {
+    name: '', bytes: null, mono: null, w: null, stereo: false, run: 0,
+    cdp: null,          // {raw, parsed, frames, rate (windows/s), fmt, list, cmds}
+    tracks: {},         // own detector results (WT shape)
+    series: {},         // cdp, yin, partial: Float32Array on the CDP grid
+    edit: null, undo: [], redo: [],
+    offset: 0, offsetNote: '', sel: null, view: null, spec: null, tool: 'select', cursor: null
+  };
+  const N = () => S.cdp ? S.cdp.frames : 0, AR = () => S.cdp ? S.cdp.rate : 1;
+  const tOf = i => i / AR() + S.offset;                     // real time of window i
+  const iOf = t => clamp(Math.round((t - S.offset) * AR()), 0, Math.max(0, N() - 1));
+
+  // ------------------------------------------------------------ loading and analysis
+  async function load(bytes, name) {
+    let w;
+    try { w = parseWave(bytes); } catch (e) { status(e.message); return; }
+    stopPlay();
+    Object.assign(S, {name, bytes, stereo: w.channels > 1, cdp: null, tracks: {}, series: {}, edit: null, undo: [], redo: [], sel: null, view: null, spec: null});
+    $('info').textContent = name + ' · ' + w.rate + ' Hz · ' + w.channels + ' ch · ' + w.d.toFixed(3) + ' s';
+    try {
+      if (S.stereo) { status('Mixing to mono with housekeep chans 4…'); S.mono = (await CDP.batch(['housekeep'], [['chans', '4', '/in.wav', '/out.wav']], {'/in.wav': bytes}).done)[0].bytes; }
+      else S.mono = bytes;
+      S.w = parseWave(S.mono);
+    } catch (e) { status('housekeep chans 4 failed: ' + e.message); return; }
+    $('analyse').disabled = false;
+    await spectrogram();
+    await analyse();
+  }
+  function settings() {
+    const nyq8 = S.w.rate / 2 / 8;      // repitch getpitch: -l and -h from 10 Hz to nyquist / 8 (tklib1.c, case PITCH)
+    let lo = clamp(+$('fmin').value || 50, 10, nyq8), hi = clamp(+$('fmax').value || 1200, 10, nyq8);
+    if (hi <= lo) hi = Math.min(nyq8, lo * 2);
+    return {lo, hi, cdpLo: lo, cdpHi: Math.min(hi, nyq8), points: $('points').value, overlap: $('overlap').value, alt: $('alt').checked,
+      gate: +$('gate').value || 50, voicing: +$('voicing').value || .3, range: +$('range').value || 20};
+  }
+  // Runs the three pitch methods: CDP's GETPITCH, YIN and the lowest strong partial.
+  async function analyse() {
+    if (!S.w) return;
+    const run = ++S.run, o = settings(), num = x => String(+x.toFixed(3));
+    $('analyse').disabled = true;
+    try {
+      status('CDP: pvoc anal 1 -c' + o.points + ' -o' + o.overlap + '…');
+      const ana = (await CDP.batch(['pvoc'], [['anal', '1', '/in.wav', '/out.wav', '-c' + o.points, '-o' + o.overlap]], {'/in.wav': S.mono}).done)[0].bytes;
+      if (run !== S.run) return;
+      status('CDP: repitch getpitch 1…');
+      const flags = ['-l' + num(o.cdpLo), '-h' + num(o.cdpHi), ...(o.alt ? ['-a'] : [])];
+      const raw = (await CDP.batch(['repitch'], [['getpitch', '1', '/in.wav', '/tone.ana', '/out.wav', ...flags]], {'/in.wav': ana}).done)[0].bytes;
+      if (run !== S.run) return;
+      const parsed = CDP_PITCH_DATA.parse(raw), chunks = riffChunks(raw);
+      const stem = safeStem();
+      S.cdp = {raw, parsed, frames: parsed.frames, rate: parsed.frameRate, fmt: chunks.find(c => c.id === 'fmt '), list: chunks.find(c => c.id === 'LIST'),
+        cmds: [...(S.stereo ? ['housekeep chans 4 ' + quote(S.name) + ' ' + stem + '-mono.wav'] : []),
+          'pvoc anal 1 ' + (S.stereo ? stem + '-mono.wav' : quote(S.name)) + ' ' + stem + '.ana -c' + o.points + ' -o' + o.overlap,
+          'repitch getpitch 1 ' + stem + '.ana ' + stem + '-tone.ana ' + stem + '-cdp.frq ' + flags.join(' ')]};
+      S.series.cdp = Float32Array.from(parsed.values);
+      const opt = {fmin: o.lo, fmax: o.hi, hop: Math.max(1 / S.cdp.rate, S.w.d / 6000), gate: o.gate};
+      status('YIN…');
+      S.tracks.yin = await WT.trackPitch(S.w.samples, S.w.rate, {...opt, voicing: o.voicing}, f => status('YIN ' + Math.round(f * 100) + ' %'));
+      if (run !== S.run) return;
+      status('Lowest strong partial…');
+      S.tracks.partial = await WT.trackPartial(S.w.samples, S.w.rate, {...opt, range: o.range}, f => status('Lowest strong partial ' + Math.round(f * 100) + ' %'));
+      if (run !== S.run) return;
+      autoOffset();
+      if (!S.edit || S.edit.length !== N()) { S.edit = Float32Array.from(S.series.yin); S.undo = []; S.redo = []; }
+      if (!S.view) fitView();
+      status('Analysed: ' + N() + ' windows of ' + (1000 / AR()).toFixed(2) + ' ms · own traces shifted ' + (S.offset * 1000).toFixed(1) + ' ms (' + S.offsetNote + ') · the edited trace starts as a copy of YIN.');
+    } catch (e) { if (run === S.run) status('Analysis failed: ' + e.message); }
+    finally { if (run === S.run) $('analyse').disabled = false; }
+    refresh();
+  }
+  // Own detector track sampled on the CDP grid: Hz where pitched, −2 where the frame is below the silence gate, else −1.
+  function sample(track) {
+    const out = new Float32Array(N()), gate = Math.pow(10, -(+$('gate').value || 50) / 10);
+    let loud = 0; for (const e of track.energy) if (e > loud) loud = e;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / AR() + S.offset, f = WT.f0At(track, t);
+      if (f > 0) { out[i] = f; continue; }
+      const e = track.energy[clamp(Math.round(t / track.hop), 0, track.energy.length - 1)];
+      out[i] = e <= loud * gate ? NOT_SOUND : NOT_PITCH;
+    }
+    return out;
+  }
+  function resample() { for (const k of ['yin', 'partial']) if (S.tracks[k]) S.series[k] = sample(S.tracks[k]); }
+  // Time of CDP's window i in the sound: pvoc anal's window k is centred near k × decfactor − analwinlen / 2 + decfactor / 2
+  // samples (pvoc.c starts the input time at −analwinlen / 2). Measured on a harmonic tone with vibrato against YIN, this
+  // model was within one window for -c1024 to -c4096 and -o1 to -o3. "Align automatically" then refines it within ±2
+  // windows (0.1 ms steps) where YIN and CDP agree within a semitone on at least a third of CDP's pitched windows.
+  function modelOffset() {
+    const p = S.cdp.parsed, rate = S.w.rate;
+    return p.window && p.hop ? (-p.window / 2 + p.hop / 2) / rate : 0;
+  }
+  // Finds the time offset between CDP's trace and YIN by the best agreement.
+  function autoOffset() {
+    const cdp = S.series.cdp, yin = S.tracks.yin, base = modelOffset(), span = 2 / AR();
+    let best = base, score = Infinity, pitched = 0;
+    for (let i = 1; i < cdp.length; i++) if (cdp[i] > 0) pitched++;
+    if (cdp && yin) for (let off = base - span; off <= base + span; off += .0001) {
+      let sum = 0, n = 0;
+      for (let i = 1; i < cdp.length; i++) {
+        if (!(cdp[i] > 0)) continue;
+        const f = WT.f0At(yin, i / AR() + off); if (!(f > 0)) continue;
+        const d = Math.abs(12 * Math.log2(f / cdp[i])); if (d < 1) { sum += d; n++; }
+      }
+      if (n >= Math.max(10, pitched / 3) && sum / n < score) { score = sum / n; best = off; }
+    }
+    S.offset = best; $('offset').value = (best * 1000).toFixed(1);
+    S.offsetNote = score < Infinity ? 'aligned on YIN' : 'pvoc window model (too few matching windows to refine)';
+    resample();
+  }
+
+  // ------------------------------------------------------------ spectrogram (own STFT)
+  async function spectrogram() {
+    const x = S.w.samples, sr = S.w.rate, n = 4096, hop = Math.max(128, Math.ceil(x.length / 4000)), cols = Math.max(1, Math.ceil(x.length / hop));
+    const kmax = Math.min(n / 2, Math.ceil(Math.min(sr / 2, 12000) * n / sr)), data = new Uint8Array(cols * kmax);
+    const re = new Float64Array(n), im = new Float64Array(n), win = new Float64Array(n), mag = new Float32Array(cols * kmax);
+    for (let i = 0; i < n; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / n);
+    let top = 0;
+    for (let c = 0; c < cols; c++) {
+      re.fill(0); im.fill(0);
+      const start = c * hop - n / 2;
+      for (let i = 0; i < n; i++) { const j = start + i; re[i] = j >= 0 && j < x.length ? x[j] * win[i] : 0; }
+      WT.fft(re, im, false);
+      for (let k = 0; k < kmax; k++) { const m = Math.hypot(re[k], im[k]); mag[c * kmax + k] = m; if (m > top) top = m; }
+      if (c % 200 === 199) { status('Spectrogram ' + Math.round(c / cols * 100) + ' %'); await new Promise(r => setTimeout(r, 0)); }
+    }
+    for (let i = 0; i < mag.length; i++) data[i] = mag[i] > 0 ? clamp(Math.round(255 * (1 + Math.log10(mag[i] / top) / 4.5)), 0, 255) : 0;   // 90 dB
+    S.spec = {data, cols, kmax, hop, n, sr, image: null, key: ''};
+  }
+
+  // ------------------------------------------------------------ view
+  // view: {t0, t1, f0, f1}: time in seconds, frequency in Hz (logarithmic axis).
+  const PAD = {l: 48, r: 44, t: 6, b: 18};
+  // Shows the whole sound and a pitch range around the traces.
+  function fitView() {
+    const d = S.w.d; let lo = Infinity, hi = 0;
+    for (const k of ['cdp', 'yin', 'partial']) for (const v of S.series[k] || []) if (v > 0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    if (!(hi > 0)) { lo = 80; hi = 800; }
+    S.view = {t0: 0, t1: d, f0: Math.max(20, lo / 1.6), f1: Math.min(S.w.rate / 2, Math.max(hi * 4, lo * 8))};
+  }
+  // Conversion between time and frequency and the pixels of the view.
+  function geom(canvas) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, v = S.view, pw = w - PAD.l - PAD.r, ph = h - PAD.t - PAD.b;
+    const L0 = Math.log(v.f0), L1 = Math.log(v.f1);
+    return {w, h, pw, ph,
+      x: t => PAD.l + (t - v.t0) / (v.t1 - v.t0) * pw, t: x => v.t0 + (x - PAD.l) / pw * (v.t1 - v.t0),
+      y: f => PAD.t + (L1 - Math.log(f)) / (L1 - L0) * ph, f: y => Math.exp(L1 - (y - PAD.t) / ph * (L1 - L0))};
+  }
+  // Zooms in time around a point.
+  function zoomTime(factor, at) {
+    const v = S.view, d = S.w.d, c = at ?? (v.t0 + v.t1) / 2;
+    let span = clamp((v.t1 - v.t0) * factor, Math.max(.02, 8 / AR()), d), t0 = c - (c - v.t0) * span / (v.t1 - v.t0);
+    t0 = clamp(t0, 0, d - span); v.t0 = t0; v.t1 = t0 + span; refresh();
+  }
+  // Zooms in pitch around a point.
+  function zoomPitch(factor, at) {
+    const v = S.view, top = S.w.rate / 2, c = Math.log(at ?? Math.sqrt(v.f0 * v.f1));
+    let L0 = Math.log(v.f0), L1 = Math.log(v.f1), span = clamp((L1 - L0) * factor, Math.log(2) / 4, Math.log(top / 15));
+    L0 = c - (c - L0) * span / (L1 - L0); L0 = clamp(L0, Math.log(15), Math.log(top) - span);
+    v.f0 = Math.exp(L0); v.f1 = Math.exp(L0 + span); refresh();
+  }
+  function pan(dt) { const v = S.view, span = v.t1 - v.t0; v.t0 = clamp(v.t0 + dt, 0, S.w.d - span); v.t1 = v.t0 + span; refresh(); }
+
+  // The spectrogram image for the current view; kept until the view changes.
+  function specImage(g) {
+    const sp = S.spec, v = S.view, W = Math.max(1, Math.round(g.pw)), H = Math.max(1, Math.round(g.ph));
+    const key = [v.t0, v.t1, v.f0, v.f1, W, H].join();
+    if (sp.key === key) return sp.image;
+    const img = new ImageData(W, H), rows = new Float32Array(H);
+    for (let y = 0; y < H; y++) rows[y] = g.f(PAD.t + y + .5) * sp.n / sp.sr;
+    for (let x = 0; x < W; x++) {
+      const c = clamp(Math.round(g.t(PAD.l + x + .5) * sp.sr / sp.hop), 0, sp.cols - 1), base = c * sp.kmax;
+      for (let y = 0; y < H; y++) {
+        const b = rows[y], k = Math.floor(b), fr = b - k;
+        const v8 = k + 1 < sp.kmax ? sp.data[base + k] * (1 - fr) + sp.data[base + k + 1] * fr : 0, q = (v8 / 255) ** 2.2, p = (y * W + x) * 4;
+        img.data[p] = 23 + 150 * q; img.data[p + 1] = 46 + 170 * q; img.data[p + 2] = 49 + 130 * q; img.data[p + 3] = 255;
+      }
+    }
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.getContext('2d').putImageData(img, 0, 0);
+    sp.key = key; sp.image = cv; return cv;
+  }
+  // Fits a canvas to its size on screen.
+  function fit(canvas) {
+    const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    const c = canvas.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); return c;
+  }
+  // Main view: spectrogram, the traces and the selection.
+  function drawMain() {
+    const canvas = $('main'), c = fit(canvas), w = canvas.clientWidth, h = canvas.clientHeight;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
+    if (!S.w || !S.view || !S.spec) { c.fillStyle = '#9fb7b1'; c.fillText(S.w ? 'Analysing…' : 'Load a sound.', 12, 22); return; }
+    const g = geom(canvas), v = S.view;
+    c.imageSmoothingEnabled = true; c.drawImage(specImage(g), PAD.l, PAD.t, g.pw, g.ph);
+    // axes: Hz (left), notes (right), seconds (bottom)
+    c.fillStyle = '#9fb7b1';
+    const span = Math.log10(v.f1 / v.f0), steps = span > 1.2 ? [1, 2, 5] : span > .6 ? [1, 1.5, 2, 3, 5, 7] : [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9];
+    c.textAlign = 'right';
+    for (let dec = 1; dec <= 100000; dec *= 10) for (const m of steps) {
+      const f = m * dec; if (f < v.f0 || f > v.f1) continue;
+      const y = g.y(f); c.strokeStyle = 'rgba(159,183,177,.18)'; c.beginPath(); c.moveTo(PAD.l, y); c.lineTo(PAD.l + g.pw, y); c.stroke();
+      c.fillText(f >= 1000 ? +(f / 1000).toFixed(2) + 'k' : String(f), PAD.l - 4, y + 4);
+    }
+    c.textAlign = 'left';
+    const semis = 12 * Math.log2(v.f1 / v.f0), every = semis > 48 ? 12 : semis > 18 ? 2 : 1;
+    for (let m = Math.ceil(midiOf(v.f0)); m <= midiOf(v.f1); m++) {
+      if (((m % 12) + 12) % 12 % every && every !== 12) continue; if (every === 12 && m % 12) continue;
+      const y = g.y(hzOf(m)); c.fillRect(PAD.l + g.pw, y, 4, 1); c.fillText(noteName(hzOf(m)), PAD.l + g.pw + 6, y + 4);
+    }
+    const tstep = [.001, .002, .005, .01, .02, .05, .1, .2, .5, 1, 2, 5, 10, 20, 30, 60].find(s => (v.t1 - v.t0) / s <= 10) || 120;
+    for (let t = Math.ceil(v.t0 / tstep) * tstep; t <= v.t1; t += tstep) { const x = g.x(t); c.fillRect(x, PAD.t + g.ph, 1, 4); c.fillText(+t.toFixed(3) + ' s', x + 2, h - 4); }
+    c.save(); c.beginPath(); c.rect(PAD.l, PAD.t, g.pw, g.ph); c.clip();
+    if (S.sel) { const a = g.x(tOf(S.sel[0]) - .5 / AR()), b = g.x(tOf(S.sel[1]) + .5 / AR()); c.fillStyle = 'rgba(255,243,107,.12)'; c.fillRect(a, PAD.t, b - a, g.ph); c.strokeStyle = 'rgba(255,243,107,.6)'; c.strokeRect(a, PAD.t, b - a, g.ph); }
+    const i0 = Math.max(0, iOf(v.t0) - 1), i1 = Math.min(N() - 1, iOf(v.t1) + 1);
+    // Draws one trace.
+    const trace = (vals, ink, width, mult = 1, outline = false) => {
+      if (!vals) return;
+      const path = () => { c.beginPath(); let on = false; for (let i = i0; i <= i1; i++) { const f = vals[i]; if (f > 0) { const X = g.x(tOf(i)), Y = g.y(f * mult); if (on) c.lineTo(X, Y); else c.moveTo(X, Y); on = true; } else on = false; } };
+      if (outline) { path(); c.strokeStyle = '#111'; c.lineWidth = width + 2.5; c.stroke(); }
+      path(); c.strokeStyle = ink; c.lineWidth = width; c.stroke();
+      if (outline && (i1 - i0) < g.pw / 4) for (let i = i0; i <= i1; i++) if (vals[i] > 0) { c.fillStyle = ink; c.fillRect(g.x(tOf(i)) - 1.5, g.y(vals[i]) - 1.5, 3, 3); }
+    };
+    if ($('showHarm').checked) for (let k = 2; k <= 8; k++) trace(S.edit, 'rgba(255,243,107,.3)', 1, k);
+    if ($('showPartial').checked) trace(S.series.partial, INK.partial, 1.3);
+    if ($('showYin').checked) trace(S.series.yin, INK.yin, 1.3);
+    if ($('showCdp').checked) trace(S.series.cdp, INK.cdp, 1.3);
+    if ($('showEdit').checked) trace(S.edit, INK.edit, 2, 1, true);
+    // no-pitch / no-sound marks of the edited trace along the bottom
+    if (S.edit) for (let i = i0; i <= i1; i++) if (!(S.edit[i] > 0)) { c.fillStyle = S.edit[i] === NOT_SOUND ? '#41504f' : '#c2772e'; const x = g.x(tOf(i) - .5 / AR()); c.fillRect(x, PAD.t + g.ph - 5, Math.max(1, g.x(tOf(i) + .5 / AR()) - x), 5); }
+    if (S.cursor !== null) { c.fillStyle = '#fff'; c.fillRect(g.x(S.cursor), PAD.t, 1, g.ph); }
+    c.restore();
+  }
+  // Overview of the whole sound with the visible part marked.
+  function drawOver() {
+    const canvas = $('over'), c = fit(canvas), w = canvas.clientWidth, h = canvas.clientHeight;
+    c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
+    if (!S.w || !S.view) return;
+    const d = S.w.d, X = t => t / d * w, vals = S.edit || S.series.cdp;
+    let lo = Infinity, hi = 0; for (const f of vals || []) if (f > 0) { lo = Math.min(lo, f); hi = Math.max(hi, f); }
+    if (vals && hi > 0) {
+      const Y = f => h - 4 - (Math.log(f / lo) / Math.max(.1, Math.log(hi / lo))) * (h - 8);
+      c.strokeStyle = INK.edit; c.lineWidth = 1; c.beginPath(); let on = false;
+      for (let i = 0; i < vals.length; i++) { const f = vals[i]; if (f > 0) { if (on) c.lineTo(X(tOf(i)), Y(f)); else c.moveTo(X(tOf(i)), Y(f)); on = true; } else on = false; }
+      c.stroke();
+    }
+    c.fillStyle = 'rgba(255,255,255,.15)'; c.fillRect(X(S.view.t0), 0, X(S.view.t1) - X(S.view.t0), h);
+    c.strokeStyle = '#d8ffff'; c.strokeRect(X(S.view.t0) + .5, .5, X(S.view.t1) - X(S.view.t0) - 1, h - 1);
+  }
+
+  // ------------------------------------------------------------ editing
+  function snapshot() { S.undo.push(Float32Array.from(S.edit)); if (S.undo.length > 200) S.undo.shift(); S.redo = []; }
+  function undo() { if (!S.undo.length) return; S.redo.push(S.edit); S.edit = S.undo.pop(); refresh(); }
+  function redo() { if (!S.redo.length) return; S.undo.push(S.edit); S.edit = S.redo.pop(); refresh(); }
+  const range = () => S.sel ? [S.sel[0], S.sel[1]] : [0, N() - 1];
+  const snapHz = f => $('snap').checked ? hzOf(Math.round(midiOf(f))) : f;
+  function apply(fn) { if (!S.edit) return; snapshot(); const [a, b] = range(); fn(a, b); refresh(); }
+  const scale = r => apply((a, b) => { for (let i = a; i <= b; i++) if (S.edit[i] > 0) S.edit[i] *= r; });
+  // Smooth: 5-window median, then a 5-window mean, in the log domain, within each pitched run.
+  function smooth() {
+    apply((a, b) => {
+      const src = Float32Array.from(S.edit), med = Float32Array.from(src), ok = i => i >= a && i <= b && src[i] > 0;
+      for (let i = a; i <= b; i++) if (src[i] > 0) { const w = []; for (let j = i - 2; j <= i + 2; j++) if (ok(j)) w.push(Math.log(src[j])); w.sort((p, q) => p - q); med[i] = Math.exp(w[w.length >> 1]); }
+      for (let i = a; i <= b; i++) if (src[i] > 0) { let s = 0, n = 0; for (let j = i - 2; j <= i + 2; j++) if (j >= a && j <= b && med[j] > 0 && src[j] > 0) { s += Math.log(med[j]); n++; } S.edit[i] = Math.exp(s / n); }
+    });
+  }
+  // Straight glide between the first and last pitched windows of the selection (logarithmic: a straight line in pitch).
+  function straight() {
+    if (!S.sel) { status('Select a range first.'); return; }
+    apply((a, b) => {
+      let p = a, q = b; while (p <= b && !(S.edit[p] > 0)) p++; while (q >= a && !(S.edit[q] > 0)) q--;
+      if (q <= p) return;
+      const A = Math.log(S.edit[p]), B = Math.log(S.edit[q]);
+      for (let i = a; i <= b; i++) S.edit[i] = Math.exp(A + (B - A) * clamp((i - p) / (q - p), 0, 1));
+    });
+  }
+  // Fill no-pitch windows (−1) between pitched windows by logarithmic interpolation. No-sound windows (−2) are kept.
+  function fillGaps(v, a, b) {
+    for (let i = a; i <= b; i++) {
+      if (v[i] !== NOT_PITCH) continue;
+      let p = i - 1, q = i; while (q <= b && v[q] === NOT_PITCH) q++;
+      const L = p >= a && v[p] > 0 ? v[p] : null, R = q <= b && v[q] > 0 ? v[q] : null;
+      for (let j = i; j < q; j++) v[j] = L && R ? Math.exp(Math.log(L) + (Math.log(R) - Math.log(L)) * (j - p) / (q - p)) : (L || R || NOT_PITCH);
+      i = q - 1;
+    }
+  }
+  // Copies the selected method's values into the edited trace.
+  function take() {
+    const src = S.series[$('from').value]; if (!src) return;
+    apply((a, b) => { for (let i = a; i <= b; i++) S.edit[i] = src[i]; });
+  }
+
+  // pointer editing on the main view
+  let drag = null;
+  function at(e) { const canvas = $('main'), b = canvas.getBoundingClientRect(), g = geom(canvas), x = e.clientX - b.left, y = e.clientY - b.top; return {g, x, y, t: g.t(x), f: g.f(y), i: iOf(g.t(x))}; }
+  // Pointer down: starts a selection, a move of the selected values or a drawing.
+  function down(e) {
+    if (!S.edit || !S.view || e.button !== 0) return;
+    const p = at(e); $('main').setPointerCapture(e.pointerId); e.preventDefault();
+    if (S.tool === 'select') {
+      if (S.sel && p.i >= S.sel[0] && p.i <= S.sel[1] && S.edit[p.i] > 0 && Math.abs(p.g.y(S.edit[p.i]) - p.y) < 14) {
+        snapshot(); drag = {kind: 'move', f: p.f, base: Float32Array.from(S.edit)};
+      } else drag = {kind: 'select', i: p.i, x: p.x, moved: false};
+    } else if (S.tool === 'draw') { snapshot(); drag = {kind: 'draw', i: p.i, f: snapHz(p.f)}; S.edit[p.i] = drag.f; refresh(); }
+    else { snapshot(); drag = {kind: 'erase', i: p.i}; S.edit[p.i] = NOT_PITCH; refresh(); }
+  }
+  // Continues the selection, the move or the drawing.
+  function move(e) {
+    const p = S.view && at(e);
+    if (p) hover(p);
+    if (!drag || !p) return;
+    if (drag.kind === 'select') {
+      if (Math.abs(p.x - drag.x) > 3) drag.moved = true;
+      if (drag.moved) S.sel = [Math.min(drag.i, p.i), Math.max(drag.i, p.i)];
+    } else if (drag.kind === 'move') {
+      let cents = 1200 * Math.log2(p.f / drag.f); if ($('snap').checked) cents = Math.round(cents / 100) * 100;
+      const r = 2 ** (cents / 1200);
+      for (let i = S.sel[0]; i <= S.sel[1]; i++) if (drag.base[i] > 0) S.edit[i] = drag.base[i] * r;
+      $('selInfo').textContent = 'moved ' + (cents >= 0 ? '+' : '−') + Math.abs(cents).toFixed(0) + ' cents';
+    } else if (drag.kind === 'draw') {
+      const f = snapHz(p.f), a = drag.i, b = p.i;
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) S.edit[i] = a === b ? f : Math.exp(Math.log(drag.f) + (Math.log(f) - Math.log(drag.f)) * (i - a) / (b - a));
+      drag.i = b; drag.f = f;
+    } else if (drag.kind === 'erase') { for (let i = Math.min(drag.i, p.i); i <= Math.max(drag.i, p.i); i++) S.edit[i] = NOT_PITCH; drag.i = p.i; }
+    refresh();
+  }
+  // Ends the gesture; a click without movement clears the selection.
+  function up() {
+    if (drag?.kind === 'select' && !drag.moved) S.sel = null;
+    drag = null; refresh();
+  }
+  // Shows time, frequency and the value of every trace.
+  function hover(p) {
+    if (p.x < PAD.l || p.x > PAD.l + p.g.pw) return;
+    const parts = [p.t.toFixed(3) + ' s', 'cursor ' + hzText(p.f)];
+    if (S.edit) for (const k of ['edit', 'cdp', 'yin', 'partial']) { const v = k === 'edit' ? S.edit : S.series[k]; if (v) parts.push(LABEL[k] + ' ' + hzText(v[p.i])); }
+    $('hover').textContent = parts.join(' · ');
+  }
+
+  // ------------------------------------------------------------ comparison table
+  function compare() {
+    const t = $('compare'); if (!S.edit) { t.replaceChildren(); return; }
+    const [a, b] = range(), cdp = S.series.cdp;
+    const rows = ['cdp', 'yin', 'partial', 'edit'].map(k => {
+      const v = k === 'edit' ? S.edit : S.series[k]; if (!v) return null;
+      const p = []; let agree = 0, both = 0, jumps = 0, last = 0;
+      for (let i = a; i <= b; i++) {
+        if (v[i] > 0) { p.push(v[i]); if (last > 0 && Math.abs(12 * Math.log2(v[i] / last)) > 9) jumps++; last = v[i]; }
+        if (v[i] > 0 && cdp[i] > 0) { both++; if (Math.abs(1200 * Math.log2(v[i] / cdp[i])) <= 50) agree++; }
+      }
+      p.sort((x, y) => x - y);
+      const med = p.length ? p[p.length >> 1] : 0;
+      return [LABEL[k], (100 * p.length / (b - a + 1)).toFixed(0) + ' %', med ? hzText(med) : '—', k === 'cdp' ? '—' : both ? (100 * agree / both).toFixed(0) + ' %' : '—', String(jumps)];
+    }).filter(Boolean);
+    t.replaceChildren(el('caption', {style: 'text-align:left', text: S.sel ? 'Selection (windows ' + a + '–' + b + ')' : 'Whole sound'}),
+      el('tr', {}, ...['Trace', 'Pitched windows', 'Median', 'Within 50 cents of CDP', 'Jumps over 9 semitones'].map(h => el('th', {text: h}))),
+      ...rows.map(r => el('tr', {}, ...r.map(x => el('td', {text: x})))));
+  }
+
+  // ------------------------------------------------------------ export
+  function riffChunks(bytes) {
+    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), out = [];
+    for (let at = 12; at + 8 <= bytes.length;) {
+      const n = v.getUint32(at + 4, true), id = String.fromCharCode(...bytes.subarray(at, at + 4));
+      out.push({id, bytes: bytes.subarray(at, Math.min(bytes.length, at + 8 + n + n % 2))}); at += 8 + n + n % 2;
+    }
+    return out;
+  }
+  // The values to export; gaps are filled when that option is on.
+  function exportValues() {
+    const v = Float32Array.from(S.edit);
+    if ($('gaps').value === 'interp') fillGaps(v, 0, v.length - 1);
+    return v;
+  }
+  // Builds a CDP pitch file: the header of CDP's own file with the edited values as data.
+  function frqBytes(values) {
+    const fmt = S.cdp.fmt.bytes, list = S.cdp.list.bytes, dataLen = values.length * 4;
+    const out = new Uint8Array(12 + fmt.length + list.length + 8 + dataLen), dv = new DataView(out.buffer);
+    out.set([82, 73, 70, 70]); dv.setUint32(4, out.length - 8, true); out.set([87, 65, 86, 69], 8);
+    let at = 12; out.set(fmt, at); at += fmt.length; out.set(list, at); at += list.length;
+    out.set([100, 97, 116, 97], at); dv.setUint32(at + 4, dataLen, true); at += 8;
+    for (let i = 0; i < values.length; i++) dv.setFloat32(at + i * 4, values[i], true);
+    return out;
+  }
+  const safeStem = () => (S.name.replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '_') || 'sound');
+  const quote = n => /^[\w.-]+$/.test(n) ? n : "'" + n.replace(/'/g, "'\\''") + "'";
+  // The CDP commands behind the page, as a shell script.
+  function script() {
+    const stem = safeStem();
+    return ['#!/bin/sh', '# RTX REPITCH GETPITCH · CDP commands for the CDP trace and the analysis grid of ' + stem + '-rtx.frq.',
+      ...S.cdp.cmds,
+      '# ' + stem + '-rtx.frq: the header of ' + stem + '-cdp.frq with the edited trace as data (' + N() + ' windows, ' + AR().toFixed(5) + ' windows/s).',
+      '# YIN, the lowest strong partial and the editing are not CDP processes. Use the pitch file with an analysis made by the pvoc anal line above.', ''].join('\n');
+  }
+  // The trace as breakpoint text, pitched windows only.
+  function brkText(values) {
+    const lines = [];
+    for (let i = 0; i < values.length; i++) if (values[i] > 0) lines.push((i / AR()).toFixed(6) + ' ' + values[i].toFixed(4));
+    return lines.join('\n') + '\n';
+  }
+
+  // ------------------------------------------------------------ listening (own mixer; the .frq layer runs CDP)
+  let playing = null, heard = {bytes: null, wav: null};
+  // Stops playback.
+  function stopPlay() {
+    if (playing) { playing.ac.close(); cancelAnimationFrame(playing.frame); playing = null; }
+    S.cursor = null; $('play').textContent = 'Play'; if (S.view) drawMain();
+  }
+  // Plays the original and the edited pitch together.
+  async function play() {
+    if (playing) return stopPlay();
+    if (!S.bytes || !S.edit) return;
+    const wantO = $('origOn').checked, wantP = $('pitchOn').checked, src = $('pitchSrc').value;
+    if (!wantO && !wantP) { status('Switch on the original, the pitch or both.'); return; }
+    const start = S.sel ? Math.max(0, tOf(S.sel[0])) : S.view.t0, end = S.sel ? Math.min(S.w.d, tOf(S.sel[1])) : S.view.t1;
+    $('play').disabled = true;
+    try {
+      const ac = new AudioContext(), t0 = ac.currentTime + .1, gains = {}, nodes = [];
+      const gain = (key, slider) => { const g = ac.createGain(); g.gain.value = +slider.value; g.connect(ac.destination); gains[key] = g; return g; };
+      const buffer = async bytes => ac.decodeAudioData(bytes.slice().buffer);
+      if (wantO) { const n = ac.createBufferSource(); n.buffer = await buffer(S.bytes); n.connect(gain('orig', $('origVol'))); n.start(t0, start, end - start); nodes.push(n); }
+      if (wantP && src === 'frq') {
+        const bytes = frqBytes(exportValues());
+        if (!heard.wav || !sameBytes(heard.bytes, bytes)) {
+          status('CDP: pitchinfo hear and pvoc synth on the exported pitch file…');
+          const ana = (await CDP.batch(['pitchinfo'], [['hear', '/in.frq', '/out.wav']], {'/in.frq': bytes}).done)[0].bytes;
+          heard = {bytes, wav: (await CDP.batch(['pvoc'], [['synth', '/in.wav', '/out.wav']], {'/in.wav': ana}).done)[0].bytes};
+          status('CDP accepted the pitch file: pitchinfo hear ' + safeStem() + '-rtx.frq tone.ana · pvoc synth tone.ana tone.wav');
+        }
+        const n = ac.createBufferSource(); n.buffer = await buffer(heard.wav); n.connect(gain('pitch', $('pitchVol')));
+        n.start(t0, clamp(start, 0, n.buffer.duration), end - start); nodes.push(n);
+      } else if (wantP) {
+        const vals = src === 'edit' ? S.edit : S.series[src], o = ac.createOscillator(), env = ac.createGain();
+        o.type = 'sine'; env.gain.value = 0;
+        for (let i = iOf(start); i <= iOf(end); i++) {
+          const t = t0 + Math.max(0, tOf(i) - start);
+          if (vals[i] > 0) { o.frequency.setValueAtTime(vals[i], t); env.gain.setTargetAtTime(.5, t, .004); } else env.gain.setTargetAtTime(0, t, .004);
+        }
+        o.connect(env).connect(gain('pitch', $('pitchVol'))); o.start(t0); o.stop(t0 + end - start + .05); nodes.push(o);
+      }
+      playing = {ac, gains, frame: 0};
+      const tick = () => { if (playing?.ac !== ac) return; const t = start + ac.currentTime - t0; if (t > end) return stopPlay(); S.cursor = Math.max(start, t); drawMain(); playing.frame = requestAnimationFrame(tick); };
+      tick(); $('play').textContent = 'Stop';
+    } catch (e) { status('Listening failed: ' + e.message); stopPlay(); }
+    finally { $('play').disabled = false; }
+  }
+  const sameBytes = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
+
+  // ------------------------------------------------------------ refresh and wiring
+  function refresh() {
+    drawMain(); drawOver(); compare();
+    const ready = !!(S.edit && S.cdp);
+    for (const id of ['saveFrq', 'saveTxt', 'saveScript', 'play']) $(id).disabled = !ready;
+    $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
+    if (!drag || drag.kind !== 'move') $('selInfo').textContent = S.sel ? 'selection ' + tOf(S.sel[0]).toFixed(3) + '–' + tOf(S.sel[1]).toFixed(3) + ' s (' + (S.sel[1] - S.sel[0] + 1) + ' windows)' : 'no selection: the buttons act on the whole trace';
+    if (ready) {
+      $('frqInfo').textContent = safeStem() + '-rtx.frq · ' + N() + ' windows · ' + AR().toFixed(5) + ' windows/s · header from repitch getpitch on pvoc anal 1 -c' + $('points').value + ' -o' + $('overlap').value + '.';
+      $('script').hidden = false; $('script').textContent = script();
+    }
+  }
+  $('file').onchange = async () => { const f = $('file').files[0]; $('file').value = ''; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name); };
+  $('test').onchange = async () => { const n = $('test').value; $('test').value = ''; if (n) load(new Uint8Array(await (await fetch('test-sounds/' + n)).arrayBuffer()), n); };
+  $('analyse').onclick = analyse;
+  for (const id of ['showCdp', 'showYin', 'showPartial', 'showEdit', 'showHarm']) $(id).onchange = refresh;
+  const main = $('main');
+  main.onpointerdown = down; main.onpointermove = move; main.onpointerup = up; main.onlostpointercapture = () => { if (drag) up(); };
+  main.addEventListener('wheel', e => {
+    if (!S.view) return; e.preventDefault();
+    const p = at(e);
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(e.deltaX / main.clientWidth * (S.view.t1 - S.view.t0));
+    else if (e.shiftKey) zoomPitch(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.f);
+    else zoomTime(e.deltaY > 0 ? 1.25 : 1 / 1.25, p.t);
+  }, {passive: false});
+  // Keyboard: undo, redo and clear selection.
+  main.onkeydown = e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (e.key === 'Escape') { S.sel = null; refresh(); }
+  };
+  const over = $('over');
+  const overMove = e => { if (!S.view) return; const b = over.getBoundingClientRect(), t = (e.clientX - b.left) / b.width * S.w.d, span = S.view.t1 - S.view.t0; pan(t - span / 2 - S.view.t0); };
+  over.onpointerdown = e => { over.setPointerCapture(e.pointerId); overMove(e); };
+  over.onpointermove = e => { if (over.hasPointerCapture(e.pointerId)) overMove(e); };
+  $('zin').onclick = () => S.view && zoomTime(1 / 1.6); $('zout').onclick = () => S.view && zoomTime(1.6);
+  $('pin').onclick = () => S.view && zoomPitch(1 / 1.4); $('pout').onclick = () => S.view && zoomPitch(1.4);
+  $('zfit').onclick = () => { if (S.w && S.cdp) { fitView(); refresh(); } };
+  $('zsel').onclick = () => { if (!S.sel || !S.view) return; const a = tOf(S.sel[0]), b = tOf(S.sel[1]), m = Math.max(.01, (b - a) * .1); S.view.t0 = Math.max(0, a - m); S.view.t1 = Math.min(S.w.d, b + m); refresh(); };
+  $('offset').onchange = () => { S.offset = clamp(+$('offset').value || 0, -50, 50) / 1000; resample(); refresh(); };
+  $('autoOffset').onclick = () => { if (S.cdp) { autoOffset(); refresh(); } };
+  // Selects the editing tool.
+  for (const b of $('tool').querySelectorAll('button[data-tool]')) b.onclick = () => {
+    S.tool = b.dataset.tool; for (const x of $('tool').querySelectorAll('button[data-tool]')) x.setAttribute('aria-pressed', String(x === b));
+    main.classList.toggle('draw', S.tool !== 'select');
+  };
+  $('undo').onclick = undo; $('redo').onclick = redo;
+  $('octUp').onclick = () => scale(2); $('octDown').onclick = () => scale(.5);
+  $('stUp').onclick = () => scale(2 ** (1 / 12)); $('stDown').onclick = () => scale(2 ** (-1 / 12));
+  $('smooth').onclick = smooth; $('lineSel').onclick = straight;
+  $('fill').onclick = () => apply((a, b) => fillGaps(S.edit, a, b));
+  $('clear').onclick = () => apply((a, b) => { for (let i = a; i <= b; i++) S.edit[i] = NOT_PITCH; });
+  $('take').onclick = take;
+  $('play').onclick = play;
+  for (const [id, key] of [['origVol', 'orig'], ['pitchVol', 'pitch']]) $(id).oninput = () => { const g = playing?.gains[key]; if (g) g.gain.value = +$(id).value; };
+  $('saveFrq').onclick = () => download(safeStem() + '-rtx.frq', frqBytes(exportValues()), 'application/octet-stream');
+  $('saveTxt').onclick = () => download(safeStem() + '-rtx.txt', brkText(exportValues()), 'text/plain');
+  $('saveScript').onclick = () => download(safeStem() + '-rtx-getpitch.sh', script(), 'text/x-sh');
+  new ResizeObserver(() => { if (S.spec) S.spec.key = ''; drawMain(); drawOver(); }).observe(main);
+  refresh();
+  // For tests and the browser console.
+  window.RTXGetpitch = {S, frqBytes, exportValues, analyse, take, smooth, scale, fillGaps, brkText};
+})();
+
+

@@ -1,6 +1,7 @@
 (() => {
   const S = SPECTRAL;
   const decimal = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  // Rows of numbers from text; a word that is not a number becomes NaN.
   function rows(text) {
     return text.split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean)
       .map(line => line.split(/\s+/).map(v => decimal.test(v) ? Number(v) : NaN));
@@ -17,6 +18,7 @@
     {id: 'cutOn', native: '-b bcut', type: 'switch', desc: 'Use a bass cutoff'}
   ];
   const tuneArgs = ['focus', 'clarity', 'trace', 'bcut'];
+  // The transposition list, checked against the range CDP accepts.
   const chord = () => {
     const low = 12 * Math.log2(.00383);
     return S.textFile('transpose_file', 'Transposition list (transpose_file, above ' + low.toFixed(5) + ' to 96 semitones)', '0\n7\n12\n', text => {

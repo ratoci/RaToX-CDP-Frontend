@@ -10,6 +10,8 @@
   CDP.modules.generateTrim = ctx => ({
     // The page opens with the pitch line in the Monophonic roll (design note: GENERATE is a roll page).
     mount() { setTimeout(() => { const m = document.getElementById('pitchmode'); if (m && m.value !== 'roll') { m.value = 'roll'; m.dispatchEvent(new Event('change')); } }); },
+    // REPITCH-001 fault layer: GENERATE writes a file that is far too long, so REPITCH CUT trims it to the drawn
+    // length.
     renderJob() {
       if (!ctx.state.trim) return null;
       const {argv, tables} = ctx.command(), end = String(Number(ctx.curves.duration.toFixed(6)));
@@ -31,7 +33,9 @@
     ],
     argv: ['@out', 'pitch', 'srate', 'points', 'overlap'], outputPath: () => '/out.frq', outPattern: '^(out|cut)\\.frq$',
     check: s => (s.points & (s.points - 1)) ? 'FFT points must be a power of 2 (CDP usage).' : '',
+    // Code added to the render worker.
     workerCode: function (CUSTOM) {
+      // Worker: GENERATE, then CUT.
       CUSTOM.generateTrim = async (data, run) => {
         const made = await run(data.argv, {}, data.tables, /^out\.frq$/);
         return {outs: await run(['cut', '2', '/out.frq', '/cut.frq', data.end], {'/out.frq': made[0].bytes}, {}, /^cut\.frq$/)};

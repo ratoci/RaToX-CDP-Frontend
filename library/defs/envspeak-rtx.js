@@ -42,6 +42,7 @@ window.ENVSPEAK_RTX = {
   },
   // Runs inside the render worker (added to it as source text).
   workerCode: function (CUSTOM) {
+    // Samples of a 32-bit float WAV written by CDP.
     function floatData(bytes) {
       const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let p = 12;
       while (p + 8 <= bytes.length) { const id = String.fromCharCode(...bytes.subarray(p, p + 4)), sz = v.getUint32(p + 4, true);
@@ -49,12 +50,15 @@ window.ENVSPEAK_RTX = {
         p += 8 + sz + (sz & 1); }
       throw Error('CDP output has no data chunk.');
     }
+    // Builds a 32-bit float WAV from interleaved samples.
     function floatWav(f, ch, rate) {
       const out = new Uint8Array(44 + f.length * 4), v = new DataView(out.buffer), w = (o, s) => { for (let i = 0; i < 4; i++) out[o + i] = s.charCodeAt(i); };
       w(0, 'RIFF'); v.setUint32(4, 36 + f.length * 4, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 3, true); v.setUint16(22, ch, true);
       v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 4, true); v.setUint16(32, ch * 4, true); v.setUint16(34, 32, true); w(36, 'data'); v.setUint32(40, f.length * 4, true);
       new Float32Array(out.buffer, 44).set(f); return out;
     }
+    // Worker: renders ENVSPEAK once per different setting and joins the wanted syllables. A counter written into
+    // extra channels marks the source frame, so each join is found exactly.
     CUSTOM.rtxEnvspeak = async (data, run, stdout) => {
       const {runs, use, bounds, offset, ch} = data.rtx, C = ch * 2, n = bounds.length - 1, done = [];
       for (let r = 0; r < runs.length; r++) {

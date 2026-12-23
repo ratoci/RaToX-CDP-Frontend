@@ -24,6 +24,8 @@
     return k >= 0 ? `rgb(${mix(220, 255)},${mix(225, 110)},${mix(215, 70)})` : `rgb(${mix(220, 90)},${mix(225, 150)},${mix(215, 255)})`;
   }
 
+  // MODULE: Spin turntable. Shows the rotating stereo image, records a hand-turned rotation and predicts levels and
+  // Doppler.
   CDP.modules.spinTurntable = function (ctx, opts) {
     const S = ctx.state, quad = !!opts.quad;
     let table, strip, readout, status, drawBtn, model = null, flags = [], viewT = 0, playT = null, playRaf = 0, drawing = false, rec = null, key = '';
@@ -35,6 +37,7 @@
       if (table) return table.trim().split(/\r?\n/).map(l => l.trim().split(/\s+/).map(Number)).filter(r => r.length >= 2 && r.every(Number.isFinite));
       return [[0, ctx.curves?.valueAt('rate', 0) ?? 1]];
     }
+    // Rotation speed at time t, from the table CDP reads.
     function rateFn(rows) {
       return t => {
         if (rows.length === 1 || t <= rows[0][0]) return rows[0][1];
@@ -49,6 +52,7 @@
         dopl: Number(S.dopl) || 0, boost: Number(S.boost) || 0, att: Number(S.att) || 0, cmn: Number(S.cmn) || 0, cmx: Number(S.cmx) || 0,
         wide: wide(), bare: bare(), quad, srate: rate, inframes: Math.max(0, ...files.map(f => Math.round(f.d * f.rate))), carry: !quad && ctx.mode === 1, step: .01};
     }
+    // Recomputes the model when a parameter has changed and collects the faults that apply.
     function compute() {
       const p = params(), k = JSON.stringify([p.rows, p.dopl, p.boost, p.att, p.cmn, p.cmx, p.wide, p.bare, p.inframes, p.srate, ctx.mode]);
       if (k === key) return; key = k; flags = [];
@@ -72,6 +76,7 @@
     const channel = off => { const n = Math.round(S.chns), c = Math.round(S.cntr); return ((c - 1 + off) % n + n) % n + 1; };
     const now = () => playT ?? viewT;
 
+    // Top view: listener, speakers and the two sound edges on the turntable.
     function drawTable() {
       const s = surface(table); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -121,6 +126,7 @@
       table.dataset.geom = JSON.stringify({cx, cy, R, th, front: f.front});
     }
 
+    // Time strip: the level of each side.
     function drawStrip() {
       const s = surface(strip); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -145,6 +151,7 @@
       strip.dataset.geom = JSON.stringify({L, Rm, T});
     }
 
+    // Status text and fault warnings.
     function say() {
       status.replaceChildren(...(model ? [] : [el('p', {text: quad ? 'Load two stereo sounds to see the motion.' : 'Load a stereo sound to see the motion.'})]),
         ...flags.map(text => el('p', {class: 'fault', text, style: 'color:#ffb4a8'})));
@@ -155,6 +162,7 @@
 
     // "Turn to draw rate": the bar follows the pointer; every 0.1 s of real time the turning speed becomes a rate point.
     function angle(e) { const r = table.getBoundingClientRect(), g = JSON.parse(table.dataset.geom || '{}'); return Math.atan2(-(e.clientY - r.top - g.cy), -(e.clientX - r.left - g.cx)); }
+    // While recording: turns the drawn angle into a rotation speed every 0.1 s.
     function recordTick() {
       if (!rec) return;
       const t = rec.t0 + (performance.now() - rec.start) / 1000, end = ctx.curves?.duration ?? model?.length ?? 1;
@@ -167,6 +175,7 @@
       rec.t = t; viewT = Math.min(t, end); drawTable(); drawStrip();
       if (t >= end) finishRecord(); else requestAnimationFrame(recordTick);
     }
+    // Ends the recording and writes the speeds as timepoints.
     function finishRecord() {
       if (!rec) return; const r = rec; rec = null;
       if (r.points.length) writeRate(r.t0, r.points);
@@ -184,6 +193,7 @@
       Object.assign(lane, {curve: true, points});
       CDP.page.restore(p); key = ''; redraw();
     }
+    // Starts a recording at the viewed time.
     function tableDown(e) {
       if (!drawing || !model) return;
       table.setPointerCapture(e.pointerId);
@@ -192,14 +202,17 @@
       requestAnimationFrame(recordTick);
     }
     function tableMove(e) { if (rec) rec.angle = angle(e); }
+    // Moving over the strip changes the viewed time.
     function stripMove(e) {
       if (rec || playT != null) return;
       const r = strip.getBoundingClientRect(), g = JSON.parse(strip.dataset.geom || '{}');
       viewT = clamp((e.clientX - r.left - g.L) / Math.max(1, r.width - g.L - g.Rm), 0, 1) * g.T; drawTable(); drawStrip();
     }
+    // Follows playback of the result.
     function wirePlay() {
       const out = document.getElementById('outAudio'); if (!out || out.dataset.spin) return; out.dataset.spin = '1';
       let last = 0;
+      // One animation step, limited to about 30 redraws a second.
       const tick = ts => {
         if (out.paused) { playT = null; drawTable(); drawStrip(); playRaf = 0; return; }
         if (ts - last > 33) { playT = out.currentTime; drawTable(); drawStrip(); last = ts; }

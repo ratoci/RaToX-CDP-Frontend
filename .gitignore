@@ -22,3 +22,5 @@ Thumbs.db
 package-lock.json
 library/tests/out/
 wavetable/tests/out/
+docs/white-book/out/
+__pycache__/

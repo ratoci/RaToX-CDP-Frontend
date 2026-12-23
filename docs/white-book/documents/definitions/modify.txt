@@ -1,0 +1,1068 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · MODIFY
+====================================================================================================
+18 pages: Brassage, Convolve, Dshift, Findpan, Loudness, Newdelay, Phase, Radical, Revecho, Sausage,
+Scaledpan, Scrub, Shudder, Space, Spaceform, Speed, Stack, Verges
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF MODIFY
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/modify-common.js
+Used by 17 pages: Brassage, Convolve, Dshift, Findpan, Loudness, Newdelay, Phase, Radical, Revecho, Sausage, Scaledpan, Shudder, Space, Spaceform, Speed, Stack, Verges
+----------------------------------------------------------------------------------------------------
+// MODIFY pages · which engine runs each MODIFY-family program, and settings shared by the MODIFY pages.
+// Every MODIFY page takes its program, argv0 and engine from MODIFY_CMD, so a corrected kernel (a fixed cdp-wasm build,
+// or a program compiled to WebAssembly from patched source) can replace CDP's in this one place. A replacement must
+// accept the same command lines. Its engine script (cdp-lib/engines/<name>.js) must be loaded by the thin pages in place
+// of the current one, and the render tests (tests/render.js) must then be run against it.
+window.MODIFY_KERNEL = {
+  name: 'CDP8 MODIFY programs (cdp-wasm 0.7.0)',
+  // program → engine side modules (all in npm cdp-wasm 0.7.0).
+  engines: {modify: ['modify'], newdelay: ['newdelay'], phase: ['phase'], verges: ['verges'], dshift: ['dshift']}
+};
+window.MODIFY_CMD = (program, argv0) => ({program, argv0, engine: window.MODIFY_KERNEL.engines[program] || [program]});
+
+window.MODIFY_COMMON = {
+  paths: (name, command) => ({cdp: 'Time domain › MODIFY › ' + name, command}),
+  // Breakpoint times of the MODIFY processes are times in the source.
+  timeline: {sourceClock: true},
+  mono: (_s, c) => c.source && c.source.channels !== 1 ? 'This mode works only on mono files.' : '',
+  stereo: (_s, c) => c.source && c.source.channels !== 2 ? 'This mode works only on stereo files.' : '',
+  // CDP's FLTERR (1e-6 relative tolerance in many range checks).
+  FLTERR: 0.000002,
+  // prescale: CDP accepts 1/32767 to 2 for SPACE and SCALEDPAN (default 0.7).
+  prescale: (extra = {}) => ({id: 'prescale', native: 'prescale', flag: '-p', type: 'number', desc: 'Input level before panning',
+    range: [1 / 32767, 2], rangeText: '1/32767–2', init: .7, ...extra}),
+  // The pan position lane of SPACE 1 and SCALEDPAN: −1 = left, 1 = right; beyond ±1 (to ±256) the sound sits beyond a speaker.
+  pan: (extra = {}) => ({id: 'pan', native: 'pan', type: 'curve', desc: 'Pan position', range: [-256, 256],
+    rangeText: '−256 to 256, −1 = left speaker, 1 = right speaker', init: 0, view: [-1.5, 1.5], ...extra}),
+  note: (id, text) => ({id, text}),
+  // “Open in …” buttons for a pan file (SPACE 3, SPACEFORM).
+  panOpen: [{label: 'Open in SPACE (mode 1, PAN)', page: 'Space.html', file: '/pan.txt', mode: 1, type: 'breakpoints'},
+    {label: 'Open in SCALEDPAN', page: 'Scaledpan.html', file: '/pan.txt', type: 'breakpoints'},
+    {label: 'Open in DSHIFT', page: 'Dshift.html', file: '/pan.txt', type: 'breakpoints', sound: false}]
+};
+
+====================================================================================================
+MODIFY · Brassage
+====================================================================================================
+Page:        library/Brassage.html
+Engines:     modify
+Also loads:  modify-common.js (above), modify-grains.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/brassage.js
+----------------------------------------------------------------------------------------------------
+// MODIFY BRASSAGE · definition for cdp-lib
+// CDP: modify brassage 1 infile outfile pitchshift
+//      modify brassage 2 infile outfile velocity
+//      modify brassage 3 infile outfile density pitch amp [-rrange]
+//      modify brassage 4 infile outfile grainsize [-rrange]
+//      modify brassage 5 infile outfile density [-d]
+//      modify brassage 6 infile outfile velocity density grainsize pitchshift amp space bsplice esplice
+//                       [-rrange] [-jjitter] [-loutlength] [-cchannel] [-d] [-x] [-n]
+//      modify brassage 7 infile outfile velocity density hvelocity hdensity grainsize pitchshift amp space bsplice esplice
+//                       hgrainsize hpitchshift hamp hspace hbsplice hesplice [-rrange] [-jjitter] [-loutlength] [-cchannel] [-d] [-x] [-n]
+// Shared grain parameters: defs/modify-grains.js. Mode-specific ranges (REVERB, GRANULATE) are separate fields here.
+(function () {
+  const D = window.MODIFY_COMMON, G = window.MODIFY_GRAINS;
+  const base = G.params({full: [7], six: [6, 7]});
+  const flags = G.flags({decel: [5, 6, 7]});
+  CDP.process({
+    key: 'brassage', ...MODIFY_CMD('modify', 'brassage'), title: 'BRASSAGE', processId: 'cdp.modify.brassage',
+    paths: D.paths('BRASSAGE', 'modify brassage'), manual: 'brassage', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts the source into short grains and reassembles them. The modes give one control each (pitch, speed, density, grain size) or, in modes 6 and 7, every grain parameter; mode 7 gives each a low and a high limit, and each grain takes a random value between them.',
+    modes: [{label: 'Pitch shift (PITCHSHIFT)'}, {label: 'Time stretch (TIMESTRETCH)'}, {label: 'Reverb (REVERB)'}, {label: 'Scramble (SCRAMBLE)'},
+      {label: 'Granulate (GRANULATE)'}, {label: 'Brassage (BRASSAGE)'}, {label: 'All parameters with ranges (FULL MONTY)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      ...base,
+      // Mode 3 (REVERB): density 2–16384 (default 8), pitch ±0.33 semitones, search range 0–50 ms.
+      {id: 'density3', native: 'density', type: 'curve', desc: 'Grain overlap', range: [2, 16384], rangeText: '2–16384', init: 8, view: [0, 32], modes: [3]},
+      {id: 'pitch3', native: 'pitch', type: 'curve', desc: 'Pitch spread', unit: 'semitones', range: [-.33, .33], rangeText: '−0.33 to 0.33 semitones', init: 0, pitch: 'st', snapInit: 0, glissando: true, rollTransitions: true, modes: [3]},
+      {id: 'range3', native: 'range', flag: '-r', type: 'curve', desc: 'Search range for the next grain', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', init: 0, modes: [3]},
+      // Mode 5 (GRANULATE): density FLTERR–2 (default 2).
+      {id: 'density5', native: 'density', type: 'curve', desc: 'Grain overlap', range: [2e-6, 2], rangeText: '0.000002–2, below 1 leaves gaps', init: 2, modes: [5]},
+      ...flags
+    ],
+    modules: [{use: 'grainRanges', modes: [7], pairs: G.PAIRS}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: m => ({
+      1: ['pitch'], 2: ['velocity'], 3: ['density3', 'pitch3', 'amp', 'range3'], 4: ['grainsize', 'range'], 5: ['density5', 'decel'],
+      6: ['velocity', 'density', 'grainsize', 'pitch', 'amp', 'space', 'bsplice', 'esplice', 'range', 'jitter', 'outlen', 'channel', 'decel', 'expsplice', 'nointerp'],
+      7: [...G.ORDER, 'range', 'jitter', 'outlen', 'channel', 'decel', 'expsplice', 'nointerp']
+    })[m],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (c.mode >= 6) return G.spliceCheck(c) || G.velocityCheck(s, c) || (c.source && c.source.channels === 1 && s.channel > 0 ? 'A mono source has no channel to extract: set channel (-c) to 0.' : '');
+      if (c.mode === 2) return G.velocityCheck({outlen: 0}, c) ? 'Velocity reaches 0: in mode 2 there is no output length, so velocity must stay above 0.' : '';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('BRASSAGE-001', 'Engine. The channel option (-c) accepts −16 to 16, and the manual describes negative values as multichannel output. This build has no multichannel BRASSAGE: a negative value still gives stereo output.'),
+      D.note('BRASSAGE-002', 'Engine. The -d flag is read but has no effect in CDP8 (GRS_NO_DECCEL is never used). The page offers it because CDP accepts it.'),
+      D.note('BRASSAGE-003', 'Engine. The lower grain size limit for modes 1, 2 and 4 is meant to be 10 ms, but a missing break in the source lets every mode accept 2 ms.'),
+      D.note('BRASSAGE-004', 'Output channels: modes 1, 2, 4 and 5 keep the channel count of the source; modes 3, 6 and 7 write stereo (a stereo source is mixed to mono before the grains are placed).')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Convolve
+====================================================================================================
+Page:        library/Convolve.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/convolve.js
+----------------------------------------------------------------------------------------------------
+// MODIFY CONVOLVE · definition for cdp-lib
+// CDP: modify convolve 1 insndfile1 insndfile2 outsndfile
+//      modify convolve 2 insndfile1 insndfile2 outsndfile transposfile
+// transposfile: "D" in cdp2k/parstruct.c (number or time–semitone breakpoint file), −48 to 48 semitones (tklib1.c).
+// convolve_pconsistency() in modify/ap_modify.c: insndfile2 must not be longer than insndfile1; in mode 2 it divides
+// the length of insndfile2 by the lowest transposition value, read in semitones (CONVOLVE-001).
+(function () {
+  const D = window.MODIFY_COMMON;
+  // CDP's mode 2 check, reproduced exactly: the lowest semitone value is used as if it were a speed ratio.
+  function lowest(c) { return Math.min(...c.curves.rows('trans').map(n => n.v)); }
+  CDP.process({
+    key: 'convolve', ...MODIFY_CMD('modify', 'convolve'), title: 'CONVOLVE', processId: 'cdp.modify.convolve',
+    paths: D.paths('CONVOLVE', 'modify convolve'), manual: 'convolve', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Convolves the first sound with the second: every sample of the first sound starts a copy of the second sound, scaled by that sample. The second sound must not be longer than the first. Convolution in the time domain is slow; FASTCONV does the same job faster.',
+    modes: [{label: 'Convolve'}, {label: 'Convolve with time-varying transposition of the second sound'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'trans', native: 'transposfile', type: 'curve', desc: 'Transposition of the second sound', unit: 'semitones', range: [-48, 48], rangeText: '−48 to 48 semitones', init: 1, view: [-12, 12], pitch: 'st', glissando: true, rollTransitions: true, modes: [2]}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'labelledSources', roles: ['Sound to convolve (insndfile1)', 'Convolving sound (insndfile2, not longer than insndfile1)'], swap: true, title: 'Input sounds',
+        check: ([a, b], ctx) => {
+          if (a.channels !== b.channels) return 'Both sounds must have the same channel count.';
+          const n = f => Math.round(f.d * f.rate) * f.channels;
+          if (ctx.mode === 1 && n(b) > n(a)) return 'The convolving sound (insndfile2) cannot be longer than the sound to convolve (insndfile1).';
+          if (ctx.mode === 2) {
+            const m = lowest(ctx);
+            if (n(b) / m > n(a)) return 'CDP refuses this: “Convolving file, at lowest transposition, cannot be larger than file to be convolved.” CDP divides by the lowest semitone value (' + m + '), so a lowest value of 0 always fails.';
+          }
+          return '';
+        }},
+      {use: 'transposeCurve', semitones: 'trans'}
+    ],
+    argv: ['trans'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('CONVOLVE-001', 'Engine. In mode 2 CDP checks the length of the second sound against the lowest transposition, but divides by the semitone value as if it were a speed ratio. A lowest value of 0 semitones always fails; a negative lowest value always passes; a positive value v passes when the second sound is no longer than v times the first. The page applies the same check so that the message appears before rendering.'),
+      D.note('CONVOLVE-002', 'Both sounds must have the same channel count and sample rate.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Dshift
+====================================================================================================
+Page:        library/Dshift.html
+Engines:     dshift
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/dshift.js
+----------------------------------------------------------------------------------------------------
+// DSHIFT · definition for cdp-lib
+// CDP: dshift [-dN] inpanfile outtransposefile [distance between speakers]
+// Standalone program by Rajmil Fischman (CDP8 dev/standalone/dshift.c). -d: turning time in ms (atof, not negative,
+// default 10 ms); distance: metres (atof, default 10 m). It reads the pan file (time–position pairs) and writes a
+// time–semitone file ("%lf\t%lf") for MODIFY SPEED mode 2: the Doppler shift of a source moving along the pan path,
+// with the listener 5 m from the line between the speakers. No sound is needed.
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'dshift', ...MODIFY_CMD('dshift', null), title: 'DSHIFT', processId: 'cdp.dshift',
+    paths: {cdp: 'Time domain › MODIFY › DSHIFT', command: 'dshift'}, manual: 'dshift',
+    input: 'none', dataPanel: true, textResult: true, renderLabel: 'Write the Doppler transposition file',
+    timeline: {init: 4, range: [.01, 32767], label: () => 'Pan file duration (s)'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Makes the pitch curve of a Doppler shift from a pan path. Draw the pan path (the same file you use with SPACE mode 1), write the transposition file, and open it in SPEED mode 2 to apply it to the panned sound.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'turn', native: 'N', flag: '-d', type: 'number', desc: 'Time the source takes to turn', unit: 'ms', range: [0, 32767], rangeText: '0 ms or more, avoids clicks', init: 10},
+      D.pan({alwaysFile: true, range: [-256, 256]}),
+      {id: 'dist', native: 'distance between speakers', type: 'number', desc: 'Distance between the speakers', unit: 'm', range: [.01, 10000], rangeText: 'above 0 m', init: 10}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'panLane'},
+      {use: 'textResult', label: 'Transposition file written by DSHIFT (time, semitones)', name: 'dshift.txt', from: 'DSHIFT',
+        openIn: [{label: 'Open in SPEED (mode 2, semitones)', page: 'Speed.html', file: '/semit.txt', mode: 2, type: 'breakpoints'}]}],
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    argv: ['turn', 'pan', '@out', 'dist'],
+    // DSHIFT-002: a later segment starts at its time plus the turning time, so a segment no longer than it makes times go back.
+    readout(s, c) {
+      const r = c.curves?.rows('pan') || [], t = s.turn / 1000;
+      const short = r.findIndex((n, i) => i > 1 && n.t - r[i - 1].t <= t);
+      return short > 0 ? 'Warning: the segment ending at ' + r[short].t + ' s is not longer than the turning time; the times in the result will not rise there.' : '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('DSHIFT-001', 'Engine. DSHIFT stops reading at the end of the file, so the last timepoint is dropped when the pan file does not end with a line break. The page always writes one; text pasted with “Use for the render” gets one as well.'),
+      D.note('DSHIFT-002', 'Engine. Each segment after the first starts at its time plus the turning time (-d). When a segment is not longer than the turning time, the times in the result do not rise, and SPEED rejects the file.'),
+      D.note('DSHIFT-003', 'Speeds near the speed of sound are capped at 0.999 × 331.45 m/s.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Findpan
+====================================================================================================
+Page:        library/Findpan.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/findpan.js
+----------------------------------------------------------------------------------------------------
+// MODIFY FINDPAN · definition for cdp-lib
+// CDP: modify findpan infile time
+// time "d", 0 to the source duration (cdp2k/tklib1.c FIND_PANPOS). Stereo input. CDP writes no file: it prints the
+// channel levels and the pan position at that time. The page keeps the printed text as the result (printedResult).
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'findpan', ...MODIFY_CMD('modify', 'findpan'), title: 'FINDPAN', processId: 'cdp.modify.findpan',
+    paths: D.paths('FINDPAN', 'modify findpan'), manual: 'findpan', textResult: true, renderLabel: 'Find the pan position',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Reports the stereo position of a sound at a given time, from the levels of the two channels. The result is only meaningful for a sound that was panned (for example with SPACE mode 1); click on the waveform to set the time.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'time', native: 'time', type: 'number', desc: 'Time to measure', unit: 's', range: [0, d => d], rangeText: '0–source duration', init: d => d / 2}
+    ],
+    //: markers. Handles drawn on the source waveform and the parameters they set.
+    markers: [{id: 'time', label: 'Time', get: s => s.time, set: (s, t, c) => { s.time = Math.max(0, Math.min(t, c.source.d)); }, scale: (s, k) => { s.time *= k; }}],
+    modules: [{use: 'printedResult', name: 'findpan.txt'}, {use: 'textResult', label: 'Text printed by CDP', name: 'findpan.txt',
+      summary: text => { const m = /Panning position is ([-\d.]+)/i.exec(text); return m ? 'Rendered · pan position ' + m[1] : 'Rendered'; }}],
+    argv: ['@out', 'time'], outputPath: () => '',
+    sourceCheck: D.stereo,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [D.note('FINDPAN-001', 'CDP’s own warning: the position is computed from the two channel levels with CDP’s pan law, so it is only meaningful for a sound that was panned to one position; for other stereo material the number is misleading.')],
+    fitDesc: s => 'The time was set for a ' + s.toFixed(3) + ' s source.'
+  });
+})();
+
+====================================================================================================
+MODIFY · Loudness
+====================================================================================================
+Page:        library/Loudness.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/loudness.js
+----------------------------------------------------------------------------------------------------
+// MODIFY LOUDNESS · definition for cdp-lib
+// CDP: modify loudness 1 infile outfile gain          modify loudness 2 infile outfile gain (dB)
+//      modify loudness 3 infile outfile [-llevel]     modify loudness 4 infile outfile [-llevel]
+//      modify loudness 5 infile infile2 outfile       modify loudness 6 infile outfile
+//      modify loudness 7 infile infile2 [infile3 …]   modify loudness 8 infile infile2 [infile3 …] outfile
+//      modify loudness 11 infile outfile envfile      modify loudness 12 infile outfile envfile (dB)
+// Ranges: cdp2k/tklib1.c (gain 0–32767, dB −96 to 96, level 1/32767–1, default 0.9); envfile: read_loudness() in
+// modify/ap_modify.c (first time 0, times rising, gains not negative; mode 12 values in dB). gain_process() in
+// modify/gain.c stretches the envfile times so that its last time falls at the end of the sound.
+// Modes 9 and 10 are not in the usage text (LOUDNESS-001); the page offers 1–8, 11 and 12.
+(function () {
+  const D = window.MODIFY_COMMON;
+  const many = [7, 8], multi = [5, 7, 8];
+  CDP.process({
+    key: 'loudness', ...MODIFY_CMD('modify', 'loudness'), title: 'LOUDNESS', processId: 'cdp.modify.loudness',
+    paths: D.paths('LOUDNESS', 'modify loudness'), manual: 'loudness', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Changes the level of a sound: by a gain factor or in dB (either may vary in time), to a set peak level, to the peak of a second sound, or by an envelope stretched to the length of the sound. Modes 7 and 8 compare several sounds: find the loudest, or bring every sound to its level.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Gain factor (GAIN)'}, {label: 'Gain in dB (dBGAIN)'}, {label: 'Normalise, raise only (NORMALISE)'}, {label: 'Force peak level (FORCE LEVEL)'},
+      {label: 'Match the peak of a second sound (BALANCE)'}, {label: 'Invert phase (INVERT PHASE)'}, {label: 'Find the loudest sound (FIND LOUDEST)'},
+      {label: 'Bring every sound to the level of the loudest (EQUALISE)'}, {label: 'not offered'}, {label: 'not offered'},
+      {label: 'Gain envelope stretched to the sound (PROPORTIONAL)'}, {label: 'dB envelope stretched to the sound (PROPORTIONAL dB)'}],
+    onlyModes: [1, 2, 3, 4, 5, 6, 7, 8, 11, 12],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'gain', native: 'gain', type: 'curve', desc: 'Gain factor', range: [0, 32767], rangeText: '0–32767, 1 = unchanged', init: 1, view: [0, 2], modes: [1]},
+      {id: 'dbgain', native: 'gain', type: 'curve', desc: 'Gain', unit: 'dB', range: [-96, 96], rangeText: '−96 to 96 dB', init: 0, view: [-24, 24], modes: [2]},
+      {id: 'level', native: 'level', flag: '-l', type: 'number', desc: 'Peak level', range: [1 / 32767, 1], rangeText: '1/32767–1', init: .9, modes: [3, 4]},
+      {id: 'envgain', native: 'envfile', type: 'curve', desc: 'Gain envelope', range: [0, 32767], rangeText: 'gain factors, 0 or more', init: 1, view: [0, 2],
+        alwaysFile: true, extendToDuration: true, modes: [11]},
+      {id: 'envdb', native: 'envfile', type: 'curve', desc: 'Gain envelope', unit: 'dB', range: [-96, 96], rangeText: 'dB values', init: 0, view: [-24, 12],
+        alwaysFile: true, extendToDuration: true, modes: [12]}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'labelledSources', modes: multi, byMode: {
+        5: {roles: ['Sound to change (infile)', 'Sound with the peak to match (infile2)'], swap: true, title: 'Input sounds'},
+        7: {roles: ['Sound 1 (infile)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds to compare'},
+        8: {roles: ['Sound 1 (infile)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds to equalise'}}},
+      {use: 'printedResult', modes: [7], name: 'loudest.txt'},
+      {use: 'textResult', modes: [7], label: 'Text printed by CDP', name: 'loudest.txt',
+        // Status text for the mode that reports the loudest file.
+        summary: text => {
+          const m = /loudest file is (\S+) with level ([\d.]+) \(([-\d.]+) dB\)/.exec(text);
+          const name = m && CDP.page.module('labelledSources').nameOf(m[1]);
+          return m ? 'Rendered · loudest: ' + (name || m[1]) + ' · peak ' + m[2] + ' (' + m[3] + ' dB)' : 'Rendered';
+        }},
+      {use: 'numberedWavs', modes: [8], label: 'Equalised sound'}
+    ],
+    textResult: m => m === 7,
+    // LOUDNESS-002: with a list of sources CDP does not recognise the -f prefix, so modes 7–8 write the sources' format.
+    outputPath: m => m === 7 ? '' : m === 8 ? '/out.wav' : '-f/out.wav',
+    outPattern: m => m === 8 ? '^out\\d*\\.wav$' : undefined,
+    argv: m => m === 7 ? ['@out'] : ['gain', 'dbgain', 'level', 'envgain', 'envdb'],
+    renderLabel: 'Render LOUDNESS',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('LOUDNESS-001', 'CDP8 has two further modes, 9 and 10, which are not in the usage text or the manual. The page does not offer them.'),
+      D.note('LOUDNESS-002', 'Engine. With a list of sources (modes 7 and 8) CDP does not recognise the -f (float output) prefix on the output name, so mode 8 writes the format of the sources. Mode 8 names its outputs out.wav, out1.wav, out2.wav … in source order; the usage text says outfile0, outfile1 ….'),
+      D.note('LOUDNESS-003', 'Modes 11 and 12: CDP stretches the envelope so that its last time falls at the end of the sound. The page writes the envelope over the source duration, so the times are kept as drawn.'),
+      D.note('LOUDNESS-004', 'Mode 3 only raises the level: for a sound already above the given level CDP stops with “File is already above the specified level.” Mode 4 sets the peak to the level in both directions.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Newdelay
+====================================================================================================
+Page:        library/Newdelay.html
+Engines:     newdelay
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/newdelay.js
+----------------------------------------------------------------------------------------------------
+// NEWDELAY · definition for cdp-lib
+// CDP: newdelay newdelay infile outfile midipitch mix feedback
+// CDP8 dev/new/newdelay.c: "Ddd"; midipitch from MIDI of 0.1 Hz (−76.4) to MIDI of the nyquist, default 30;
+// mix 0.001–1 (0.5); feedback −1 to 1 (0.7). The delay time is one period of the given pitch.
+(function () {
+  const D = window.MODIFY_COMMON;
+  const midi = hz => 69 + 12 * Math.log2(hz / 440);
+  CDP.process({
+    key: 'newdelay', ...MODIFY_CMD('newdelay', 'newdelay'), title: 'NEWDELAY', processId: 'cdp.newdelay.newdelay',
+    paths: D.paths('NEWDELAY', 'newdelay newdelay'), manual: 'newdelay', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A delay line whose delay time is set as a pitch: the delay is one period of that pitch, so with feedback the sound resonates at it. The pitch may change over time.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'pitch', native: 'midipitch', type: 'curve', desc: 'Pitch of the delay', unit: 'MIDI', range: [midi(.1), (_d, r) => midi(r / 2)],
+        rangeText: 'MIDI −76.4 (0.1 Hz) to the MIDI pitch of the nyquist', init: 30, view: [0, 108], pitch: 'midi', glissando: true, rollTransitions: true},
+      {id: 'mix', native: 'mix', type: 'number', desc: 'Delayed signal in the mix', range: [.001, 1], rangeText: '0.001–1', init: .5},
+      {id: 'feedback', native: 'feedback', type: 'number', desc: 'Feedback, gives the resonance', range: [-1, 1], rangeText: '−1 to 1', init: .7}
+    ],
+    argv: ['pitch', 'mix', 'feedback'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [D.note('NEWDELAY-001', 'The delay time is one period of the given pitch (1 ÷ frequency): MIDI 30 (46.2 Hz) is 21.6 ms, MIDI 69 is 2.27 ms; the lowest pitch, MIDI −76.4, is a 10 s delay.')],
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout: (s, c) => { const p = c.curves?.atCursor('pitch'); return Number.isFinite(p) ? 'Delay at the cursor: ' + (1000 / (440 * 2 ** ((p - 69) / 12))).toPrecision(5) + ' ms' : ''; }
+  });
+})();
+
+====================================================================================================
+MODIFY · Phase
+====================================================================================================
+Page:        library/Phase.html
+Engines:     phase
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/phase.js
+----------------------------------------------------------------------------------------------------
+// PHASE · definition for cdp-lib
+// CDP: phase phase 1 infile outfile
+//      phase phase 2 infile outfile [-ttransfer]
+// CDP8 dev/standalone/phase.c: -t "d", 0–1, default 1. Mode 2 needs a stereo file.
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'phase', ...MODIFY_CMD('phase', 'phase'), title: 'PHASE', processId: 'cdp.phase.phase',
+    paths: D.paths('PHASE', 'phase phase'), manual: 'phase', output: '-f',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Mode 1 inverts the phase of a sound. Mode 2 widens a stereo image: each channel has part of the other channel, inverted, added to it, which cancels what the two channels share.',
+    modes: [{label: 'Invert the phase'}, {label: 'Enhance stereo separation'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'transfer', native: 'transfer', flag: '-t', type: 'number', desc: 'Signal used in the phase cancellation', range: [0, 1], rangeText: '0–1, 1 = all', init: 1, modes: [2]}],
+    argv: ['transfer'],
+    notes: [D.note('PHASE-001', 'Mode 1 gives the same result as MODIFY LOUDNESS mode 6 (invert phase).')],
+    sourceCheck: (s, c) => c.mode === 2 ? D.stereo(s, c) : ''
+  });
+})();
+
+====================================================================================================
+MODIFY · Radical
+====================================================================================================
+Page:        library/Radical.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/radical.js
+----------------------------------------------------------------------------------------------------
+// MODIFY RADICAL · definition for cdp-lib
+// CDP: modify radical 1 infile outfile                                  (REVERSE)
+//      modify radical 2 infile outfile repeats chunklen [-sscatter] [-n] (SHRED)
+//      modify radical 3 infile outfile dur [-ldown] [-hup] [-sstart] [-eend] [-f]   (SCRUB: own page, Scrub.html)
+//      modify radical 4 infile outfile bit_resolution srate_division     (LOSE RESOLUTION)
+//      modify radical 5 infile outfile modulating-frq                    (RING MODULATE)
+//      modify radical 6 infile1 infile2 outfile                          (CROSS MODULATE)
+//      modify radical 7 infile outfile bit_resolution                    (QUANTISE)
+// Argument types: cdp2k/parstruct.c (shred "id" with -s "d"; lobit "ii"; quantise "i"; ring modulation "D").
+// Ranges and defaults: cdp2k/tklib1.c (repeats 1–10000, chunklen 768/sample rate to duration/2 − 0.000002, default
+// max(duration/8, 768/sample rate); scatter 0–8 (1); bit resolution 1–16 (16); sample-rate division 1–256 (1);
+// ring modulation 0.1 Hz–nyquist, default 60 (MIDDLE_C_MIDI, used as Hz)).
+(function () {
+  const D = window.MODIFY_COMMON, {el, fmt} = CDP.util;
+  // Mode 3 has its own editor (Scrub.html, with turn boundaries on the waveform): this page links to it.
+  CDP.modules.scrubLink = function (ctx) {
+    let box;
+    return {mount(holder) {
+      box = el('p', {class: 'process-intro', html: 'Mode 3 (SCRUB BACK &amp; FORTH) has its own editor, with the turn boundaries on the waveform: <a href="Scrub.html">open SCRUB (Scrub.html)</a>.'});
+      holder.append(box);
+    }, update() { if (box) box.hidden = ctx.mode !== 3; }, earlyProblem: () => ctx.mode === 3 ? 'Mode 3 is edited on its own page: open SCRUB (Scrub.html).' : '',
+      noSourceProblem: () => ''};
+  };
+  CDP.process({
+    key: 'radical', ...MODIFY_CMD('modify', 'radical'), title: 'RADICAL', processId: 'cdp.modify.radical',
+    paths: D.paths('RADICAL', 'modify radical'), manual: 'radical', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Seven unrelated transformations: reverse, shred (cut into chunks and reorder them), scrub, lower the sample rate or bit resolution, ring modulate with a sine tone, multiply two sounds (cross modulation), and quantise to a bit resolution.',
+    modes: [{label: 'Reverse (REVERSE)'}, {label: 'Shred (SHRED)'}, {label: 'Scrub back and forth (SCRUB, own page)'}, {label: 'Lower resolution (LOSE RESOLUTION)'},
+      {label: 'Ring modulate (RING MODULATE)'}, {label: 'Multiply two sounds (CROSS MODULATE)'}, {label: 'Quantise (QUANTISE)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'repeats', native: 'repeats', type: 'integer', desc: 'Number of shreddings', range: [1, 10000], init: 1, modes: [2]},
+      {id: 'chunklen', native: 'chunklen', type: 'number', desc: 'Average chunk length', unit: 's', range: [(_d, r) => 768 / r, d => d / 2 - D.FLTERR],
+        rangeText: '768 samples to half the source duration', init: (d, r) => Math.max(d / 8, 768 / r), modes: [2]},
+      {id: 'scatter', native: 'scatter', flag: '-s', type: 'number', desc: 'Randomisation of the cuts', range: [0, 8], rangeText: '0–8 and at most duration ÷ chunklen; 0 = reorder without shredding', init: 1, modes: [2]},
+      {id: 'smooth', flag: '-n', type: 'switch', desc: 'Slightly smoother output (-n)', modes: [2]},
+      {id: 'bits', native: 'bit_resolution', type: 'integer', desc: 'Bit resolution', unit: 'bits', range: [1, 16], init: 16, modes: [4, 7]},
+      {id: 'srdiv', native: 'srate_division', type: 'integer', desc: 'Divide the sample rate by', range: [1, 256], rangeText: '1–256 (any whole number)', init: 1, modes: [4]},
+      {id: 'ringfrq', native: 'modulating-frq', type: 'curve', desc: 'Modulating frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz–nyquist', init: 60, view: [0, 1000], pitch: 'hz', snapInit: 0, glissando: true, rollTransitions: true, modes: [5]}
+    ],
+    modules: [{use: 'scrubLink'},
+      {use: 'labelledSources', modes: [6], roles: ['First sound (infile1)', 'Second sound (infile2)'], swap: true, title: 'Sounds to multiply'}],
+    argv: ['repeats', 'chunklen', 'scatter', 'smooth', 'bits', 'srdiv', 'ringfrq'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (c.mode === 2 && c.source && s.scatter > c.source.d / s.chunklen) return 'Scatter (-s) cannot be greater than the source duration ÷ chunklen (' + fmt(c.source.d / s.chunklen, 4) + ').';
+      return '';
+    },
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(s, c) {
+      if (c.mode !== 4) return '';
+      return 'Each group of ' + s.srdiv + ' samples is averaged and held: effective sample rate ' + fmt(c.rate / s.srdiv, 1) + ' Hz.';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('RADICAL-001', 'Documentation. The manual says LOSE RESOLUTION works only on mono files; CDP8 also accepts stereo files.'),
+      D.note('RADICAL-002', 'The ring modulation default of 60 Hz is CDP’s MIDDLE_C_MIDI constant (60) used as a frequency.'),
+      D.note('RADICAL-004', 'Documentation. The usage text and the manual say the sample-rate division is rounded to a power of 2. CDP8 uses the whole number as given (lobit_pconsistency() and do_lowbit() in modify/radical.c average each group of that many samples).'),
+      D.note('RADICAL-003', 'Shred: when the source is longer than CDP’s sound buffer, each buffer is shredded on its own. chunklen × scatter must fit in that buffer.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Revecho
+====================================================================================================
+Page:        library/Revecho.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/revecho.js
+----------------------------------------------------------------------------------------------------
+// MODIFY REVECHO · definition for cdp-lib
+// CDP: modify revecho 1 infl outfl delay mix feedback tail [-pprescale] [-i]
+//      modify revecho 2 infl outfl delay mix feedback lfomod lfofreq lfophase lfodelay tail [-pprescale] [-sseed]
+//      modify revecho 3 infl outfl [-ggain] [-rroll_off] [-ssize] [-ecount] [-n]
+// Argument types (cdp2k/parstruct.c): mode 1 "dDDd" (mix and feedback may vary in time), mode 2 all fixed numbers,
+// -s seed integer; mode 3 -g -r -s "d", -e "i". Ranges and defaults: cdp2k/tklib1.c (MOD_REVECHO).
+(function () {
+  const D = window.MODIFY_COMMON;
+  const n = (id, native, desc, range, init, extra = {}) => ({id, native, type: 'number', desc, range, init, ...extra});
+  CDP.process({
+    key: 'revecho', ...MODIFY_CMD('modify', 'revecho'), title: 'REVECHO', processId: 'cdp.modify.revecho',
+    paths: D.paths('REVECHO', 'modify revecho'), manual: 'revecho', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A delay line with feedback, mixed with the dry sound. Short delays with feedback resonate at the pitch of the delay; mode 2 sweeps the delay time with a low-frequency oscillator (flanging and chorus); mode 3 adds the echoes of a large hall.',
+    modes: [{label: 'Delay with feedback (STANDARD DELAY)'}, {label: 'Delay varied by an oscillator (VARYING DELAY)'}, {label: 'Stadium echoes (STADIUM ECHO)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      n('delay', 'delay', 'Delay time', [(_d, r) => 1000 / r, 10000], 20, {unit: 'ms', rangeText: '1 sample–10000 ms', modes: [1, 2]}),
+      {id: 'mix', native: 'mix', type: 'curve', desc: 'Delayed signal in the mix', range: [0, 1], rangeText: '0–1, 0 = dry only', init: .5, modes: [1]},
+      {id: 'feedback', native: 'feedback', type: 'curve', desc: 'Feedback', range: [-1, 1], rangeText: '−1 to 1', init: 0, modes: [1]},
+      n('mix2', 'mix', 'Delayed signal in the mix', [0, 1], .5, {rangeText: '0–1, 0 = dry only', modes: [2]}),
+      n('feedback2', 'feedback', 'Feedback', [-1, 1], 0, {rangeText: '−1 to 1', modes: [2]}),
+      n('lfomod', 'lfomod', 'Depth of the delay sweep', [0, 1], 0, {modes: [2]}),
+      n('lfofreq', 'lfofreq', 'Sweep frequency', [-50, 50], 0, {unit: 'Hz', rangeText: '−50 to 50 Hz, negative = random oscillation', modes: [2]}),
+      n('lfophase', 'lfophase', 'Start phase of the sweep', [0, 1], 0, {rangeText: '0–1 (one cycle)', modes: [2]}),
+      n('lfodelay', 'lfodelay', 'Time before the sweep begins', [0, d => d], 0, {unit: 's', rangeText: '0–source duration', modes: [2]}),
+      n('tail', 'tail', 'Time allowed for the echoes to decay', [0, 30], 0, {unit: 's', rangeText: '0–30 s', modes: [1, 2]}),
+      n('prescale', 'prescale', 'Input level', [1 / 32767, 1], 1, {flag: '-p', rangeText: '1/32767–1', modes: [1, 2]}),
+      {id: 'invert', flag: '-i', type: 'switch', desc: 'Invert the dry signal, for phasing (-i)', modes: [1]},
+      n('gain', 'gain', 'Input gain', [1 / 32767, 1], .645654, {flag: '-g', rangeText: '1/32767–1', modes: [3]}),
+      n('rolloff', 'roll_off', 'Loss of level across the stadium', [1 / 32767, 1], 1, {flag: '-r', rangeText: '1/32767–1', modes: [3]}),
+      n('size', 'size', 'Multiplier of the average time between echoes (0.1 s)', [(_d, r) => .2 / r, 100], 1, {flag: '-s', rangeText: '0.2/sample rate–100', modes: [3]}),
+      {id: 'count', native: 'count', flag: '-e', type: 'integer', desc: 'Number of echoes', range: [2, 1000], init: 23, modes: [3]},
+      {id: 'normalise', flag: '-n', type: 'switch', desc: 'Normalise the output, preventing overload (-n)', modes: [3]},
+      {id: 'seed', native: 'seed', flag: '-s', type: 'integer', desc: 'Random seed', range: [0, 256], rangeText: '0–256, nonzero = repeatable random oscillation', init: 0, modes: [2], common: 'seed'}
+    ],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: m => m === 1 ? ['delay', 'mix', 'feedback', 'tail', 'prescale', 'invert']
+      : m === 2 ? ['delay', 'mix2', 'feedback2', 'lfomod', 'lfofreq', 'lfophase', 'lfodelay', 'tail', 'prescale', 'seed']
+      : ['gain', 'rolloff', 'size', 'count', 'normalise'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('REVECHO-001', 'Documentation. The usage text gives 1000 as the default number of stadium echoes (-e); CDP8 uses 23 (REASONABLE_ECHOCNT) and accepts 2–1000.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Sausage
+====================================================================================================
+Page:        library/Sausage.html
+Engines:     modify
+Also loads:  modify-common.js (above), modify-grains.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sausage.js
+----------------------------------------------------------------------------------------------------
+// MODIFY SAUSAGE · definition for cdp-lib
+// CDP: modify sausage infile [infile2 ...] outfile velocity density hvelocity hdensity grainsize pitchshift amp space
+//        bsplice esplice hgrainsize hpitchshift hamp hspace hbsplice hesplice [-rrange] [-jjitter] [-loutlength] [-cchannel] [-d] [-x] [-n]
+// BRASSAGE mode 7 on several sources: each grain comes from one of them. Grain parameters: defs/modify-grains.js.
+// Ranges that depend on the source duration use the first source (CDP takes infilesize from the first file).
+(function () {
+  const D = window.MODIFY_COMMON, G = window.MODIFY_GRAINS;
+  CDP.process({
+    key: 'sausage', ...MODIFY_CMD('modify', 'sausage'), title: 'SAUSAGE', processId: 'cdp.modify.sausage',
+    paths: D.paths('SAUSAGE', 'modify sausage'), manual: 'sausage', output: '' /* SAUSAGE-003: no -f prefix */, dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Brassage on several sources at once: the grains are taken from all the sources, so they mix and interleave. Every grain parameter has a low and a high limit; each grain takes a random value between them.',
+    params: [...G.params({all: true}), ...G.flags({all: true})],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'labelledSources', roles: ['Source 1 (infile)', 'Source 2 (infile2)'], more: n => 'Source ' + n + ' (infile' + n + ')', min: 2, title: 'Sources (infile, infile2 …)',
+        check: list => list.some(f => f.channels !== list[0].channels) ? 'Every source must have the same channel count (source 1: ' + list[0].channels + ').' : ''},
+      {use: 'grainRanges', pairs: G.PAIRS}
+    ],
+    argv: [...G.ORDER, 'range', 'jitter', 'outlen', 'channel', 'decel', 'expsplice', 'nointerp'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      return G.spliceCheck(c) || G.velocityCheck(s, c) || (c.source && c.source.channels === 1 && s.channel > 0 ? 'Mono sources have no channel to extract: set channel (-c) to 0.' : '');
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('SAUSAGE-001', 'Engine. As in BRASSAGE, the -d flag is read but has no effect in CDP8, and a negative channel (-c) value still gives stereo output.'),
+      D.note('SAUSAGE-003', 'Engine. With several input files CDP does not recognise the -f (float output) prefix on the output name: it reads “-f…” as a flag and takes the last source as the output name. The page leaves -f out; CDP needs at least two sources.'),
+      D.note('SAUSAGE-002', 'CDP: the name of the output file must not end in “1”. The page always writes out.wav.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Scaledpan
+====================================================================================================
+Page:        library/Scaledpan.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/scaledpan.js
+----------------------------------------------------------------------------------------------------
+// MODIFY SCALEDPAN · definition for cdp-lib
+// CDP: modify scaledpan infile outfile pan [-pprescale]
+// pan "D" (cdp2k/parstruct.c), −256 to 256; prescale 1/32767–2, default 0.7 (cdp2k/tklib1.c). Mono in, stereo out.
+// CDP stretches the times of a pan file so that its last time falls at the end of the sound.
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'scaledpan', ...MODIFY_CMD('modify', 'scaledpan'), title: 'SCALEDPAN', processId: 'cdp.modify.scaledpan',
+    paths: D.paths('SCALEDPAN', 'modify scaledpan'), manual: 'scaledpan', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Pans a mono sound like SPACE mode 1, but CDP first stretches the times of the pan file so that the file ends with the sound. One pan file can then be used on sounds of any length.',
+    params: [D.pan({alwaysFile: true}), D.prescale()],   // SCALEDPAN-002: a fixed position is written as a file
+    modules: [{use: 'panLane', prescale: 'prescale'}],
+    argv: ['pan', 'prescale'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('SCALEDPAN-001', 'The page writes the pan file over the source duration, so CDP’s stretching leaves the times as drawn. A pan file pasted in the Data files panel (“Use for the render”) is stretched by CDP to the length of the sound.'),
+      D.note('SCALEDPAN-002', 'Engine. With a single pan value in place of a file, CDP warns “Scaled pan is no different to ordinary panning” and then stops with a system error (“Can’t write to output soundfile”). The page therefore writes a fixed position as a pan file with two timepoints, which CDP accepts.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Scrub
+====================================================================================================
+Page:        library/Scrub.html
+Engines:     modify
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/scrub.js
+----------------------------------------------------------------------------------------------------
+// MODIFY RADICAL 3 (SCRUB) · definition for cdp-lib
+// CDP: modify radical 3 infile outfile dur [-hup] [-ldown] [-sstart] [-eend] [-f]
+// Both semitone flags are supplied on every run. With -f (one forward stroke) the editor writes its own
+// duration allowance, because a short dur can truncate the stroke inside CDP.
+(function () {
+  const step = c => c.source.channels / c.source.rate;
+  const maxDuration = c => Math.min(32767, Math.floor(2147483646 / c.source.channels) / c.source.rate);
+  window.SCRUB_DURATION = (s, c) => s.forward ? Math.min(maxDuration(c), Math.ceil(c.source.d / Math.pow(2, s.low / 12)) + 1) : s.duration;
+  // Checks the turn boundaries and pitch limits.
+  window.SCRUB_CHECK = (s, c) => {
+    if (c.fitPending()) return 'Choose how to transfer the turn boundaries to this source.';
+    const {early, late, low, high} = s, d = c.source.d, st = step(c);
+    if (![early, late, low, high].every(Number.isFinite)) return 'Enter both turn boundaries and both pitch limits.';
+    if (early < 0 || early > d - st || late < st || late > d) return 'Turn boundaries must lie within the source, with room for at least one step.';
+    if (early > late) return 'Place the early boundary at or before the late boundary.';
+    if (low < -96 || high > 96 || low > high) return 'Set ordered pitch limits between −96 and +96 semitones.';
+    const dur = SCRUB_DURATION(s, c);
+    if (!Number.isFinite(dur) || dur < st || dur > maxDuration(c)) return 'Enter an output duration between ' + Number(st.toPrecision(4)) + ' and ' + Number(maxDuration(c).toFixed(3)) + ' seconds.';
+    return '';
+  };
+})();
+CDP.process({
+  key: 'scrub', program: 'modify', argv0: 'radical', title: 'SCRUB', processId: 'cdp.modify.radical.3', downloadSuffix: 'scrub', fixedMode: '3',   // one mode of a multi-mode program, without a mode menu
+  paths: {cdp: 'Time domain › MODIFY › RADICAL › mode 3', soundshaper: 'Soundfile › EXTEND/SEGMENT › SCRUB', command: 'modify radical 3'},
+  manual: 'scrub', engine: ['modify'], output: '-f',
+  intro: 'Drag Early and Late on the waveform. CDP scrubs back and forth between them, changing speed within the pitch limits.',
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'duration', native: 'dur', type: 'number', desc: 'Minimum output', unit: 's', range: [0, 32767], init: d => d, common: 'duration',
+      disabledWhen: s => s.forward, value: (s, c) => SCRUB_DURATION(s, c)},
+    {id: 'high', native: 'up', flag: '-h', type: 'number', desc: 'High', unit: 'semitones', range: [-96, 96], init: 48},
+    {id: 'low', native: 'down', flag: '-l', type: 'number', desc: 'Low', unit: 'semitones', range: [-96, 96], init: -48},
+    {id: 'early', native: 'start', flag: '-s', type: 'number', desc: 'Early turn boundary', unit: 's', range: [0, d => d], rangeText: '0–source duration', init: () => 0},
+    {id: 'late', native: 'end', flag: '-e', type: 'number', desc: 'Late turn boundary', unit: 's', range: [0, d => d], rangeText: '0–source duration', init: d => d},
+    {id: 'forward', flag: '-f', type: 'switch', desc: 'Single forward stroke'}
+  ],
+  argv: ['duration', 'high', 'low', 'early', 'late', 'forward'],
+  //: markers. Handles drawn on the source waveform and the parameters they set.
+  markers: [
+    {id: 'early', label: 'Early', get: s => s.early, set: (s, t, c) => { s.early = Math.max(0, Math.min(t, s.late ?? c.source.d, c.source.d - c.source.channels / c.source.rate)); }, scale: (s, k) => { s.early *= k; }},
+    {id: 'late', label: 'Late', get: s => s.late, set: (s, t, c) => { s.late = Math.min(c.source.d, Math.max(t, s.early ?? 0, c.source.channels / c.source.rate)); }, scale: (s, k) => { s.late *= k; }}
+  ],
+  sourceCheck: (s, c) => SCRUB_CHECK(s, c),
+  fitDesc: s => 'Turn boundaries were authored for ' + s.toFixed(3) + ' s.',
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: s => { const ratio = v => Number(Math.pow(2, v / 12).toPrecision(4)) + '×'; return 'Range −96 to +96 st' + ([s.low, s.high].every(Number.isFinite) ? ' · ' + ratio(s.low) + ' to ' + ratio(s.high) + ' speed' : ''); },
+  // Presets saved by the single-file editor have no sample rate in their reference.
+  importPreset: (p, ctx) => p?.process === 'cdp.modify.radical.3' && p.reference && !p.reference.rate ? {...p, mode: 1, reference: {...p.reference, rate: ctx.rate}, automation: null} : p
+});
+
+====================================================================================================
+MODIFY · Shudder
+====================================================================================================
+Page:        library/Shudder.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/shudder.js
+----------------------------------------------------------------------------------------------------
+// MODIFY SHUDDER · definition for cdp-lib
+// CDP: modify shudder infile outfile starttime frq scatter stereo_spread mindepth maxdepth minwidth maxwidth [-b]
+// "dDDDDDDD" (cdp2k/parstruct.c); ranges and defaults (cdp2k/tklib1.c): starttime 0–duration (0), frq 0.1–100 Hz (6),
+// scatter 0–1 (1), stereo_spread 0–1 (1), depths 0–1 (0, 1), widths 0.02 s–duration (0.02, 0.2).
+// Each shudder event takes a random depth and width between the min and max values (grainRanges module).
+(function () {
+  const D = window.MODIFY_COMMON;
+  const c = (id, native, desc, range, init, extra = {}) => ({id, native, type: 'curve', desc, range, init, ...extra});
+  CDP.process({
+    key: 'shudder', ...MODIFY_CMD('modify', 'shudder'), title: 'SHUDDER', processId: 'cdp.modify.shudder',
+    paths: D.paths('SHUDDER', 'modify shudder'), manual: 'shudder', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Imposes a series of short amplitude bursts (shudders) on the sound, at a given average rate, each placed somewhere in the stereo field. Depth and width of each event are chosen at random between the min and max curves. Mono sounds become stereo.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'starttime', native: 'starttime', type: 'number', desc: 'Time when the shuddering begins', unit: 's', range: [0, d => d], rangeText: '0–source duration', init: 0},
+      c('frq', 'frq', 'Average shudder frequency', [.1, 100], 6, {unit: 'Hz', rangeText: '0.1–100 Hz', view: [0, 20]}),
+      c('scatter', 'scatter', 'Random scatter of the event times', [0, 1], 1),
+      c('spread', 'stereo_spread', 'Spread of the events across the stereo field', [0, 1], 1),
+      c('mindepth', 'mindepth', 'Event depth, low limit', [0, 1], 0),
+      c('maxdepth', 'maxdepth', 'Event depth, high limit', [0, 1], 1),
+      c('minwidth', 'minwidth', 'Event duration, low limit', [.02, d => d], .02, {unit: 's', rangeText: '0.02 s–source duration', view: [0, .5]}),
+      c('maxwidth', 'maxwidth', 'Event duration, high limit', [.02, d => d], .2, {unit: 's', rangeText: '0.02 s–source duration', view: [0, .5]}),
+      {id: 'balance', flag: '-b', type: 'switch', desc: 'Balance the average level of the two channels (-b)'}
+    ],
+    //: markers. Handles drawn on the source waveform and the parameters they set.
+    markers: [{id: 'starttime', label: 'Start', get: s => s.starttime, set: (s, t, cx) => { s.starttime = Math.max(0, Math.min(t, cx.source.d)); }, scale: (s, k) => { s.starttime *= k; }}],
+    modules: [{use: 'grainRanges', pairs: [['mindepth', 'maxdepth', 'Event depth'], ['minwidth', 'maxwidth', 'Event duration']],
+      help: 'Each shudder event takes a random value between the low and the high limit. Either limit may be a curve; the band between them is shaded on both lanes.'}],
+    argv: ['starttime', 'frq', 'scatter', 'spread', 'mindepth', 'maxdepth', 'minwidth', 'maxwidth', 'balance'],
+    fitDesc: s => 'The start time was set for a ' + s.toFixed(3) + ' s source.',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('SHUDDER-001', 'Documentation. The usage text says “Shudder a stereo file”; CDP8 also accepts mono files and writes stereo.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Space
+====================================================================================================
+Page:        library/Space.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/space.js
+----------------------------------------------------------------------------------------------------
+// MODIFY SPACE · definition for cdp-lib
+// CDP: modify space 1 infile outfile pan [-pprescale]     (mono in, stereo out)
+//      modify space 2 infile outfile                       (stereo: mirror)
+//      modify space 3 inpanfile outpanfile                 (pan text file: mirror)
+//      modify space 4 infile outfile narrowing             (stereo: narrow)
+// Argument types: cdp2k/parstruct.c (pan "D", narrowing "d", -p "d"); ranges: cdp2k/tklib1.c (pan −256 to 256,
+// prescale 1/32767–2, default 0.7; narrowing −1 to 1). Pan law: pancalc() in modify/pan.c (panLane module).
+(function () {
+  const D = window.MODIFY_COMMON;
+  // Mode 3 reads the pan lane as its input file (in the input position); the sound only sets the timeline and is not sent.
+  CDP.modules.spaceInput = ctx => ({inputFiles: () => ctx.mode === 3 || !ctx.source ? {} : {'/in.wav': ctx.source.bytes}});
+  CDP.process({
+    key: 'space', ...MODIFY_CMD('modify', 'space'), title: 'SPACE', processId: 'cdp.modify.space',
+    paths: D.paths('SPACE', 'modify space'), manual: 'space', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Places a mono sound in the stereo field (PAN), mirrors a stereo sound or a pan file left to right, or narrows the stereo image. Pan positions beyond ±1 put the sound beyond a speaker, heard as more distant.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Pan a mono sound (PAN)'}, {label: 'Mirror a stereo sound (MIRROR)'}, {label: 'Mirror a pan file (MIRRORPAN)'}, {label: 'Narrow the stereo image (NARROW)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.pan({modes: [1, 3]}),
+      D.prescale({modes: [1]}),
+      {id: 'narrow', native: 'narrowing', type: 'number', desc: 'Width of the stereo image', range: [-1, 1], rangeText: '−1 to 1: 1 = unchanged, 0 = mono, negative = mirrored', init: 1, modes: [4]}
+    ],
+    modules: [{use: 'spaceInput'}, {use: 'panLane', prescale: 'prescale'},
+      {use: 'textResult', modes: [3], label: 'Mirrored pan file written by CDP', name: 'mirrorpan.txt', from: 'SPACE MIRRORPAN', openIn: D.panOpen}],
+    textResult: m => m === 3,
+    outputPath: m => m === 3 ? '/out.txt' : '-f/out.wav', outPattern: m => m === 3 ? '^out\\.txt$' : undefined,
+    argv: m => m === 3 ? ['pan', '@out'] : ['pan', 'prescale', 'narrow'],
+    sourceCheck: (s, c) => c.mode === 1 ? D.mono(s, c) : c.mode === 2 || c.mode === 4 ? D.stereo(s, c) : '',
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (c.mode === 3 && !c.curves.lane('pan').curve) return 'MIRRORPAN reads a pan file: draw the pan positions as a curve.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('SPACE-001', 'Mode 3 (MIRRORPAN) works on the pan file only: the page sends the pan lane as the input file and shows the mirrored file CDP writes. The loaded sound only sets the length of the timeline and is not sent to CDP.'),
+      D.note('SPACE-002', 'Mode 1 needs a mono sound, modes 2 and 4 a stereo sound.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Spaceform
+====================================================================================================
+Page:        library/Spaceform.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spaceform.js
+----------------------------------------------------------------------------------------------------
+// MODIFY SPACEFORM · definition for cdp-lib
+// CDP: modify spaceform outpanfile cyclelen width dur quantisation phase
+// "DDddd" (cdp2k/parstruct.c SIN_TAB); ranges (cdp2k/tklib1.c): cyclelen 0.01–100 s (default 1), width 0–1 (1),
+// dur 0–32767 s (10), quantisation 0.005–1 s (0.01), phase 0–360° (0). Writes a pan file (time–position pairs) for
+// SPACE mode 1, SCALEDPAN or DSHIFT. No sound is needed; the timeline is the file duration (dur).
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'spaceform', ...MODIFY_CMD('modify', 'spaceform'), title: 'SPACEFORM', processId: 'cdp.modify.spaceform',
+    paths: D.paths('SPACEFORM', 'modify spaceform'), manual: 'spaceform', input: 'none', dataPanel: true, textResult: true,
+    renderLabel: 'Write the pan file',
+    timeline: {init: 10, range: [.01, 32767], label: () => 'Pan file duration (dur, s)'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Writes a pan file that swings the sound from side to side along a sine curve. Cycle length and width may change over time. Open the result in SPACE, SCALEDPAN or DSHIFT.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'cyclelen', native: 'cyclelen', type: 'curve', desc: 'Length of one pan cycle', unit: 's', range: [.01, 100], rangeText: '0.01–100 s', init: 1, view: [0, 4]},
+      {id: 'width', native: 'width', type: 'curve', desc: 'Width of the swing', range: [0, 1], rangeText: '0–1, 1 = speaker to speaker', init: 1},
+      {id: 'quant', native: 'quantisation', type: 'number', desc: 'Time step between positions', unit: 's', range: [.005, 1], rangeText: '0.005–1 s, under half the shortest cycle', init: .01},
+      {id: 'phase', native: 'phase', type: 'number', desc: 'Start position on the cycle', unit: '°', range: [0, 360], rangeText: '0–360°: 0 = centre moving right, 90 = right, 270 = left', init: 0}
+    ],
+    modules: [{use: 'textResult', label: 'Pan file written by CDP (time, position)', name: 'spaceform.txt', from: 'SPACEFORM', openIn: D.panOpen}],
+    outputPath: () => '/out.txt', outPattern: '^out\\.txt$',
+    argv: ['@out', 'cyclelen', 'width', '@duration', 'quant', 'phase'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      const shortest = Math.min(...c.curves.rows('cyclelen').map(n => n.v));
+      if (s.quant >= shortest / 2) return 'The time step (quantisation, ' + s.quant + ' s) must be shorter than half the shortest cycle (' + shortest + ' s).';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('SPACEFORM-001', 'Documentation. The usage text says phase 0 is full left and 360 full right. In CDP8 the position is a sine: phase 0 starts at the centre moving right, 90 starts at the right speaker, 180 at the centre moving left, 270 at the left speaker.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Speed
+====================================================================================================
+Page:        library/Speed.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/speed.js
+----------------------------------------------------------------------------------------------------
+// MODIFY SPEED · definition for cdp-lib
+// CDP: modify speed 1 infile outfile     speed             [-o]
+//      modify speed 2 infile outfile     semitone-transpos [-o]
+//      modify speed 3 infile outtextfile speed             [-o]
+//      modify speed 4 infile outtextfile semitone-transpos [-o]
+//      modify speed 5 infile outfile     accel goaltime [-sstarttime]
+//      modify speed 6 infile outfile     vibrate vibdepth
+// Argument types: cdp2k/parstruct.c (modes 1–4 "D" with -o; 5 "dd" with -s "d"; 6 "DD"). Ranges: cdp2k/tklib1.c
+// (speed 0.00383–256, semitones −96 to 96, accel 0.0001–1000, goaltime 0.01–duration (default min(1, duration)),
+// starttime 0 to duration − 0.01, vibrato 0–120 Hz (default 12), depth 0–96 semitones (default 0.667)).
+// Modes 3 and 4 write no file (SPEED-001): CDP prints a table of input and output times, kept as the result.
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'speed', ...MODIFY_CMD('modify', 'speed'), title: 'SPEED', processId: 'cdp.modify.speed',
+    paths: D.paths('SPEED', 'modify speed'), manual: 'speed', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Changes speed and pitch together, as a tape played faster or slower: by a speed ratio or in semitones, either of which may vary in time. Modes 3 and 4 only report where the input times fall in the output. Mode 5 accelerates or decelerates; mode 6 adds vibrato.',
+    modes: [{label: 'Speed ratio'}, {label: 'Transposition in semitones'}, {label: 'Times in the output, from a speed ratio (information)'},
+      {label: 'Times in the output, from semitones (information)'}, {label: 'Accelerate or decelerate'}, {label: 'Vibrato'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'speed', native: 'speed', type: 'curve', desc: 'Speed ratio', range: [.00383, 256], rangeText: '0.00383–256 (eight octaves down to eight up), 1 = unchanged', init: 1, view: [.25, 4], pitch: 'ratio', snapInit: 0, glissando: true, rollTransitions: true, modes: [1, 3]},
+      {id: 'semit', native: 'semitone-transpos', type: 'curve', desc: 'Transposition', unit: 'semitones', range: [-96, 96], rangeText: '−96 to 96 semitones', init: 0, view: [-24, 24], pitch: 'st', glissando: true, rollTransitions: true, modes: [2, 4]},
+      {id: 'outtimes', flag: '-o', type: 'switch', desc: 'Read the breakpoint times as output times (-o; default: input times)', modes: [1, 2, 3, 4]},
+      {id: 'accel', native: 'accel', type: 'number', desc: 'Speed reached at goaltime', range: [.0001, 1000], rangeText: '0.0001–1000, above 1 = faster', init: 1, modes: [5]},
+      {id: 'goaltime', native: 'goaltime', type: 'number', desc: 'Time in the output at which accel is reached', unit: 's', range: [.01, d => d], rangeText: '0.01 s–source duration', init: d => Math.min(1, d), modes: [5]},
+      {id: 'starttime', native: 'starttime', flag: '-s', type: 'number', desc: 'Time at which the change begins', unit: 's', range: [0, d => d - .01], rangeText: '0 to source duration − 0.01 s', init: 0, modes: [5]},
+      {id: 'vibrate', native: 'vibrate', type: 'curve', desc: 'Vibrato rate', unit: 'Hz', range: [0, 120], rangeText: '0–120 Hz', init: 12, view: [0, 24], modes: [6]},
+      {id: 'vibdepth', native: 'vibdepth', type: 'curve', desc: 'Vibrato depth', unit: 'semitones', range: [0, 96], rangeText: '0–96 semitones', init: .667, view: [0, 2], modes: [6]}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'transposeCurve', ratio: 'speed', semitones: 'semit', pairs: [[1, 2], [3, 4]]},
+      {use: 'printedResult', modes: [3, 4], name: 'speed-times.txt'},
+      {use: 'textResult', modes: [3, 4], label: 'Times printed by CDP (input time, output time)', name: 'speed-times.txt',
+        summary: text => { const r = text.split('\n').filter(l => /^\d/.test(l)); return 'Rendered · ' + Math.max(0, r.length - 1) + ' timepoints · output ends at ' + (r.at(-1)?.split(/\s+/)[1] ?? '?') + ' s'; }}],
+    textResult: m => m === 3 || m === 4,
+    // SPEED-001: modes 3–4 need an output name, though CDP writes nothing there.
+    outputPath: m => m === 3 || m === 4 ? '/out.txt' : '-f/out.wav',
+    argv: ['speed', 'semit', 'outtimes', 'accel', 'goaltime', 'starttime', 'vibrate', 'vibdepth'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (c.mode === 5 && s.starttime >= s.goaltime) return 'The change must begin (-s starttime) before goaltime.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('SPEED-001', 'Modes 3 and 4 need an output file name on the command line, but CDP writes nothing there: it prints the table of times. The page shows the printed text and offers it as a text file.'),
+      D.note('SPEED-002', 'CDP rounds breakpoint times to sample frames and stops with “Inconsistent input times” when two timepoints fall on the same frame (timevents() in modify/strans.c). The Monophonic roll therefore writes each note as a held start and end and keeps all timepoints at least two frames apart.')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Stack
+====================================================================================================
+Page:        library/Stack.html
+Engines:     modify
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/stack.js
+----------------------------------------------------------------------------------------------------
+// MODIFY STACK · definition for cdp-lib
+// CDP: modify stack infile outfile transpos count lean atk-offset gain dur [-s] [-n]
+// "idddd" with STACKDATA (cdp2k/parstruct.c); ranges and defaults (cdp2k/tklib1.c, cdp2k/special.c): transpos −60 to 60
+// semitones (default 12), a number or a file of values; count 2–32 (3); lean 0.01–100 (1); atk-offset 0–duration (0);
+// gain 0.1–10 (1); dur 0–1 (1). The layer order and levels follow read_stack() in modify/ap_modify.c and
+// stack_preprocess() in modify/radical.c, ported exactly in stackModel() below.
+(function () {
+  const D = window.MODIFY_COMMON, {$, el, fmt, surface, line} = CDP.util;
+  const FILE = '/transpos.txt';
+  const ratio = st => Math.pow(2, st / 12);
+  // The list as CDP reads it: values sorted by CDP's own loop (STACK-001: it does not always sort).
+  function cdpSort(list) {
+    const p = list.slice();
+    for (let n = 0; n < p.length - 1; n++) for (let m = 1; m < p.length; m++) if (p[m] < p[n]) [p[n], p[m]] = [p[m], p[n]];
+    return p;
+  }
+  // Layers in CDP's order (index 0 first), with speed ratios and levels, as stack_preprocess() computes them.
+  function stackModel(s, list) {
+    let semis;
+    if (s.tsrc === 1) semis = cdpSort(list);
+    else {
+      const mult = ratio(s.interval), n = s.count, r = new Array(n);
+      let step = 1;
+      if (mult > 1) for (let i = 0; i < n; i++) { r[i] = step; step *= mult; }
+      else for (let i = n - 1; i >= 0; i--) { r[i] = step; step *= mult; }
+      semis = r.map(x => 12 * Math.log2(x));
+    }
+    const n = semis.length, k = n - 1, ratios = semis.map(ratio);
+    let amps;
+    if (Math.abs(s.lean - 1) < 1e-6) amps = new Array(n).fill(s.gain / n);   // flteq
+    else {
+      amps = new Array(n); amps[0] = s.lean; amps[k] = 1;
+      const step = (amps[k] - amps[0]) / k;
+      for (let i = 1; i < k; i++) amps[i] = amps[i - 1] + step;
+      const sum = amps.reduce((a, b) => a + b, 0);
+      amps = amps.map(a => a / sum * s.gain);
+    }
+    return {semis, ratios, amps, min: Math.min(...ratios), dur: Math.round(s.dur * 10) / 10};
+  }
+  window.STACK_MODEL = stackModel;
+  // MODULE: Stack layers (process-specific). Shows each copy of the source as a bar: its transposition, its level, and
+  // where it lies in time, with the attacks lined up at atk-offset. With “List of transpositions” the values are typed here
+  // and written as the transpos file.
+  CDP.modules.stackLayers = function (ctx) {
+    let listText = '0 7 12', panel;
+    const list = () => listText.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    const model = () => stackModel(ctx.state, list());
+    function problem() {
+      if (ctx.state.tsrc !== 1) return '';
+      const v = list();
+      if (!v.length || v.some(x => !Number.isFinite(x))) return 'Enter the transpositions as numbers (semitones), separated by spaces.';
+      const bad = v.find(x => x < -60 || x > 60); if (bad !== undefined) return 'Transposition ' + bad + ' is outside −60 to 60 semitones.';
+      if (v.length < 2) return 'Enter at least two transpositions.';
+      return '';
+    }
+    function draw() {
+      if (!panel || panel.hidden) return;
+      const box = surface('stackPlot'); if (!box) return;
+      const {ctx: c, w, h} = box, src = ctx.source;
+      if (problem() || !src) { c.fillStyle = '#b8c7c2'; c.font = '12px system-ui'; c.fillText(src ? problem() : 'Load a source to see the layers.', 10, 20); $('stackInfo').textContent = ''; return; }
+      const m = model(), n = m.semis.length, d = src.d, off = Math.min(ctx.state.offset, d);
+      const attack = off / m.min;                                     // attack time in the output (slowest layer)
+      const full = d / m.min, end = m.dur >= 1 ? full : m.dur * full;  // output length
+      const span = full * 1.04, x = t => 8 + t / span * (w - 16), rowH = (h - 26) / n, top = Math.max(...m.amps);
+      c.font = '11px ui-monospace,monospace';
+      m.ratios.forEach((r, i) => {
+        const y = h - 18 - (i + 1) * rowH, start = attack - off / r, len = d / r, a = m.amps[i] / top;
+        c.fillStyle = 'rgba(214,160,92,' + (.25 + .7 * a) + ')'; c.fillRect(x(start), y + 2, x(start + len) - x(start), rowH - 4);
+        c.fillStyle = '#f4efe2'; c.fillText((i + 1) + ': ' + (m.semis[i] >= 0 ? '+' : '−') + fmt(Math.abs(m.semis[i]), 3) + ' st · ' + fmt(m.amps[i], 4), x(start) + 4, y + rowH / 2 + 4);
+      });
+      c.setLineDash([4, 3]); line(c, x(attack), 0, x(attack), h - 16, '#e9d8a6'); line(c, x(end), 0, x(end), h - 16, '#9ac1b8'); c.setLineDash([]);
+      c.fillStyle = '#b8c7c2'; c.fillText('attack ' + fmt(attack, 3) + ' s', x(attack) + 4, h - 4); c.fillText('end ' + fmt(end, 3) + ' s', Math.min(x(end) + 4, w - 90), 12);
+      const sorted = m.semis.every((v, i) => !i || v >= m.semis[i - 1]);
+      $('stackInfo').textContent = n + ' layers in CDP’s order (1 = first, gets lean) · levels ' + m.amps.map(a => fmt(a, 4)).join(', ') +
+        ' · output ' + fmt(end, 3) + ' s' + (ctx.state.tsrc === 1 && !sorted ? ' · CDP’s sort leaves this list out of order' : '') +
+        (ctx.state.tsrc === 1 && list().length !== ctx.state.count ? '' : '');
+    }
+    function mount(holder) {
+      panel = el('div', {class: 'data-text', id: 'stackPanel'},
+        el('p', {html: '<b>Stack layers</b> <span class="subtle">· each bar is one copy of the source; brighter = louder; the attacks line up at atk-offset</span>'}),
+        el('label', {id: 'stackListRow'}, 'Transpositions of the layers (transpos file, semitones −60 to 60, separated by spaces) ',
+          el('input', {id: 'stackList', value: listText, size: 40, oninput: e => { listText = e.target.value; ctx.markChanged(); ctx.update(); }})),
+        el('canvas', {id: 'stackPlot', class: 'canvas stackplot', 'aria-label': 'Stack layers: transposition, level and timing of each copy'}),
+        el('div', {class: 'subtle', id: 'stackInfo', role: 'status'}));
+      holder.append(panel);
+    }
+    return {mount, update() { if (panel) { $('stackListRow').hidden = ctx.state.tsrc !== 1; draw(); } }, render: draw, sourceLoaded: draw, earlyProblem: problem,
+      //: argument. Returns what the module contributes to the command line and adds its data files to `tables`.
+      argument(tables) {
+        if (ctx.state.tsrc !== 1) return String(ctx.state.interval);
+        tables[FILE] = list().join('\n') + '\n'; return FILE;
+      },
+      //: loadText. Accepts a pasted data file.
+      loadText(name, text) {
+        if (name !== FILE || ctx.state.tsrc !== 1) return undefined;
+        const v = (text.match(/[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/gi) || []);
+        if (!v.length) throw Error('No transposition values found.');
+        listText = v.join(' '); $('stackList').value = listText; return v.length + ' transpositions';
+      },
+      count: () => list().length,
+      save: () => ({stackList: listText}),
+      restore(p) { if (typeof p.stackList === 'string') { listText = p.stackList; if ($('stackList')) $('stackList').value = listText; } }};
+  };
+  CDP.process({
+    key: 'stack', ...MODIFY_CMD('modify', 'stack'), title: 'STACK', processId: 'cdp.modify.stack',
+    paths: D.paths('STACK', 'modify stack'), manual: 'stack', output: '-f', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Mixes several transposed copies of the source on top of each other, with their attacks lined up. The copies are spaced by a fixed interval or given as a list; lean tilts the levels from the first layer to the last.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'tsrc', type: 'choice', label: 'Transposition (transpos)', options: ['Interval between successive layers', 'List of transpositions (file)'], init: 0},
+      {id: 'interval', native: 'transpos', type: 'number', desc: 'Interval between successive layers', unit: 'semitones', range: [-60, 60], rangeText: '−60 to 60 semitones', init: 12, activeWhen: s => s.tsrc === 0},
+      {id: 'count', native: 'count', type: 'integer', desc: 'Number of layers', range: [2, 32], init: 3,
+        disabledWhen: s => s.tsrc === 1, value: (s, c) => s.tsrc === 1 ? c.module('stackLayers').count() : s.count, note: 'with a list: the number of values'},
+      {id: 'lean', native: 'lean', type: 'number', desc: 'Level of the first (lowest) layer relative to the last', range: [.01, 100], rangeText: '0.01–100, 1 = all equal', init: 1},
+      {id: 'offset', native: 'atk-offset', type: 'number', desc: 'Time of the attack in the source', unit: 's', range: [0, d => d], rangeText: '0–source duration', init: 0},
+      {id: 'gain', common: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.1, 10], rangeText: '0.1–10', init: 1},
+      {id: 'dur', native: 'dur', type: 'number', desc: 'Proportion of the output to make', range: [0, 1], rangeText: '0–1, rounded to 0.1 by CDP; 0 = error', init: 1},
+      {id: 'see', flag: '-s', type: 'switch', desc: 'Print the layer levels (-s)'},
+      {id: 'normalise', flag: '-n', type: 'switch', desc: 'Normalise the output (-n)'}
+    ],
+    //: markers. Handles drawn on the source waveform and the parameters they set.
+    markers: [{id: 'offset', label: 'Attack', get: s => s.offset, set: (s, t, c) => { s.offset = Math.max(0, Math.min(t, c.source.d)); }, scale: (s, k) => { s.offset *= k; }}],
+    modules: [{use: 'stackLayers'}],
+    argv: ['@module:stackLayers', 'count', 'lean', 'offset', 'gain', 'dur', 'see', 'normalise'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s) {
+      if (Math.round(s.dur * 10) / 10 === 0) return 'dur rounds to 0 (CDP rounds it to steps of 0.1): “You have asked to make NONE of the output!!”';
+      return '';
+    },
+    fitDesc: s => 'The attack time was set for a ' + s.toFixed(3) + ' s source.',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('STACK-001', 'Engine. CDP sorts a transposition list with a loop that does not always sort (its inner loop starts at the second value each time). The page shows the layers in the order CDP ends up with; lean applies to the first of them.'),
+      D.note('STACK-002', 'Documentation. The usage text says lean is “the loudness of the highest component, relative to the lowest”. CDP sets the level of the first layer to lean and the last to 1, so lean is the level of the lowest layer relative to the highest.'),
+      D.note('STACK-003', 'With lean 1 every layer gets gain ÷ count and -s prints nothing. dur is rounded to steps of 0.1. When a list is used, CDP takes the number of values as the count (the page passes that number).')
+    ]
+  });
+})();
+
+====================================================================================================
+MODIFY · Verges
+====================================================================================================
+Page:        library/Verges.html
+Engines:     verges
+Also loads:  modify-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/verges.js
+----------------------------------------------------------------------------------------------------
+// VERGES · definition for cdp-lib
+// CDP: verges verges inf outf times [-ttransp] [-eexp] [-ddur] [-n] [-b|-s]
+// CDP8 dev/science/verges.c: -t -e -d "D"; transposition −24 to 24 semitones (default 5), exponent 1–8 (1),
+// duration 20–1000 ms (100); switches -n, -b, -s. times: a text file of verge times in the source, rising.
+// Without -n CDP moves each time to the loudest sample near it. Each verge needs room before the next one.
+(function () {
+  const D = window.MODIFY_COMMON;
+  CDP.process({
+    key: 'verges', ...MODIFY_CMD('verges', 'verges'), title: 'VERGES', processId: 'cdp.verges.verges',
+    paths: D.paths('VERGES', 'verges verges'), manual: 'verges', output: '-f', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Plays the source and, at the marked times, makes a short glide up or down in pitch (a verge). Mark the times on the waveform; by default CDP moves each mark to the nearest peak.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'transp', native: 'transp', flag: '-t', type: 'curve', desc: 'Transposition at the start of a verge', unit: 'semitones', range: [-24, 24], rangeText: '−24 to 24 semitones', init: 5, view: [-24, 24], pitch: 'st', glissando: true, rollTransitions: true},
+      {id: 'slope', native: 'exp', flag: '-e', type: 'curve', desc: 'Slope of the glide', range: [1, 8], rangeText: '1–8, higher = faster glide', init: 1},
+      {id: 'glide', native: 'dur', flag: '-d', type: 'curve', desc: 'Duration of a glide', unit: 'ms', range: [20, 1000], rangeText: '20–1000 ms', init: 100, view: [0, 400]},
+      {id: 'exact', flag: '-n', type: 'switch', desc: 'Use the times as given (-n; default: nearest peak)'},
+      {id: 'emphasis', type: 'choice', label: 'Level of the verges (-b boost / -s verges only)', options: ['Unchanged', 'Boost the verges (-b)', 'Only the verges, boosted (-s)'], args: [null, '-b', '-s'], init: 0}
+    ],
+    modules: [{use: 'sourceCuts', modes: [1], file: '/times.txt', gap: .001, early: true, label: 'Verge times (times: seconds in the source, rising)'}],
+    argv: ['@module:sourceCuts', 'transp', 'slope', 'glide', 'exact', 'emphasis'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      D.note('VERGES-001', 'CDP checks that each verge has room before the next mark (“Gap between verge times … insufficient”); the room needed grows with the transposition and the glide duration.')
+    ]
+  });
+})();
+
+

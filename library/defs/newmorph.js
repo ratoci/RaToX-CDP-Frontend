@@ -1,6 +1,7 @@
 (() => {
   const S=SPECTRAL,M=MORPH_BASIC,{el}=CDP.util;
   const timed=[1,2,3,4,5,6];
+  // MODULE: morph set. A menu over the analysis files when CDP writes more than one step.
   CDP.modules.morphAnalysisSet=ctx=>{
     let outputs=[],select,choices;
     const result=CDP.modules.analysisResult(ctx,{label:()=> 'Morphed analysis',
@@ -13,6 +14,7 @@
         holder.append(choices);
         result.mountResult(holder);
       },
+      // Fills the menu in numeric order and shows the first step.
       rendered(data) {
         outputs=(data.outs || [{name:'out.ana',bytes:data.out}])
           .slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));

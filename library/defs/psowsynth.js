@@ -45,6 +45,7 @@
     modules: [...P.modules({
       chunks: (cuts, c) => P.grains(cuts),
       help: 'Grain starts found by CDP with the pitch trace above. Each grain gives its envelope to the synthesised sound. Drag to pan; Ctrl-wheel zooms.',
+      // Predicted output: the same grains, moved to start at 0.
       predict: (list, c) => {
         const r = c.source.rate, s0 = list.length ? list[0].b : 0, segments = [];
         list.forEach((g, i) => { if (i) segments.push({t0: (g.a - s0) / r, t1: (g.b - s0) / r, chunk: i}); });

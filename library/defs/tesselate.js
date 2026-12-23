@@ -8,11 +8,13 @@
   const round = v => Number(v.toFixed(9)), seconds = v => round(v) + ' s';
   const inRange = (x, a, b) => Number.isFinite(x) && x >= a && x <= b;
   const validRouting = (n, t) => Number.isInteger(n) && n >= 2 && n <= 16 && n % 2 === 0 && Number.isInteger(t) && t >= 0 && t < n;
+  // MODULE: Tesselate phase. The delays of the sources, the channels and the routing pattern.
   CDP.modules.tesselatePhase = function (ctx) {
     let heldSpan = null;
     const bank = () => ctx.bank, active = () => bank()[ctx.slot];
     const cycle = () => Number($('cycle').value), duration = () => Number($('duration').value);
     const channelCount = () => Number($('channels').value), routingType = () => Number($('routing').value);
+    // Fills the routing menu for the number of channels.
     function setRouting(type) {
       const count = channelCount(), labels = ['Odd / even', 'Adjacent channels', 'Alternate channels'];
       $('routing').replaceChildren(...Array.from({length: count}, (_, i) => new Option(i + ' · ' + (labels[i] || ('Channel offset +' + i)), String(i))));

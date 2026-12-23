@@ -9,11 +9,13 @@
   const round = v => Number(v.toFixed(9)), seconds = v => round(v) + ' s';
   const fields = ['start', 'end', 'count', 'spacing'];
   const paramSpecs = {accel: ['Acceleration', 1, 10, 2], warp: ['Warp', .1, 10, .66], fade: ['Fade', .1, 10, .33], rand: ['Delay multiplier', 1, 2, 1], prand: ['Pitch randomisation (st)', 0, 12, 0]};
+  // MODULE: Repeater regions. Regions on the source with a repeat count and spacing, written as REPEATER's data file.
   CDP.modules.repeaterRegions = function (ctx) {
     let rows = [], index = -1, auditionFrame = 0, gesture = null;
     const params = {}, src = () => ctx.source, mode = () => ctx.mode, audio = () => $('sourceAudio');
     const note = m => { $('feedback').textContent = m; };
     const limits = k => { const [, lo, hi] = paramSpecs[k]; return [lo, k === 'rand' && mode() === 2 ? 8 : hi]; };
+    // Reads a parameter field: one number or 'time value' lines starting at 0.
     function parameter(k, raw = params[k].input.value) {
       const [lo, hi] = limits(k), value = raw.trim(), lines = value.split(/\n/).map(l => l.trim().split(/\s+/).map(Number));
       const valid = v => Number.isFinite(v) && v >= lo && v <= hi;
@@ -21,6 +23,7 @@
       if (lines.length && lines.every(([t, v], i) => lines[i].length === 2 && Number.isFinite(t) && t >= 0 && (!i ? t === 0 : t > lines[i - 1][0]) && valid(v))) return {table: lines.map(l => l.join(' ')).join('\n') + '\n'};
       throw Error(paramSpecs[k][0] + ' needs a value from ' + lo + ' to ' + hi + ' or ascending time/value pairs beginning at 0 s.');
     }
+    // Checks one region against CDP's limits (minimum length, count and spacing).
     function checkRow(r, d = src()?.d) {
       if (!fields.every(k => Number.isFinite(r[k]))) return 'Enter four numeric values.';
       const min = src() ? 2 * (Math.ceil(.005 * src().rate) + src().channels) / src().rate : .01;
@@ -47,12 +50,14 @@
       $('clearRegions').disabled = $('exportScore').disabled = !rows.length;
       ctx.redrawSource();
     }
+    // Creates or changes a region, if it is valid.
     function editRegion(i, start, end) {
       const r = {...(rows[i] ?? {count: 2, spacing: 0}), start: round(start), end: Math.min(src().d, round(end))};
       const msg = checkRow(r); if (msg) { note(msg); return; }
       index = i < 0 ? rows.length : i; rows[index] = r; note(''); changed();
     }
     const stopAudition = () => cancelAnimationFrame(auditionFrame);
+    // The data file for CDP.
     function scoreText() {
       return rows.map(({start, end, count, spacing}) => {
         // CDP sizes its overlap buffer before expanding a zero interval.
@@ -74,6 +79,7 @@
         input.oninput = () => { ctx.markChanged(); ctx.update(); }; params[k] = {label, caption, input};
       }
       $('regions').onchange = () => { index = +$('regions').value; render(); };
+      // The number fields of the selected region.
       for (const k of fields) $(k).onchange = () => {
         const r = {...rows[index], [k]: $(k).valueAsNumber}, msg = checkRow(r); if (msg) { render(); note(msg); return; }
         rows[index] = r; note(''); changed();
@@ -81,11 +87,13 @@
       for (const [id, delta] of [['up', -1], ['down', 1]]) $(id).onclick = () => { const j = index + delta; [rows[index], rows[j]] = [rows[j], rows[index]]; index = j; changed(); };
       $('remove').onclick = () => { rows.splice(index, 1); index = Math.min(index, rows.length - 1); changed(); };
       $('clearRegions').onclick = () => { stopAudition(); audio().pause(); rows = []; index = -1; changed(); };
+      // Plays the selected region of the source.
       $('listen').onclick = () => {
         const {start, end} = rows[index], a = audio(); stopAudition(); a.currentTime = start;
         a.play().then(() => { function watch() { if (a.paused) return; if (a.currentTime >= end) a.pause(); else auditionFrame = requestAnimationFrame(watch); } watch(); }).catch(e => note(e.message));
       };
       $('exportScore').onclick = () => download('regions.txt', scoreText(), 'text/plain');
+      // Loads a data file; the first line that is not valid stops the import.
       $('importScore').onchange = async e => {
         const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         try {
@@ -97,6 +105,7 @@
     }
     // Source regions: drag to add, drag an edge of the selected region to trim it.
     const geometry = e => { const rect = $('source').getBoundingClientRect(), d = src().d; return {t: clamp((e.clientX - rect.left) / rect.width, 0, 1) * d, radius: 7 * d / rect.width}; };
+    // Starts a drag: an edge of the selected region or a new region.
     function pointerDown(e) {
       if (e.button !== 0 || !src()) return true;
       const {t, radius} = geometry(e), r = rows[index]; let edge = null;
@@ -113,8 +122,10 @@
         if (at !== t) editRegion(edge ? i : -1, ...range); ctx.redrawSource();
       });
     }
+    // Draws the regions over the source waveform.
     function drawSource(s) {
       const d = src().d;
+      // One region with its two edges.
       function band(start, end, active) {
         const x = start / d * s.w, w = (end - start) / d * s.w, c = s.ctx;
         c.fillStyle = active ? 'rgba(164,78,41,.24)' : 'rgba(66,106,86,.12)'; c.fillRect(x, 0, w, s.h);

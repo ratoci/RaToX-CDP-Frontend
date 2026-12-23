@@ -12,6 +12,7 @@
   const {el, surface, clamp, fmt, parseWave} = CDP.util;
   const TAU = 2 * Math.PI;
 
+  // MODULE: Zigzag ribbon. Draws the reading path through the source; in mode 2 its corners can be dragged.
   CDP.modules.mchzigRibbon = function (ctx) {
     const S = ctx.state;
     let ribbon, out, status, drawBtn, useBtn, draft = null, measured = null, drag = null;
@@ -60,6 +61,7 @@
       c.fillStyle = '#9db5b0'; c.fillText('source time ↑ · output time → ' + fmt(total, 2) + ' s' + (ctx.mode === 1 ? (draft ? ' · dashed: a zigzag drawn by the page (CDP rolls its own at render)' : ' · CDP rolls the zigzag at render time') : ''), L, h - 4);
       ribbon.dataset.geom = JSON.stringify({L, B, total, D, corners});
     }
+    // Level per speaker over time, measured from the rendered file.
     function drawOut() {
       const s = surface(out); if (!s) return; const {ctx: c, w, h} = s;
       c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace'; c.fillStyle = '#9db5b0';
@@ -72,6 +74,7 @@
         c.globalAlpha = 1;
       });
     }
+    // Status line and buttons for the current mode.
     function say() {
       const warn = ctx.mode === 1 && Number(S.seed) > 0 && !S.avoid;
       status.replaceChildren(...(warn ? [el('p', {style: 'color:#ffb4a8', text: 'CDP reads the seed only when -a (avoid adjacent channels) is on. Without -a this seed is ignored and every render differs. Turn on -a, or use “Draw a zigzag” and mode 2 for a repeatable result.'})] : []));
@@ -79,12 +82,14 @@
     }
     function redraw() { draw(); drawOut(); say(); }
 
+    // Mode 2: grabs a corner of the path.
     function down(e) {
       if (ctx.mode !== 2) return;
       const r = ribbon.getBoundingClientRect(), g = JSON.parse(ribbon.dataset.geom || '{}'), px = e.clientX - r.left, py = e.clientY - r.top;
       const k = (g.corners || []).findIndex(([X, Y]) => Math.hypot(X - px, Y - py) < 9);
       if (k >= 0) { drag = k; ribbon.setPointerCapture(e.pointerId); }
     }
+    // Moves the corner to the source time under the pointer.
     function move(e) {
       if (drag === null) return;
       const r = ribbon.getBoundingClientRect(), g = JSON.parse(ribbon.dataset.geom || '{}'), py = e.clientY - r.top;
@@ -108,6 +113,7 @@
       },
       sourceLoaded() { measured = null; draft = null; redraw(); },
       update() { redraw(); },
+      // After a render: RMS level per channel in 300 columns.
       rendered(data) {
         if (!data?.out) return;
         const wav = parseWave(data.out, false, true), cols = 300, frames = wav.pcm[0].length, per = Math.max(1, Math.floor(frames / cols));

@@ -9,6 +9,7 @@
   const shiftRange = [-96, 96];
   const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
   const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  // Note name with the deviation in cents.
   function noteName(m) {
     const r = Math.round(m), c = Math.round((m - r) * 100);
     return NAMES[(r % 12 + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : '');
@@ -19,11 +20,13 @@
     try { return CDP_PITCH_DATA.parse(bytes); }
     catch (e) { throw /non-finite/.test(e.message) ? e : Error('Choose a CDP binary pitch file (.frq), made by REPITCH GETPITCH or REPITCH GENERATE.'); }
   }
+  // Number of pitched, unpitched and silent windows. −1 = no pitch, −2 = no sound.
   function counts(values, kind) {
     let pitched = 0, unpitched = 0, silent = 0;
     for (const v of values) if (kind === 'transpos' || v > 0) pitched++; else if (v === NOT_SOUND) silent++; else unpitched++;
     return {pitched, unpitched, silent};
   }
+  // One line of text about a pitch file.
   function summary(s) {
     const c = counts(s.values, s.kind);
     return (s.kind === 'pitch' ? 'CDP pitch data' : 'CDP transposition data') + ' · ' + s.frames + ' windows · ' + seconds(s.d) + ' · ' +
@@ -47,12 +50,14 @@
   CDP.modules.pitchView = (ctx, opts = {}) => {
     let canvas, readout, result = null, previous = null, view = null, playing = null, drag = null, renderedShift = null;
     const input = () => opts.input ? opts.input(ctx) : ctx.source;
+    // The result as a pitch trace. A transposition result is applied to the input trace first.
     const resultTrace = (data = result) => {
       if (!data) return null;
       if (data.kind === 'pitch') return data;
       const s = input(); if (!s || s.kind !== 'pitch') return null;   // a transposition result, applied to the input trace
       return {...data, kind: 'pitch', values: data.values.map((r, i) => { const v = s.values[Math.min(i, s.frames - 1)]; return v > 0 ? v * r : v; })};
     };
+    // Ratio of the shift being previewed at time t, or null when there is nothing to preview.
     const shiftAt = t => {
       if (opts.shiftField) {
         const semitones = ctx.state[opts.shiftField];
@@ -64,6 +69,7 @@
       const v = ctx.curves.valueAt(opts.shift.curve[m], t);
       return m === 'ratio' ? v : m === 'oct' ? 2 ** v : 2 ** (v / 12);
     };
+    // Vertical range of the view, from all visible traces.
     function range() {
       if (drag) return drag.view;
       const vals = [];
@@ -89,6 +95,7 @@
         if (k === 0 || (hi - lo <= 24 && !black)) { c.fillStyle = '#7f9b95'; c.fillText(noteName(m), 3, y(m) + 4); }
       }
       for (const m of (opts.lines?.(ctx) || []).filter(m => m >= lo && m <= hi)) { c.setLineDash([5, 4]); line(c, 0, y(m), w, y(m), '#5b8fd8'); c.setLineDash([]); }
+      // Draws one trace. Unpitched windows interrupt the line.
       const trace = (s, ink, width, map = v => v, showStrip = true) => {
         if (!s) return; c.strokeStyle = ink; c.lineWidth = width; c.beginPath(); let on = false;
         const step = Math.max(1, Math.floor(s.frames / (w * 4)));   // a long file (REPITCH-001) is drawn from every step-th window
@@ -127,6 +134,7 @@
       }
       line(c, 0, h - strip - 1, w, h - strip - 1, '#3f5555');
     }
+    // Starts a drag of a limit line or of the whole trace.
     function pitchDrag(e) {
       if (!view || !input() || e.button !== 0) return;
       const box = canvas.getBoundingClientRect(), y = e.clientY - box.top, height = box.height - 10;
@@ -139,6 +147,7 @@
       canvas.setPointerCapture(e.pointerId);
       e.preventDefault();
     }
+    // Dragging writes the value into the parameter field.
     function movePitch(e) {
       if (!drag || drag.pointer !== e.pointerId) return false;
       const [lo, hi] = drag.view, y = e.clientY - canvas.getBoundingClientRect().top;
@@ -148,6 +157,7 @@
       f.dispatchEvent(new Event('input'));
       return true;
     }
+    // Hover reads time, input pitch and result pitch.
     function hover(e) {
       if (!view) return; const b = canvas.getBoundingClientRect(), t = (e.clientX - b.left) / b.width * duration();
       const at = s => { if (!s) return null; const v = s.values[clamp(Math.floor(t * s.frameRate), 0, s.frames - 1)]; return v > 0 ? noteName(midiOf(v)) + ' (' + fmt(v, 5) + ' Hz)' : v === NOT_SOUND ? 'no sound' : 'no pitch'; };
@@ -187,6 +197,7 @@
         result = previous = drag = renderedShift = null;
         draw();
       },
+      // Takes a new result; the previous one can stay visible for comparison.
       setResult(data) {
         if (opts.previous) previous = result;
         result = data;
@@ -212,6 +223,7 @@
         if (text) { const t = el('div'); holder.append(t); text.mountResult(t); }
         this.update();
       },
+      // Reads the binary file CDP wrote, describes it and offers the download.
       rendered(data) {
         if (textMode()) { const t = (data.outs || []).find(o => /\.txt$/.test(o.name)); return text.rendered(t ? {...data, out: t.bytes} : data); }
         const out = (data.outs || []).find(o => /\.(frq|trn)$/.test(o.name)) || {bytes: data.out};
@@ -233,6 +245,7 @@
   // optional pitch file of the same sound, for display only.
   CDP.modules.transposfInputs = ctx => {
     let trn = null, ref = null, msgT, msgR, wrap;
+    // A picker for a second pitch file.
     const load = (accept, onBytes, msg) => {
       const input = CDP.util.el('input', {type: 'file', accept});
       input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return;

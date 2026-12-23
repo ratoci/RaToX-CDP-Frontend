@@ -1,3 +1,5 @@
+// One definition for CHORD and RTX CHORD. With rtx, mode 3 is rendered chord by chord and joined by the page
+// (defs/rtxchord.js).
 window.defineChord = function (rtx = null) {
   const {number, integer, option, text, tableArg, numberData, process} = SYNTH_FIELDS;
   const {channels, format, outputPath} = SYNTH_SETTINGS;

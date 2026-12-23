@@ -2,6 +2,7 @@
 (function () {
   const settings = window.SYNTH_SETTINGS, rates = [44100, 48000], file = '/click-times.txt';
   const {el, cdpNumber, download} = CDP.util;
+  // Reads click times from text. Comment lines start with ';'. Only decimal seconds are accepted.
   function parseTimes(text) {
     const tokens = text.split(/\r?\n/).filter(line => !line.trimStart().startsWith(';')).join(' ').trim().split(/\s+/).filter(Boolean);
     if (tokens.some(t => !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) || !Number.isFinite(Number(t)))) throw Error('Use decimal times in seconds and semicolons at the start of comment lines.');
@@ -26,6 +27,7 @@
     function mount(holder) {
       rows = el('div', {id: 'clickOnsetRows'}); status = el('div', {class: 'subtle', role: 'status'});
       const load = el('input', {type: 'file', accept: '.txt,text/plain', 'aria-label': 'Load click times'});
+      // Loads a times file. A file that cannot be read leaves the current times unchanged.
       load.onchange = async () => {
         const source = load.files[0]; load.value = '';
         if (!source) return;
@@ -36,6 +38,7 @@
         el('button', {text: 'Add onset', onclick: () => { times.push(times.length ? (times.at(-1) ?? 0) + .25 : 0); render(); changed(); }}),
         el('button', {text: 'Clear all', onclick: () => { times = []; render(); changed(); }}),
         el('label', {class: 'button'}, 'Load times TXT', load),
+        // Saves the times as the text file CDP reads.
         el('button', {text: 'Save times TXT', onclick: () => {
           const error = problem();
           if (error) { status.textContent = error; return; }

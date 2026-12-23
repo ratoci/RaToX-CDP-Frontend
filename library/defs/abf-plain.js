@@ -8,6 +8,8 @@
       {rangeText: 'any finite turns, above start = clockwise, below start = anticlockwise, equal = fixed'})
   ];
   const mono = (_s, {source}) => source && source.channels !== 1 ? 'The input sound must be mono.' : '';
+  // One definition for each of ABFPAN, ABFPAN2 and FMDCODE: the shared path line, engine, output pattern and monitor.
+  // The page's own fields come in through def.
   function page(key, def) {
     CDP.process({
       key, title: key.toUpperCase(), processId: 'cdp.' + key, manual: key, program: key,
@@ -17,6 +19,7 @@
       modules: [...(def.modules || []), {use: 'multichannelMonitor'}]
     });
   }
+  // MODULE: Ambisonic source. Lets the source picker accept .amb as well as .wav and relabels it.
   CDP.modules.abfSoundSource = () => ({
     mountSource() {
       const file = $('file');
@@ -25,6 +28,8 @@
       file.parentElement.firstChild.textContent = 'Load WAV or AMB';
     }
   });
+  // MODULE: native Ambisonic result. When the current settings write B-format, the download button saves CDP's file
+  // as .amb; otherwise it stays a WAV download.
   CDP.modules.abfNativeResult = (ctx, {active}) => ({
     rendered(data) {
       if (!active(ctx.state)) { $('download').textContent = 'Download WAV'; return; }
