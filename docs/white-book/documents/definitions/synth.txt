@@ -1,0 +1,1689 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SYNTH
+====================================================================================================
+20 pages: Chord, Clicknew, Clicks, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Noise, PulserSynth,
+RTX Chord, RTX Synfilt, Silence, Spectra, Synfilt, Synspline, Tsconvert, TsOscil, TsTrace, Wave
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF SYNTH
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chord.js
+Used by 2 pages: Chord, RTX Chord
+----------------------------------------------------------------------------------------------------
+// One definition for CHORD and RTX CHORD. With rtx, mode 3 is rendered chord by chord and joined by the page
+// (defs/rtxchord.js).
+window.defineChord = function (rtx = null) {
+  const {number, integer, option, text, tableArg, numberData, process} = SYNTH_FIELDS;
+  const {channels, format, outputPath} = SYNTH_SETTINGS;
+  const minHz = 1 / 7200, minMidi = 69 + 12 * Math.log2(minHz / 440), maxHz = 440 * 2 ** ((127 - 69) / 12);
+  const modes = [{label: 'MIDI pitches'}, {label: 'Frequencies'}, {label: 'MIDI chord sequence'}];
+  const chordMinimum = Math.max(minMidi, -99);
+  process(rtx ? 'RTXChord' : 'Chord', 'synth', 'chord', {
+    title: rtx ? 'RTX CHORD' : 'CHORD', manual: 'chord', legacyName: 'Chord',
+    ...(rtx ? {
+      firstMode: 3, workerCode: rtx.workerCode, downloadSuffix: 'rtx-chord',
+      paths: {group: 'RTX Processes', cdp: 'Time domain › SYNTH › CHORD', command: 'synth chord'}
+    } : {}),
+    modes,
+    intro: rtx ? 'In sequence mode, each chord takes an equal share of the output duration. RTX CHORD renders each chord separately and joins the WAVs.' :
+      'Generate simultaneous sine tones from a list of pitches. The native sequence mode accepts up to two chords. Use RTX Chord for longer sequences.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'chordInput', files: [
+        {key: 'midi', unit: 'midi', range: [minMidi, 127]},
+        {key: 'hertz', unit: 'hz', range: [minHz, maxHz]},
+        {key: 'chords', unit: 'midi', range: [chordMinimum, 127], separator: -99, maxChords: rtx ? undefined : 2}
+      ]},
+      text('midi', 'datafile', 'MIDI pitches', 'MIDI equivalent of 1/7200 Hz to 127', '60 64 67\n', {modes: [1]}),
+      text('hertz', 'datafile', 'Frequencies', '1/7200 Hz to MIDI 127 in Hz', '220 275 330\n', {modes: [2]}),
+      text('chords', 'datafile', 'Chord sequence', 'MIDI −99 to 127, below −99 separates chords',
+        rtx ? '60 64 67\n-100\n62 65 69\n-100\n55 59 62\n' : '60 64 67 -100 62 65 69\n', {modes: [3]}),
+      ...(rtx ? [{use: 'rtxChord'}] : [])
+    ],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [SYNTH_SETTINGS.rateField('sr'), channels, number('dur', 'Output duration', [.04, 7200], 1, 's', {common: 'duration'}),
+      number('amp', 'Output amplitude', [0, 1], .65, 'linear', option('-a', {common: 'gain'})),
+      integer('tabsize', 'Wavetable size', [256, 4096], 4096, 'samples', option('-t', {note: 'rounded down to a multiple of 4'})), {...format, legacyField: '-f'}],
+    argv: ['midi', 'hertz', 'chords'].map(tableArg).concat(['sr', 'chans', 'dur', 'amp', 'tabsize']),
+    outputPath,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      const values = numberData(ctx, ['midi', 'hertz', 'chords'][ctx.mode - 1]);
+      const [lo, hi] = ctx.mode === 2 ? [minHz, maxHz] : [minMidi, 127];
+      if (!values.length || values.some(v => !(v >= lo && v <= hi) && !(ctx.mode === 3 && v < -99))) return 'Enter pitches within the chosen datafile range.';
+      if (ctx.mode === 3) {
+        if (values[0] < -99 || values.at(-1) < -99 || values.some((v, i) => v < -99 && values[i - 1] < -99)) return 'Put at least one pitch in every chord.';
+        const fault = rtx ? rtx.check(ctx) : CHORD_FAULTS.checkSequence(values);
+        if (fault) return fault;
+      }
+      return SYNTH_FAULTS.check(state, state.dur);
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'WAVE-001', text: 'CHORD shares the signed sample-count limit with WAVE.'},
+      ...(rtx ? [{id: 'CHORD-002', text: 'Native mode 3 skips intermediate chords. In sequence mode this RTX page runs CDP CHORD mode 1 once per chord, divides the requested output frames between the chords and joins the pieces with their native fades.'}] : [
+        {id: 'CHORD-001', text: 'Mode 3 accepts a sequence of up to two MIDI chords with a separator below −99.'},
+        {id: 'CHORD-002', text: 'When a mode 3 file contains more than two chords, CDP plays only the first and last. The editor blocks longer sequences before rendering. Open <a href="RTXChord.html">RTX Chord</a> to render a longer sequence.'}
+      ])
+    ]
+  });
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synfilt-kernel.js
+Used by 2 pages: RTX Synfilt, Synfilt
+----------------------------------------------------------------------------------------------------
+// SYNFILT page · which engine runs CDP SYNFILT.
+// The page takes its program and engine from SYNFILT_KERNEL, so another SYNFILT build can replace this one in this
+// one place. A replacement must accept the same command lines (synfilt synfilt <mode> outfile …), its engine script
+// (cdp-lib/engines/<name>.js) must be loaded by Synfilt.html, and tests/render.js Synfilt must then be run against it.
+//
+// Current kernel: synfilt.wasm from npm cdp-wasm 0.8.0, built from cdp-wasm-suite/CDP8 fc20fa4. That source is CDP8
+// with Oliver Larkin's SYNFILT fixes (PR #1, branch fix/synfilt: 4556907, 8294a4c; e032f0f fixes is_dB in the core).
+// CDP Release 8 and ComposersDesktop/CDP8 have the unfixed program; the desktop executable in cdpr8 is that one.
+// The fixes change the rendered sound only where the original was faulty (SYNFILT-005, SYNFILT-006): see the notes.
+window.SYNFILT_KERNEL = {
+  program: 'synfilt', engine: ['synfilt'],
+  name: 'SYNFILT with Oliver Larkin’s fixes (cdp-wasm 0.8.0)',
+  fixed: ['SYNFILT-005', 'SYNFILT-006']
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synfilt.js
+Used by 2 pages: RTX Synfilt, Synfilt
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, integer, curve, pitch, duration, toggle, text, tableArg, rowsIn, process} = SYNTH_FIELDS;
+  const rates = [44100, 48000, 88200, 96000];
+  const lo = 69 + 12 * Math.log2(.1 / 440);
+  const def = {
+    intro: 'Filter white noise with a time-varying pitch or filter bank. Rendered in the page with ' + SYNFILT_KERNEL.name +
+      ', which corrects faults of the CDP Release 8 program (see the notes).',
+    engine: SYNFILT_KERNEL.engine,
+    logNote: 'Rendered in the page with ' + SYNFILT_KERNEL.name + '. Virtual filenames used by the browser engine. The command uses native CDP syntax.',
+    outputPath: () => '/out.wav', timeline: {...duration([.030001, 32767], .5),
+      label: mode => mode === 1 ? 'Pitch data duration (data, greater than 0.03 s)' : 'Q editing span (seconds)' },
+    modes: [{label: 'Single pitch'}, {label: 'Variable filter bank'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pitch('pitch', 'Filter pitch', [lo, 127], 60, 'MIDI', {native: 'data', modes: [1], alwaysFile: true, extendToDuration: true, view: [36, 84]}),
+      SYNTH_SETTINGS.rateField('srate', rates),
+      integer('chans', 'Output channels', [1, 2], 1, '', {common: 'channels'}),
+      curve('Q', 'Filter Q', [.001, 10000], 15, '', {view: [1, 200]}),
+      integer('hcnt', 'Harmonics', [1, 200], 1, ''),
+      number('rolloff', 'Harmonic rolloff', [-96, 0], -6, 'dB'),
+      integer('seed', 'Random seed', [0, 32767], 1, '', {common: 'seed'}),
+      toggle('double', '-d', 'Double filtering'), toggle('overflow', '-o', 'Stop on overflow')
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      text('bank', 'data', 'Filter bank', 'time in s, MIDI pitch and level pairs, constant number of bands',
+        '0 60 1 67 .5\n.5 62 1 69 .5\n', {modes: [2]}),
+      {use: 'synfiltQFault'}
+    ],
+    argv: ['pitch', tableArg('bank'), 'sr', 'chans', 'Q', 'hcnt', 'rolloff', 'seed', 'double', 'overflow'],
+    rollLookupRate: ({state}) => state.sr,
+    check: (_s, ctx) => ctx.mode === 2 && rowsIn(ctx, 'bank').length < 2 ? 'Enter at least two filter-bank rows.' : '',
+    // Presets saved by the earlier page: the duration covers the last note.
+    convertLegacy(p, {fields}) {
+      if (p.mode === 1 && fields.data?.points?.length) {
+        p.automation.duration = Math.max(.030001, p.automation.duration, fields.data.points.at(-1)[0]);
+      }
+      return p;
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'Kernel', text: 'This page renders with ' + SYNFILT_KERNEL.name + ', built from cdp-wasm-suite/CDP8 (branch fix/synfilt). The fixes remove heap overruns, the tail fade that ran over the whole sound, the untrimmed tail and the misplaced end splice. The CDP Release 8 program (desktop CDP and Soundloom) does not have them; the command in the render log runs it unchanged.'},
+      {id: 'SYNFILT-001', text: 'Fixed by the kernel: cdp-wasm 0.7.0 had no SYNFILT engine, so the page exported a script for the desktop program. cdp-wasm 0.8.0 adds it. The final pitch or bank row sets the nominal duration; a filter tail follows it until the output falls below -96 dB.'},
+      {id: 'SYNFILT-002', text: 'Some native builds print an EXPLODING TAIL warning whenever they take the tail-handling path. They apply gain reduction only when the measured tail exceeds the earlier peak. The corrected source still has this message.'},
+      {id: 'SYNFILT-003', text: 'Not fixed by the kernel. SYNFILT advances the Q curve during level analysis and starts the final filtering pass without rewinding it. The extra analysis pass and the tail lengths depend on the signal. The page writes the plain curve. When the last Q change is within the pitch or bank duration, the Q lane shows the final value expected during the render.'},
+      {id: 'SYNFILT-004', text: 'Not fixed by the kernel. SYNFILT converts the harmonic rolloff from dB to a gain factor twice. Each harmonic above the first is 0 to 1 dB louder than the one below it, whatever rolloff is set. RTX Synfilt applies the rolloff once.'},
+      {id: 'SYNFILT-005', text: 'Fixed by the kernel. In the CDP Release 8 program, when the data fits in one 262144-sample buffer (5.94 s mono or 2.97 s stereo at 44.1 kHz), the 15 ms end fade is skipped, and the render starts with a gain ramp from 2 to 3 instead of a fade-in, because the fade value is not reset between passes.'},
+      {id: 'SYNFILT-006', text: 'Fixed by the kernel. In the same one-buffer case the CDP Release 8 program treats the whole file as filter tail and fades it from the start: 1 s of data at Q 2 gave 0.64 s of output, silent after about 0.1 s; with this kernel it gives 1.02 s at full level. Longer files were affected only in the last buffer, whose tail was not trimmed (8 s of data: 11.3 s of output, now 8.3 s).'}]
+  };
+  // RTX Synfilt (defs/rtxsynfilt.js) loads before this file and changes the definition; the faithful page does not.
+  process('Synfilt', 'synfilt', 'synfilt', window.SYNFILT_RTX ? window.SYNFILT_RTX(def) : def);
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synth-faults.js
+Used by 4 pages: Chord, Noise, RTX Chord, Silence
+----------------------------------------------------------------------------------------------------
+// WAVE-001 also affects NOISE and SILENCE, which share CDP8 do_synth().
+// SILENCE-001: a short duration can round to zero frames with a success exit.
+window.SYNTH_FAULTS = {
+  check({sr, chans}, duration, silent = false) {
+    const frames = Math.round(sr * duration);
+    if (frames * chans > 0x7fffffff) return 'CDP fault: this duration, sample rate and channel count exceed the native sample-count limit.';
+    if (silent && !frames) return 'CDP fault: the duration rounds to zero output frames. Use at least ' + CDP.util.cdpNumber(.5 / sr) + ' s at this sample rate.';
+    return '';
+  }
+};
+
+====================================================================================================
+SYNTH · Chord
+====================================================================================================
+Page:        library/Chord.html
+Engines:     synth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt), synth-faults.js (above), chord.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chord-faults.js
+----------------------------------------------------------------------------------------------------
+// CHORD-002: the mode 3 buffer accounting skips intermediate chords.
+window.CHORD_FAULTS = {
+  // Blocks a mode 3 sequence with more than two chords, because CDP would drop the middle ones. A value below −99
+  // separates chords.
+  checkSequence(pitches) {
+    if (pitches.filter(pitch => pitch < -99).length > 1) {
+      return 'CDP fault: mode 3 accepts at most two chords here. With a longer sequence, CDP plays only the first and last chord.';
+    }
+    return '';
+  }
+};
+
+====================================================================================================
+SYNTH · Clicknew
+====================================================================================================
+Page:        library/Clicknew.html
+Engines:     clicknew
+Also loads:  synth-settings.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/clicknew-faults.js
+----------------------------------------------------------------------------------------------------
+// CLICKNEW native faults in CDP8 dev/standnew/clicknew.c.
+window.CLICKNEW_FAULTS = {
+  check({sr, float}, onsets) {
+    // CLICKNEW-001: float output contains NaNs and samples scaled as 16-bit integers.
+    if (float) return 'CDP fault: float output contains invalid samples. Choose 16-bit PCM.';
+    // CLICKNEW-002: overlapping pulses overwrite earlier samples and can address a previous buffer.
+    if (onsets.some((time, i) => i && Math.round(time * sr) - Math.round(onsets[i - 1] * sr) < 21)) {
+      return 'CDP fault: consecutive clicks need at least 21 frames between them at the selected sample rate.';
+    }
+    return '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/clicknew.js
+----------------------------------------------------------------------------------------------------
+// CLICKNEW · clicknew clicks outfile clicktimes_datafile srate.
+(function () {
+  const settings = window.SYNTH_SETTINGS, rates = [44100, 48000], file = '/click-times.txt';
+  const {el, cdpNumber, download} = CDP.util;
+  // Reads click times from text. Comment lines start with ';'. Only decimal seconds are accepted.
+  function parseTimes(text) {
+    const tokens = text.split(/\r?\n/).filter(line => !line.trimStart().startsWith(';')).join(' ').trim().split(/\s+/).filter(Boolean);
+    if (tokens.some(t => !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) || !Number.isFinite(Number(t)))) throw Error('Use decimal times in seconds and semicolons at the start of comment lines.');
+    return tokens.map(Number);
+  }
+  // MODULE: Click onset table (process-specific). Preset times are in output seconds.
+  CDP.modules.clickOnsets = function (ctx) {
+    let times = [0, .25, .5, .75], rows, status;
+    const label = 'Click onsets (clicktimes_datafile, 0 to below 32767 s, ascending)';
+    const changed = () => { status.textContent = ''; ctx.markChanged(); ctx.update(); };
+    const table = () => times.map(cdpNumber).join('\n') + '\n';
+    function render() {
+      if (!rows) return;
+      rows.replaceChildren(...times.map((time, index) => {
+        const input = el('input', {type: 'number', min: 0, max: 32767, step: 'any', value: time ?? '',
+          'aria-label': 'Click onset ' + (index + 1) + ' (clicktimes_datafile, seconds)'});
+        input.oninput = () => { times[index] = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null; changed(); };
+        return el('div', {class: 'controls'}, el('label', {}, 'Onset ' + (index + 1) + ' ', input, ' s'),
+          el('button', {text: 'Remove', 'aria-label': 'Remove onset ' + (index + 1), onclick: () => { times.splice(index, 1); render(); changed(); }}));
+      }));
+    }
+    function mount(holder) {
+      rows = el('div', {id: 'clickOnsetRows'}); status = el('div', {class: 'subtle', role: 'status'});
+      const load = el('input', {type: 'file', accept: '.txt,text/plain', 'aria-label': 'Load click times'});
+      // Loads a times file. A file that cannot be read leaves the current times unchanged.
+      load.onchange = async () => {
+        const source = load.files[0]; load.value = '';
+        if (!source) return;
+        try { times = parseTimes(await source.text()); render(); changed(); }
+        catch (e) { status.textContent = e.message; }
+      };
+      holder.append(el('h3', {text: label}), rows, el('div', {class: 'controls'},
+        el('button', {text: 'Add onset', onclick: () => { times.push(times.length ? (times.at(-1) ?? 0) + .25 : 0); render(); changed(); }}),
+        el('button', {text: 'Clear all', onclick: () => { times = []; render(); changed(); }}),
+        el('label', {class: 'button'}, 'Load times TXT', load),
+        // Saves the times as the text file CDP reads.
+        el('button', {text: 'Save times TXT', onclick: () => {
+          const error = problem();
+          if (error) { status.textContent = error; return; }
+          download('click-times.txt', table(), 'text/plain');
+        }})), status);
+      render();
+    }
+    function problem() {
+      if (!times.length) return 'Enter at least one click onset.';
+      if (times.some((t, i) => !Number.isFinite(t) || t < 0 || t >= 32767 || (i && t <= times[i - 1]))) return 'Click onsets must be strictly increasing and between 0 and 32767 seconds (upper limit excluded).';
+      return '';
+    }
+    return {mount, render, earlyProblem: problem, save: () => ({clickOnsets: times.slice()}),
+      //: restore. Puts the module's part of a preset back.
+      restore(preset) {
+        if (!Array.isArray(preset.clickOnsets) || preset.clickOnsets.some(t => t !== null && !Number.isFinite(t))) throw Error('Invalid click onset list.');
+        times = preset.clickOnsets.slice();
+      },
+      times: () => times,
+      argument(tables) { tables[file] = table(); return file; }
+    };
+  };
+  CDP.process({
+    key: 'clicknew', program: 'clicknew', argv0: 'clicks', title: 'CLICKNEW', processId: 'cdp.clicknew.clicks',
+    paths: {cdp: 'Time domain › SYNTH › CLICKNEW', command: 'clicknew clicks'},
+    manual: 'clicknew', engine: ['clicknew'], input: 'none',
+    intro: 'Place identical mono clicks at specified output times.',
+    params: [settings.rateField('srate', rates), {...settings.format, states: ['16-bit PCM', '32-bit float, blocked: CDP writes invalid samples']}],
+    modules: [{use: 'clickOnsets'}], argv: ['@module:clickOnsets', 'sr'], outputPath: settings.outputPath,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      if (!rates.includes(state.sr)) return 'Choose 44100 or 48000 Hz.';
+      return window.CLICKNEW_FAULTS?.check(state, ctx.module('clickOnsets').times()) || '';
+    },
+    importPreset: settings.legacy('Clicknew', (p, {fields}) => ({...p, parameters: {sr: fields.srate.value, float: false},
+      clickOnsets: parseTimes(fields.clicktimes_datafile.value)})),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'CLICKNEW-001', text: 'The native float-output path writes non-finite samples and uses integer-scale amplitudes. The page blocks it. PCM16 is rendered by CDP.'},
+      {id: 'CLICKNEW-002', text: 'Each click occupies 21 frames. CDP writes clicks over one another when they overlap and may address the previous buffer. The page checks the frame spacing before rendering.'},
+      {id: 'CLICKNEW-003', text: 'The bundled engine accepts 44100 and 48000 Hz. Its manual lists additional rates that it rejects. It checks ascending times only within a data line, so the editor checks the whole list.'},
+      {id: 'CLICKNEW-004', text: 'CDP generates one random click per render and repeats it at every onset. Its waveform can change between renders.'}
+    ]
+  });
+})();
+
+====================================================================================================
+SYNTH · Clicks
+====================================================================================================
+Page:        library/Clicks.html
+Engines:     synth
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/clicks-faults.js
+----------------------------------------------------------------------------------------------------
+// SYNTH CLICKS · preflight for unsafe score inputs in dev/synth/ap_synthesis.c.
+window.CLICKS_FAULTS = {
+  // Text added to CDP's error when the failure matches a known fault.
+  errorHint(state, mode, error) {
+    const offset = mode === 1 ? state.startTime > 0 : state.startLine > 1;
+    const memoryTrap = /out of bounds|memory access|unreachable/i.test(error);
+    const lineTimesError = state.lineTimes && /Anomaly in data about timing of data lines/i.test(error);
+    if (lineTimesError) return '\nCDP fault: turn off Print score line times or move the start earlier.';
+    if (offset && memoryTrap) return '\nCDP fault: render from the beginning of the score.';
+    return '';
+  },
+  check(text, state, mode) {
+    const {zero} = state;
+    const lines = text.split('\n');
+    const rows = lines.filter(line => line.trim() && !line.trimStart().startsWith(';'));
+    // CLICKS-001: the reader dereferences an unallocated array when it finds no data.
+    if (!rows.length) return 'Enter at least one numbered score line.';
+    // CLICKS-004: fgets and the default accent pattern use 200-byte buffers.
+    const encoder = new TextEncoder();
+    if (lines.some(line => encoder.encode(line).length > 198 || line.includes('\0'))) {
+      return 'CDP fault: use at most 198 bytes per score line and omit NUL characters.';
+    }
+    if (rows.some(line => Number(line.match(/^\s*\S+\s+\S+\s+(\d+):/)?.[1]) > 199)) {
+      return 'CDP fault: keep the meter numerator at or below 199.';
+    }
+    // CLICKS-004: line offsets index the score time array without a bounds check.
+    if (zero !== null && zero > rows.length) return 'Music start (-z zero) must refer to a numbered line in this score.';
+    // CLICKS-002: gen_clicktrack advances the allocated click-data pointer when skipping early clicks.
+    if (mode === 1 ? state.startTime > 0 : state.startLine > 1) {
+      return 'CDP fault: use start time 0 or start line 1 to avoid a memory trap.';
+    }
+    return '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/clicks.js
+----------------------------------------------------------------------------------------------------
+// SYNTH CLICKS · native score syntax is handled by CDP's text parser.
+(function () {
+  const limit = 32767, file = '/clickfile.txt';
+  const initialScore = '1 1=120 4:4 1\n2 1=120 4:4 1\n';
+  // One start or end limit of the score, in seconds (mode 1) or lines (mode 2).
+  function boundary(id, flag, native, desc, mode, min, blank, note) {
+    return {id, flag, native, desc, modes: [mode], type: mode === 1 ? 'number' : 'integer',
+      range: [min, limit], unit: mode === 1 ? 's' : 'lines', init: null, blank, note};
+  }
+  CDP.process({
+    key: 'clicks', program: 'synth', argv0: 'clicks', title: 'CLICKS', processId: 'cdp.synth.clicks',
+    paths: {cdp: 'Time domain › SYNTH › CLICKS', command: 'synth clicks'},
+    manual: 'clicks', engine: ['synth'], input: 'none',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Edit or paste a CDP click score. Number data lines from 1. Use tempo, meter and bar count, with optional accents, or enter TIME and GP lines. Renders a mono 44.1 kHz PCM WAV.',
+    modes: [{label: 'Select by time'}, {label: 'Select by score line'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      boundary('startTime', '-s', 'start', 'Start time', 1, 0, 0, 'blank = 0 s'),
+      boundary('endTime', '-e', 'end', 'End time', 1, 0, limit, 'blank = end of score'),
+      boundary('startLine', '-s', 'start', 'Start line', 2, 1, 1, 'blank = line 1'),
+      boundary('endLine', '-e', 'end', 'End line boundary', 2, 2, limit, 'blank = end of score'),
+      {id: 'zero', flag: '-z', native: 'zero', type: 'integer', desc: 'Music start line',
+        range: [1, limit], unit: 'lines', init: null, blank: 1, note: 'existing score line, blank = line 1'},
+      {id: 'lineTimes', flag: '-t', type: 'switch', desc: 'Print score line times'}
+    ],
+    modules: [{use: 'textFile', file, init: initialScore, label: 'Click score (clickfile, numbered lines from 1)'}],
+    argv: mode => ['@module:textFile', ...(mode === 1 ? ['startTime', 'endTime'] : ['startLine', 'endLine']), 'zero', 'lineTimes'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      const text = ctx.module('textFile').text();
+      const fault = CLICKS_FAULTS.check(text, state, ctx.mode);
+      if (fault) return fault;
+      if (ctx.mode === 1 && (state.startTime ?? 0) >= (state.endTime ?? limit)) return 'End time must be later than start time.';
+      if (ctx.mode === 2 && (state.startLine ?? 1) > (state.endLine ?? limit)) return 'End line must be at or after start line.';
+      return '';
+    },
+    errorHint: (state, ctx, error) => CLICKS_FAULTS.errorHint(state, ctx.mode, error),
+    //: importPreset. Converts presets saved by older versions of the page.
+    importPreset(p, _ctx, current) {
+      if (p?.process !== 'Clicks' || p.version !== 1) return p;
+      const fields = Number.isInteger(p.mode) && p.states?.length === 2 && p.states[p.mode]?.fields;
+      if (!fields) throw Error('Choose a Clicks preset.');
+      const byTime = p.mode === 0;
+      return {...current(), name: p.name, mode: p.mode + 1, dataText: fields.clickfile.value, parameters: {
+        startTime: byTime ? fields['-s'].value : null, endTime: byTime ? fields['-e'].value : null,
+        startLine: byTime ? null : fields['-s'].value, endLine: byTime ? null : fields['-e'].value,
+        zero: fields['-z'].value, lineTimes: fields['-t'].value
+      }};
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'CLICKS-001', text: 'An empty or comment-only score can crash the CDP reader. The editor requires a data line.'},
+      {id: 'CLICKS-002', text: 'Skipping early clicks can cause a WebAssembly memory trap. Use start time 0 or start line 1. The end boundary and music-start reference remain available.'},
+      {id: 'CLICKS-003', text: 'In line mode, the end line normally marks the boundary before that line; the last score line is included when selected as end. CDP can also drop the final intended click if the end line begins with a rest. In time mode an end before the first click may leave the full track in the output.'},
+      {id: 'CLICKS-004', text: 'CDP uses fixed-size score buffers and does not check the music-start offset against the score length. The editor checks these inputs before rendering.'},
+      {id: 'CLICKS-005', text: 'CDP generates one random pulse and scales it for each accent. In the bundled engine, PCM conversion can wrap these amplitudes. Forcing float output produces invalid samples. This page renders 16-bit PCM.'}
+    ]
+  });
+})();
+
+====================================================================================================
+SYNTH · Impulse
+====================================================================================================
+Page:        library/Impulse.html
+Engines:     impulse
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/impulse.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {curve, integer, duration, pitch, option, process} = SYNTH_FIELDS;
+  process('Impulse', 'impulse', 'impulse', {
+    intro: 'Generate a train of shaped impulses. MIDI pitch sets the repetition rate and the impulse length.',
+    timeline: duration([0, 7200]),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pitch('pitch', 'Impulse pitch', [1, 1000], 48, 'MIDI'),
+      curve('chirp', 'Chirp', [0, 30], 0, '', {group: 'Shape'}),
+      curve('slope', 'Envelope slope', [1, 20], 5, '', {group: 'Shape'}),
+      curve('pkcnt', 'Peak count', [1, 200], 4, 'peaks', {integer: true, group: 'Shape'}),
+      curve('level', 'Output level', [0, 1], .7, 'linear'),
+      curve('gap', 'Relative gap', [-.99, 10], 0, 'impulse lengths', option('-g')),
+      {...SYNTH_SETTINGS.rateField('srate'), flag: '-s'},
+      integer('chans', 'Output channels', [1, 16], 1, '', option('-c', {common: 'channels'}))
+    ],
+    argv: ['@duration', 'pitch', 'chirp', 'slope', 'pkcnt', 'level', 'gap', 'sr', 'chans'],
+    rollLookupRate: ({state}) => state.sr,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, {duration}) {
+      if (!(duration > 0)) return 'Enter a positive output duration.';
+      if (Math.round(duration * state.sr) * state.chans > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
+      return '';
+    },
+    // Blocks pitches above a quarter of the sample rate, where an impulse gets too few samples.
+    curveCheck({highest, ctx}) {
+      if (440 * 2 ** ((highest('pitch') - 69) / 12) > ctx.state.sr / 4) return 'CDP fault: use a pitch below one quarter of the sample rate so each impulse has enough samples.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'IMPULSE-001', text: 'The parser accepts MIDI numbers up to 1000. Impulse generation requires enough frames for the waveform calculation. The editor also checks the output sample-count capacity.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Multiosc
+====================================================================================================
+Page:        library/Multiosc.html
+Engines:     multiosc
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/multiosc.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, curve, pitch, duration, process} = SYNTH_FIELDS;
+  const oscillators = [2, 3, 4];
+  const drivers = oscillators.flatMap(n => {
+    const modes = oscillators.filter(count => count >= n).map(count => count - 1);
+    return [
+      pitch('frq' + n, 'Oscillator ' + n + ' frequency', [.001, 10000], n * 2, 'Hz', {modes, group: 'Oscillator ' + n}),
+      curve('amp' + n, 'Oscillator ' + n + ' depth', [0, 1], .35, 'linear', {modes, group: 'Oscillator ' + n})
+    ];
+  });
+  process('Multiosc', 'multiosc', 'multiosc', {
+    intro: 'Generate a tone using two, three or four nested oscillators. Each driver has its own frequency and depth.',
+    modes: oscillators.map(n => ({label: n + ' oscillators'})),
+    timeline: duration(),
+    params: [pitch('frq1', 'Main oscillator frequency', [.001, 10000], 220, 'Hz'), ...drivers,
+      SYNTH_SETTINGS.rateField('srate'), number('dovesplice', 'Splice length', [1, 50], 5, 'ms', {common: 'splice'})],
+    argv: ['@duration', 'frq1', ...drivers.map(p => p.id), 'sr', 'dovesplice'],
+    rollLookupRate: ({state}) => state.sr,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, {duration}) {
+      const frames = Math.round(duration * state.sr);
+      if (frames > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
+      if (frames <= 2 * Math.round(state.dovesplice * state.sr / 1000)) return 'Duration must exceed two splices.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'MULTIOSC-001', text: 'The bundled engine checks its two-splice duration limit, but the actual fade code is disabled. The editor also checks the signed sample-count limit.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Multisynth
+====================================================================================================
+Page:        library/Multisynth.html
+Engines:     multisynth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/multisynth.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, integer, toggle, option, text, tableArg, rowsIn, process} = SYNTH_FIELDS;
+  process('Multisynth', 'multisynth', 'synth', {
+    intro: 'Synthesize the built-in instruments from a score. Enter one instrument per line, followed by onset, MIDI pitch, level and duration for each note.',
+    modules: [text('score', 'score', 'Instrument score', 'onset and duration in thirds of a semiquaver, MIDI pitch, level above 0 to 1, duration multiple of 3 or 4',
+      'flute 0 60 0.8 24 24 64 0.8 24\n')],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [number('MM', 'Tempo', [30, 500], 120, 'BPM'),
+      number('jitter', 'Onset jitter', [0, 20], 0, 'ms', option('-j')),
+      integer('ochans', 'Output channels', [2, 8], 2, '', option('-o', {common: 'channels'})),
+      toggle('bounded', '-b', 'Bounded speaker array')],
+    argv: [tableArg('score'), 'MM', 'jitter', 'ochans', 'bounded'],
+    check: (_s, ctx) => rowsIn(ctx, 'score').length ? '' : 'Enter an instrument score.',
+    notes: [{id: 'MULTISYNTH-001', text: 'The engine always renders at 44.1 kHz. Instrument notes and timing jitter can depend on the engine’s random state.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Newscales
+====================================================================================================
+Page:        library/Newscales.html
+Engines:     newscales
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/newscales.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {text, tableArg, numberData, rowsIn, process} = SYNTH_FIELDS;
+  process('Newscales', 'newscales', '', {
+    intro: 'Generate one WAV per frequency and duration pair. A single spectrum can be shared, or you can supply one row of partials per note.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      text('notes', 'datafile', 'Note list', 'frequency above 5 Hz and duration above 0.03 to 3600 s per pair', '220 0.3\n330 0.4\n'),
+      text('spectra', 'spectrumfile', 'Spectra', 'partial ≥ 1 and level above 0 to 1 per pair, one row or one per note', '1 1 2 .4 3 .2\n'),
+      {use: 'numberedWavs', label: 'Note result'}
+    ],
+    params: [SYNTH_SETTINGS.rateField('srate')],
+    argv: [tableArg('notes'), tableArg('spectra'), 'sr'],
+    outputPath: () => 'note', outPattern: '^note[0-9]+\\.wav$',
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, ctx) {
+      const notes = numberData(ctx, 'notes'), spectra = rowsIn(ctx, 'spectra');
+      if (!notes.length || notes.length % 2 || notes.some((v, i) => !Number.isFinite(v) || (i % 2 ? v <= .03 || v > 3600 : v <= 5))) {
+        return 'Enter frequency and duration pairs, each frequency above 5 Hz and each duration above 0.03 s and at most 3600 s.';
+      }
+      if (notes.length / 2 > 1000) return 'CDP fault: at most 1000 numbered files fit the native filename buffer.';
+      if (spectra.length !== 1 && spectra.length !== notes.length / 2) return 'Enter one shared spectrum or one spectrum per note.';
+      return '';
+    },
+    notes: [{id: 'NEWSCALES-001', text: 'The note list contains frequency and duration, although the usage text says frequency and amplitude.'},
+      {id: 'NEWSCALES-002', text: 'The native filename suffix has room for at most three digits. The editor limits the score to 1000 note files.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Newsynth
+====================================================================================================
+Page:        library/Newsynth.html
+Engines:     newsynth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/newsynth.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, integer, curve, pitch, duration, option, toggle, text, tableArg, rowsIn, process} = SYNTH_FIELDS;
+  const changing = {modes: [3]}, fractal = {modes: [4]}, duffing = {modes: [5]};
+  const spatial = ['Random', 'Alternate left/right', 'Alternate front/back', 'Rotate', 'Permute singles',
+    'Include pairs', 'Include triangles', 'Include square and diamond', 'Left/right blocks', 'Front/back blocks',
+    'Square/diamond blocks', 'Clockwise triangle (2 apart)', 'Clockwise triangle (3 apart)',
+    'Anticlockwise triangle (2 apart)', 'Anticlockwise triangle (3 apart)'];
+  const packets = [
+    curve('narrowing', 'Packet narrowing', [0, 1000], 1, '', option('-n', {modes: [2], group: 'Packet'})),
+    curve('centring', 'Peak position', [-1, 1], 0, '', option('-c', {modes: [2], group: 'Packet'})),
+    toggle('hold', '-f', 'Hold partial levels within each packet', {modes: [2]})
+  ];
+  const partials = [
+    integer('chans', 'Output channels', [1, 16], 2, '', {...changing, common: 'channels'}),
+    integer('maxrange', 'Transposition range', [1, 8], 2, 'octaves', changing),
+    curve('rate', 'Mean change interval', [.004, 100], .15, 's', changing),
+    number('rise', 'Rise', [0, 100], 0, 's', option('-u', changing)),
+    number('fall', 'Fall', [0, 100], 0, 's', option('-d', changing)),
+    number('steady', 'Steady ending', [0, 3600], 0, 's', option('-f', changing)),
+    number('splice', 'Splice length', [2, 50], 5, 'ms', option('-s', {...changing, common: 'splice'})),
+    integer('partials', 'Partials per event', [0, 1000], 0, '', option('-n', {...changing, native: 'N', note: '0 = variable'})),
+    integer('efrom', 'Emergence channel', [0, 16], 0, '', option('-e', {...changing, note: '0 = off'})),
+    number('etime', 'Emergence duration', [0, 32767], 0, 's', option('-E', {...changing, native: 'time'})),
+    integer('cto', 'Convergence channel', [0, 16], 0, '', option('-c', {...changing, note: '0 = off'})),
+    number('ctime', 'Convergence duration', [0, 32767], 0, 's', option('-C', {...changing, native: 'time'})),
+    {id: 'pattern', native: 'spacetype', flag: '-t', type: 'choice', desc: 'Speaker pattern', options: spatial,
+      rangeText: '0 to 14, see choices', init: 0, ...changing},
+    number('rotation', 'Rotation speed', [-20, 20], 0, 'turns/s', option('-r', {...changing, native: 'rotspeed'})),
+    toggle('first', '-a', 'Start with fundamental', changing),
+    toggle('last', '-z', 'End with fundamental', changing),
+    toggle('spread', '-m', 'Distribute partials in space', changing),
+    toggle('all', '-x', 'Change all possible partials', changing),
+    toggle('together', '-j', 'Move partials together', changing)
+  ];
+  const spikes = [
+    integer('atk', 'Spike attack', [0, 16], 4, 'samples', fractal),
+    number('ea', 'Attack exponent', [.25, 4], 1, '', fractal),
+    integer('dec', 'Spike decay', [0, 64], 20, 'samples', fractal),
+    number('ed', 'Decay exponent', [.25, 4], 1, '', fractal),
+    curve('atoh', 'Spike group on/off ratio', [.1, 1], .5, 'ratio', {...fractal, group: 'Spike spacing'}),
+    curve('gtow', 'Group to wave ratio', [.1, 1], .5, 'ratio', {...fractal, group: 'Spike spacing'}),
+    curve('rnd', 'Spike randomisation', [0, 1], 0, '', option('-r', fractal)),
+    integer('flv', 'Fractal level', [0, 256], 0, '', option('-f', fractal)),
+    toggle('even', '-e', 'Even spike placement', fractal)
+  ];
+  const chaos = [
+    pitch('forcing', 'Forcing frequency', [.1, 200], 80, 'Hz', {native: 'frq', ...duffing}),
+    curve('damping', 'Damping', [.15, 2], .5, '', duffing),
+    number('k', 'Linear coefficient', [-10, 10], 1, '', duffing),
+    number('b', 'Cubic coefficient', [20, 50], 30, '', duffing)
+  ];
+  process('Newsynth', 'newsynth', 'synthesis', {
+    intro: 'Generate additive spectra, wave packets, changing partials, fractal spikes, or a Duffing oscillator.',
+    modes: ['Additive spectrum', 'Wave packets', 'Changing partials', 'Fractal spikes', 'Duffing oscillator'].map(label => ({label})),
+    timeline: duration(), params: [
+      SYNTH_SETTINGS.rateField('srate'),
+      pitch('frq', 'Fundamental frequency', [.001, 10000], 220, 'Hz', {modes: [1, 2, 3, 4]}),
+      ...packets, ...partials, ...spikes, ...chaos
+    ],
+    // Spectrum editor: multislider per timepoint, timepoint strip and heat map, kept in sync with the datafile text.
+    modules: [{...text('spectrum', 'spectrum', 'Partial envelopes', 'time from 0 s, increasing partials ≥ 1 and signed relative levels, equal pair count per line',
+      '0 1 1 2 .5 3 .25 4 .125\n', {modes: [1, 2, 3]}), use: 'spectrum', title: 'Spectrum (partial levels at timepoints)',
+      // CDP mode 1 (tone generation) needs partial 1 first on every line; frq is read at each timepoint's time for the Nyquist check.
+      firstPartial: ctx => ctx.mode === 1 ? 1 : null, rate: ctx => ctx.state.sr,
+      fundamental: (ctx, t) => ctx.curves?.valueAt('frq', t),
+      help: 'CDP scales all levels so that the loudest is 1.'}],
+    dataPanel: true,
+    argv: [tableArg('spectrum'), 'sr', '@duration', 'frq', ...[...packets, ...partials, ...spikes, ...chaos].map(p => p.id)],
+    rollLookupRate: ({state}) => state.sr,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      if (!(ctx.duration > 0)) return 'Enter a positive output duration.';
+      if (ctx.mode < 4 && !rowsIn(ctx, 'spectrum').length) return 'Enter at least one spectrum row.';
+      if (ctx.mode === 4 && state.even && ctx.curves.highest('rnd') > 0) return 'Choose even spike placement or spike randomisation.';
+      if (ctx.mode < 4 && ctx.module('spectrum').text().split(/\r?\n/).some(line => line.length > 7998)) return 'CDP fault: a spectrum line is longer than 7998 characters, which CDP would split. Use fewer partials or shorter numbers.';
+      if (Math.round(ctx.duration * state.sr) * (ctx.mode === 3 ? state.chans : 1) > 0x7fffffff) return 'CDP fault: the output exceeds the native sample count.';
+      return '';
+    },
+    // Mode 3 needs a duration of more than twice the change interval.
+    curveCheck({highest, ctx, duration}) {
+      if (ctx.mode === 3 && highest('rate') * 2 >= duration) return 'Mean change interval must be shorter than half the duration.';
+      return '';
+    },
+    convertLegacy(p, saved) { if (typeof saved.fields?.spectrum?.value === 'string') p.spectrum = saved.fields.spectrum.value; return p; },
+    notes: [{id: 'NEWSYNTH-001', text: 'Total output samples use a signed integer. The editor checks the duration, rate and channel count together.'},
+      {id: 'NEWSYNTH-002', text: 'CDP reads each line of the spectrum datafile into an 8000-byte buffer (fgets in handle_the_special_data, dev/science/synthesis.c). A longer line is split and read as two lines. The editor blocks lines longer than 7998 characters.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Noise
+====================================================================================================
+Page:        library/Noise.html
+Engines:     synth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/noise.js
+----------------------------------------------------------------------------------------------------
+// SYNTH NOISE · CDP8 dev/synth/wave.c and dev/cdp2k/tklib1.c.
+(function () {
+  const settings = window.SYNTH_SETTINGS, limits = [.04, 7200];
+  CDP.process({
+    key: 'noise', program: 'synth', argv0: 'noise', title: 'NOISE', processId: 'cdp.synth.noise',
+    paths: {cdp: 'Time domain › SYNTH › NOISE', command: 'synth noise'},
+    manual: 'noise', engine: ['synth'], input: 'none',
+    intro: 'Generate white noise with a fixed amplitude or an amplitude curve.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [settings.rateField('sr'), settings.channels,
+      {id: 'amp', native: 'amp', flag: '-a', type: 'curve', desc: 'Output amplitude', range: [0, 1], unit: 'linear', init: 1},
+      settings.format],
+    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: limits, init: 1, commonDuration: true, oneLane: true},
+    argv: ['sr', 'chans', '@duration', 'amp'], outputPath: settings.outputPath,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, {duration}) {
+      if (!settings.rates.includes(state.sr)) return 'Choose a listed CDP sample rate.';
+      if (duration < limits[0] || duration > limits[1]) return 'Output duration must be 0.04 to 7200 seconds.';
+      return window.SYNTH_FAULTS?.check(state, duration) || '';
+    },
+    //: importPreset. Converts presets saved by older versions of the page.
+    importPreset: settings.legacy('Noise', (p, old) => {
+      const fields = old.fields, amp = fields['-a'];
+      p.parameters = {sr: fields.sr.value, chans: fields.chans.value, float: fields['-f'].value};
+      const beat = old.unit === 'beats', bpm = old.bpm ?? 60;
+      const grid = beat ? [.125, 1 / 6, .25, 1 / 3, .5, 1, 4] : [.01, .05, .1, .25, .5, 1, 5];
+      const step = old.grid * (beat ? bpm / 60 : 1);
+      Object.assign(p.automation, {duration: fields.dur.value, bpm, unit: beat ? 'b' : 's',
+        snap: !!old.timeSnap, sampling: old.sampling ?? 'adaptive',
+        grid: Number.isFinite(step) ? grid.reduce((a, b) => Math.abs(a - step) <= Math.abs(b - step) ? a : b) : p.automation.grid});
+      p.automation.parameters.amp = {value: amp.value, curve: amp.kind !== 'Fixed', points: amp.points,
+        axis: amp.axis ?? null, distribution: amp.distribution ?? null};
+      return p;
+    }),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'WAVE-001', text: 'NOISE shares the native sample-count overflow with WAVE. The page checks the duration, sample rate and channel count before rendering.'},
+      {id: 'NOISE-001', text: 'The engine copies one noise stream to every output channel. It applies a 256-frame fade at each end and checks the amplitude table about every 10 ms.'}
+    ]
+  });
+})();
+
+====================================================================================================
+SYNTH · PulserSynth
+====================================================================================================
+Page:        library/PulserSynth.html
+Engines:     pulser
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pulsersynth-faults.js
+----------------------------------------------------------------------------------------------------
+// PULSERSYNTH-001 · Mode 1 in the shipped WebAssembly engine divides by zero.
+window.PULSERSYNTH_FAULTS = {
+  // Text added to CDP's error when the fixed-spectrum fault is the likely cause.
+  errorHint(ctx, error) {
+    return ctx.mode === 1 && !ctx.module('pulserFixedSpectrum').enabled && /divide by zero|memory|bounds|unreachable/i.test(error) ?
+      '\nCDP fault: enable Render fixed spectrum through mode 2.' : '';
+  },
+  // Fault layer: a fixed spectrum is sent through mode 2, which renders it without the fault.
+  transform({argv, tables}, ctx) {
+    if (ctx.mode !== 1 || !ctx.module('pulserFixedSpectrum').enabled) return null;
+    const {rowsIn, cdpNumber} = SYNTH_FIELDS;
+    const spectrum = rowsIn(ctx, 'fixed').map(line => line.split(/\s+/).join(' ')).join(' ');
+    const file = '/fixed.txt';
+    return {argv: [argv[0], '2', ...argv.slice(2)],
+      tables: {...tables, [file]: '0 ' + spectrum + '\n' + cdpNumber(ctx.duration) + ' ' + spectrum + '\n'}};
+  },
+  // Checks the fixed spectrum: partial number and level on each row.
+  fixedProblem(ctx) {
+    const rows = SYNTH_FIELDS.rowsIn(ctx, 'fixed').map(line => line.split(/\s+/).map(Number));
+    if (!rows.length || rows.some(([partial, level, ...rest]) =>
+      rest.length || !(partial >= 1 && partial <= 64) || !Number.isFinite(level) || Math.abs(level) > 1)) {
+      return 'Enter one partial (1–64) and signed level (−1 to 1) per row.';
+    }
+    return '';
+  }
+};
+
+// MODULE: fault switch. Lets the user turn the mode 2 route off and hear CDP's own result.
+CDP.modules.pulserFixedSpectrum = function (ctx) {
+  const {el} = CDP.util;
+  const input = el('input', {type: 'checkbox', checked: true});
+  const label = el('label', {}, input, ' Render fixed spectrum through mode 2');
+  input.onchange = () => { ctx.markChanged(); ctx.update(); };
+  return {
+    mount(holder) { holder.append(label); },
+    update() { label.hidden = ctx.mode !== 1; },
+    get enabled() { return input.checked; },
+    save: () => ({fixedSpectrumThroughMode2: input.checked}),
+    restore(preset) { input.checked = preset.fixedSpectrumThroughMode2 !== false; }
+  };
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pulsersynth.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, integer, curve, pitch, duration, option, text, tableArg, rowsIn, process} = SYNTH_FIELDS;
+  const limits = {rise: [.002, .2, .01], sus: [0, .2, .02], decay: [.02, 2, .08]};
+  const bounds = Object.entries(limits).flatMap(([id, [lo, hi, init]]) => ['min', 'max'].map(end =>
+    number(end + id, (end === 'min' ? 'Minimum ' : 'Maximum ') + (id === 'sus' ? 'sustain' : id), [lo, hi], init, 's')));
+  process('PulserSynth', 'pulser', 'synth', {
+    title: 'PULSER SYNTH',
+    paths: {cdp: 'Time domain › SYNTH › PULSER SYNTH', command: 'pulser synth'},
+    intro: 'Generate a stream of wave packets from fixed, time-varying or randomly selected spectra.',
+    transformCommand: (cmd, ctx) => PULSERSYNTH_FAULTS.transform(cmd, ctx),
+    firstMode: 2,
+    modes: ['Fixed spectrum', 'Time-varying spectra', 'Random spectra'].map(label => ({label})),
+    timeline: duration([.02, 32767]),
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      text('fixed', 'partials-data', 'Packet partials', 'partial 1–64 and signed level −1 to 1 per pair', '1 1\n2 .4\n', {modes: [1]}),
+      text('spectra', 'partials-data', 'Packet spectra', 'ascending times from 0 s, then partial 1–64 and signed level −1 to 1 pairs',
+        '0 1 1 2 .4\n1 1 1 3 .3\n', {modes: [2, 3]}),
+      {use: 'pulserFixedSpectrum'}
+    ],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pitch('pitch', 'Packet pitch', [24, 96], 60, 'MIDI'), ...bounds,
+      curve('speed', 'Packet interval', [.05, 1], .15, 's', {group: 'Timing'}),
+      curve('scatter', 'Onset scatter', [0, 1], 0, '', {group: 'Timing'}),
+      curve('riseExp', 'Rise exponent', [.25, 4], 1, '', option('-e', {group: 'Shape'})),
+      curve('decayExp', 'Decay exponent', [.25, 4], 1, '', option('-E', {group: 'Shape'})),
+      curve('pitchScatter', 'Pitch scatter', [0, 1], 0, 'semitones', option('-p', {group: 'Pitch'})),
+      curve('ampScatter', 'Amplitude scatter', [0, 1], 0, '', option('-a')),
+      curve('octave', 'Octave reinforcement', [0, 24], 0, '', option('-o', {group: 'Pitch'})),
+      curve('bend', 'Upward bend', [0, 24], 0, 'semitones', option('-b', {group: 'Pitch'})),
+      integer('seed', 'Random seed', [0, 32767], 1, '', option('-s', {common: 'seed'})),
+      {...SYNTH_SETTINGS.rateField('srate', SYNTH_SETTINGS.rates.slice(0, 6)), flag: '-S'},
+      curve('partialCount', 'Partial count', [0, 64], 0, '', option('-c', {note: '0 = all in fixed mode, breakpoint values 1–64'}))
+    ],
+    argv: [tableArg('fixed'), tableArg('spectra'), '@duration', 'pitch', ...bounds.map(p => p.id), 'speed', 'scatter',
+      'riseExp', 'decayExp', 'pitchScatter', 'ampScatter', 'octave', 'bend', 'seed', 'sr', 'partialCount'],
+    rollRate: ({state}) => state.sr,
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, ctx) {
+      if (ctx.duration < .02) return 'Enter at least 0.02 seconds of output.';
+      if (ctx.mode === 1) return PULSERSYNTH_FAULTS.fixedProblem(ctx);
+      if (!rowsIn(ctx, 'spectra').length) return 'Enter at least one spectrum row.';
+      return '';
+    },
+    // 0 means all partials, but CDP accepts 0 only as a fixed value.
+    curveCheck({values, ctx}) {
+      const lane = ctx.curves.snapshot().parameters.partialCount;
+      const required = lane.curve && lane.points.length;
+      if (values('partialCount').some(v => v < 1 && (required || v > 0))) return 'Use zero for a fixed count of all partials, or values from 1 to 64.';
+      return '';
+    },
+    errorHint: (_s, ctx, error) => PULSERSYNTH_FAULTS.errorHint(ctx, error),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'PULSERSYNTH-001', text: 'The bundled WebAssembly engine can trap in mode 1. The fixed-spectrum option sends two identical rows to CDP mode 2. The editor and preset keep the fixed partial list. The option is enabled by default.'},
+      {id: 'PULSERSYNTH-002', text: 'CDP interpolates the pitch table with a cubic spline. The Monophonic roll writes smooth steps so the spline holds each note.'},
+      {id: 'PULSERSYNTH-003', text: 'CDP generates packets on a 44100 Hz clock and writes the selected sample rate in the WAV header. Select 44100 Hz for the intended playback pitch and timing.'}
+    ]
+  });
+})();
+
+====================================================================================================
+SYNTH · RTX Chord
+====================================================================================================
+Page:        library/RTXChord.html
+Engines:     synth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt), synth-faults.js (above), chord.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/rtxchord.js
+----------------------------------------------------------------------------------------------------
+// CHORD-002: RTX sequence mode renders each chord with CDP CHORD mode 1 and joins the WAV data.
+window.RTX_CHORD = {
+  check(ctx) {
+    const {dur, sr, chans, float} = ctx.state;
+    const count = ctx.module('chordInput').groups().length, frames = Math.round(dur * sr);
+    if (Math.floor(frames / count) < Math.ceil(.04 * sr)) {
+      return 'Allow at least 0.04 seconds per chord for CDP CHORD mode 1.';
+    }
+    if (frames * chans * (float ? 4 : 2) > 0xffffffff - 128) return 'The joined WAV exceeds the RIFF file size limit.';
+    return '';
+  },
+  // Code added to the render worker.
+  workerCode: function (CUSTOM) {
+    // Splits a WAV into its format and its samples.
+    function waveParts(bytes) {
+      const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let format, pcm, hasFact = false;
+      for (let p = 12; p + 8 <= bytes.length;) {
+        const id = String.fromCharCode(...bytes.subarray(p, p + 4));
+        const size = v.getUint32(p + 4, true), end = p + 8 + size, next = end + (size & 1);
+        if (end > bytes.length) throw Error('A chord WAV ends inside a chunk.');
+        if (id === 'fmt ') format = bytes.subarray(p, next);
+        if (id === 'data') pcm = bytes.subarray(p + 8, end);
+        if (id === 'fact') hasFact = true;
+        p = next;
+      }
+      if (!format || !pcm) throw Error('A chord WAV is missing its format or samples.');
+      const fmt = new DataView(format.buffer, format.byteOffset + 8, format.length - 8);
+      const type = fmt.getUint16(0, true) === 0xfffe ? fmt.getUint16(24, true) : fmt.getUint16(0, true);
+      return {format, pcm, stride: fmt.getUint16(12, true), fact: hasFact || type !== 1};
+    }
+    // Builds the header of the joined file.
+    function joinedWave(format, fact, frames, bytes) {
+      const data = 12 + format.length + (fact ? 12 : 0), out = new Uint8Array(data + 8 + bytes);
+      const v = new DataView(out.buffer), tag = (at, name) => out.set(new TextEncoder().encode(name), at);
+      tag(0, 'RIFF'); v.setUint32(4, out.length - 8, true); tag(8, 'WAVE'); out.set(format, 12);
+      if (fact) { tag(data - 12, 'fact'); v.setUint32(data - 8, 4, true); v.setUint32(data - 4, frames, true); }
+      tag(data, 'data'); v.setUint32(data + 4, bytes, true);
+      return {out, offset: data + 8};
+    }
+    // Worker: runs CHORD once per chord and writes the parts one after another. This avoids CHORD-002.
+    CUSTOM.rtxChord = async ({runs, tables, totalFrames}, run) => {
+      let joined, format, offset = 0;
+      for (const [i, {argv, file, frames}] of runs.entries()) {
+        const [{bytes}] = await run(argv, {}, {[file]: tables[file]});
+        const part = waveParts(bytes);
+        if (part.pcm.length !== frames * part.stride) throw Error('CDP wrote an unexpected length for chord ' + (i + 1) + '.');
+        if (!joined) {
+          format = part.format;
+          ({out: joined, offset} = joinedWave(format, part.fact, totalFrames, totalFrames * part.stride));
+        } else if (part.format.length !== format.length || !format.every((b, j) => b === part.format[j])) {
+          throw Error('CDP changed WAV format while rendering the chord sequence.');
+        }
+        joined.set(part.pcm, offset);
+        offset += part.pcm.length;
+        self.postMessage({progress: i + 1, total: runs.length});
+      }
+      return joined;
+    };
+  }
+};
+
+// MODULE: RTX chord. Splits the sequence into single chords for the worker.
+CDP.modules.rtxChord = function (ctx) {
+  // One run per chord, with lengths that add up to the exact total.
+  function renderJob() {
+    if (ctx.mode !== 3) return null;
+    const {cdpNumber} = CDP.util, {argv} = ctx.command(), {dur, sr} = ctx.state;
+    const [, , out, , rate, chans, , ...flags] = argv;
+    const chords = ctx.module('chordInput').groups(), totalFrames = Math.round(dur * sr), tables = {};
+    let start = 0;
+    const runs = chords.map((notes, i) => {
+      const end = Math.round((i + 1) * totalFrames / chords.length), frames = end - start;
+      start = end;
+      const file = '/chord-' + (i + 1) + '.txt';
+      tables[file] = notes.join('\n') + '\n';
+      return {argv: ['chord', '1', out, file, rate, chans, cdpNumber(frames / sr), ...flags], file, frames};
+    });
+    return {message: {custom: 'rtxChord', runs, tables, totalFrames}, tables,
+      commandText: runs.map(({argv}) => 'synth ' + argv.join(' ')).join('\n')};
+  }
+  return {renderJob};
+};
+
+====================================================================================================
+SYNTH · RTX Synfilt
+====================================================================================================
+Page:        library/RTXSynfilt.html
+Engines:
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt), synfilt-kernel.js (above), synfilt.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/rtxsynfilt.js
+----------------------------------------------------------------------------------------------------
+// RTX SYNFILT · definition layer for cdp-lib, on top of the faithful SYNFILT definition (defs/synfilt.js)
+// Not a CDP process: the page renders with its own JavaScript engine in a worker; no CDP program runs.
+// The editors, data formats and argument list are the SYNFILT ones. The page builds the SYNFILT command
+// as the faithful page does and passes it to the engine below, which reads it as CDP would.
+//
+// Engine (same filter as CDP8 dev/science/synfilt.c): white noise into a parallel bank of two-pole all-pole
+// resonators, one per harmonic of each pitch, with r = exp(-w/2Q), poles r·e^±jw and output gain
+// (1-r²)·sin(w)·amplitude; -d puts a second identical resonator in series (gain squared). Changes from CDP:
+//   - Q, frequency and amplitude are read per sample (geometric interpolation between breakpoints, as CDP does
+//     per 128-sample block). The Q curve is read from time 0 in the render (SYNFILT-003 does not apply).
+//   - Each resonator is computed in coupled (rotation) form. With fixed values it has the same response as
+//     CDP's direct form. When the frequency or Q changes, the state is rescaled by sqrt((1-r_old²)/(1-r_new²))
+//     (cubed for the second stage of -d), so the level moves to the level of the new values without a spike.
+//     CDP's direct form keeps the state and changes the output gain, which gives spikes of up to 30 dB or more.
+//     Coefficients are recomputed every CONTROL samples and interpolated linearly.
+//   - Harmonic rolloff is applied once (SYNFILT-004: CDP converts the dB value to gain twice).
+//   - Harmonics at or above 0.48 × sample rate are muted (with a fade from 0.46) instead of stopping the render.
+//   - Level: normalised to a 0.9 peak over the whole output (CDP measures the part before the tail), or a
+//     fixed gain followed by a look-ahead peak limiter instead of CDP's permanent 0.01 % gain drop per overload.
+//   - The tail is written until it stays below -96 dB, up to a set maximum, and ends with a 50 ms fade if cut.
+// Noise: rand()/RAND_MAX after srand(seed), with the 64-bit LCG of the C library in cdp-wasm, so a seed gives
+// the noise the cdp-wasm build of SYNFILT would use.
+window.CDP_DEFS = window.CDP_DEFS || {};
+(function () {
+  // The synthesis engine. It runs in the render worker and is independent of CDP's program; it reads the same
+  // parameters.
+  function rtxSynfiltEngine() {
+    const MINFILTAMP = .001, FADE_MS = 15, CONTROL = 8, MINUS96DB = .000016, NOISE_LEVEL = .9;
+    const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
+
+    // srand(seed); rand() of musl (cdp-wasm): seed = 6364136223846793005·seed + 1, value = seed >> 33.
+    function muslRand(seed) {
+      // 64-bit state as hi:lo 32-bit halves; srand(s) sets state = s - 1.
+      let lo = (seed - 1) >>> 0, hi = seed === 0 ? 0xffffffff : 0;
+      const AH = 0x5851f42d, AL = 0x4c957f2d;   // 6364136223846793005
+      return () => {
+        // (hi:lo) · (AH:AL) + 1 mod 2^64
+        const l0 = lo & 0xffff, l1 = lo >>> 16, a0 = AL & 0xffff, a1 = AL >>> 16;
+        let p0 = l0 * a0, p1 = l1 * a0 + l0 * a1 + (p0 >>> 16), p2 = l1 * a1 + Math.floor(p1 / 65536);
+        let nlo = ((p1 & 0xffff) << 16 | (p0 & 0xffff)) >>> 0;
+        let nhi = (p2 + Math.imul(hi, AL) + Math.imul(lo, AH)) >>> 0;
+        nlo = (nlo + 1) >>> 0; if (nlo === 0) nhi = (nhi + 1) >>> 0;
+        lo = nlo; hi = nhi;
+        return (hi >>> 1) / 2147483647;
+      };
+    }
+
+    function rows(text) {
+      return text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith(';')).map(l => l.split(/\s+/));
+    }
+    function level(word) {   // CDP get_level: a number, or a dB value such as -4.1dB
+      const db = /d[bB]$|DB$/.test(word), v = Number(db ? word.slice(0, -2) : word);
+      if (!Number.isFinite(v)) throw Error('Cannot read the value ' + word + '.');
+      if (!db) return v;
+      const d = Math.min(Math.max(v, -96), 0);
+      return d === 0 ? 1 : Math.pow(10, d / 20);
+    }
+    // Breakpoint table "time value" → [[t, v], ...] (with a row at time 0 as CDP adds).
+    function brk(text) {
+      const r = rows(text).map(w => { if (w.length !== 2) throw Error('Each breakpoint row needs a time and a value.'); return w.map(Number); });
+      if (r.some(p => !p.every(Number.isFinite))) throw Error('Breakpoint values must be numbers.');
+      if (r.length && r[0][0] > 0) r.unshift([0, r[0][1]]);
+      return r;
+    }
+
+    // Read a SYNFILT argument list: synfilt mode out data srate chans Q hcnt rolloff seed [-d] [-o].
+    function parse(argv, tables) {
+      const words = argv.slice(argv[0] === 'synfilt' ? 1 : 0);
+      const mode = Number(words[0]), flags = words.filter(w => /^-[a-z]$/.test(w)), pos = words.filter(w => !/^-[a-z]$/.test(w));
+      const [, , data, sr, chans, Q, hcnt, rolloff, seed] = pos;
+      const table = path => { if (!(path in tables)) throw Error('Missing data file ' + path + '.'); return tables[path]; };
+      let lines;
+      if (mode === 1) lines = brk(table(data)).map(([t, m]) => [t, [[m, 1]]]);
+      else {
+        const r = rows(table(data));
+        if (r.length < 2) throw Error('Enter at least two filter-bank rows.');
+        const n = r[0].length;
+        if (n < 3 || (n - 1) % 2) throw Error('Each filter-bank row needs a time and pitch-level pairs.');
+        lines = r.map((w, i) => {
+          if (w.length !== n) throw Error('Row ' + (i + 1) + ' of the filter bank has a different number of entries.');
+          const t = Number(w[0]), pairs = [];
+          for (let k = 1; k < n; k += 2) pairs.push([Number(w[k]), level(w[k + 1])]);
+          if (!Number.isFinite(t) || pairs.some(p => !p.every(Number.isFinite))) throw Error('Row ' + (i + 1) + ' of the filter bank holds a value that is not a number.');
+          return [t, pairs];
+        });
+        if (lines[0][0] > 0) lines.unshift([0, lines[0][1]]);
+      }
+      for (let i = 1; i < lines.length; i++) if (!(lines[i][0] > lines[i - 1][0])) throw Error('Data times must increase.');
+      const end = lines.at(-1)[0];
+      if (!(end > .03)) throw Error('The data must last longer than 0.03 s.');
+      const qValue = Number(Q), q = Number.isFinite(qValue) ? [[0, qValue]] : brk(table(Q));
+      return {mode, end, lines, sr: Number(sr), chans: Number(chans), q, hcnt: Number(hcnt), rolloff: Number(rolloff),
+        seed: Number(seed), double: flags.includes('-d')};
+    }
+
+    // Geometric interpolation of a breakpoint list at sample times: returns a function frame → value.
+    function geometricReader(points, sr) {
+      const t = points.map(p => p[0] * sr), v = points.map(p => p[1]);
+      let k = 0;
+      return n => {   // n must not decrease between calls
+        while (k < t.length - 1 && n >= t[k + 1]) k++;
+        if (k >= t.length - 1 || n <= t[k]) return v[Math.min(k, v.length - 1)];
+        const f = (n - t[k]) / (t[k + 1] - t[k]);
+        return v[k] === v[k + 1] ? v[k] : v[k] * Math.pow(v[k + 1] / v[k], f);
+      };
+    }
+
+    // spec: parse() result plus {level: 'normalise' | 'limit', gainDb, tailMax (s), structure: 'coupled' | 'direct'}.
+    // opts.noise(): a uniform value in [0, 1] (default: musl rand after srand(seed)); opts.progress(done, total).
+    function render(spec, opts = {}) {
+      const {sr, chans, hcnt, lines} = spec, structure = spec.structure || 'coupled';
+      if (![44100, 48000, 88200, 96000].includes(sr)) throw Error('Invalid sample rate.');
+      if (!(chans === 1 || chans === 2)) throw Error('Use 1 or 2 output channels.');
+      if (!(hcnt >= 1)) throw Error('Use at least one harmonic.');
+      if (spec.q.some(p => !(p[1] > 0))) throw Error('Q must be greater than 0.');
+      const rollGain = Math.pow(10, spec.rolloff / 20);
+      const bands = lines[0][1].length, F = bands * hcnt;
+      const body = Math.round(spec.end * sr);
+      const tailMax = Math.max(0, Math.round((spec.tailMax ?? 10) * sr));
+      const total = body + tailMax;
+      // Per filter: frequency and amplitude breakpoints at the data times (geometric, as CDP).
+      const freqAt = [], ampAt = [];
+      for (let b = 0; b < bands; b++) for (let h = 1; h <= hcnt; h++) {
+        const atten = Math.pow(rollGain, h - 1);
+        freqAt.push(geometricReader(lines.map(([t, p]) => [t, midiHz(p[b][0]) * h]), sr));
+        ampAt.push(geometricReader(lines.map(([t, p]) => [t, Math.max(p[b][1], MINFILTAMP) * atten]), sr));
+      }
+      const qAt = geometricReader(spec.q, sr);
+      const noise = opts.noise || muslRand(spec.seed);
+
+      // Noise source with CDP's fades: scaled so its peak is NOISE_LEVEL, 15 ms linear fade in and out.
+      const raw = new Float32Array(body * chans);
+      let inmax = 0;
+      for (let i = 0; i < raw.length; i++) { raw[i] = noise() * 2 - 1; inmax = Math.max(inmax, Math.abs(raw[i])); }
+      if (!(inmax > 0)) throw Error('No level found in the noise source.');
+      const scale = inmax > NOISE_LEVEL ? NOISE_LEVEL / inmax : 1;
+      const splice = Math.round(FADE_MS / 1000 * sr);
+      for (let n = 0; n < body; n++) {
+        let g = scale;
+        if (n < splice) g *= n / splice;
+        if (n >= body - splice) g *= 1 - (n - (body - splice)) / splice;
+        for (let c = 0; c < chans; c++) raw[n * chans + c] *= g;
+      }
+
+      // Filter state per filter and channel: u, v (and u2, v2 for -d); direct form uses y1, y2 (d1, d2).
+      const S = new Float64Array(F * chans * 4);
+      // Coefficients at the start and end of the current control block.
+      const R0 = new Float64Array(F), C0 = new Float64Array(F), N0 = new Float64Array(F), G0 = new Float64Array(F);
+      const R1 = new Float64Array(F), C1 = new Float64Array(F), N1 = new Float64Array(F), G1 = new Float64Array(F);
+      // Coefficients of all filters at sample n.
+      const coeffs = (n, R, C, N, G) => {
+        const Q = qAt(n);
+        for (let f = 0; f < F; f++) {
+          const hz = freqAt[f](n), w = 2 * Math.PI * hz / sr, r = Math.exp(-w / (2 * Q));
+          let a = ampAt[f](n);
+          const nyq = hz / sr;
+          if (nyq >= .48) a = 0; else if (nyq > .46) a *= (.48 - nyq) / .02;
+          const g = 1 - r * r;
+          R[f] = r; C[f] = Math.cos(w); N[f] = Math.sin(w);
+          G[f] = a * (spec.double ? g * g : g) * (structure === 'direct' ? (spec.double ? N[f] * N[f] : N[f]) : 1);
+        }
+      };
+      const out = new Float64Array(total * chans);
+      coeffs(0, R1, C1, N1, G1);
+      let bodyPeak = 0, end = total, quiet = 0, gainEst = 1;
+      const block = 256;
+      for (let n0 = 0; n0 < total; n0 += CONTROL) {
+        R0.set(R1); C0.set(C1); N0.set(N1); G0.set(G1);
+        const n1 = Math.min(n0 + CONTROL, total);
+        coeffs(Math.min(n1, body), R1, C1, N1, G1);
+        const len = n1 - n0;
+        for (let f = 0; f < F; f++) {
+          const dr = (R1[f] - R0[f]) / CONTROL, dc = (C1[f] - C0[f]) / CONTROL, dn = (N1[f] - N0[f]) / CONTROL, dg = (G1[f] - G0[f]) / CONTROL;
+          for (let c = 0; c < chans; c++) {
+            const s = (f * chans + c) * 4;
+            let p = S[s], q = S[s + 1], p2 = S[s + 2], q2 = S[s + 3];
+            let r = R0[f], co = C0[f], si = N0[f], g = G0[f], m = 1 - r * r;
+            for (let k = 0; k < len; k++) {
+              const n = n0 + k, x = n < body ? raw[n * chans + c] : 0;
+              let y;
+              if (structure === 'direct') {   // CDP: y = x + a·y1 + b·y2, a = 2r·cos w, b = -r²
+                y = x + 2 * r * co * p - r * r * q; q = p; p = y;
+                if (spec.double) { y = y + 2 * r * co * p2 - r * r * q2; q2 = p2; p2 = y; }
+              } else {                        // coupled form: (u, v) rotated by w and scaled by r each sample
+                if (dr !== 0) {               // keep the stored energy at the level of the new bandwidth
+                  const m1 = 1 - r * r, k1 = Math.sqrt(m / m1); m = m1;
+                  p *= k1; q *= k1; if (spec.double) { const k2 = k1 * k1 * k1; p2 *= k2; q2 *= k2; }
+                }
+                const u = x + r * (co * p - si * q), v = r * (si * p + co * q);
+                p = u; q = v; y = si * u + co * v;           // = sin(w) · direct-form output
+                if (spec.double) {
+                  const u2 = y + r * (co * p2 - si * q2), v2 = r * (si * p2 + co * q2);
+                  p2 = u2; q2 = v2; y = si * u2 + co * v2;   // = sin²(w) · direct-form output of two stages
+                }
+              }
+              out[n * chans + c] += g * y;
+              r += dr; co += dc; si += dn; g += dg;
+            }
+            S[s] = p; S[s + 1] = q; S[s + 2] = p2; S[s + 3] = q2;
+          }
+        }
+        for (let n = n0; n < n1; n++) for (let c = 0; c < chans; c++) {
+          const v = Math.abs(out[n * chans + c]);
+          if (n < body) bodyPeak = Math.max(bodyPeak, v);
+        }
+        if (n1 >= body && n0 < body) gainEst = bodyPeak > 0 ? NOISE_LEVEL * inmax / bodyPeak : 1;
+        // Tail: stop once a whole 256-frame block stays below -96 dB at the expected output level.
+        if (n0 >= body) {
+          let peak = 0; for (let i = n0 * chans; i < n1 * chans; i++) peak = Math.max(peak, Math.abs(out[i]));
+          const ref = spec.level === 'limit' ? Math.pow(10, (spec.gainDb || 0) / 20) : gainEst;
+          quiet = peak * ref < MINUS96DB ? quiet + len : 0;
+          if (quiet >= block) { end = n1; break; }
+        }
+        if (opts.progress && (n0 / CONTROL) % 4096 === 0) opts.progress(Math.min(n1, total), total);
+      }
+      // Trim trailing silence; fade the last 50 ms when the tail was cut at its maximum.
+      const cut = end === total && tailMax > 0 && quiet < block;
+      let last = end;
+      while (last > body && Array.from({length: chans}, (_, c) => Math.abs(out[(last - 1) * chans + c])).every(v => v * (spec.level === 'limit' ? 1 : gainEst) < MINUS96DB)) last--;
+      const y = out.subarray(0, last * chans);
+      if (cut) { const L = Math.min(Math.round(.05 * sr), last - body); for (let i = 0; i < L; i++) for (let c = 0; c < chans; c++) y[(last - L + i) * chans + c] *= 1 - (i + 1) / L; }
+
+      let gain, limited = 0;
+      if (spec.level === 'limit') {
+        gain = Math.pow(10, (spec.gainDb || 0) / 20);
+        for (let i = 0; i < y.length; i++) y[i] *= gain;
+        limited = limit(y, chans, sr);
+      } else {
+        let peak = 0; for (let i = 0; i < y.length; i++) peak = Math.max(peak, Math.abs(y[i]));
+        if (!(peak > 0)) throw Error('No level found in the output.');
+        gain = NOISE_LEVEL * inmax / peak;
+        for (let i = 0; i < y.length; i++) y[i] *= gain;
+      }
+      return {samples: Float32Array.from(y), chans, sr, frames: last, body, tailCut: cut, gain, limited, filters: F, bodyPeak: bodyPeak * gain};
+    }
+
+    // Look-ahead peak limiter: ceiling 0.98, 5 ms look-ahead, 100 ms release. Returns the number of frames reduced.
+    function limit(y, chans, sr, ceiling = .98) {
+      const frames = y.length / chans, L = Math.max(1, Math.round(.005 * sr)), rel = 1 - Math.exp(-1 / (.1 * sr));
+      const need = new Float64Array(frames);
+      for (let n = 0; n < frames; n++) { let p = 0; for (let c = 0; c < chans; c++) p = Math.max(p, Math.abs(y[n * chans + c])); need[n] = p > ceiling ? ceiling / p : 1; }
+      // Minimum of the next L frames, then the mean of the last L of those minima: never above need[n].
+      const minAhead = new Float64Array(frames), dq = [];
+      for (let n = frames - 1; n >= 0; n--) {
+        while (dq.length && need[dq.at(-1)] >= need[n]) dq.pop();
+        dq.push(n); while (dq[0] > n + L) dq.shift();
+        minAhead[n] = need[dq[0]];
+      }
+      let sum = 0, env = 1, count = 0;
+      for (let n = 0; n < frames; n++) {
+        sum += minAhead[n]; if (n >= L) sum -= minAhead[n - L];
+        const smooth = sum / Math.min(n + 1, L);
+        env = Math.min(smooth, env + (1 - env) * rel);
+        if (env < 1) { count++; for (let c = 0; c < chans; c++) y[n * chans + c] *= env; }
+      }
+      return count;
+    }
+
+    function wav(samples, chans, sr) {   // 32-bit float WAV
+      const data = samples.length * 4, b = new ArrayBuffer(44 + data), v = new DataView(b);
+      const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+      s(0, 'RIFF'); v.setUint32(4, 36 + data, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 3, true);
+      v.setUint16(22, chans, true); v.setUint32(24, sr, true); v.setUint32(28, sr * chans * 4, true); v.setUint16(32, chans * 4, true);
+      v.setUint16(34, 32, true); s(36, 'data'); v.setUint32(40, data, true);
+      new Float32Array(b, 44).set(samples);
+      return new Uint8Array(b);
+    }
+    return {parse, render, limit, wav, muslRand};
+  }
+  window.RTX_SYNFILT_ENGINE = rtxSynfiltEngine;
+
+  const workerCode = 'function (CUSTOM) { const E = (' + rtxSynfiltEngine + ')();\n' +
+    'CUSTOM.rtxSynfilt = data => { const spec = {...E.parse(data.argv, data.tables), ...data.rtx};\n' +
+    '  const r = E.render(spec, {progress: (done, total) => self.postMessage({progress: Math.round(done / spec.sr * 10) / 10 + " s", total: Math.round(total / spec.sr * 10) / 10 + " s"})});\n' +
+    '  return {outs: [{name: "out.wav", bytes: E.wav(r.samples, r.chans, r.sr)}], info: {frames: r.frames, body: r.body, tailCut: r.tailCut, gain: r.gain, limited: r.limited, filters: r.filters, sr: r.sr}}; }; }';
+
+  // ------------------------------------------------------------ MODULE: render job (replaces the native script)
+  CDP.modules.rtxSynfiltRender = function (ctx) {
+    const {cdpNumber} = CDP.util;
+    // The settings that exist on the RTX page only.
+    const rtx = () => {
+      const s = ctx.state;
+      return {level: s.level === 1 ? 'limit' : 'normalise', gainDb: Number(s.gain) || 0, tailMax: Number(s.tailMax), structure: s.structure === 1 ? 'direct' : 'coupled'};
+    };
+    return {
+      // The render job. The SYNFILT command is shown and read as data.
+      renderJob() {
+        const {argv, tables} = ctx.command(), settings = rtx();
+        return {argv, tables, message: {custom: 'rtxSynfilt', argv, tables, rtx: settings},
+          commandText: 'RTX Synfilt · rendered in the page, no CDP program. SYNFILT command read by the engine:\nsynfilt ' + argv.join(' ') +
+            '\nlevel ' + settings.level + (settings.level === 'limit' ? ' ' + cdpNumber(settings.gainDb) + ' dB' : '') + ' · tail max ' + cdpNumber(settings.tailMax) + ' s · ' + settings.structure + ' form'};
+      },
+      // Status text from the engine's report.
+      rendered(data) {
+        const i = data.info; if (!i) return;
+        const s = v => Number((v / i.sr).toFixed(3)) + ' s';
+        return 'Rendered · ' + s(i.frames) + ' (data ' + s(i.body) + ', tail ' + s(i.frames - i.body) + (i.tailCut ? ', cut at the maximum' : '') + ') · ' +
+          i.filters + (i.filters === 1 ? ' filter' : ' filters') + ' · gain ' + (20 * Math.log10(i.gain)).toFixed(1) + ' dB' + (i.limited ? ' · limiter active on ' + s(i.limited) : '');
+      }
+    };
+  };
+
+  // ------------------------------------------------------------ the faithful definition, changed for RTX Synfilt
+  window.SYNFILT_RTX = def => {
+    const params = def.params.filter(p => p.id !== 'overflow').map(p => p.id === 'Q' ? {...p, desc: 'Filter Q, read per sample'} : p);
+    const at = params.findIndex(p => p.id === 'double') + 1;
+    params.splice(at, 0,
+      {id: 'level', type: 'choice', desc: 'Output level', label: 'Output level (normalise to peak 0.9 as CDP, or fixed gain with limiter)', options: ['Normalise', 'Fixed gain + limiter'], init: 0},
+      {id: 'gain', type: 'number', desc: 'Fixed gain', unit: 'dB', range: [-48, 48], init: 0, activeWhen: s => s.level === 1},
+      {id: 'tailMax', type: 'number', desc: 'Maximum tail', unit: 's', range: [0, 60], init: 10, note: 'the tail ends earlier when it falls below -96 dB'},
+      {id: 'structure', type: 'choice', desc: 'Resonator form', label: 'Resonator form (coupled: no level spikes when values change; direct: as CDP)', options: ['Coupled', 'Direct (as CDP)'], init: 0});
+    return {...def, title: 'RTX SYNFILT', noCDP: true, textResult: false, workerCode, engine: [],
+      downloadSuffix: 'rtx-synfilt', argv: def.argv.filter(a => a !== 'overflow'), params,
+      //: paths. Where the process belongs: the family line at the top of the page (`cdp`), the CDP command (`command`) and, where known, the SoundShaper menu.
+      paths: {...def.paths, group: 'RTX Processes', cdp: 'Time domain › SYNTH › SYNFILT, rendered by the page’s own filter', commandHTML: 'Not a CDP process · <code>synfilt synfilt</code> arguments, rendered in the page'},
+      logNote: 'RTX Synfilt runs no CDP program. The log shows the SYNFILT command that the page’s engine reads.',
+      //: intro. The one or two sentences under the heading: what the process does.
+      intro: 'RTX Synfilt is not a CDP process. It uses the SYNFILT editors and data, and renders them in the page with the same resonator bank as CDP SYNFILT, filtering white noise. The Q curve is read per sample, filter values change smoothly between breakpoints, and the level is normalised or limited instead of reduced at each overload.',
+      modules: [...def.modules.filter(m => !['synfiltQFault', 'synfiltScript', 'textResult'].includes(m.use)), {use: 'rtxSynfiltRender'}],
+      //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+      notes: [
+        {id: 'RTX', text: 'Same filter as CDP SYNFILT: white noise into a parallel bank of two-pole resonators, one per harmonic of each pitch, r = exp(-w/2Q), output gain (1-r²)·sin(w)·level; Double filtering puts a second identical resonator in series. With fixed values it matches a CDP render of the same noise (checked against a desktop build of synfilt.c, tests/rtxsynfilt.js).'},
+        {id: 'RTX', text: 'Q, pitch and level are read per sample, with geometric interpolation between breakpoints. CDP steps them every 128 samples. Coefficients are recomputed every 8 samples and interpolated in between.'},
+        {id: 'SYNFILT-003', text: 'Fixed here: the Q curve is read from time 0 in the render. CDP carries the Q table position through its level analysis passes, so the final pass starts with a late Q value.'},
+        {id: 'SYNFILT-004', text: 'Fixed here: Harmonic rolloff is applied once. CDP converts the dB value to a gain factor twice, so every harmonic above the first is 0 to 1 dB louder than the one below it, whatever rolloff is set.'},
+        {id: 'SYNFILT-005, -006', text: 'Fixed here: the noise always has a 15 ms fade in and out, and the whole data duration is rendered at full level. CDP skips the end fade and starts 2 to 3 times too loud when the data fits in one 262144-sample buffer, and can fade such a file away from its start.'},
+        {id: 'RTX', text: 'Coupled resonator form (default): the resonator state is rotated by w and scaled by r each sample. With fixed values the output equals CDP’s direct form. When the pitch or Q changes, the stored state is rescaled to the bandwidth of the new values, so the level moves to its new value without a spike. CDP keeps the state and changes the output gain, so an abrupt change from high to low Q or from low to high pitch gives a level spike (measured up to 48 dB above the held level). Direct (as CDP) uses CDP’s y = x + a·y1 + b·y2, with values read per sample, for comparison.'},
+        {id: 'RTX', text: 'Output level: Normalise scales the whole output, tail included, to a peak of 0.9 times the noise peak, as CDP does for the part before the tail. Fixed gain applies the set gain and a look-ahead peak limiter (ceiling 0.98, 5 ms look-ahead, 100 ms release). CDP instead lowers its gain by 0.01 % at every overload and keeps it lowered.'},
+        {id: 'RTX', text: 'The noise has CDP’s 15 ms fades at the start and end. The tail is written until it stays below -96 dB for 256 samples, up to Maximum tail; if it is cut there, the last 50 ms fade out. Harmonics at or above 0.48 × sample rate are muted (fading from 0.46) instead of stopping the render. Output is 32-bit float.'},
+        {id: 'RTX', text: 'Noise: rand()/RAND_MAX after srand(seed), using the random generator of the cdp-wasm C library, so a seed gives the same noise as a cdp-wasm build of SYNFILT. A desktop CDP build uses its own system generator.'}]
+    };
+  };
+})();
+
+====================================================================================================
+SYNTH · Silence
+====================================================================================================
+Page:        library/Silence.html
+Engines:     synth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/silence.js
+----------------------------------------------------------------------------------------------------
+// SYNTH SILENCE · CDP8 dev/synth/wave.c and dev/cdp2k/tklib1.c.
+(function () {
+  const settings = window.SYNTH_SETTINGS;
+  CDP.process({
+    key: 'silence', program: 'synth', argv0: 'silence', title: 'SILENCE', processId: 'cdp.synth.silence',
+    paths: {cdp: 'Time domain › SYNTH › SILENCE', command: 'synth silence'},
+    manual: 'silence', engine: ['synth'], input: 'none',
+    intro: 'Generate a WAV of digital silence with a specified duration, sample rate and channel count.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [settings.rateField('sr'), settings.channels,
+      {id: 'dur', native: 'dur', type: 'number', desc: 'Output duration', range: [.000002, 7200], unit: 's',
+        init: 1, note: 'must round to at least one frame', common: 'duration'},
+      settings.format],
+    argv: ['sr', 'chans', 'dur'], outputPath: settings.outputPath,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state) {
+      if (!settings.rates.includes(state.sr)) return 'Choose a listed CDP sample rate.';
+      return window.SYNTH_FAULTS?.check(state, state.dur, true) || '';
+    },
+    importPreset: settings.legacy('Silence', (p, {fields}) => ({...p, parameters: {
+      sr: fields.sr.value, chans: fields.chans.value, dur: fields.dur.value, float: fields['-f'].value}})),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'WAVE-001', text: 'SILENCE shares the native sample-count overflow with WAVE. The page checks the duration, sample rate and channel count.'},
+      {id: 'SILENCE-001', text: 'A duration can pass range validation but round to zero frames. CDP may return success with an empty output. The page requires at least one frame.'}
+    ]
+  });
+})();
+
+====================================================================================================
+SYNTH · Spectra
+====================================================================================================
+Page:        library/Spectra.html
+Engines:     synth
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectra.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {curve, duration, number, pitch, toggle, process} = SYNTH_FIELDS;
+  process('Spectra', 'synth', 'spectra', {
+    intro: 'Generate a tone that varies around a centre frequency. Focus shapes the probability of excursions through the band.',
+    timeline: duration([.1, 32767]),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pitch('frq', 'Centre frequency', [10, 48000], 440, 'Hz', {group: 'Band'}),
+      curve('spread', 'Band spread', [0, 24000], 100, '', {rangeText: '0 to 24000 Hz, or 0 to sample rate / 20 as a ratio with -p', group: 'Band'}),
+      curve('maxfoc', 'Maximum focus', [0, 1], .8, '', {group: 'Focus'}),
+      curve('minfoc', 'Minimum focus', [0, 1], .2, '', {group: 'Focus'}),
+      curve('timevar', 'Timing variation', [0, 1], .4, ''),
+      number('sr', 'Sample rate', [16000, 96000], 44100, 'Hz', {native: 'srate', note: 'CDP rounds to Hz'}), toggle('ratio', '-p', 'Relative pitch spread')
+    ],
+    argv: ['@duration', 'frq', 'spread', 'maxfoc', 'minfoc', 'timevar', 'sr', 'ratio'],
+    // CDP reads breakpoints once per analysis frame, with a 1024 / 8 sample hop.
+    rollLookupRate: ({state}) => Math.round(state.sr) / 128,
+    notes: [{id: 'SPECTRA-001', text: 'Centre frequency, spread, both focus bounds and timing variation accept breakpoint tables in the bundled engine.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Synfilt
+====================================================================================================
+Page:        library/Synfilt.html
+Engines:     synfilt
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt), synfilt-kernel.js (above), synfilt.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synfilt-faults.js
+----------------------------------------------------------------------------------------------------
+// SYNFILT-003: native SYNFILT carries the Q table cursor through level assessment into the final pass.
+// The reassessment and analysis tails depend on the signal, so leave the exported breakpoint table unchanged.
+CDP.modules.synfiltQFault = function (ctx) {
+  const {$, el, cdpNumber} = CDP.util;
+  const notice = el('output', {id: 'synfiltQNotice', class: 'subtle msg', for: 'Qmode Qval', hidden: true});
+
+  function update() {
+    const lane = ctx.curves?.lane('Q');
+    if (!lane) return;
+    if (!notice.isConnected) $('Qmode').closest('.lanehead').append(notice);
+    notice.hidden = !lane.curve || !lane.points.length;
+    if (notice.hidden) return;
+
+    const rows = ctx.curves.rows('Q');
+    const lastQ = rows.at(-1).v;
+    const lastChange = rows.findLastIndex(row => row.v !== lastQ);
+    const bankEnd = ctx.mode === 2
+      ? Number(SYNTH_FIELDS.rowsIn(ctx, 'bank').at(-1)?.split(/\s+/)[0])
+      : ctx.duration;
+    const usesLastQ = lastChange === -1 || rows[lastChange + 1].t <= bankEnd;
+    const message = usesLastQ
+      ? 'Expected render Q ' + cdpNumber(lastQ) + ' (final curve value).'
+      : 'A single render Q cannot be predicted. The analysis passes may end before the last Q change.';
+    if (notice.textContent !== message) notice.textContent = message;
+  }
+
+  return {update};
+};
+
+====================================================================================================
+SYNTH · Synspline
+====================================================================================================
+Page:        library/Synspline.html
+Engines:     synspline
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synspline.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {integer, curve, pitch, duration, option, toggle, process} = SYNTH_FIELDS;
+  const varied = (id, flag, desc, range, unit, group) => curve(id, desc, range, 0, unit,
+    option(flag, {integer: /^-[si]$/.test(flag), group, omitWhen: p => !(p.curve && p.points.length) && !p.value}));
+  const extra = [
+    varied('maxPoints', '-s', 'Maximum spline points', [0, 64], 'points', 'Spline morphology'),
+    varied('maxInterp', '-i', 'Maximum interpolation', [0, 4096], 'wavecycles', 'Interpolation'),
+    varied('drift', '-d', 'Pitch drift', [0, 12], 'semitones', 'Pitch'),
+    varied('vel', '-v', 'Drift interval', [0, 1000], 'ms', 'Pitch')
+  ];
+  process('Synspline', 'synspline', 'synspline', {
+    intro: 'Generate waves from random spline points and interpolate between wavecycles.',
+    timeline: duration(), params: [
+      integer('sr', 'Sample rate', [16000, 96000], 44100, 'Hz', {native: 'srate'}),
+      pitch('frq', 'Frequency', [.001, 10000], 220, 'Hz'),
+      curve('splinecnt', 'Spline points', [0, 64], 4, 'points', {integer: true, group: 'Spline morphology'}),
+      curve('interpval', 'Interpolation', [0, 4096], 3, 'wavecycles', {integer: true, group: 'Interpolation'}),
+      integer('seed', 'Random seed', [0, 64], 1, '', {common: 'seed'}),
+      ...extra, toggle('normalise', '-n', 'Normalise wavecycles')
+    ],
+    argv: ['sr', '@duration', 'frq', 'splinecnt', 'interpval', 'seed', ...extra.map(p => p.id), 'normalise'],
+    // The spline shapes the waveform. Frequency uses CDP's linear breakpoint reader.
+    rollLookupRate: ({state}) => state.sr,
+    check: (_s, ctx) => ctx.duration > 0 ? '' : 'Enter a positive output duration.',
+    // The engine accepts at most three optional arguments (known fault).
+    curveCheck({values, ctx}) {
+      const lanes = ctx.curves.snapshot().parameters;
+      const used = extra.filter(p => values(p.id).some(v => v !== 0) || (lanes[p.id].curve && lanes[p.id].points.length)).length + Number(ctx.state.normalise);
+      if (used > 3) return 'CDP fault: the engine accepts at most three optional arguments.';
+      return '';
+    },
+    notes: [{id: 'SYNSPLINE-001', text: 'The bundled parser accepts at most three optional arguments. Fixed zero-valued options are omitted.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Tsconvert
+====================================================================================================
+Page:        library/Tsconvert.html
+Engines:     tsconvert
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tsconvert.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, option, toggle, tableArg, series, text, requireSeries, numberData, process} = SYNTH_FIELDS;
+  const positive = (id, flag, native, desc, unit) => number(id, desc, [Number.MIN_VALUE, Number.MAX_VALUE], null, unit,
+    option(flag, {native, blank: 1, rangeText: 'greater than 0' + (unit ? ' ' + unit : '') + ', blank = off'}));
+  process('Tsconvert', 'tsconvert', '', {
+    intro: 'Map a numeric series into a new range and generate a numeric list or a time–value breakpoint file.',
+    outputPath: () => '/out.txt', textResult: true, outPattern: '^out\\.txt$', successCode: 1,
+    modules: [series, text('times', 'fixtimes', 'Sample times', 'ascending nonnegative seconds, requires -d', '0 .25 .5 .75\n',
+      {flag: '-f', legacyField: '-f', activeWhen: s => s.useTimes}), {use: 'textResult', name: 'tsconvert.txt'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('min', 'Output minimum', [-Number.MAX_VALUE, Number.MAX_VALUE], 0, '', {rangeText: 'any finite value'}),
+      number('max', 'Output maximum', [-Number.MAX_VALUE, Number.MAX_VALUE], 1, '', {rangeText: 'any finite value'}),
+      positive('compact', '-c', 'minstep', 'Compact steps', ''),
+      toggle('rectify', '-r', 'Rectify around mean'),
+      toggle('quantise', '-q', 'Quantise'), toggle('deduplicate', '-Q', 'Quantise and suppress repeats'),
+      positive('duration', '-d', 'outdur', 'Breakpoint duration', 's'),
+      {id: 'useTimes', type: 'switch', label: 'Use sample-time file (-f fixtimes, off/on with -d)'},
+      positive('cutoff', '-m', 'maxoutdur', 'Maximum duration', 's'),
+      toggle('logarithmic', '-l', 'Logarithmic mapping')
+    ],
+    argv: [tableArg('series'), '@out', 'min', 'max', 'compact', 'rectify', 'quantise', 'deduplicate',
+      'duration', tableArg('times'), 'cutoff', 'logarithmic'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      const error = requireSeries(ctx);
+      if (error) return error;
+      if ([s.compact !== null, s.rectify, s.quantise, s.deduplicate].filter(Boolean).length > 1) return 'Choose one of compaction, rectification or quantisation.';
+      if (s.useTimes) {
+        if (s.duration === null) return 'Sample times require a breakpoint duration.';
+        const times = numberData(ctx, 'times');
+        if (!times.length || times.some((v, i) => !Number.isFinite(v) || v < 0 || (i > 0 && times[i - 1] >= v))) return 'Enter strictly increasing nonnegative sample times.';
+      }
+      if ([s.compact !== null, s.rectify, s.quantise, s.deduplicate, s.duration !== null, s.useTimes, s.cutoff !== null, s.logarithmic].filter(Boolean).length > 4) {
+        return 'CDP fault: use at most four options.';
+      }
+      return '';
+    },
+    // Converts a preset of the earlier page.
+    convertLegacy(p, {fields}) {
+      p.parameters.useTimes = !!fields['-f']?.enabled;
+      return p;
+    },
+    notes: [{id: 'TSCONVERT-001', text: 'The engine reports success with exit status 1 and accepts up to four option arguments.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · TsOscil
+====================================================================================================
+Page:        library/TsOscil.html
+Engines:     ts
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tsoscil-faults.js
+----------------------------------------------------------------------------------------------------
+// TSOSCIL-001 · ts_oscil leaves its interpolation pointer at the end after peak measurement.
+window.TSOSCIL_FAULTS = {
+  check(state, ctx) {
+    if (!state.cubic || !state.force || !ctx.curves) return '';
+    const lane = ctx.curves.snapshot().parameters.downsample;
+    if (lane.value > 0 || (lane.curve && lane.points.length)) {
+      return 'CDP fault: cubic interpolation with forced looping can overrun the engine buffer. Turn off cubic interpolation or looping.';
+    }
+    return '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tsoscil.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, curve, span, option, toggle, tableArg, series, requireSeries, process} = SYNTH_FIELDS;
+  process('TsOscil', 'ts', 'oscil', {
+    title: 'TS OSCIL',
+    paths: {cdp: 'Time domain › SYNTH › TS OSCIL', command: 'ts oscil'},
+    intro: 'Treat a numeric time series as a waveform. Stretch each data interval toward audio rates and choose linear or cubic interpolation.',
+    modules: [series], timeline: span(2),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      curve('downsample', 'Downward transposition', [0, 16], 11, 'octaves'),
+      number('maxdur', 'Maximum duration', [1, 60], 2, 's', option('-d', {common: 'duration'})),
+      toggle('cubic', '-c', 'Cubic spline interpolation'), toggle('force', '-f', 'Loop to maximum duration')
+    ],
+    argv: [tableArg('series'), '@out', 'downsample', 'maxdur', 'cubic', 'force'],
+    check: (state, ctx) => requireSeries(ctx) || TSOSCIL_FAULTS.check(state, ctx),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'TS-001', text: 'Time-series synthesis uses a fixed output rate of 44.1 kHz.'},
+      {id: 'TSOSCIL-001', text: 'With cubic interpolation and nonzero or automated slowdown, the bundled engine can write a single silent frame. It leaves the playback pointer at the end after measuring the spline peak. The editor blocks this combination with forced looping because it can overrun the buffer. Linear interpolation renders normally.'}
+    ]
+  });
+})();
+
+====================================================================================================
+SYNTH · TsTrace
+====================================================================================================
+Page:        library/TsTrace.html
+Engines:     ts
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tstrace.js
+----------------------------------------------------------------------------------------------------
+(function () {
+  const {number, curve, span, option, toggle, tableArg, series, text, requireSeries, numberData, process} = SYNTH_FIELDS;
+  const useCurve = s => s.automateStretch, useFixed = s => !s.automateStretch;
+  process('TsTrace', 'ts', 'trace', {
+    title: 'TS TRACE',
+    paths: {cdp: 'Time domain › SYNTH › TS TRACE', command: 'ts trace'},
+    intro: 'Map a numeric time series to the pitch of a sine tone or a harmonic spectrum. Output is fixed at 44.1 kHz.',
+    modules: [series, text('harmonics', 'harmdata', 'Harmonic spectrum', '0 for sine, or partial number and amplitude pairs', '0',
+      {inline: value => value.trim() === '0' ? '0' : null})],
+    timeline: span(2),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'automateStretch', type: 'switch', regroup: true, label: 'Time stretch control (tstr, off = fixed ratio, on = breakpoint octaves)'},
+      number('stretch', 'Time stretch ratio', [1, 10000], 1000, 'ratio', {native: 'tstr', activeWhen: useFixed}),
+      curve('stretchCurve', 'Time stretch curve', [1, Math.log2(10000)], 9, 'octaves', {
+        native: 'tstr', activeWhen: useCurve, alwaysFile: true, note: '1–13.2877 octaves for ratios up to 10000'
+      }),
+      number('frq', 'Mean frequency', [16, 11025], 440, 'Hz'),
+      number('hrange', 'Pitch half-range', [0, 48], 12, 'semitones'),
+      number('maxdur', 'Maximum duration', [0, 600], 0, 's', option('-d', {common: 'duration', note: '0 = unlimited, otherwise at least 1 s'})),
+      toggle('cubic', '-c', 'Cubic spline interpolation'), toggle('force', '-f', 'Loop to maximum duration')
+    ],
+    argv: [tableArg('series'), '@out', tableArg('harmonics'), 'stretch', 'stretchCurve', 'frq', 'hrange', 'maxdur', 'cubic', 'force'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      const issue = requireSeries(ctx);
+      if (issue) return issue;
+      const partials = numberData(ctx, 'harmonics');
+      if (!(partials.length === 1 && partials[0] === 0) && (!partials.length || partials.length % 2 ||
+          partials.some((v, i) => !Number.isFinite(v) || (i % 2 === 0 && v < 1)))) return 'Enter 0 for sine or partial and amplitude pairs.';
+      if (state.maxdur > 0 && state.maxdur < 1) return 'Maximum duration must be at least 1 s or 0 for unlimited.';
+      if (state.force && !state.maxdur) return 'Looping requires a maximum duration of at least 1 s.';
+      return '';
+    },
+    // Converts a preset of the earlier page.
+    convertLegacy(p, {fields}) {
+      const f = fields.tstr;
+      const automate = f?.kind !== 'Fixed';
+      p.parameters.automateStretch = automate;
+      if (automate) {
+        p.parameters.stretch = 1000;
+        Object.assign(p.automation.parameters.stretchCurve, {curve: true, value: 9, points: f.points,
+          axis: null});
+      }
+      return p;
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'TSTRACE-001', text: 'The native fixed value is a time-stretch ratio. The breakpoint reader interprets the values as exponents of 2, so the editor uses octaves for a breakpoint file.'}]
+  });
+})();
+
+====================================================================================================
+SYNTH · Wave
+====================================================================================================
+Page:        library/Wave.html
+Engines:     synth
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/wave-faults.js
+----------------------------------------------------------------------------------------------------
+// WAVE-001: do_synth() in CDP8 dev/synth/wave.c stores the interleaved
+// sample count in a signed int. Stop that combination before calling CDP.
+window.WAVE_FAULTS = {
+  check({sr, chans}, duration) {
+    const samples = Math.round(sr * duration) * chans;
+    return samples > 0x7fffffff ? 'CDP fault: this duration, sample rate and channel count exceed the native sample-count limit.' : '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/wave.js
+----------------------------------------------------------------------------------------------------
+// SYNTH WAVE · CDP8 dev/synth/wave.c and dev/cdp2k/{parstruct,tklib1}.c
+(function () {
+  const rates = [16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000];
+  const durationRange = [.04, 7200];
+  const layouts = {Overlay: 'all', Stacked: 'separate', Groups: 'musical'};
+
+  function importPreset(p, _ctx, current) {
+    if (p?.process !== 'Wave' || p.version !== 1) return p;
+    const old = Number.isInteger(p.mode) && p.states?.length === 4 && p.states[p.mode];
+    if (!old?.fields) throw Error('Choose a Wave preset with four waveform states.');
+    const {fields} = old, q = current(), beats = old.unit === 'beats';
+    const bpm = old.bpm ?? 60, unit = beats ? 'b' : 's';
+    const steps = beats ? [.125, 1 / 6, .25, 1 / 3, .5, 1, 4] : [.01, .05, .1, .25, .5, 1, 5];
+    const oldGrid = old.grid * (beats ? bpm / 60 : 1);
+    const grid = Number.isFinite(oldGrid) ? steps.reduce((a, b) => Math.abs(a - oldGrid) <= Math.abs(b - oldGrid) ? a : b) : q.automation.grid;
+    // Converts a saved field to a lane.
+    function lane(field) {
+      return {value: field.value, curve: field.kind !== 'Fixed', points: field.points,
+        axis: field.axis ?? null, distribution: field.distribution ?? null};
+    }
+    return {...q, name: p.name, mode: p.mode + 1,
+      parameters: {sr: fields.sr.value, chans: fields.chans.value, tabsize: fields['-t'].value, float: fields['-f'].value},
+      automation: {...q.automation, duration: fields.dur.value, pitchRoll: fields.freq.kind === 'Monophonic roll',
+        bpm, unit, grid, snap: !!old.timeSnap, pitchSnap: !!old.pitchSnap, sampling: old.sampling ?? 'adaptive',
+        layout: layouts[old.layout] ?? 'musical', parameters: {freq: lane(fields.freq), amp: lane(fields['-a'])}}};
+  }
+
+  CDP.process({
+    key: 'wave', program: 'synth', argv0: 'wave', title: 'WAVE', manual: 'wave',
+    processId: 'cdp.synth.wave', input: 'none', engine: ['synth'],
+    paths: {cdp: 'Time domain › SYNTH › WAVE', command: 'synth wave'},
+    intro: 'Generate an oscillator tone with fixed values or draw frequency and amplitude over its duration.',
+    modes: [{label: 'Sine'}, {label: 'Square'}, {label: 'Triangle'}, {label: 'Ramp (sawtooth)'}],
+    modeLabel: 'Waveform (mode, 1–4)',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'sr', native: 'sr', type: 'choice', desc: 'Sample rate', optionValues: rates,
+        options: rates.map(rate => rate.toLocaleString('en') + ' Hz'), rangeText: rates.join(', ') + ' Hz', init: 44100},
+      {id: 'chans', native: 'chans', type: 'integer', desc: 'Output channels', range: [1, 16], init: 1, common: 'channels'},
+      {id: 'freq', native: 'freq', type: 'curve', desc: 'Oscillator frequency', unit: 'Hz',
+        range: [.1, 22000], init: 440, view: [110, 880], pitch: 'hz', glissando: true},
+      {id: 'amp', native: 'amp', flag: '-a', type: 'curve', desc: 'Output amplitude', unit: 'linear',
+        range: [0, 1], init: 1},
+      {id: 'tabsize', native: 'tabsize', flag: '-t', type: 'integer', desc: 'Wavetable size', unit: 'samples',
+        range: [256, 4096], init: 256, note: 'rounded down to a multiple of 4'},
+      {id: 'float', flag: '-f', type: 'switch', desc: 'Output format', states: ['16-bit PCM', '32-bit float']}
+    ],
+    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: durationRange, init: 1, commonDuration: true},
+    groups: {musical: {Pitch: ['freq'], Dynamics: ['amp']}},
+    groupLabels: {musical: 'By musical role'},
+    argv: ['sr', 'chans', '@duration', 'freq', 'amp', 'tabsize'],
+    outputPath: (_mode, state) => state.float ? '-f/out.wav' : '/out.wav',
+    rollLookupRate: ({state}) => state.sr / Math.round(.01 * state.sr),
+    //: check. Rules between parameters that a single range cannot express.
+    check: (state, {duration}) => {
+      if (!rates.includes(state.sr)) return 'Choose a listed CDP sample rate.';
+      if (duration < durationRange[0] || duration > durationRange[1]) return 'Output duration must be 0.04 to 7200 seconds.';
+      return window.WAVE_FAULTS?.check(state, duration) || '';
+    },
+    importPreset,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'WAVE-001', text: 'Sample count overflow. CDP stores the interleaved sample count in a signed 32-bit integer. Valid individual duration, rate and channel settings can exceed that count. The page blocks those combinations.'},
+      {id: 'WAVE-002', text: 'Help discrepancy. The bundled engine accepts the eight sample rates listed above. Mode 3 is triangle and mode 4 is a descending ramp. For float output, the engine reads -f as a prefix attached to the output filename.'},
+      {id: 'WAVE-003', text: 'CDP reads both breakpoint tables at intervals of about 10 ms. Between lookups, it interpolates amplitude linearly and frequency geometrically. Monophonic roll changes take effect at the first lookup on or after the displayed boundary. The engine applies a 256-frame fade at each end and copies the signal to every output channel.'}
+    ]
+  });
+})();
+
+

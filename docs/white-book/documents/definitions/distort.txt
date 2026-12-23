@@ -1,0 +1,1717 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · DISTORT
+====================================================================================================
+38 pages: Clip, Distcut, Distmark, DistmoreBright, DistmoreDouble, DistmoreSegsbkwd, DistmoreSegszig,
+Average, Cyclecnt, Delete, Divide, Envel, Filter, Fractal, Harmonic, Interact, Interpolate,
+Multiply, Omit, Overload, Pitch, Pulsed, Reform, Repeat, Repeat2, Replace, Replim, Reverse,
+Shuffle, Distortt, Telescope, Distrep, Distshift, Distwarp, FractalWave, Quirk, Splinter,
+WavesetScramble
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF DISTORT
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distort-kernel.js
+Used by 37 pages: Clip, Distcut, Distmark, DistmoreBright, DistmoreDouble, DistmoreSegsbkwd, DistmoreSegszig, Average, Cyclecnt, Delete, Divide, Envel, Filter, Fractal, Harmonic, Interact, Interpolate, Multiply, Omit, Overload, Pitch, Pulsed, Reform, Repeat, Repeat2, Replace, Replim, Reverse, Shuffle, Distortt, Telescope, Distrep, Distshift, Distwarp, Quirk, Splinter, WavesetScramble
+----------------------------------------------------------------------------------------------------
+// DISTORT pages · which engine runs each DISTORT-family program, and settings shared by the DISTORT pages.
+// Every DISTORT page takes its program, argv0 and engine from DISTORT_CMD, so a corrected kernel (a fixed cdp-wasm
+// build, or a DISTORT program compiled to WebAssembly from patched source) can replace CDP's in this one place.
+// A replacement must accept the same command lines (distort <process> [mode] infile outfile …). Its engine script
+// (cdp-lib/engines/<name>.js) must be loaded by the thin pages in place of the current one, and the render tests
+// (tests/render.js) must then be run against it.
+window.DISTORT_KERNEL = {
+  name: 'CDP8 DISTORT programs (cdp-wasm 0.7.0)',
+  // program → engine side modules. All of them ship in npm cdp-wasm 0.7.0 except where noted.
+  engines: {distort: ['distort'], clip: ['clip'], quirk: ['quirk'], distcut: ['distcut'], distmark: ['distmark'],
+    distmore: ['distmore'], distortt: ['distortt'], distrep: ['distrep'], distshift: ['distshift'], scramble: ['scramble'],
+    splinter: ['splinter'],
+    // DISTWARP is in the CDP8 source but not built by CDP8 or cdp-wasm: engine compiled for this project (tools/build-engines.md).
+    distwarp: ['distwarp']}
+};
+window.DISTORT_CMD = (program, argv0) => ({program, argv0, engine: window.DISTORT_KERNEL.engines[program] || [program]});
+
+// Shared parts of the DISTORT definitions.
+window.DISTORT_COMMON = {
+  // CDP: "DISTORT PROCESSES WORK ONLY ON mono FILES." The engine stops with an error for other files; the page says so first.
+  mono: (_s, ctx) => ctx.source && ctx.source.channels !== 1 ? 'This process works only on mono files.' : '',
+  // -s skipcycles: a fixed whole number of wavecycles left out at the start (the output starts after them).
+  skip: (extra = {}) => ({id: 'skip', native: 'skipcycles', flag: '-s', type: 'integer', desc: 'Wavecycles to skip at the start',
+    range: [0, 32767], note: 'left out of the output', init: 0, omitWhen: s => s.skip === 0, ...extra}),
+  // A wavecycle count read from a breakpoint file at source time (rounded to a whole number by CDP).
+  count: (id, native, desc, lo, hi, init, extra = {}) => ({id, native, type: 'curve', integer: true, desc, range: [lo, hi], init,
+    view: [lo, Math.min(hi, Math.max(lo + 8, init * 4))], ...extra}),
+  paths: (name, command) => ({cdp: 'Time domain › DISTORT › ' + name, command}),
+  // The time-varying parameters of the waveset processes are read at the time in the source where each wavecycle starts.
+  timeline: {sourceClock: true},
+  note: (id, text) => ({id, text})
+};
+
+====================================================================================================
+DISTORT · Clip
+====================================================================================================
+Page:        library/Clip.html
+Engines:     clip
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/clip.js
+----------------------------------------------------------------------------------------------------
+// CLIP · definition for cdp-lib
+// CDP: clip clip 1 infile outfile level      (clip the signal at level)
+//      clip clip 2 infile outfile fraction   (clip each half-waveset at fraction of its own peak)
+// Ranges from the CDP8 source (dev/standnew/clip.c: one fixed parameter "d", 0 to 1) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'clip', ...DISTORT_CMD('clip', 'clip'), title: 'CLIP', processId: 'cdp.clip.clip',
+    paths: D.paths('CLIP', 'clip clip'), manual: 'clip',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Mode 1 clips the whole signal at a fixed level. Mode 2 clips each half-waveset at a fraction of its own peak, so quiet and loud passages are flattened alike.',
+    modes: [{label: 'Clip the signal at a level'}, {label: 'Clip each half-waveset at a fraction of its peak'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'level', native: 'level', type: 'number', desc: 'Clip level', range: [0, 1], rangeText: '0–1', note: 'CDP default 0.1', init: .3, modes: [1]},
+      {id: 'frac', native: 'fraction', type: 'number', desc: 'Fraction of each half-waveset’s peak', range: [0, 1], rangeText: '0–1', note: 'CDP default 0.5', init: .5, modes: [2]}
+    ],
+    argv: ['level', 'frac'],
+    sourceCheck: (s, c) => c.mode === 2 ? window.DISTORT_COMMON.mono(s, c) : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-013', text: 'Mode 1 accepts mono and stereo files, unlike most DISTORT-family programs; mode 2 needs mono. The usage text gives no parameter names or ranges; both are fixed values from 0 to 1 (clip.c).'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Distcut
+====================================================================================================
+Page:        library/Distcut.html
+Engines:     distcut
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distcut.js
+----------------------------------------------------------------------------------------------------
+// DISTCUT · definition for cdp-lib
+// CDP: distcut distcut 1 infile generic_outfilename cyclecnt exp [-climit]
+//      distcut distcut 2 infile generic_outfilename cyclecnt cyclestep exp [-climit]
+// Ranges from the CDP8 source (dev/standnew/distcut.c: mode 1 "I0D", mode 2 "IID", option -c "d" 0–96) and checked with cdp-wasm 0.7.0.
+// CDP writes out0.wav, out1.wav … from the generic name; the page lists them (Result file set).
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distcut', ...DISTORT_CMD('distcut', 'distcut'), title: 'DISTCUT', processId: 'cdp.distcut.distcut',
+    paths: D.paths('DISTCUT', 'distcut distcut'), manual: 'distcut', dataPanel: true, timeline: D.timeline,
+    outputPath: () => '/out', outPattern: '^out\\d+\\.wav$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts the source into elements of cyclecnt wavesets, each with a falling envelope, and writes each element as its own file. In mode 1 the elements follow one another; in mode 2 a new element starts every cyclestep wavesets, so elements can overlap or leave gaps.',
+    modes: [{label: 'Abutted elements'}, {label: 'Elements every cyclestep wavesets'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavesets per element', 1, 1000, 64, {view: [1, 256]}),
+      D.count('step', 'cyclestep', 'Wavesets from one element start to the next', 1, 1000, 32, {view: [1, 256], modes: [2]}),
+      {id: 'exp', native: 'exp', type: 'curve', desc: 'Decay shape', range: [.02, 50], rangeText: '0.02–50, 1 = linear, > 1 faster decay', init: 1, view: [.02, 4]},
+      {id: 'limit', native: 'limit', flag: '-c', type: 'number', desc: 'Quietest element kept', unit: 'dB below full scale', range: [0, 96], rangeText: '0–96 (70 = −70 dB)', note: 'CDP default 40', init: 40, omitWhen: s => s.limit === 40}
+    ],
+    modules: [{use: 'numberedWavs', label: 'Element'}],
+    argv: ['cyclecnt', 'step', 'exp', 'limit'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-022', text: 'Engine bug, mode 2. When it measures the elements, distcut.c (around line 1355) uses waveset_group_start both as a sample position and as a waveset number, and sums waveset_len[j] instead of waveset_len[jj]. With a larger cyclestep the sample position passes the number of wavesets at once, no element is found, and CDP writes one empty file (the page reports “zero audio frames”). With the 2 s test file this happens at cyclestep 55 or more. When it renders, each element is cyclecnt times the length of one waveset, not the sum of cyclecnt wavesets. Mode 1 is not affected.'},
+      {id: 'DISTORT-015', text: 'Outputs. CDP adds a number and .wav to the generic output name and writes one file per element, starting at 0 (out0.wav, out1.wav …). Elements quieter than the limit are not written. The page lists all files; the Result player plays the chosen one.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Distmark
+====================================================================================================
+Page:        library/Distmark.html
+Engines:     distmark
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distmark.js
+----------------------------------------------------------------------------------------------------
+// DISTMARK · definition for cdp-lib
+// CDP: distmark distmark 1 infile outfile marklist unitlen [-ststretch] [-rrand]         [-f] [-t]
+//      distmark distmark 2 infile outfile marklist unitlen [-ststretch] [-rrand] [-ggain] [-f] [-a]
+// Ranges from the CDP8 source (dev/standnew/distmark.c: unitlen "D" 0.5–1000 ms; options mode 1 "sr" "DD", mode 2 "srg" "DDD";
+// flags mode 1 "ft", mode 2 "fa") and checked with cdp-wasm 0.7.0. -g and -a are in the engine but not in the usage text (DISTORT-016).
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distmark', ...DISTORT_CMD('distmark', 'distmark'), title: 'DISTMARK', processId: 'cdp.distmark.distmark',
+    paths: D.paths('DISTMARK', 'distmark distmark'), manual: 'distmark', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'At each marked time CDP finds a group of wavesets about unitlen long, and the output interpolates from one group to the next, waveset by waveset. Mode 2 interpolates only inside alternate marked blocks and keeps the source between them.',
+    modes: [{label: 'Interpolate between all marks'}, {label: 'Interpolate within alternate marked blocks'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'unitlen', native: 'unitlen', type: 'curve', desc: 'Approximate length of each waveset group', unit: 'ms', range: [.5, 1000], rangeText: '0.5–1000 ms, below half the smallest step between marks', init: 5, view: [0, 50]},
+      {id: 'tstretch', native: 'tstretch', flag: '-s', type: 'curve', desc: 'Time stretch of the distances between marks', range: [1, 256], init: 1, view: [1, 8]},
+      {id: 'rand', native: 'rand', flag: '-r', type: 'curve', desc: 'Randomise the lengths of interpolated wavesets', range: [0, 1], rangeText: '0–1, shortens them', init: 0},
+      {id: 'gain', native: 'gain', flag: '-g', type: 'curve', desc: 'Level of the interpolated blocks', range: [0, 1], rangeText: '0–1', note: 'not in the usage text', init: 1, modes: [2]},
+      {id: 'flip', flag: '-f', type: 'switch', desc: 'Invert the phase of alternate wavesets'},
+      {id: 'tail', flag: '-t', type: 'switch', desc: 'Add the rest of the source after the last mark', modes: [1]},
+      {id: 'alt', flag: '-a', type: 'switch', desc: 'Interpolate in the other alternate blocks (odd instead of even)', states: ['blocks 1, 3, 5 …', 'blocks 2, 4, 6 …'], modes: [2]}
+    ],
+    modules: [{use: 'sourceCuts', modes: [1, 2], file: '/marks.txt', gap: .001, label: 'Marks (marklist: times in the source where waveset groups are found)'}],
+    argv: m => ['@module:sourceCuts', 'unitlen', 'tstretch', 'rand', ...(m === 2 ? ['gain'] : []), 'flip', 'tail', 'alt'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-016', text: 'Undocumented options. In mode 2 the engine also takes -g gain (0–1, the level of the interpolated blocks, may vary over time) and the flag -a (interpolate in blocks 2, 4, 6 … instead of 1, 3, 5 …). Neither is in the usage text or the manual; both come from distmark.c and work in cdp-wasm 0.7.0. Mode 2 does not accept -t.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · DistmoreBright
+====================================================================================================
+Page:        library/DistmoreBright.html
+Engines:     distmore
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distmorebright.js
+----------------------------------------------------------------------------------------------------
+// DISTMORE BRIGHT · definition for cdp-lib
+// CDP: distmore bright 1-3 infile outfile marklist [-ssplicelen] [-d]
+// Ranges from the CDP8 source (dev/standnew/distmore.c: -s "d" 2–15 ms, default 15; -d flag) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distmorebright', ...DISTORT_CMD('distmore', 'bright'), title: 'DISTMORE BRIGHT', processId: 'cdp.distmore.bright',
+    paths: D.paths('DISTMORE BRIGHT', 'distmore bright'), manual: 'distmorebright', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'The marks divide the source into Heads and Tails (for example consonant onsets and vowels). The segments are reordered by their average zero-crossing rate, from dull to bright (or the reverse with -d).',
+    modes: [{label: 'Heads, and Tails cut to Head-sized segments'}, {label: 'Heads and Tails as marked'}, {label: 'Tails only'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'splice', native: 'splicelen', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [2, 15], note: 'CDP default 15', init: 15, omitWhen: s => s.splice === 15, common: 'splice'},
+      {id: 'dec', flag: '-d', type: 'switch', desc: 'Output in decreasing order of brightness', states: ['increasing', 'decreasing']}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'sourceCuts', modes: [1, 2, 3], file: '/marks.txt', gap: .001, label: 'Marks (marklist: times in the source, alternately Head and Tail; the first mark starts a Head)'}],
+    argv: ['@module:sourceCuts', 'splice', 'dec'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · DistmoreDouble
+====================================================================================================
+Page:        library/DistmoreDouble.html
+Engines:     distmore
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distmoredouble.js
+----------------------------------------------------------------------------------------------------
+// DISTMORE DOUBLE · definition for cdp-lib
+// CDP: distmore double infile outfile mult
+// Ranges from the CDP8 source (dev/standnew/distmore.c: mult "i" 1–4) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distmoredouble', ...DISTORT_CMD('distmore', 'double'), title: 'DISTMORE DOUBLE', processId: 'cdp.distmore.double',
+    paths: D.paths('DISTMORE DOUBLE', 'distmore double'), manual: 'distmoredouble',
+    intro: 'Each waveset is played 2, 4, 8 or 16 times at that multiple of its frequency, so the sound moves up by mult octaves and keeps its length.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'mult', native: 'mult', type: 'integer', desc: 'Octave step up', range: [1, 4], rangeText: '1–4 (×2, ×4, ×8, ×16)', init: 1}
+    ],
+    argv: ['mult'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · DistmoreSegsbkwd
+====================================================================================================
+Page:        library/DistmoreSegsbkwd.html
+Engines:     distmore
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distmoresegsbkwd.js
+----------------------------------------------------------------------------------------------------
+// DISTMORE SEGSBKWD · definition for cdp-lib
+// CDP: distmore segsbkwd 1-9 infile outfile marklist
+// Ranges from the CDP8 source (dev/standnew/distmore.c: marklist only) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distmoresegsbkwd', ...DISTORT_CMD('distmore', 'segsbkwd'), title: 'DISTMORE SEGSBKWD', processId: 'cdp.distmore.segsbkwd',
+    paths: D.paths('DISTMORE SEGSBKWD', 'distmore segsbkwd'), manual: 'distmoresegsbkwd', dataPanel: true,
+    intro: 'The marks divide the source into Heads and Tails. The chosen segments, or sets of segments, are played backwards in place.',
+    modes: ['Tails', 'Heads', 'Head+Tail pairs', 'Head & Tail+Head+Tail set', 'Head+Tail+Head+Tail set', 'Head & Tail+Head+Tail+Head+Tail set',
+      'Head+Tail+Head+Tail+Head+Tail set', 'Head & Tail+Head+Tail+Head+Tail+Head+Tail set', 'Head+Tail+Head+Tail+Head+Tail+Head+Tail set'].map(s => ({label: 'Reverse ' + s})),
+    params: [],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'sourceCuts', modes: [1, 2, 3, 4, 5, 6, 7, 8, 9], file: '/marks.txt', gap: .001, label: 'Marks (marklist: times in the source, alternately Head and Tail; the first mark starts a Head)'}],
+    argv: ['@module:sourceCuts'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · DistmoreSegszig
+====================================================================================================
+Page:        library/DistmoreSegszig.html
+Engines:     distmore
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distmoresegszig.js
+----------------------------------------------------------------------------------------------------
+// DISTMORE SEGSZIG · definition for cdp-lib
+// CDP: distmore segszig 1 infile outfile marklist repets [-sshrinkto] [-pprop] [-l]
+//      distmore segszig 2 infile outfile          repets [-sshrinkto] [-pprop] [-l]
+//      distmore segszig 3 infile outfile          repets dur [-sshrinkto] [-pprop]
+// Ranges from the CDP8 source (dev/standnew/distmore.c: mode 1 "I0", mode 2 "i0", mode 3 "id"; options -s "d" 0–1000 ms, -p mode 1 "D", modes 2–3 "d", 0.2–1; flag -l) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distmoresegszig', ...DISTORT_CMD('distmore', 'segszig'), title: 'DISTMORE SEGSZIG', processId: 'cdp.distmore.segszig',
+    paths: D.paths('DISTMORE SEGSZIG', 'distmore segszig'), manual: 'distmoresegszig', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Plays back and forth (zigzags) repets times: across each Tail segment while the sound plays (mode 1), or across the whole file (modes 2 and 3; mode 3 to a set duration). The zigzags can shrink towards a minimum size.',
+    modes: [{label: 'Zigzag across Tail segments'}, {label: 'Zigzag across the whole file'}, {label: 'Zigzag across the whole file, to a duration'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('repetsCurve', 'repets', 'Number of zigzags', 1, 64, 3, {modes: [1], view: [1, 16]}),
+      {id: 'repets', native: 'repets', type: 'integer', desc: 'Number of zigzags', range: [1, 64], init: 3, modes: [2, 3]},
+      {id: 'dur', common: 'duration', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [d => 2 * d, d => 64 * d], rangeText: '2 to 64 × the source duration', init: 6, modes: [3]},
+      {id: 'shrink', native: 'shrinkto', flag: '-s', type: 'number', desc: 'Smallest zigzag', unit: 'ms', range: [0, 1000], rangeText: '0 = no shrinking, otherwise 31 ms upwards', init: 0, omitWhen: s => s.shrink === 0},
+      {id: 'propCurve', native: 'prop', flag: '-p', type: 'curve', desc: 'Proportion of each Tail used', range: [.2, 1], rangeText: '0.2–1', note: 'CDP default 1 = all', init: 1, modes: [1]},
+      {id: 'prop', native: 'prop', flag: '-p', type: 'number', desc: 'Proportion of the file used', range: [.2, 1], rangeText: '0.2–1', note: 'CDP default 1 = all', init: 1, modes: [2, 3], omitWhen: s => s.prop === 1},
+      {id: 'log', flag: '-l', type: 'switch', desc: 'Shrink zigzags logarithmically', states: ['linear', 'logarithmic']}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'sourceCuts', modes: [1], file: '/marks.txt', gap: .001, label: 'Marks (marklist: times in the source, alternately Head and Tail; the first mark starts a Head)'}],
+    argv: m => m === 1 ? ['@module:sourceCuts', 'repetsCurve', 'shrink', 'propCurve', 'log'] : ['repets', ...(m === 3 ? ['dur'] : []), 'shrink', 'prop', 'log'],
+    check: s => s.shrink > 0 && s.shrink < 31 ? 'Smallest zigzag must be 0 (off) or at least 31 ms.' : '',
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-017', text: 'Documentation. The usage text says shrinkto is “Range 31 upwards” when it is not 0; the parameter range is 0 to 1000 ms and the engine then refuses 1 to 30 ms (“MINIMUM ZIG SIZE CANNOT BE LESS THAN 31 IF IT IS NOT ZERO”, distmore.c), so the page asks for 0 or at least 31 ms. Marked segments must be longer than 30 ms (two 15 ms splices). The usage line of mode 3 leaves out -l; the engine accepts it in all three modes. prop may vary over time only in mode 1.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Average
+====================================================================================================
+Page:        library/DistortAverage.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortaverage.js
+----------------------------------------------------------------------------------------------------
+// DISTORT AVERAGE · definition for cdp-lib
+// CDP: distort average infile outfile cyclecnt [-mmaxwavelen] [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c, cdp2k/parstruct.c: cyclecnt "I", -m "d", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortaverage', ...DISTORT_CMD('distort', 'average'), title: 'DISTORT AVERAGE', processId: 'cdp.distort.average',
+    paths: D.paths('AVERAGE', 'distort average'), manual: 'distortaverage', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each group of wavecycles is replaced by copies of one averaged wavecycle: CDP resamples every wavecycle of the group to the length of the group’s average wavecycle and averages their shapes. Larger groups smooth the waveform more and give a buzzier, more regular sound.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles averaged together', 2, 32767, 4),
+      {id: 'maxlen', native: 'maxwavelen', flag: '-m', type: 'number', desc: 'Longest wavecycle accepted', unit: 's', range: [(_d, r) => 16 / r, 1],
+        rangeText: '8 samples ÷ nyquist to 1 s', note: 'CDP default 0.5 s', init: .5, omitWhen: s => s.maxlen === .5},
+      D.skip()
+    ],
+    argv: ['cyclecnt', 'maxlen', 'skip'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-001', text: 'Documentation. The usage text gives cyclecnt as “> 1”; the engine range is 2 to 32767. maxwavelen must lie between 8 samples ÷ nyquist and 1 s (the manual gives no range).'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Cyclecnt
+====================================================================================================
+Page:        library/DistortCyclecnt.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortcyclecnt.js
+----------------------------------------------------------------------------------------------------
+// DISTORT CYCLECNT · definition for cdp-lib
+// CDP: distort cyclecnt infile
+// CDP writes no file: it prints the count. The page runs it in a worker job that keeps CDP's printed text as the result.
+(function () {
+  const D = window.DISTORT_COMMON;
+  // MODULE: cycle count. Replaces the normal render, because CDP prints the count instead of writing a file.
+  CDP.modules.distortCyclecnt = function (ctx) {
+    // The render job for the custom worker function below.
+    return {renderJob: () => {
+      const run = ctx.command().argv;
+      return {message: {custom: 'distortCyclecnt', argv: run, tables: {}, inputs: {'/in.wav': ctx.source.bytes}}, commandText: 'distort ' + run.join(' '), tables: {}};
+    }};
+  };
+  CDP.process({
+    key: 'distortcyclecnt', ...DISTORT_CMD('distort', 'cyclecnt'), title: 'DISTORT CYCLECNT', processId: 'cdp.distort.cyclecnt',
+    paths: D.paths('CYCLECNT', 'distort cyclecnt'), manual: 'distortcyclecnt', textResult: true, renderLabel: 'Count wavecycles',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Counts the wavecycles (stretches between zero crossings of the same direction) in a mono file and prints the number. Other DISTORT processes count in the same way.',
+    params: [],
+    modules: [{use: 'distortCyclecnt'}, {use: 'textResult', label: 'Text printed by CDP', name: 'cyclecnt.txt',
+      summary: text => { const m = /(\d+) cycles found/.exec(text); return m ? 'Rendered · ' + m[1] + ' wavecycles' : 'Rendered'; }}],
+    argv: ['@out'], outputPath: () => '',   // no output file: '@out' with an empty path leaves it out of the command
+    //: workerCode. Extra code for the render worker: a job of several CDP runs, or a step CDP does not provide.
+    workerCode: function (CUSTOM) {
+      // Worker: runs CYCLECNT and returns CDP's printed lines as a text file. The missing output file is expected.
+      CUSTOM.distortCyclecnt = async ({argv, inputs}, run, stdout) => {
+        try { await run(argv, inputs, {}, /^out\.wav$/); }
+        catch (e) { if (!/wrote no output file/.test(e.message)) throw e; }
+        return {outs: [{name: 'cyclecnt.txt', bytes: new TextEncoder().encode(stdout.join('\n') + '\n')}]};
+      };
+    },
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Delete
+====================================================================================================
+Page:        library/DistortDelete.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortdelete.js
+----------------------------------------------------------------------------------------------------
+// DISTORT DELETE · definition for cdp-lib
+// CDP: distort delete 1-3 infile outfile cyclecnt [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c, cdp2k/parstruct.c: cyclecnt "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortdelete', ...DISTORT_CMD('distort', 'delete'), title: 'DISTORT DELETE', processId: 'cdp.distort.delete',
+    paths: D.paths('DELETE', 'distort delete'), manual: 'distortdelete', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Shortens the sound by keeping one wavecycle out of every group of cyclecnt wavecycles. The kept wavecycle is the first of the group, the loudest, or (mode 3) every wavecycle except the quietest.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Keep the first wavecycle of each group'}, {label: 'Keep the loudest wavecycle of each group'}, {label: 'Delete the quietest wavecycle of each group'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 2, 32767, 2),
+      D.skip()
+    ],
+    argv: ['cyclecnt', 'skip'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Divide
+====================================================================================================
+Page:        library/DistortDivide.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortdivide.js
+----------------------------------------------------------------------------------------------------
+// DISTORT DIVIDE · definition for cdp-lib
+// CDP: distort divide infile outfile N [-i]
+// Ranges from the CDP8 source (cdp2k/tklib1.c, cdp2k/parstruct.c: N "I", -i flag) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortdivide', ...DISTORT_CMD('distort', 'divide'), title: 'DISTORT DIVIDE', processId: 'cdp.distort.divide',
+    paths: D.paths('DIVIDE', 'distort divide'), manual: 'distortdivide', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each wavecycle is stretched to N times its length, which lowers its frequency by N. Wavecycles are dropped so that the output keeps the length of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('n', 'N', 'Divider', 2, 16, 2, {view: [2, 16]}),
+      {id: 'interp', flag: '-i', type: 'switch', desc: 'Interpolate the waveform (slower, cleaner)'}
+    ],
+    argv: ['n', 'interp'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-002', text: 'Documentation. The usage text says “integer only”; the engine also accepts a breakpoint file for N (parameter type “I”), read at source time and rounded.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Envel
+====================================================================================================
+Page:        library/DistortEnvel.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortenvel.js
+----------------------------------------------------------------------------------------------------
+// DISTORT ENVEL · definition for cdp-lib
+// CDP: distort envel 1-2 infile outfile         cyclecnt [-ttroughing] [-eexponent]
+//      distort envel 3   infile outfile         cyclecnt troughing     [-eexponent]
+//      distort envel 4   infile outfile envfile cyclecnt
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: cyclecnt "I", troughing and exponent "D";
+// get_envfile_data in distort/ap_distort.c reads the envfile) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  const {$, clamp, el, fmt, line, surface} = CDP.util;
+  const ENVFILE = '/envfile.txt', SUB = 16, PAD = 10;
+  // Module: the mode 4 envelope drawn as breakpoints (process-specific). It writes the same envfile as the text option:
+  // time–level pairs, the first time 0, times rising, levels 0–1. CDP stretches the times to each wavecycle group,
+  // so the editor uses times 0 to 1. With Spline on, a monotone cubic (no overshoot, stays within 0–1) through the
+  // points is written as SUB breakpoints per segment.
+  CDP.modules.envelDraw = function (ctx) {
+    let pts = [{t: 0, v: 0}, {t: .25, v: 1}, {t: 1, v: 0}], sel = null, dragging = null, spline = false, panel;
+    const active = () => ctx.mode === 4 && ctx.state.envSrc === 0;
+    // Fritsch–Carlson tangents: a monotone piece between two points never leaves their range.
+    function tangents() {
+      const n = pts.length, d = [], m = new Array(n).fill(0);
+      for (let i = 0; i < n - 1; i++) d.push((pts[i + 1].v - pts[i].v) / (pts[i + 1].t - pts[i].t));
+      m[0] = d[0]; m[n - 1] = d[n - 2];
+      for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+      for (let i = 0; i < n - 1; i++) {
+        if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+        const a = m[i] / d[i], b = m[i + 1] / d[i], r = a * a + b * b;
+        if (r > 9) { const k = 3 / Math.sqrt(r); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i]; }
+      }
+      return m;
+    }
+    // Envelope rows sent to CDP. With the smooth option, each segment is sampled from the spline.
+    function rows() {
+      if (!spline || pts.length < 3) return pts.map(n => [n.t, n.v]);
+      const m = tangents(), out = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1], h = b.t - a.t;
+        for (let k = 0; k < SUB; k++) {
+          const u = k / SUB, h00 = 2 * u ** 3 - 3 * u ** 2 + 1, h10 = u ** 3 - 2 * u ** 2 + u, h01 = -2 * u ** 3 + 3 * u ** 2, h11 = u ** 3 - u ** 2;
+          out.push([a.t + u * h, clamp(h00 * a.v + h10 * h * m[i] + h01 * b.v + h11 * h * m[i + 1], 0, 1)]);
+        }
+      }
+      out.push([1, pts.at(-1).v]);
+      return out;
+    }
+    const num = v => String(Number(v.toFixed(6)));
+    const text = () => rows().map(([t, v]) => num(t) + ' ' + num(v)).join('\n') + '\n';
+    function xy(t, v, w, h) { return [t * (w - 12) + 6, h - PAD - v * (h - 2 * PAD)]; }
+    function draw() {
+      const box = surface('envDraw'); if (!box) return; const {ctx: c, w, h} = box;
+      c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h);
+      for (const q of [0, .25, .5, .75, 1]) line(c, 0, PAD + q * (h - 2 * PAD), w, PAD + q * (h - 2 * PAD), '#d6dbcf');
+      for (const q of [.25, .5, .75]) line(c, xy(q, 0, w, h)[0], 0, xy(q, 0, w, h)[0], h, '#d6dbcf');
+      c.font = '10px ui-monospace,monospace'; c.fillStyle = '#50605c'; c.fillText('1', 2, PAD + 3); c.fillText('0', 2, h - PAD - 2);
+      const r = rows();
+      c.fillStyle = 'rgba(173,80,42,.12)'; c.beginPath(); r.forEach(([t, v], i) => { const [x, y] = xy(t, v, w, h); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.lineTo(w - 6, h - PAD); c.lineTo(6, h - PAD); c.fill();
+      c.strokeStyle = '#ad502a'; c.lineWidth = 2.2; c.beginPath(); r.forEach(([t, v], i) => { const [x, y] = xy(t, v, w, h); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+      for (const n of pts) { const [x, y] = xy(n.t, n.v, w, h); c.fillStyle = '#ad502a'; c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill(); if (n === sel) { c.strokeStyle = '#172d31'; c.lineWidth = 1.5; c.stroke(); } }
+    }
+    // Updates the point fields; the two end points keep their times.
+    function sync() {
+      const i = pts.indexOf(sel), inner = i > 0 && i < pts.length - 1;
+      $('envDrawV').disabled = !sel; $('envDrawT').disabled = !inner; $('envDrawDel').disabled = !inner;
+      if (sel) { if (document.activeElement !== $('envDrawT')) $('envDrawT').value = fmt(sel.t, 4); if (document.activeElement !== $('envDrawV')) $('envDrawV').value = fmt(sel.v, 4); }
+      else $('envDrawT').value = $('envDrawV').value = '';
+      $('envDrawSpline').checked = spline;
+      $('envDrawRead').textContent = pts.length + ' points' + (spline && pts.length > 2 ? ' · ' + rows().length + ' breakpoints written (spline)' : '');
+      draw();
+    }
+    function changed() { sync(); ctx.markChanged(); ctx.update(); }
+    // Pointer position in pixels and as time and value from 0 to 1.
+    function pointer(e) {
+      const b = $('envDraw').getBoundingClientRect(), w = b.width, h = b.height;
+      return {px: e.clientX - b.left, py: e.clientY - b.top, w, h, t: clamp((e.clientX - b.left - 6) / (w - 12), 0, 1), v: clamp(1 - (e.clientY - b.top - PAD) / (h - 2 * PAD), 0, 1)};
+    }
+    const hitAt = p => pts.find(n => { const [x, y] = xy(n.t, n.v, p.w, p.h); return Math.hypot(x - p.px, y - p.py) < 9; });
+    // Moves a point between its neighbours.
+    function move(n, t, v) {
+      const i = pts.indexOf(n); n.v = Math.round(clamp(v, 0, 1) * 1e4) / 1e4;
+      if (i > 0 && i < pts.length - 1) n.t = Math.round(clamp(t, pts[i - 1].t + 1e-4, pts[i + 1].t - 1e-4) * 1e6) / 1e6;
+    }
+    function remove(n) { const i = pts.indexOf(n); if (i > 0 && i < pts.length - 1) { pts.splice(i, 1); sel = null; changed(); } }
+    // Same rules as get_envfile_data() in distort/ap_distort.c; times are rescaled to 0–1 (CDP stretches them anyway).
+    function parse(str) {
+      const nums = (str.match(/[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/gi) || []).map(Number);
+      if (!nums.length) throw Error('No envelope values found.');
+      if (nums.length % 2) throw Error('Envelope values are not in time–level pairs.');
+      const p = []; for (let i = 0; i < nums.length; i += 2) p.push({t: nums[i], v: nums[i + 1]});
+      if (p[0].t < 0) throw Error('Negative time ' + p[0].t + '.');
+      if (p[0].t > 0) p.unshift({t: 0, v: p[0].v});
+      for (let i = 1; i < p.length; i++) if (!(p[i].t > p[i - 1].t)) throw Error('Times out of sequence: ' + p[i - 1].t + ' then ' + p[i].t + '.');
+      if (p.some(n => n.v < 0 || n.v > 1)) throw Error('Envelope levels must be between 0 and 1.');
+      if (p.length < 2) throw Error('The editor needs at least two time–level pairs.');
+      const L = p.at(-1).t; return p.map(n => ({t: n.t / L, v: n.v}));
+    }
+    function mount(holder) {
+      panel = el('div', {class: 'data-text', id: 'envDrawPanel', html:
+        '<p><b>User envelope (envfile), drawn</b> <span class="subtle">· time runs from 0 to 1 and is stretched to each group of cyclecnt wavecycles; level 0–1</span></p>' +
+        '<div class="controls"><label>Point time (0–1) <input id="envDrawT" type="text" inputmode="decimal" size="7" disabled></label>' +
+        '<label>Level (0–1) <input id="envDrawV" type="text" inputmode="decimal" size="7" disabled></label>' +
+        '<button id="envDrawDel" disabled>Delete point</button><button id="envDrawClear" title="Remove every point between the first and the last">Clear points</button>' +
+        '<label title="Draw a smooth curve through the points (monotone cubic, no overshoot) and write it as breakpoints"><input type="checkbox" id="envDrawSpline"> Spline</label>' +
+        '<output id="envDrawRead" class="subtle"></output></div>' +
+        '<canvas id="envDraw" class="canvas paper-plot" style="height:180px" tabindex="0" aria-label="User envelope. Click to add a point, drag to move it, double-click or press Delete to remove it"></canvas>' +
+        '<p class="subtle">Click to add a point. Drag a point to move it. Double-click a point, or select it and press Delete, to remove it. The first and last points stay at times 0 and 1.</p>'});
+      holder.append(panel);
+      const cv = $('envDraw');
+      // Pointer down: selects a point or adds one.
+      cv.onpointerdown = e => {
+        if (e.button !== 0) return; cv.focus(); const p = pointer(e), hit = hitAt(p);
+        if (hit) sel = hit;
+        else { if (p.t <= 1e-4 || p.t >= 1 - 1e-4) return; const n = {t: Math.round(p.t * 1e6) / 1e6, v: Math.round(p.v * 1e4) / 1e4}; pts.push(n); pts.sort((a, b) => a.t - b.t); sel = n; }
+        cv.setPointerCapture(e.pointerId); dragging = e.pointerId; changed();
+      };
+      cv.onpointermove = e => { if (dragging !== e.pointerId || !sel) return; const p = pointer(e); move(sel, p.t, p.v); changed(); };
+      cv.onlostpointercapture = () => { dragging = null; };
+      cv.ondblclick = e => { const hit = hitAt(pointer(e)); if (hit) remove(hit); };
+      cv.onkeydown = e => { if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); remove(sel); } };
+      const num = id => { const v = Number($(id).value.trim()); return $(id).value.trim() && Number.isFinite(v) ? v : null; };
+      $('envDrawT').onchange = () => { const v = num('envDrawT'); if (sel && v !== null) move(sel, v, sel.v); changed(); };
+      $('envDrawV').onchange = () => { const v = num('envDrawV'); if (sel && v !== null) move(sel, sel.t, v); changed(); };
+      $('envDrawDel').onclick = () => sel && remove(sel);
+      $('envDrawClear').onclick = () => { pts = [pts[0], pts.at(-1)]; sel = null; changed(); };
+      $('envDrawSpline').onchange = e => { spline = e.target.checked; changed(); };
+      sync();
+    }
+    return {mount, update() { panel.hidden = !active(); if (active()) sync(); },
+      problem: () => '',
+      argument(tables) { if (!active()) return null; tables[ENVFILE] = text(); return ENVFILE; },
+      // Data files panel: “Load into the editor” puts a pasted envfile into the drawing (or into the text option).
+      loadText(name, str) {
+        if (name !== ENVFILE || ctx.mode !== 4) return undefined;
+        if (!active()) { ctx.module('textFile').setText(str); return 'text option'; }
+        pts = parse(str); spline = false; sel = null; sync(); return pts.length + ' points, times rescaled to 0–1';
+      },
+      save: () => ({envDraw: {points: pts.map(n => [n.t, n.v]), spline}}),
+      //: restore. Puts the module's part of a preset back.
+      restore(p) {
+        const d = p.envDraw;
+        if (!d) return;   // presets saved before the drawn envelope existed keep the default drawing
+        if (!Array.isArray(d.points) || d.points.length < 2 || typeof d.spline !== 'boolean' || d.points.some(q => !Array.isArray(q) || q.length !== 2 || !q.every(Number.isFinite) || q[1] < 0 || q[1] > 1) ||
+          d.points[0][0] !== 0 || d.points.at(-1)[0] !== 1 || d.points.some((q, i) => i && !(q[0] > d.points[i - 1][0]))) throw Error('Invalid drawn envelope in the preset.');
+        pts = d.points.map(([t, v]) => ({t, v})); spline = d.spline; sel = null;
+      }};
+  };
+  CDP.process({
+    key: 'distortenvel', ...DISTORT_CMD('distort', 'envel'), title: 'DISTORT ENVEL', processId: 'cdp.distort.envel',
+    paths: D.paths('ENVEL', 'distort envel'), manual: 'distortenvel', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'An envelope is placed over each group of cyclecnt wavecycles. Small groups change the timbre, larger groups give a granular or tremolo-like pattern that follows the irregular lengths of the wavecycles.',
+    modes: [{label: 'Rising envelope'}, {label: 'Falling envelope'}, {label: 'Troughed envelope'}, {label: 'User-defined envelope'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles under one envelope', 1, 1000, 4),
+      {id: 'useTrof', type: 'switch', regroup: true, label: 'Set the trough depth (-t on/off; off = CDP default 0)', modes: [1, 2]},
+      {id: 'trof', native: 'troughing', flag: m => m === 3 ? '' : '-t', type: 'curve', desc: 'Trough depth', range: [0, 1], rangeText: '0 = deepest trough, 1 = none', init: 0,
+        modes: [1, 2, 3], activeWhen: (s, c) => c.mode === 3 || s.useTrof},
+      {id: 'useExp', type: 'switch', regroup: true, label: 'Shape the rise or decay with an exponent (-e on/off; off = linear)', modes: [1, 2, 3]},
+      {id: 'expon', native: 'exponent', flag: '-e', type: 'curve', desc: 'Exponent of the rise or decay', range: [.02, 50], rangeText: '0.02–50, < 1 starts fast, > 1 starts slowly', init: 1, view: [.02, 4],
+        modes: [1, 2, 3], activeWhen: s => s.useExp},
+      {id: 'envSrc', type: 'choice', label: 'User envelope (envfile)', options: ['Draw it as breakpoints', 'Write it as a text file'], init: 0, modes: [4]}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'envelDraw'}, {use: 'textFile', modes: [4], activeWhen: s => s.envSrc === 1, file: '/envfile.txt', label: 'User envelope (envfile: time value pairs, value 0–1; times in any unit, stretched to each group)', init: '0 0\n1 1\n2 0\n'}],
+    argv: m => m === 4 ? ['@module:envelDraw', '@module:textFile', 'cyclecnt'] : ['cyclecnt', 'trof', 'expon'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-004', text: 'Documentation. The manual writes the mode 1–2 options without brackets; both -t and -e are optional. The usage text spells the exponent as “If OMMITED envelope rise/decay is linear”: without -e CDP uses its linear envelope code.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Filter
+====================================================================================================
+Page:        library/DistortFilter.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortfilter.js
+----------------------------------------------------------------------------------------------------
+// DISTORT FILTER · definition for cdp-lib
+// CDP: distort filter 1-2 infile outfile freq        [-sskipcycles]
+//      distort filter 3   infile outfile freq1 freq2 [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: mode 1 "D0", mode 2 "0D", mode 3 "DD") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON, nyq = (_d, r) => r / 2;
+  const frq = (id, native, desc, init, modes) => ({id, native, type: 'curve', desc, unit: 'Hz', range: [10, nyq], rangeText: '10 Hz to nyquist', init, modes, view: [10, 5000]});
+  CDP.process({
+    key: 'distortfilter', ...DISTORT_CMD('distort', 'filter'), title: 'DISTORT FILTER', processId: 'cdp.distort.filter',
+    paths: D.paths('FILTER', 'distort filter'), manual: 'distortfilter', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Wavecycles whose frequency (1 ÷ wavecycle length) lies outside the band are left out, so the output is shorter than the source. It is a filter on the wavecycle lengths, not on the spectrum.',
+    modes: [{label: 'Omit wavecycles below freq'}, {label: 'Omit wavecycles above freq'}, {label: 'Omit wavecycles below freq1 and above freq2'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      frq('freq', 'freq', 'Frequency limit', 200, [1, 2]),
+      frq('freq1', 'freq1', 'Lower frequency limit', 200, [3]),
+      frq('freq2', 'freq2', 'Upper frequency limit', 2000, [3]),
+      D.skip()
+    ],
+    argv: ['freq', 'freq1', 'freq2', 'skip'],
+    // Mode 3 needs freq1 below freq2 at all times.
+    curveCheck: ({values, ctx}) => {
+      if (ctx.mode !== 3) return '';
+      const a = values('freq1'), b = values('freq2');
+      return Math.max(...a) >= Math.min(...b) ? 'freq1 must stay below freq2.' : '';
+    },
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-005', text: 'Mode 3. CDP requires freq1 below freq2 at every time (“timevarying freq1, freq2 may not cross each other, nor be equal”). The page checks the highest point of the freq1 curve against the lowest point of the freq2 curve, which is stricter than CDP where the curves do not overlap in time.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Fractal
+====================================================================================================
+Page:        library/DistortFractal.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortfractal.js
+----------------------------------------------------------------------------------------------------
+// DISTORT FRACTAL · definition for cdp-lib
+// CDP: distort fractal infile outfile scaling loudness [-ppre_attenuation]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: scaling "I", loudness "D", -p "d") and checked with cdp-wasm 0.7.0.
+// Not FRACTAL WAVE (Fractal.html), which is a separate program.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortfractal', ...DISTORT_CMD('distort', 'fractal'), title: 'DISTORT FRACTAL', processId: 'cdp.distort.fractal',
+    paths: D.paths('FRACTAL', 'distort fractal'), manual: 'distortfractal', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A copy of each wavecycle, shrunk to 1 ÷ scaling of its length and repeated to fill it, is added to the wavecycle at the given loudness. The result is a brighter, rougher version of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('scaling', 'scaling', 'Scale division', 2, 32767, 4, {range: [2, (_d, r) => Math.floor(r / 2)], rangeText: '2 to sample rate ÷ 2', view: [2, 32]}),
+      {id: 'loudness', native: 'loudness', type: 'curve', desc: 'Loudness of the scaled copy', range: [1 / 32767, 32767], rangeText: '1/32767 to 32767, source = 1', init: .5, view: [0, 2]},
+      {id: 'pre', native: 'pre_attenuation', flag: '-p', type: 'number', desc: 'Gain applied to the source first', range: [1 / 32767, 32767], rangeText: '1/32767 to 32767', note: 'CDP default 1', init: 1, omitWhen: s => s.pre === 1}
+    ],
+    argv: ['scaling', 'loudness', 'pre'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-006', text: 'Documentation. The usage text gives the scaling range as 2 to 0.50 × srate; the engine range is 2 to 0.5 s × sample rate (MAXWAVELEN × sr), the same number. The page uses sample rate ÷ 2. This process is DISTORT FRACTAL; FRACTAL WAVE has its own page.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Harmonic
+====================================================================================================
+Page:        library/DistortHarmonic.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortharmonic.js
+----------------------------------------------------------------------------------------------------
+// DISTORT HARMONIC · definition for cdp-lib
+// CDP: distort harmonic infile outfile harmonics-file [-ppre_attenuation]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; get_harmonic_data in distort/ap_distort.c; -p "d", FLTERR to 200) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortharmonic', ...DISTORT_CMD('distort', 'harmonic'), title: 'DISTORT HARMONIC', processId: 'cdp.distort.harmonic',
+    paths: D.paths('HARMONIC', 'distort harmonic'), manual: 'distortharmonic', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'For each line of the harmonics file, CDP squeezes each wavecycle to 1 ÷ harmonic of its length, repeats it to fill the wavecycle and adds it at the given amplitude. CDP does not rescale the sum: lower the input gain to avoid overload.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'pre', native: 'pre_attenuation', flag: '-p', type: 'number', desc: 'Gain applied to the source first', range: [.000002, 200], rangeText: '0.000002–200', note: 'CDP default 1', init: .5, omitWhen: s => s.pre === 1}
+    ],
+    // Spectrum editor (shared module, untimed): one bar per harmonic, kept in sync with the harmonics-file text.
+    modules: [{use: 'spectrum', key: 'harmonics', file: '/harmonics.txt', native: 'harmonics-file', timed: false, partialMin: 2, unipolar: true, compact: true,
+      title: 'Harmonics (harmonics-file)', init: '2 0.5\n3 0.25\n',
+      label: 'Harmonics (harmonics-file: one ratio and one level per line; ratio = whole harmonic number 2–1024, level 0.000031–32, source = harmonic 1 at level 1)',
+      help: 'CDP adds the harmonics to the source without rescaling: lower the input gain to avoid overload. Only whole-number ratios work.'}],
+    argv: ['@module:harmonics', 'pre'],
+    sourceCheck: D.mono,
+    // CDP reads each ratio with %d (get_harmonic_data): only whole harmonic numbers. A decimal ratio is not refused but misread.
+    check(_s, ctx) {
+      const m = ctx.module('harmonics'); if (!m) return '';
+      const rows = m.text().split(/\r?\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number));
+      const frac = rows.find(([q]) => Number.isFinite(q) && !Number.isInteger(q));
+      if (frac) return 'Ratio ' + frac[0] + ' is not a whole harmonic number. DISTORT HARMONIC adds copies of each wavecycle squeezed by a whole number, so it cannot make detuned partials, and CDP would misread this line.';
+      const big = rows.find(([q]) => q > 1024);
+      if (big) return 'Ratio ' + big[0] + ' is above 1024, the highest harmonic CDP accepts.';
+      // Levels 0–32 (get_harmonic_data). The editor view scales to the levels used, so the range is checked here.
+      const lvl = rows.find(([, l]) => l < 0 || l > 32);
+      if (lvl) return 'Level ' + lvl[1] + ' (ratio ' + lvl[0] + ') is outside 0–32: CDP refuses negative levels and levels above 32.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-023', text: 'Harmonic numbers. CDP reads each line with sscanf("%d%lf") (get_harmonic_data in distort/ap_distort.c), so only whole harmonic numbers 2–1024 work: the process squeezes each wavecycle to 1/N of its length and repeats it N times, which has no meaning for a decimal ratio. A line such as “2.5 0.3” is not refused: CDP reads harmonic 2 at level 0.5 (the “.5” left over) and ignores 0.3. The page blocks decimal ratios. Detuned (inharmonic) partials are not possible with this process. CDP also skips, without a message, every harmonic at or above a quarter of the wavecycle length in samples (foldover guard in distorth.c). The level check casts its limits to int, so CDP accepts any level from 0 to 32 although the documented minimum is 0.000031; the page follows the engine.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Interact
+====================================================================================================
+Page:        library/DistortInteract.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortinteract.js
+----------------------------------------------------------------------------------------------------
+// DISTORT INTERACT · definition for cdp-lib
+// CDP: distort interact 1-2 infile1 infile2 outfile
+// Two mono sources (bank slots 1 and 2). Checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  const {$, el, parseWave} = CDP.util;
+  // The role of each file, from the CDP usage text (“impose wavecycle-lengths of 1st file on wavecycles of 2nd”).
+  const ROLES = {
+    1: ['wavecycles interleaved with file 2', 'wavecycles interleaved with file 1'],
+    2: ['gives the wavecycle lengths', 'gives the wavecycle shapes, fitted to the lengths of file 1']
+  };
+  // Module: one Open button per input file, its role in the current mode, and Swap (process-specific).
+  // The files are the first two bank slots, so the bank list and the source view stay in step with this panel.
+  CDP.modules.interactFiles = function (ctx) {
+    let slots = [null, null], lastBank = '', panel;
+    const sig = list => list.map(f => f.name + ':' + f.bytes.length).join('|');   // the bank array is changed in place
+    function publish() {
+      const list = slots[0] ? slots.filter(Boolean) : [];   // file 2 alone waits until file 1 is open
+      ctx.setBank(list); lastBank = sig(list);
+      const pick = $('bank'); if (pick) { pick.value = list.length ? '0' : ''; pick.dispatchEvent(new Event('change')); }
+      ctx.markChanged(); ctx.update();
+    }
+    function adopt() {   // files loaded with the general Load WAV button or reordered in the bank list
+      if (sig(ctx.bank) === lastBank) return;
+      if (ctx.bank.length || !slots[1]) slots = [ctx.bank[0] || null, ctx.bank[1] || null];
+      lastBank = sig(ctx.bank);
+    }
+    // Loads one of the two sounds. Both must be mono and have the same sample rate.
+    async function open(i, file) {
+      const msg = $('interactMsg'); msg.textContent = '';
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer()), wav = parseWave(bytes);
+        if (wav.channels !== 1) throw Error(file.name + ' is not mono. DISTORT INTERACT works on mono files only.');
+        const other = slots[1 - i];
+        if (other && other.rate !== wav.rate) throw Error(file.name + ' is at ' + wav.rate + ' Hz; file ' + (2 - i) + ' is at ' + other.rate + ' Hz. Both files need the same sample rate.');
+        adopt(); slots[i] = {name: file.name, bytes, rate: wav.rate, channels: wav.channels, d: wav.d}; publish();
+      } catch (e) { msg.textContent = e.message; }
+    }
+    function mount(holder) {
+      const row = i => '<div class="controls"><b>File ' + (i + 1) + ' (infile' + (i + 1) + ')</b> <span class="mono" id="interactName' + i + '"></span>' +
+        '<label class="button">Open file ' + (i + 1) + '<input type="file" id="interactOpen' + i + '" accept=".wav,.wave,audio/wav" aria-label="Open file ' + (i + 1) + ' (infile' + (i + 1) + ')"></label>' +
+        '<span class="subtle" id="interactRole' + i + '"></span></div>';
+      panel = el('div', {class: 'data-text', id: 'interactPanel', html: row(0) + row(1) +
+        '<div class="controls"><button id="interactSwap">Swap files 1 and 2</button><span class="msg" role="status" id="interactMsg"></span></div>'});
+      holder.append(panel);
+      for (const i of [0, 1]) $('interactOpen' + i).onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) open(i, f); };
+      $('interactSwap').onclick = () => { adopt(); slots.reverse(); publish(); };
+    }
+    function update() {
+      adopt();
+      for (const i of [0, 1]) {
+        $('interactName' + i).textContent = slots[i] ? slots[i].name : 'not open';
+        $('interactRole' + i).textContent = '· ' + ROLES[ctx.mode][i];
+      }
+      $('interactSwap').disabled = !slots[0] && !slots[1];
+    }
+    const problem = () => { adopt(); return !slots[0] ? 'Open file 1 (infile1).' : !slots[1] ? 'Open file 2 (infile2).' : ''; };
+    return {mount, update, problem};
+  };
+  CDP.process({
+    key: 'distortinteract', ...DISTORT_CMD('distort', 'interact'), title: 'DISTORT INTERACT', processId: 'cdp.distort.interact',
+    paths: D.paths('INTERACT', 'distort interact'), manual: 'distortinteract', mono: true, input: 'bank',
+    intro: 'Two mono sources. Mode 1 alternates wavecycles from the two files. Mode 2 gives the wavecycles of file 2 the lengths of the wavecycles of file 1.',
+    modes: [{label: 'Interleave wavecycles of the two files'}, {label: 'Impose the wavecycle lengths of file 1 on file 2'}],
+    params: [],
+    modules: [{use: 'interactFiles'}],
+    argv: [],
+    check: (_s, c) => c.bank.length > 2 ? 'Only two files are used: remove the extra sources from the bank (file 1 and file 2 are the first two).' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-007', text: 'infile1 is file 1 and infile2 is file 2 (the first two bank slots). In mode 2 file 1 gives the wavecycle lengths and file 2 the wavecycle shapes. Both must be mono and share a sample rate.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Interpolate
+====================================================================================================
+Page:        library/DistortInterpolate.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortinterpolate.js
+----------------------------------------------------------------------------------------------------
+// DISTORT INTERPOLATE · definition for cdp-lib
+// CDP: distort interpolate infile outfile multiplier [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: multiplier "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortinterpolate', ...DISTORT_CMD('distort', 'interpolate'), title: 'DISTORT INTERPOLATE', processId: 'cdp.distort.interpolate',
+    paths: D.paths('INTERPOLATE', 'distort interpolate'), manual: 'distortinterpolate', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each wavecycle is repeated multiplier times, and the repeats change shape gradually from one wavecycle to the next. The output is about multiplier times longer than the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('mult', 'multiplier', 'Repeats of each wavecycle', 2, 32767, 3),
+      D.skip()
+    ],
+    argv: ['mult', 'skip'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-008', text: 'Documentation. The usage text says “multiplier and cyclecnt may vary over time”, but INTERPOLATE has no cyclecnt.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Multiply
+====================================================================================================
+Page:        library/DistortMultiply.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortmultiply.js
+----------------------------------------------------------------------------------------------------
+// DISTORT MULTIPLY · definition for cdp-lib
+// CDP: distort multiply infile outfile N [-s]
+// Ranges from the CDP8 source (cdp2k/tklib1.c, cdp2k/parstruct.c: N "I", -s flag) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortmultiply', ...DISTORT_CMD('distort', 'multiply'), title: 'DISTORT MULTIPLY', processId: 'cdp.distort.multiply',
+    paths: D.paths('MULTIPLY', 'distort multiply'), manual: 'distortmultiply', dataPanel: true, timeline: D.timeline,
+    intro: 'Each wavecycle is squeezed into 1/N of its length and repeated N times, which raises its frequency by N. The output keeps the length of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('n', 'N', 'Multiplier', 2, 16, 2, {view: [2, 16]}),
+      {id: 'smooth', flag: '-s', type: 'switch', desc: 'Smoothing (try it if glitches appear)'}
+    ],
+    argv: ['n', 'smooth'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-003', text: 'Documentation. The usage text says “integer only”; the engine also accepts a breakpoint file for N (parameter type “I”), read at source time and rounded.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Omit
+====================================================================================================
+Page:        library/DistortOmit.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortomit.js
+----------------------------------------------------------------------------------------------------
+// DISTORT OMIT · definition for cdp-lib
+// CDP: distort omit infile outfile A B
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: A "I", B "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortomit', ...DISTORT_CMD('distort', 'omit'), title: 'DISTORT OMIT', processId: 'cdp.distort.omit',
+    paths: D.paths('OMIT', 'distort omit'), manual: 'distortomit', dataPanel: true, timeline: D.timeline,
+    intro: 'In every group of B wavecycles, A are replaced by silence. The output keeps the length of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('a', 'A', 'Wavecycles silenced per group', 1, 32767, 1, {view: [1, 8]}),
+      {id: 'b', native: 'B', type: 'integer', desc: 'Wavecycles per group', range: [2, 32768], init: 2}
+    ],
+    argv: ['a', 'b'],
+    curveCheck: ({highest, ctx}) => highest('a') >= ctx.state.b ? 'A must always be less than B.' : '',
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Overload
+====================================================================================================
+Page:        library/DistortOverload.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortoverload.js
+----------------------------------------------------------------------------------------------------
+// DISTORT OVERLOAD · definition for cdp-lib
+// CDP: distort overload 1 infile outfile clip_level depth
+//      distort overload 2 infile outfile gate depth freq
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: mode 1 "DD0", mode 2 "DDD") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortoverload', ...DISTORT_CMD('distort', 'overload'), title: 'DISTORT OVERLOAD', processId: 'cdp.distort.overload',
+    paths: D.paths('OVERLOAD', 'distort overload'), manual: 'distortoverload', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Where the signal goes above the clip level it is clipped, and the clipped stretches are filled with noise (mode 1) or a waveform at the given frequency (mode 2), at the given depth.',
+    modes: [{label: 'Clipped stretches filled with noise'}, {label: 'Clipped stretches filled with a waveform'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'clip', native: m => m === 2 ? 'gate' : 'clip_level', type: 'curve', desc: 'Clip level', range: [0, 1], rangeText: '0–1', note: 'CDP default 0.01', init: .3},
+      {id: 'depth', native: 'depth', type: 'curve', desc: 'Depth of the pattern on clipped stretches', range: [0, 1], rangeText: '0–1', init: .5},
+      {id: 'freq', native: 'freq', type: 'curve', desc: 'Frequency of the waveform', unit: 'Hz', range: [.01, (_d, r) => r / 2], rangeText: '0.01 Hz to nyquist', init: 440, view: [20, 4000], modes: [2]}
+    ],
+    argv: ['clip', 'depth', 'freq'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-009', text: 'The manual calls the mode 2 clip level “gate”; it is the same parameter as clip_level in mode 1 (DISTORTER_MULT in the source).'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Pitch
+====================================================================================================
+Page:        library/DistortPitch.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortpitch.js
+----------------------------------------------------------------------------------------------------
+// DISTORT PITCH · definition for cdp-lib
+// CDP: distort pitch infile outfile octvary [-ccyclelen] [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: octvary "D", -c "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortpitch', ...DISTORT_CMD('distort', 'pitch'), title: 'DISTORT PITCH', processId: 'cdp.distort.pitch',
+    paths: D.paths('PITCH', 'distort pitch'), manual: 'distortpitch', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each wavecycle is transposed by a random amount within ± octvary octaves. A new target transposition is drawn after a random number of wavecycles (below cyclelen), and the transposition moves towards it.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'octvary', native: 'octvary', type: 'curve', desc: 'Largest transposition up or down', unit: 'octaves', range: [.000002, 8], rangeText: 'above 0 to 8 octaves', init: .5, view: [0, 2]},
+      D.count('cyclelen', 'cyclelen', 'Most wavecycles between new transpositions', 2, 32767, 64, {flag: '-c', note: 'CDP default 64', view: [2, 256]}),
+      D.skip()
+    ],
+    argv: ['octvary', 'cyclelen', 'skip'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-010', text: 'Randomness. CDP seeds its random generator from the clock (initrand48) and has no seed option, so every render differs.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Pulsed
+====================================================================================================
+Page:        library/DistortPulsed.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortpulsed.js
+----------------------------------------------------------------------------------------------------
+// DISTORT PULSED · definition for cdp-lib
+// CDP: distort pulsed 1   infile outfile env stime dur frq frand trand arand         transp tranrand [-s] [-e]
+//      distort pulsed 2-3 infile outfile env stime dur frq frand trand arand cyctime transp tranrand [-s] [-e]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: mode 1 "ddDddd0Dd", mode 2 "ddDddddDd", mode 3 "idDdddiDd";
+// get_pulsefile_data in distort/ap_distort.c; distort/pulse.c) and checked with cdp-wasm 0.7.0.
+// frq is read at the time since the impulses began (insertsmps ÷ srate, pulse.c), so its curve lies on the impulse-stream clock (dur).
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortpulsed', ...DISTORT_CMD('distort', 'pulsed'), title: 'DISTORT PULSED', processId: 'cdp.distort.pulsed',
+    paths: D.paths('PULSED', 'distort pulsed'), manual: 'distortpulsed', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A train of impulses, each shaped by the envelope, is imposed on the source from stime for dur seconds (mode 1), or built from a few wavecycles of the source, looped inside each impulse (modes 2 and 3). The sound inside each impulse can follow a transposition contour.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Impose impulses on the source'}, {label: 'Impulses from looped wavecycles, length in seconds'}, {label: 'Impulses from looped wavecycles, count of wavecycles'}],
+    timeline: {native: 'dur', desc: 'Duration of the impulses', unit: 's', range: [.001, 3600], init: 1,
+      label: m => m === 1 ? 'Duration of the impulses (dur, 512 samples to the source duration)' : 'Duration of the impulses (dur, 512 samples to 3600 s)'},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'noEnv', type: 'choice', label: 'Impulse envelope (env: breakpoint file, or 0 for no envelope)', options: ['Envelope file', 'No envelope (0)'], args: ['', '0'], init: 0, modes: [2, 3]},
+      {id: 'stime', native: 'stime', type: 'number', desc: 'Start of the impulses in the source', unit: 's', range: [0, d => d], rangeText: '0 to the source duration', init: 0, modes: [1, 2]},
+      {id: 'ssamp', native: 'stime', type: 'integer', desc: 'Start of the impulses in the source', unit: 'samples', range: [0, (d, r) => Math.round(d * r)], rangeText: '0 to the source length in samples', init: 0, modes: [3]},
+      {id: 'frq', native: 'frq', type: 'curve', desc: 'Impulses per second', unit: 'Hz', range: [.1, 50], rangeText: '0.1–50 Hz', init: 10, view: [0, 50]},
+      {id: 'frand', native: 'frand', type: 'number', desc: 'Random variation of the impulse frequency', unit: 'semitones', range: [0, 12], init: 0},
+      {id: 'trand', native: 'trand', type: 'number', desc: 'Random shift of the envelope peaks and troughs in time', range: [0, 1], rangeText: '0–1', init: 0},
+      {id: 'arand', native: 'arand', type: 'number', desc: 'Random variation of the envelope levels', range: [0, 1], rangeText: '0–1', init: 0},
+      {id: 'cyctime', native: 'cyctime', type: 'number', desc: 'Length of the wavecycles looped inside the impulses', unit: 's', range: [.001, 4], rangeText: '0.001–4 s', init: .02, modes: [2]},
+      {id: 'cyccnt', native: 'cyctime', type: 'integer', desc: 'Number of wavecycles looped inside the impulses', range: [1, 256], init: 1, modes: [3]},
+      {id: 'transpForm', type: 'choice', label: 'Transposition inside each impulse (transp: fixed number or contour file)', options: ['Fixed', 'Contour file'], init: 0},
+      {id: 'transp', native: 'transp', type: 'number', desc: 'Transposition inside each impulse', unit: 'semitones', range: [-12, 12], init: 0, activeWhen: s => s.transpForm === 0},
+      {id: 'tranrand', native: 'tranrand', type: 'number', desc: 'Random variation of the transposition from impulse to impulse', range: [0, 12], rangeText: '0–12', note: 'usage text: 0–1', init: 0},
+      {id: 'keepStart', flag: '-s', type: 'switch', desc: 'Keep the source before the impulses'},
+      {id: 'keepEnd', flag: '-e', type: 'switch', desc: 'Keep the source after the impulses'}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'textFile', key: 'env', file: '/env.txt', label: 'Impulse envelope (env: time and level 0–1 pairs, times rising from 0; scaled to each impulse)', init: '0 0\n0.1 1\n1 0\n',
+        activeWhen: (s, c) => c.mode === 1 || s.noEnv === 0},
+      {use: 'textFile', key: 'transp', file: '/transp.txt', label: 'Transposition contour (transp: time and semitone pairs, −12 to 12; time scaled to each impulse)', init: '0 0\n1 -2\n',
+        activeWhen: s => s.transpForm === 1}
+    ],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: m => ['noEnv', '@module:env', m === 3 ? 'ssamp' : 'stime', '@duration', 'frq', 'frand', 'trand', 'arand', ...(m === 1 ? [] : [m === 2 ? 'cyctime' : 'cyccnt']), 'transp', '@module:transp', 'tranrand', 'keepStart', 'keepEnd'],
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, c) => {
+      if (!c.source) return '';
+      const d = c.duration;
+      if (d < 512 / c.rate) return 'The impulses must last at least 512 samples.';
+      if (c.mode === 1 && d > c.source.d) return 'In mode 1 the impulses cannot last longer than the source.';
+      return '';
+    },
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-011', text: 'Documentation. The manual’s usage lines leave out the first parameter, env (the impulse envelope); the usage text printed by CDP includes it. In modes 2 and 3, env may be 0 for no envelope.'},
+      {id: 'DISTORT-012', text: 'Documentation. The usage text gives tranrand as 0–1; the engine range is 0–12. trand is described in the manual as a time in seconds; the engine range is 0–1. tranrand acts only on a transposition contour file; with a fixed transp CDP prints “Randomisation of transposition only applies to a transposition TABLE”.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Reform
+====================================================================================================
+Page:        library/DistortReform.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortreform.js
+----------------------------------------------------------------------------------------------------
+// DISTORT REFORM · definition for cdp-lib
+// CDP: distort reform 1-7 infile outfile
+//      distort reform 8   infile outfile exaggeration
+// Ranges from the CDP8 source (cdp2k/tklib1.c: DISTORT_POWFAC FLTERR to 40; cdp2k/parstruct.c: mode 8 "D") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortreform', ...DISTORT_CMD('distort', 'reform'), title: 'DISTORT REFORM', processId: 'cdp.distort.reform',
+    paths: D.paths('REFORM', 'distort reform'), manual: 'distortreform', dataPanel: true, timeline: D.timeline,
+    intro: 'Each wavecycle is replaced by a simple shape of the same length (modes 1–7), or its contour is raised to a power (mode 8).',
+    modes: [{label: 'Fixed-level square wave'}, {label: 'Square wave'}, {label: 'Fixed-level triangular wave'}, {label: 'Triangular wave'},
+      {label: 'Inverted half-cycles'}, {label: 'Click stream'}, {label: 'Sinusoid'}, {label: 'Exaggerate the waveform contour'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'exag', native: 'exaggeration', type: 'curve', desc: 'Exaggeration', range: [.000002, 40], rangeText: 'above 0 to 40, < 1 exaggerates, > 1 smooths', note: 'CDP default 2', init: .5, view: [0, 4], modes: [8]}
+    ],
+    argv: ['exag'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Repeat
+====================================================================================================
+Page:        library/DistortRepeat.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortrepeat.js
+----------------------------------------------------------------------------------------------------
+// DISTORT REPEAT · definition for cdp-lib
+// CDP: distort repeat infile outfile multiplier [-ccyclecnt] [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: multiplier "I", -c "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortrepeat', ...DISTORT_CMD('distort', 'repeat'), title: 'DISTORT REPEAT', processId: 'cdp.distort.repeat',
+    paths: D.paths('REPEAT', 'distort repeat'), manual: 'distortrepeat', dataPanel: true, timeline: D.timeline,
+    intro: 'Each group of cyclecnt wavecycles is repeated multiplier times. The output is about multiplier times longer than the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('mult', 'multiplier', 'Repeats of each group', 2, 32767, 2),
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 1, 32767, 1, {flag: '-c', note: 'CDP default 1'}),
+      D.skip()
+    ],
+    argv: ['mult', 'cyclecnt', 'skip'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Repeat2
+====================================================================================================
+Page:        library/DistortRepeat2.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortrepeat2.js
+----------------------------------------------------------------------------------------------------
+// DISTORT REPEAT2 · definition for cdp-lib
+// CDP: distort repeat2 infile outfile multiplier [-ccyclecnt] [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: multiplier "I", -c "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortrepeat2', ...DISTORT_CMD('distort', 'repeat2'), title: 'DISTORT REPEAT2', processId: 'cdp.distort.repeat2',
+    paths: D.paths('REPEAT2', 'distort repeat2'), manual: 'distortrepeat2', dataPanel: true, timeline: D.timeline,
+    intro: 'Each group of cyclecnt wavecycles is repeated multiplier times, and the following groups are skipped so that the output keeps the length of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('mult', 'multiplier', 'Repeats of each group', 2, 32767, 2),
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 1, 32767, 1, {flag: '-c', note: 'CDP default 1'}),
+      D.skip()
+    ],
+    argv: ['mult', 'cyclecnt', 'skip'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Replace
+====================================================================================================
+Page:        library/DistortReplace.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortreplace.js
+----------------------------------------------------------------------------------------------------
+// DISTORT REPLACE · definition for cdp-lib
+// CDP: distort replace infile outfile cyclecnt [-sskipcycles]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: cyclecnt "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortreplace', ...DISTORT_CMD('distort', 'replace'), title: 'DISTORT REPLACE', processId: 'cdp.distort.replace',
+    paths: D.paths('REPLACE', 'distort replace'), manual: 'distortreplace', dataPanel: true, timeline: D.timeline,
+    intro: 'In each group of cyclecnt wavecycles, the loudest wavecycle replaces all the others. The output keeps about the length of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 2, 32767, 4),
+      D.skip()
+    ],
+    argv: ['cyclecnt', 'skip'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Replim
+====================================================================================================
+Page:        library/DistortReplim.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortreplim.js
+----------------------------------------------------------------------------------------------------
+// DISTORT REPLIM · definition for cdp-lib
+// CDP: distort replim infile outfile multiplier [-ccyclecnt] [-sskipcycles] [-fhilim]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: multiplier "I", -c "I", -s "i", -f "d") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortreplim', ...DISTORT_CMD('distort', 'replim'), title: 'DISTORT REPLIM', processId: 'cdp.distort.replim',
+    paths: D.paths('REPLIM', 'distort replim'), manual: 'distortreplim', dataPanel: true, timeline: D.timeline,
+    intro: 'As DISTORT REPEAT, but only wavecycles below the frequency limit are counted and repeated; higher ones pass unchanged.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('mult', 'multiplier', 'Repeats of each group', 2, 32767, 2),
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 1, 32767, 1, {flag: '-c', note: 'CDP default 1'}),
+      D.skip(),
+      {id: 'hilim', native: 'hilim', flag: '-f', type: 'number', desc: 'Frequency below which wavecycles are counted', unit: 'Hz', range: [440, (_d, r) => r / 2], rangeText: '440 Hz to nyquist', init: 1000}
+    ],
+    argv: ['mult', 'cyclecnt', 'skip', 'hilim'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Reverse
+====================================================================================================
+Page:        library/DistortReverse.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortreverse.js
+----------------------------------------------------------------------------------------------------
+// DISTORT REVERSE · definition for cdp-lib
+// CDP: distort reverse infile outfile cyclecnt
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: cyclecnt "I") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortreverse', ...DISTORT_CMD('distort', 'reverse'), title: 'DISTORT REVERSE', processId: 'cdp.distort.reverse',
+    paths: D.paths('REVERSE', 'distort reverse'), manual: 'distortreverse', dataPanel: true, timeline: D.timeline,
+    intro: 'Each group of cyclecnt wavecycles is played backwards. The groups keep their order, so the output keeps the length of the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per reversed group', 1, 32767, 4)
+    ],
+    argv: ['cyclecnt'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Shuffle
+====================================================================================================
+Page:        library/DistortShuffle.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortshuffle.js
+----------------------------------------------------------------------------------------------------
+// DISTORT SHUFFLE · definition for cdp-lib
+// CDP: distort shuffle infile outfile domain-image [-ccyclecnt] [-sskipcycles]
+// domain-image is a word on the command line (read_shuffle_data in distort/ap_distort.c), not a file.
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: -c "I", -s "i") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  const word = raw => raw.trim();
+  CDP.process({
+    key: 'distortshuffle', ...DISTORT_CMD('distort', 'shuffle'), title: 'DISTORT SHUFFLE', processId: 'cdp.distort.shuffle',
+    paths: D.paths('SHUFFLE', 'distort shuffle'), manual: 'distortshuffle', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Wavecycles (or groups of cyclecnt wavecycles) are taken in sets the size of the domain and rewritten in the order of the image. Letters may be reordered, left out or repeated; repeated letters lengthen the output.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per letter', 1, 32767, 1, {flag: '-c', note: 'CDP default 1'}),
+      D.skip()
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'textFile', file: '/domain-image.txt', rows: 1, inline: word, label: 'Domain and image (domain-image: letters, a dash, letters, for example abcd-dcba)', init: 'abcd-dcba'}],
+    argv: ['@module:textFile', 'cyclecnt', 'skip'],
+    // The same checks as get_domain_and_image and consistent_domain_and_image (cdp2k/tklib3.c); CDP also accepts ':' as the separator.
+    check: (_s, ctx) => {
+      const t = ctx.module('textFile').text().trim();
+      if (!/^[a-z]+[-:][a-z]+$/i.test(t)) return 'Write the domain and image as letters joined by a dash, for example abcd-dcba.';
+      const [dom, img] = t.split(/[-:]/);
+      if (new Set(dom).size !== dom.length) return 'Each letter may appear only once in the domain.';
+      if ([...img].some(ch => !dom.includes(ch))) return 'Every letter of the image must be in the domain.';
+      return '';
+    },
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Distortt
+====================================================================================================
+Page:        library/Distortt.html
+Engines:     distortt
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distortt.js
+----------------------------------------------------------------------------------------------------
+// DISTORTT · definition for cdp-lib
+// CDP: distortt repeat infile outfile gpcnt rpt offset dur [-t]
+// Ranges from the CDP8 source (dev/science/distortt.c: "iidd"; gpcnt 1–256, rpt 2–16, offset 0 to source length in ms,
+// dur source duration to 100 × source duration) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distortt', ...DISTORT_CMD('distortt', 'repeat'), title: 'DISTORTT', processId: 'cdp.distortt.repeat',
+    paths: D.paths('DISTORTT', 'distortt repeat'), manual: 'distortt',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'After the offset, each group of gpcnt wavesets is repeated rpt times until the output reaches dur (or the wavesets run out). The offset is kept at the start of the output. With -t wavesets are skipped so the output stays close to the source length.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'gpcnt', native: 'gpcnt', type: 'integer', desc: 'Wavesets per group', range: [1, 256], init: 2},
+      {id: 'rpt', native: 'rpt', type: 'integer', desc: 'Repetitions of each group', range: [2, 16], init: 3},
+      {id: 'offset', native: 'offset', type: 'number', desc: 'Time skipped before the process', unit: 'ms', range: [0, d => d * 1000], rangeText: '0 to the source length in ms', note: 'kept at the start of the output', init: 15},
+      {id: 'dur', common: 'duration', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [d => d, d => d * 100], rangeText: 'source duration to 100 × source duration', init: 4},
+      {id: 'tele', flag: '-t', type: 'switch', desc: 'Telescope: skip wavesets so the output stays close to the source length'}
+    ],
+    argv: ['gpcnt', 'rpt', 'offset', 'dur', 'tele'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-014', text: 'Documentation. The usage text gives no ranges. Engine ranges: gpcnt 1–256, rpt 2–16, offset 0 to the source length (ms, default 15), dur from the source duration to 100 times the source duration (distortt.c).'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Telescope
+====================================================================================================
+Page:        library/DistortTelescope.html
+Engines:     distort
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distorttelescope.js
+----------------------------------------------------------------------------------------------------
+// DISTORT TELESCOPE · definition for cdp-lib
+// CDP: distort telescope infile outfile cyclecnt [-sskipcycles] [-a]
+// Ranges from the CDP8 source (cdp2k/tklib1.c; cdp2k/parstruct.c: cyclecnt "I", -s "i", -a flag) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distorttelescope', ...DISTORT_CMD('distort', 'telescope'), title: 'DISTORT TELESCOPE', processId: 'cdp.distort.telescope',
+    paths: D.paths('TELESCOPE', 'distort telescope'), manual: 'distorttelescope', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each group of cyclecnt wavecycles is superimposed into one wavecycle, as long as the longest of the group (or their average with -a). The output is shorter than the source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 2, 32767, 4),
+      D.skip(),
+      {id: 'avg', flag: '-a', type: 'switch', desc: 'Telescope to the average wavecycle length', states: ['longest', 'average']}
+    ],
+    argv: ['cyclecnt', 'skip', 'avg'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Distrep
+====================================================================================================
+Page:        library/Distrep.html
+Engines:     distrep
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distrep.js
+----------------------------------------------------------------------------------------------------
+// DISTREP · definition for cdp-lib
+// CDP: distrep distrep 1-2 infile outfile multiplier cyclecnt [-kskipcycles] [-ssplicelen]
+// Ranges from the CDP8 source (dev/standnew/distrep.c: "II", options -k "i", -s "d" 0 to 50 ms, default 15) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distrep', ...DISTORT_CMD('distrep', 'distrep'), title: 'DISTREP', processId: 'cdp.distrep.distrep',
+    paths: D.paths('DISTREP', 'distrep distrep'), manual: 'distrep', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'As DISTORT REPEAT, with short splices between the repeated blocks. Mode 1 stretches the sound; mode 2 skips wavecycles after each repeat so the output keeps the length of the source.',
+    modes: [{label: 'Time-stretch by repeating wavecycles'}, {label: 'Repeat wavecycles without time-stretch'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      D.count('mult', 'multiplier', 'Repeats of each group', 2, 32767, 2),
+      D.count('cyclecnt', 'cyclecnt', 'Wavecycles per group', 1, 32767, 1),
+      D.skip({flag: '-k'}),
+      {id: 'splice', native: 'splicelen', flag: '-s', type: 'number', desc: 'Splice between repeated blocks', unit: 'ms', range: [0, 50], note: 'CDP default 15', init: 15, omitWhen: s => s.splice === 15, common: 'splice'}
+    ],
+    argv: ['mult', 'cyclecnt', 'skip', 'splice'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Distshift
+====================================================================================================
+Page:        library/Distshift.html
+Engines:     distshift
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distshift.js
+----------------------------------------------------------------------------------------------------
+// DISTSHIFT · definition for cdp-lib
+// CDP: distshift distshift 1 infile outfile grpcnt shift
+//      distshift distshift 2 infile outfile grpcnt
+// Ranges from the CDP8 source (dev/standnew/distshift.c: mode 1 "ii", mode 2 "i0", 1 to 32767) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distshift', ...DISTORT_CMD('distshift', 'distshift'), title: 'DISTSHIFT', processId: 'cdp.distshift.distshift',
+    paths: D.paths('DISTSHIFT', 'distshift distshift'), manual: 'distshift',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Works on half-wavecycles. Mode 1 moves every other group forward by shift groups, wrapping round to the start of the sound. Mode 2 swaps each pair of neighbouring groups.',
+    modes: [{label: 'Shift alternate groups forward'}, {label: 'Swap alternate groups'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'grpcnt', native: 'grpcnt', type: 'integer', desc: 'Group size', range: [1, 32767], rangeText: '1 = one half-wavecycle, 2 = one wavecycle and a half, 3 = two and a half …', init: 1},
+      {id: 'shift', native: 'shift', type: 'integer', desc: 'Groups to move forward', range: [1, 32767], init: 1, modes: [1]}
+    ],
+    argv: ['grpcnt', 'shift'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Distwarp
+====================================================================================================
+Page:        library/Distwarp.html
+Engines:     distwarp
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/distwarp.js
+----------------------------------------------------------------------------------------------------
+// DISTWARP · definition for cdp-lib
+// CDP: distwarp distwarp 1 infile outfile warp
+//      distwarp distwarp 2 infile outfile warp wavesetcnt
+// From the CDP8 source (dev/standnew/distwarp.c: mode 1 "D0", mode 2 "DI"; warp 0.0001–0.1, wavesetcnt 1–32767). CDP8 does not build
+// DISTWARP (its build line is commented out, “OUT?”), so the page runs an engine compiled for this project (tools/build-engines.md).
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'distwarp', ...DISTORT_CMD('distwarp', 'distwarp'), title: 'DISTWARP', processId: 'cdp.distwarp.distwarp',
+    paths: D.paths('DISTWARP', 'distwarp distwarp'), manual: 'distwarp', dataPanel: true, timeline: D.timeline,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A value that grows by warp at every sample (mode 1) or after every wavesetcnt wavesets (mode 2) is added to each sample, and the sum is folded back into the range −1 to 1. The result follows the loudness envelope of the source.',
+    modes: [{label: 'Warp increases sample by sample'}, {label: 'Warp increases waveset by waveset'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'warp', native: 'warp', type: 'curve', desc: 'Warp increment', range: [.0001, .1], rangeText: '0.0001–0.1', note: 'CDP default 0.001', init: .001, view: [0, .01]},
+      D.count('wcnt', 'wavesetcnt', 'Wavesets between increments', 1, 32767, 1, {modes: [2]})
+    ],
+    argv: ['warp', 'wcnt'],
+    sourceCheck: (s, c) => c.mode === 2 ? D.mono(s, c) : c.source && c.source.channels > 2 ? 'Mode 1 works on mono or stereo files.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-020', text: 'Build. CDP8 has the source (dev/standnew/distwarp.c) but its build line is commented out (“OUT?”), and Release 8 does not install it; cdp-wasm 0.7.0 does not have it either. This page runs distwarp.wasm, compiled from that source (CDP8 commit 28bc42c) for this project.'},
+      {id: 'DISTORT-021', text: 'Documentation. The usage text lists a GAIN parameter (“Maximum loudness of output”) that the program does not take: the output level follows the source envelope, measured in 20 ms windows. Mode 1 accepts mono or stereo; mode 2 needs mono. In mode 1 the warp curve is read at every sample, in mode 2 each time the warp increases.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · FractalWave
+====================================================================================================
+Page:        library/Fractal.html
+Engines:     fractal
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fractal.js
+----------------------------------------------------------------------------------------------------
+// DISTORT FRACTAL WAVE · CDP8 dev/standnew/fractal.c (Release 8 lists it under Waveset / Distort; the manual entry is in cdistort.htm)
+// CDP: fractal wave 1 inf outf shape     [-mmaxfrac] [-tstr] [-iwarp] [-s] [-o]
+//      fractal wave 2 inf outf shape dur [-mmaxfrac] [-tstr] [-iwarp] [-s]
+// shape: time-value pairs, times from 0 rising, each value held until the next time, the last time = pattern
+// duration (its value is ignored). Mode 1: semitone transpositions (−12 to 12). Mode 2: MIDI pitches (0 to 127).
+// -m, -t, -i take breakpoint files, read at infile time (mode 1 default) or outfile time (mode 1 -o, mode 2).
+// The shape is edited on its own clock (a second timeline, as SORTER's output spacing), as a Monophonic roll.
+(function () {
+  const {fmt, el, $} = CDP.util;
+  const shapeLanes = [
+    {id: 'trans', native: 'shape', type: 'curve', desc: 'Fractal shape', unit: 'semitones', range: [-12, 12], init: 0, view: [-12, 12],
+      pitch: 'st', rollOnly: true, rollFile: 'steps', alwaysFile: true, modes: [1], initialPoints: d => [[0, 0], [d / 2, 3]]},
+    {id: 'midi', native: 'shape', type: 'curve', desc: 'Fractal shape', unit: 'MIDI', range: [0, 127], init: 60, view: [48, 84],
+      pitch: 'midi', rollOnly: true, rollFile: 'steps', alwaysFile: true, modes: [2], colorIndex: 2, initialPoints: d => [[0, 60], [d / 2, 62]]}
+  ];
+  // Module: the fractal shape on its own pattern clock (process-specific; uses the library's second timeline).
+  CDP.modules.fractalShape = function (ctx) {
+    const shapeDef = {timeline: {init: .5, range: [.0001, 32767]}};
+    let shape = null, fresh = false;
+    const lane = () => ctx.mode === 1 ? 'trans' : 'midi';
+    function mount() {
+      const section = CDP.timelineSection(shapeDef, 'f', {title: 'Fractal shape · pattern time', oneLane: true});
+      section.id = 'shapeSection';
+      $('timelineSection').before(section);
+      document.querySelector('main').append(...CDP.timelineDialogs('f'));
+      $('fdurationLabel').firstChild.textContent = 'Pattern duration (last time in shape, s) ';
+      section.querySelector('.head').after(el('p', {class: 'subtle', text: 'Each note is one element of the pattern: CDP holds its value until the next note. The pattern is repeated inside every element, then inside every sub-element, down to the smallest time-unit. The pattern duration is the last time written; its value is ignored.'}));
+      shape = CDP.curveEditor(shapeDef, shapeLanes, ctx, {
+        evalLimit: v => typeof v === 'function' ? v(ctx.d, ctx.rate, 1) : v, active: p => !p.modes || p.modes.includes(ctx.mode), title: 'FRACTAL WAVE',
+        markChanged: () => ctx.markChanged(), update: () => ctx.update(), drawSource: () => ctx.redrawSource(), fitPending: () => false}, 'f');
+    }
+    function update() { if (!fresh) { fresh = true; shape.fresh(); } shape.regroup?.(); shape.redraw(); }
+    function shapeRows() { const t = {}; const path = shape.argument(lane(), t); return t[path].trim().split('\n').map(r => r.split(' ').map(Number)); }
+    function problem() {
+      const e = shape.problem(); if (e) return e;
+      const rows = shapeRows();
+      if (rows.length < 2) return 'The shape needs at least two times.';
+      return '';
+    }
+    return {mount, update, problem, argument: tables => shape.argument(lane(), tables),
+      //: readout. The line of calculated information under the fields, for example the predicted length.
+      readout: () => { const rows = shapeRows(); return rows.length - 1 + ' element' + (rows.length === 2 ? '' : 's') + ' · pattern ' + fmt(rows.at(-1)[0], 4) + ' s'; },
+      save: () => ({shapeAutomation: shape.snapshot()}),
+      restore(p) { if (!shape.valid(p.shapeAutomation)) throw Error('Incomplete FRACTAL preset (no shape).'); fresh = true; shape.restore(p.shapeAutomation); },
+      sourceLoaded: () => shape.redraw(), get editor() { return shape; }};
+  };
+
+  CDP.process({
+    key: 'fractal', program: 'fractal', argv0: 'wave', title: 'FRACTAL WAVE', processId: 'cdp.fractal.wave',
+    manual: 'fractal', engine: ['fractal'], output: '-f', dataPanel: true,
+    paths: {cdp: 'Time domain › DISTORT › FRACTAL WAVE', command: 'fractal wave'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => mode === 1
+      ? 'Transpose the source by the shape, then by the shape inside every element of the shape, and so on down to the smallest time-unit. Time follows pitch: upward transpositions shorten the result, downward ones lengthen it.'
+      : 'Read the source as one wave cycle at the pitches of the shape, fractalised in the same way, for the given duration. Use a mono file holding one cycle (for example made with WAVEFORM).',
+    modes: [{label: 'Fractally distort a sound'}, {label: 'Generate from a wave cycle'}],
+    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: [1, 7200], init: 10,
+      label: mode => mode === 2 ? 'Output duration (dur, 1–7200 s)' : 'Curve span (s, read at infile time, or outfile time with -o)'},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'maxfrac', native: 'maxfrac', flag: '-m', type: 'curve', desc: 'Maximum fractalisation', range: [0, 1000], rangeText: '0–1000, 0 = down to the smallest wavelength', init: 4, integer: true, view: [0, 16]},
+      {id: 'str', native: 'str', flag: '-t', type: 'curve', desc: 'Time stretch of the pattern', range: [1, 2], init: 1},
+      {id: 'warp', native: 'warp', flag: '-i', type: 'curve', desc: 'Interval warping', range: [0, 8], rangeText: '0–8, 0 = off', init: 0},
+      {id: 'shrink', flag: '-s', type: 'switch', desc: 'Shrink intervals as the time-scale shrinks'},
+      {id: 'otime', flag: '-o', type: 'switch', desc: 'Read the curves at outfile time (default: infile time)', modes: [1]}
+    ],
+    groups: {musical: {'Fractalisation': ['maxfrac'], 'Pattern': ['str', 'warp']}},
+    modules: [{use: 'fractalShape'}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: mode => mode === 1 ? ['@module:fractalShape', 'maxfrac', 'str', 'warp', 'shrink', 'otime'] : ['@module:fractalShape', '@duration', 'maxfrac', 'str', 'warp', 'shrink'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      if (ctx.mode === 2 && ctx.source && ctx.source.channels !== 1) return 'Mode 2 needs a mono wave cycle.';
+      return '';
+    },
+    readout: (s, c) => c.module('fractalShape').readout(),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'FRACTAL-001', text: 'Time stretch (-t): the manual and usage say that 0 turns stretching off, but CDP checks the range 1 to 2 and rejects 0 (“Value (0.000000) out of range”). Use 1 for no stretch. Checked with cdp-wasm 0.7.0.'},
+      {id: 'FRACTAL-002', text: 'Mode 2: the end splice (50 ms) is only made when the input file is longer than the splice. A wave cycle is always shorter, so CDP prints “Infile too short to enable endsplice to be made” and the output stops without a fade.'},
+      {id: 'FRACTAL-003', text: 'Mode 2: CDP checks the output duration only at the end of each complete pattern, so the output is longer than dur (measured: dur 3 s gave 3.48 s with a 1 s shape).'},
+      {id: 'FRACTAL-004', text: 'With maximum fractalisation 0 (CDP’s default) the pattern is fractalised down to the smallest wavelength. The transpositions add up at every level, and CDP stops with “Max pitch after max fractalisation … exceeds limit (127)” (mode 2) or an out-of-range transposition (mode 1, 8 octaves). The manual suggests 10 as a safer maximum; the page starts at 4.'},
+      {id: 'FRACTAL-005', text: 'From the source (not measured): in mode 1, the infile time used to read time-varying -m, -t and -i is advanced by an entry of the pattern table that is not its duration (fracpattern[fracsize] instead of the wrap-around time at fracpattern[2 × fracsize]), so curves read at infile time may be read at the wrong times. With -o they are read at outfile time.'},
+      {id: 'FRACTAL-006', text: 'This is FRACTAL WAVE. FRACTAL SPECTRUM (the spectral version, under SPECNU in the manual) needs an analysis file and is not part of this page.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · Quirk
+====================================================================================================
+Page:        library/Quirk.html
+Engines:     quirk
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/quirk.js
+----------------------------------------------------------------------------------------------------
+// QUIRK · definition for cdp-lib
+// CDP: quirk quirk 1-2 infile outfile powfac
+// Ranges from the CDP8 source (dev/standnew/quirk.c: powfac "d", 0.01 to 100) and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'quirk', ...DISTORT_CMD('quirk', 'quirk'), title: 'QUIRK', processId: 'cdp.quirk.quirk',
+    paths: D.paths('QUIRK', 'quirk quirk'), manual: 'quirk',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Each sample value is raised to a power: below 1 the waveform contour is exaggerated, above 1 it is smoothed. Mode 1 scales the power to the peak of each half-waveset, mode 2 to the peak of the whole file.',
+    modes: [{label: 'Power over each half-waveset'}, {label: 'Power over the whole signal'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'powfac', native: 'powfac', type: 'number', desc: 'Power factor', range: [.01, 100], rangeText: '0.01–100, < 1 exaggerates, > 1 smooths', note: 'CDP default 1', init: .5}
+    ],
+    argv: ['powfac'],
+    sourceCheck: D.mono
+  });
+})();
+
+====================================================================================================
+DISTORT · Splinter
+====================================================================================================
+Page:        library/Splinter.html
+Engines:     splinter
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/splinter.js
+----------------------------------------------------------------------------------------------------
+// SPLINTER · definition for cdp-lib
+// CDP: splinter splinter 1-4 infile outfile target wcnt shrcnt ocnt p1 p2
+//        [-eecnt] [-sscv] [-ppcv] [-ffrq | -ddur] [-rrand] [-vshrand] [-i] [-I]
+// Ranges from the CDP8 source (dev/science/splinter.c: "diiidd"; options modes 1–2 "espfrv", modes 3–4 "espdrv", "idddDD";
+// flags "iI") and checked with cdp-wasm 0.7.0.
+(function () {
+  const D = window.DISTORT_COMMON;
+  CDP.process({
+    key: 'splinter', ...DISTORT_CMD('splinter', 'splinter'), title: 'SPLINTER', processId: 'cdp.splinter.splinter',
+    paths: D.paths('SPLINTER', 'splinter splinter'), manual: 'splinter', dataPanel: true, timeline: {sourceClock: true},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A group of wavesets just after the target time is repeated as a train of pulses that shrink (get shorter and higher) and change speed. In modes 1 and 3 the splinters lead into the source at the target; in modes 2 and 4 they emerge from it. Modes 1 and 2 shrink towards a frequency, modes 3 and 4 towards a duration.',
+    modes: [{label: 'Splinters lead into the source, shrink to a frequency'}, {label: 'Splinters emerge from the source, shrink to a frequency'},
+      {label: 'Splinters lead into the source, shrink to a duration'}, {label: 'Splinters emerge from the source, shrink to a duration'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'target', native: 'target', type: 'number', desc: 'Time just before the waveset group', unit: 's', range: [0, d => d], rangeText: '0 to the source duration', init: 1},
+      {id: 'wcnt', native: 'wcnt', type: 'integer', desc: 'Wavesets in the splinter group', range: [0, 256], note: 'engine accepts 0', init: 4},
+      {id: 'shrcnt', native: 'shrcnt', type: 'integer', desc: 'Repetitions over which the splinters shrink', range: [2, 256], note: 'CDP default 8', init: 8},
+      {id: 'ocnt', native: 'ocnt', type: 'integer', desc: 'Fully shrunk splinters after the shrinking', range: [0, 256], note: 'CDP default 8', init: 8},
+      {id: 'p1', native: 'p1', type: 'number', desc: 'Pulse speed at the source waveset', unit: 'Hz', range: [0, 50], rangeText: '0–50 Hz, 0 = from the group length', init: 10},
+      {id: 'p2', native: 'p2', type: 'number', desc: 'Pulse speed of the shrunk splinters', unit: 'Hz', range: [0, 50], rangeText: '0–50 Hz, 0 = same as p1', init: 10},
+      {id: 'ecnt', native: 'ecnt', flag: '-e', type: 'integer', desc: 'Further regular pulses', range: [0, 10000], init: 0, omitWhen: s => s.ecnt === 0},
+      {id: 'scv', native: 'scv', flag: '-s', type: 'number', desc: 'Shrinkage curve', range: [.1, 10], rangeText: '0.1–10, 1 = linear', init: 1, omitWhen: s => s.scv === 1},
+      {id: 'pcv', native: 'pcv', flag: '-p', type: 'number', desc: 'Pulse-speed curve', range: [.1, 10], rangeText: '0.1–10, 1 = linear', init: 1, omitWhen: s => s.pcv === 1},
+      {id: 'frq', native: 'frq', flag: '-f', type: 'number', desc: 'Frequency of the fully shrunk splinters', unit: 'Hz', range: [1000, (_d, r) => r / 4], rangeText: '1000 Hz to nyquist ÷ 2', note: 'CDP default 6000', init: 6000, modes: [1, 2], omitWhen: s => s.frq === 6000},
+      {id: 'dur', native: 'dur', flag: '-d', type: 'number', desc: 'Duration of the fully shrunk splinters', unit: 'ms', range: [5, 50], note: 'CDP default 5', init: 5, modes: [3, 4], omitWhen: s => s.dur === 5},
+      {id: 'rand', native: 'rand', flag: '-r', type: 'curve', desc: 'Randomise the pulse timing', range: [0, 1], rangeText: '0–1', init: 0},
+      {id: 'shrand', native: 'shrand', flag: '-v', type: 'curve', desc: 'Randomise the pulse shrinkage', range: [0, 1], rangeText: '0–1', init: 0},
+      {id: 'mix', type: 'choice', label: 'Source in the output (default / -i / -I)', options: ['Only where there are no splinters', 'All of the source (-i)', 'None of the source (-I)'], args: ['', '-i', '-I'], init: 0}
+    ],
+    argv: ['target', 'wcnt', 'shrcnt', 'ocnt', 'p1', 'p2', 'ecnt', 'scv', 'pcv', 'frq', 'dur', 'rand', 'shrand', 'mix'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-019', text: 'Documentation. The engine accepts wcnt 0 although the usage asks for a number of wavesets. -f (modes 1–2) and -d (modes 3–4) are the same option slot; each mode accepts only its own. The time-varying rand and shrand are read at source time.'}
+    ]
+  });
+})();
+
+====================================================================================================
+DISTORT · WavesetScramble
+====================================================================================================
+Page:        library/WavesetScramble.html
+Engines:     scramble
+Also loads:  distort-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/wavesetscramble.js
+----------------------------------------------------------------------------------------------------
+// SCRAMBLE (waveset scramble) · definition for cdp-lib
+// CDP: scramble scramble 1-2   infile outfile dur  seed [-ccnt] [-ttrns] [-aatten]
+//      scramble scramble 3-4   infile outfile      seed [-ccnt] [-ttrns] [-aatten]
+//      scramble scramble 5-8   infile outfile cuts seed [-ccnt] [-ttrns] [-aatten]
+//      scramble scramble 9-10  infile outfile      seed [-ccnt] [-ttrns] [-aatten]
+//      scramble scramble 11-14 infile outfile cuts seed [-ccnt] [-ttrns] [-aatten]
+// Ranges from the CDP8 source (dev/science/scramble.c: dur 1–7200 s, seed 0–256, -c "i" 1–256, -t and -a "D") and checked with cdp-wasm 0.7.0.
+// Not EXTEND SCRAMBLE (Scramble.html, extend scramble), which is a different program; hence the file name WavesetScramble.html.
+(function () {
+  const D = window.DISTORT_COMMON;
+  const cutModes = [5, 6, 7, 8, 11, 12, 13, 14];
+  const order = ['in random order', 'in permuted random order (all used before any is reused)', 'by increasing size (falling pitch)', 'by decreasing size (rising pitch)',
+    'by increasing size, in each segment', 'by decreasing size, in each segment', 'by increasing then decreasing size', 'by decreasing then increasing size',
+    'by increasing level', 'by decreasing level', 'by increasing level, in each segment', 'by decreasing level, in each segment',
+    'by increasing then decreasing level', 'by decreasing then increasing level'];
+  CDP.process({
+    key: 'wavesetscramble', ...DISTORT_CMD('scramble', 'scramble'), title: 'SCRAMBLE (WAVESETS)', processId: 'cdp.scramble.scramble',
+    paths: D.paths('SCRAMBLE', 'scramble scramble'), manual: 'wavesetscramble', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'The wavesets (or groups of cnt wavesets) of the source are put back together in a new order: at random, or sorted by size or level, over the whole file or within each segment between the cuts. Each waveset can also be transposed and attenuated at random.',
+    modes: order.map(o => ({label: 'Reassemble ' + o})),
+    timeline: {native: 'dur', desc: 'Output duration', unit: 's', range: [1, 7200], init: d => Math.max(1, d),
+      label: m => m <= 2 ? 'Output duration (dur, 1–7200 s)' : 'Curve span (output time, s)'},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'seed', native: 'seed', type: 'integer', desc: 'Random seed', range: [0, 256], note: 'same seed and settings give the same output', init: 1, common: 'seed'},
+      {id: 'cnt', native: 'cnt', flag: '-c', type: 'integer', desc: 'Wavesets per group', range: [1, 256], init: 1, omitWhen: s => s.cnt === 1},
+      {id: 'trns', native: 'trns', flag: '-t', type: 'curve', desc: 'Range of random transposition', unit: 'semitones', range: [0, 12], init: 0, view: [0, 12]},
+      {id: 'atten', native: 'atten', flag: '-a', type: 'curve', desc: 'Range of random attenuation', range: [0, 1], rangeText: '0–1', init: 0}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'sourceCuts', modes: cutModes, file: '/cuts.txt', gap: .001, label: 'Segment cuts (cuts: rising times in the source; each segment is processed separately)'}],
+    argv: m => [...(m <= 2 ? ['@duration'] : []), ...(cutModes.includes(m) ? ['@module:sourceCuts'] : []), 'seed', 'cnt', 'trns', 'atten'],
+    sourceCheck: D.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'DISTORT-018', text: 'trns and atten are read at output time (usage: “can vary through (output) time”). In modes 1 and 2 the output duration is dur; in the other modes the output has about the length of the source, and the curve span field only sets the length of the curve timeline.'}
+    ]
+  });
+})();
+
+

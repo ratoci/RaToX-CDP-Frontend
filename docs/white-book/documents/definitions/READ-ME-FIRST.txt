@@ -1,0 +1,219 @@
+====================================================================================================
+CDP FRONTEND · COMMENTED PROCESS DEFINITIONS
+====================================================================================================
+
+WHAT THIS IS
+This folder holds the commented definitions of all 524 pages of the CDP Frontend, version 1, in
+606 definition files. There is one text file per CDP family. The names of the families are CDP's own.
+
+A page of the CDP Frontend has three parts:
+  1. The page file, library/<Name>.html. It only names the files to load.
+  2. The definition, library/defs/<name>.js. It says which CDP process the page runs, its parameters, limits,
+     data files, special editor and known faults. These definitions are what this folder contains.
+  3. The shared library, library/cdp-lib/. It builds the page from the definition. It is printed in the
+     separate volume "Commented library".
+
+FILES
+00-shared-definitions.txt   files loaded by pages of several families
+blur.txt                    BLUR             13 pages
+combine.txt                 COMBINE          11 pages
+distort.txt                 DISTORT          38 pages
+envel.txt                   ENVEL            27 pages
+envnu.txt                   ENVNU             2 pages
+extend.txt                  EXTEND           35 pages
+filter.txt                  FILTER           14 pages
+focus.txt                   FOCUS             9 pages
+formants.txt                FORMANTS          6 pages
+generators.txt              GENERATORS        3 pages
+grain.txt                   GRAIN            19 pages
+hilite.txt                  HILITE            9 pages
+housekeep.txt               HOUSEKEEP        18 pages
+m-c-toolkit.txt             M-C TOOLKIT      13 pages
+misc.txt                    MISC             17 pages
+modify.txt                  MODIFY           18 pages
+morph.txt                   MORPH             6 pages
+multichannel.txt            MULTICHANNEL     38 pages
+oneform.txt                 ONEFORM           3 pages
+pitch.txt                   PITCH             9 pages
+pitchinfo.txt               PITCHINFO         5 pages
+psow.txt                    PSOW             23 pages
+pvoc.txt                    PVOC              5 pages
+repitch.txt                 REPITCH          27 pages
+reverb.txt                  REVERB            6 pages
+sfedit.txt                  SFEDIT           33 pages
+sndinfo.txt                 SNDINFO          20 pages
+spec.txt                    SPEC              8 pages
+specfnu.txt                 SPECFNU           2 pages
+specinfo.txt                SPECINFO         10 pages
+specnu.txt                  SPECNU           10 pages
+strange.txt                 STRANGE           4 pages
+stretch.txt                 STRETCH           4 pages
+submix.txt                  SUBMIX           24 pages
+synth.txt                   SYNTH            20 pages
+sysutils.txt                SYSUTILS          5 pages
+texture.txt                 TEXTURE           8 pages
+wavetable.txt               WAVETABLE         2 pages
+
+HOW TO READ A FILE
+Each family file starts with the files shared by several of its pages. Then every page follows, in
+alphabetical order, with the engines it loads and its own definition file. Search for the process name in
+capitals after the family name, for example "MULTICHANNEL · Crystal".
+
+Three kinds of comment appear in the code:
+  // …      written in the source. The first lines of a definition give the CDP command and, in most
+            files, the CDP source file that was read. The others explain functional blocks.
+  /* … */   the same.
+  //: …     added when these text files were made. It names a standard block (parameters, command, checks …)
+            from the key below. These lines are not in the source files.
+Numbers such as CRYSTAL-005 or SYNFILT-003 are entries of the fault register, which is printed in the
+white book. They are never shown on the pages.
+
+STANDARD BLOCKS OF A DEFINITION
+These names have the same meaning in every definition. The last group (mount, argument, problem …) belongs
+to interface modules that a definition brings with it.
+
+title                 Process name shown in the page header and in the parameter heading.
+key                   Short name of the page. Used for the preset identifier and the names of
+                      downloaded files.
+paths                 Where the process belongs: the family line at the top of the page (`cdp`), the
+                      CDP command (`command`) and, where known, the SoundShaper menu.
+manual                Key of the CDP manual text shown by the CDP manual button
+                      (`cdp-lib/manual/<key>.js`).
+manualLabel           Other wording for the CDP manual button.
+manualHTML            Own help text, for a page that has no CDP manual entry.
+processId             Permanent identifier written in presets. A preset loads only into a page with
+                      the same identifier.
+intro                 The one or two sentences under the heading: what the process does. May depend
+                      on the mode.
+program               The CDP program that is run (or a function, when the settings choose the
+                      program).
+engine                The compiled engine or engines the page needs. Several programs can run in one
+                      render.
+argv0                 The first word after the program name, for example `zigzag` in `extend
+                      zigzag`.
+argv                  The command line after the files: the order in which parameter values, data
+                      files (`@module:…`), the output (`@out`) and the duration (`@duration`) are
+                      written.
+params                The parameters, each with its CDP name, type, text shown, unit, CDP limits and
+                      starting value. In the code: `id` or `native` (CDP name), `flag`, `type`,
+                      `desc`, `unit`, `range` and `init`. Many families have short helper functions
+                      that build these entries.
+modes                 The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+modeLabel             Other wording for the Mode label.
+firstMode             Mode selected when the page opens.
+onlyModes             The modes this page offers, when it does not offer all of them.
+engineMode            The mode number sent to CDP, when it differs from the mode shown.
+fixedMode             Mode number always written in the command; the page shows no mode menu.
+showUnavailableModes  Lists modes that are not available, disabled, so that CDP's numbering stays
+                      visible.
+modules               The interface modules mounted on the page, by name, with their options.
+                      Several of these are the special editors.
+groups                Which curves are drawn together when the graphs are shown in musical groups.
+groupLabels           The names of those groups in the Graphs menu.
+timeline              The time axis of the curves: output time with a duration field, or source time
+                      (`sourceClock`).
+markers               Handles drawn on the source waveform and the parameters they set.
+input                 What the page takes as source: one sound (default), several (`bank`) or none
+                      (`none`).
+sourceFile            Replaces the WAV loader with a loader for another kind of file (analysis,
+                      pitch, formants, text).
+sourceless            Modes that need no source sound.
+sourceBound           Says that positions belong to the loaded source, so the page asks how to
+                      transfer them to another source.
+sourceCheck           Conditions the source must meet (channels, length, sample rate). Returns the
+                      message to show, or nothing.
+mono                  The process accepts mono sources only.
+check                 Rules between parameters that a single range cannot express. Returns the
+                      message shown above Render, which stays disabled until the problem is solved.
+curveCheck            The same kind of rules for values inside curves.
+curveDomain           The scale in which CDP interpolates a curve, when it is not the scale of its
+                      unit.
+readout               The line of calculated information under the fields, for example the predicted
+                      length.
+refreshInitials       A new source resets the starting values that depend on its length, unless the
+                      user changed them.
+outputPath            Name of the output file given to CDP, where it depends on the mode.
+outPattern            Which files written by CDP are read back as results.
+output                Flag written directly before the output name, for programs that need one.
+textResult            The result is a text or data file, not a sound (or is so in some modes).
+resultTitle           Heading of the result section.
+resultLabel           Wording for the result file.
+resultName            Name of the result file.
+renderLabel           Wording of the Render button.
+downloadSuffix        End of the name of the downloaded file.
+dataPanel             Shows the data files of the command as text before Render and accepts pasted
+                      files.
+transformCommand      Changes the finished command just before it runs. Most uses are fault layers
+                      or commands whose layout CDP orders in an unusual way.
+workerCode            Extra code for the render worker: a job of several CDP runs, or a step CDP
+                      does not provide.
+standaloneEngine      A separate engine module, for a program not included in the main engine files.
+trapAfter             Text printed by CDP when its work is complete. If the program then stops with
+                      an error, the finished files are kept.
+successCode           Exit code CDP returns on success, when it is not 0.
+errorHint             Explanation added to a CDP error message.
+notes                 The Engine notes: differences between this engine and the CDP manual that the
+                      user should know. `id` is the number in the fault register and is not shown.
+notesHTML             Engine notes with their own layout.
+logNote               Other text above the command in the render log.
+fitDesc               Text of the question asked when curves or positions meet a source of another
+                      length.
+fitMessage            Message shown until that question is answered.
+fitExempt             Modes in which that question is not asked.
+importPreset          Converts presets saved by older versions of the page.
+convertLegacy         Converts presets saved by older versions of the page.
+legacyName            Name used by older presets.
+presetName            Name given to a preset by default.
+css                   Styles used by this page only.
+plotsBesideTimeline   Places the module graphs next to the curve editor.
+commonBeforeModules   Places Common settings before the module area.
+rollLookupRate        The rate at which CDP reads a pitch table. Notes are written as steps at this
+                      rate.
+rollRate              Sample rate used for note steps when there is no source.
+rollStyle             How notes are written for this engine.
+noCDP                 The page uses its own code and no CDP engine.
+printed               The result is what CDP prints, not a file.
+score                 Settings of the event-score editor.
+roles                 Names of the inputs, in CDP order.
+mount                 Builds the module's part of the page when the page opens.
+argument              Returns what the module contributes to the command line and adds its data
+                      files to `tables`.
+problem               The first reason why the module's data cannot be sent to CDP, as a message.
+update                Redraws the module after any change on the page.
+render                Redraws the module.
+save                  The module's part of a preset.
+restore               Puts the module's part of a preset back.
+inputFiles            The files the module gives to the engine, under the names used in the command.
+renderJob             Replaces the single CDP run with a job of several steps.
+rendered              Receives the finished result.
+loadText              Accepts a pasted data file.
+sourceChanged         Adapts the module to a new source.
+modeChanged           Adapts the module to a new mode.
+
+PARAMETER TYPES
+curve       a fixed value or a curve over time. CDP receives a number or a breakpoint file.
+number      one number.
+integer     one whole number.
+choice      a menu. `args` holds what CDP receives for each choice.
+switch      on or off. When on, the flag is added to the command.
+
+THE PAGE FILE
+All pages have the same form. This is library/Crystal.html. The scripts load in this order: the light or dark
+appearance, the engine loader, the CDP programs compiled to WebAssembly, the CDP manual text, the licence texts, the
+shared library and the definition. They are ordinary scripts, so a page also opens from disk without a server.
+
+<!doctype html>
+<!-- Crystal · thin page. Editor code: cdp-lib/cdp-lib.js. Process definition: defs/crystal.js. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="cdp-family" content="MULTICHANNEL"><title>Crystal · CDP Toolbox</title>
+<script src="cdp-lib/theme.js"></script>
+<link rel="stylesheet" href="cdp-lib/cdp-lib.css"></head><body>
+<script src="cdp-lib/engines/core.js"></script>
+<script src="cdp-lib/engines/crystal.js"></script>
+<script src="cdp-lib/engines/sfedit.js"></script>
+<script src="cdp-lib/manual/crystal.js"></script>
+<script src="cdp-lib/legal.js"></script>
+<script src="cdp-lib/cdp-lib.js"></script>
+<script src="defs/crystal.js"></script>
+</body></html>
+
+

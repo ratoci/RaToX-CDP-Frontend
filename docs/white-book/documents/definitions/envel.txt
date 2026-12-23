@@ -1,0 +1,1197 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · ENVEL
+====================================================================================================
+27 pages: Attack, Brktoenv, Create, Curtail, Cyclic, Dbtoenv, Dbtogain, Dovetail, Envtobrk, Envtodb,
+Extract, Flatten, Gaintodb, Impose, Pluck, Replace, Replot, Reshape, Scaled, Spike,
+SqueezedTremolo, Swell, Timegrid, Topantail2, Tremenv, Tremolo, Warp
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF ENVEL
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envel-common.js
+Used by 27 pages: Attack, Brktoenv, Create, Curtail, Cyclic, Dbtoenv, Dbtogain, Dovetail, Envtobrk, Envtodb, Extract, Flatten, Gaintodb, Impose, Pluck, Replace, Replot, Reshape, Scaled, Spike, SqueezedTremolo, Swell, Timegrid, Topantail2, Tremenv, Tremolo, Warp
+----------------------------------------------------------------------------------------------------
+// Parameter and command conventions shared by the ENVEL family.
+const ENVEL = (() => {
+  const number = (id, native, desc, range, init, options = {}) =>
+    ({id, native, desc, range, init, type: 'number', ...options});
+  const integer = (id, native, desc, range, init, options) =>
+    number(id, native, desc, range, init, {type: 'integer', ...options});
+  const curve = (id, native, desc, range, init, options) =>
+    number(id, native, desc, range, init, {type: 'curve', ...options});
+  const choice = (id, label, choices, init = 0, options = {}) =>
+    ({id, label, type: 'choice', options: choices, args: choices.map((_, i) => String(i)), init, ...options});
+  const shape = (id, native, desc, options) =>
+    choice(id, desc + ' (' + native + ', 0 = linear, 1 = exponential)', ['Linear', 'Exponential'], 1, options);
+  const timeType = choice('times', 'Time units (-t times, 0–2)', ['Seconds', 'Interleaved samples', 'Sample frames'],
+    0, {args: ['-t0', '-t1', '-t2']});
+  // Converts seconds to the unit CDP reads: samples, frames or seconds.
+  const timeValue = (s, id, ctx) => {
+    const value = s[id];
+    return value * (s.times === 1 ? ctx.rate * ctx.source.channels : s.times === 2 ? ctx.rate : 1);
+  };
+  const window = (upper = d => d * 1000, options = {}) =>
+    number('window', 'wsize', 'Envelope window', [5, upper], 20,
+      {unit: 'ms', rangeText: typeof upper === 'number' ? '5–' + upper + ' ms' : '5 ms to input duration', ...options});
+  const reduce = (modes) => number('reduce', 'datareduce', 'Breakpoint reduction error', [0, 1], .0002, {flag: '-d', modes});
+  const input = (name, modes, wavModes) => ({use: 'envelInput', files: [
+    ...(wavModes ? [{path: '/other.wav', label: 'Load envelope-source WAV', modes: wavModes, accept: '.wav,.wave,audio/wav'}] : []),
+    {path: '/in.evl', label: 'Load ' + name + ' (.evl)', modes, accept: '.evl'}
+  ]});
+  const output = (name, binary, textModes, report) => ({use: 'envelOutput', key: 'textResult', name, binary, textModes, report});
+  const textOutput = name => ({use: 'textResult', name: name + '.txt', label: 'Breakpoints written by CDP'});
+  // An envelope drawn as a lane and always sent to CDP as a breakpoint file, in dB or gain.
+  const table = (id, native, decibels, options = {}) =>
+    curve(id, native, decibels ? 'Envelope level' : 'Envelope gain', decibels ? [-96, 0] : [0, 1], decibels ? -6 : .7, {
+      unit: decibels ? 'dB' : 'linear', group: 'Envelope', alwaysFile: true,
+      initialPoints: d => [[0, decibels ? -40 : .2], [.2 * d, decibels ? -3 : .9], [d, decibels ? -36 : .3]],
+      ...options
+    });
+  const presentTable = (ctx, id) => ctx.command().tables['/' + id + '.txt'];
+  // Time of the last row of an envelope table.
+  function tableDuration(ctx, id) {
+    const rows = presentTable(ctx, id).split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean);
+    return Number(rows.at(-1)?.split(/\s+/)[0]);
+  }
+  const extendedDuration = d => Math.max(.01, d);
+  const sourceClock = {sourceClock: true, label: () => 'Source seconds'};
+  const tableClock = {init: () => 2, label: () => 'Envelope authoring span (s)'};
+  const waveOut = () => '-f/out.wav', textOut = () => '/out.txt', envOut = () => '/out.evl';
+  const textPattern = '^out\\.txt$', envPattern = '^out\\.evl$';
+  // Registers one ENVEL page with the shared path line and engine.
+  function define(key, config) {
+    const {program = 'envel', argv0 = key, title = key.toUpperCase(), ...def} = config;
+    CDP.process({
+      key, program, argv0, title, processId: 'cdp.' + program + '.' + key,
+      paths: {cdp: 'Time domain › ENVEL › ' + title, command: program + ' ' + argv0},
+      manual: key, engine: [program], dataPanel: true, output: '-f', plotsBesideTimeline: true,
+      ...def
+    });
+  }
+  return {number, integer, curve, choice, shape, timeType, timeValue, window, reduce, input, output, textOutput,
+    table, tableDuration, extendedDuration, sourceClock, tableClock, waveOut, textOut, envOut, textPattern, envPattern, define};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envel-faults.js
+Used by 14 pages: Brktoenv, Create, Curtail, Cyclic, Dbtoenv, Dovetail, Envtobrk, Envtodb, Extract, Replace, Spike, SqueezedTremolo, Timegrid, Tremolo
+----------------------------------------------------------------------------------------------------
+// Confirmed native behaviours and preflight checks for ENVEL pages.
+const ENVEL_FAULTS = {
+  evl: {id: 'ENVEL-EVL-001', text: 'The engine may print “failed to write PEAK data” after writing a valid binary envelope. The saved .evl contains CDP’s window-size property and can be reloaded by ENVEL.'},
+  curtail: {id: 'CURTAIL-001', text: 'Modes 4–6 skip CDP’s time-unit conversion, so -t1 or -t2 can produce an empty WAV or run out of memory. The page sends seconds (-t0) in those modes.'},
+  curtailLength: {id: 'CURTAIL-002', text: 'Mode 5 treats fade-dur as an absolute end time. Add fadestart to the requested length (limited to the source end) before sending the argument.'},
+  replace: {id: 'REPLACE-001', text: 'The manual omits wsize for modes 3 and 4. CDP requires it to extract the envelope being replaced. The page passes it after the output name.'},
+  spike: {id: 'SPIKE-001', text: 'The usage prints -m for the ascent limit. CDP parses -u for this parameter. The page sends -u.'},
+  tremolo: {id: 'TREMOLO-001', text: 'In mode 2, CDP floors values in a frequency breakpoint file before logarithmic interpolation. A fixed 0 Hz is processed as a fixed parameter.'},
+  // Checks the 'trough peak trough' times: triples inside the source, in increasing order.
+  spikeTimes(text, duration) {
+    const numbers = text.split(/\r?\n/).flatMap(line => line.split(';')[0].trim().split(/\s+/).filter(Boolean)).map(Number);
+    if (!numbers.length || numbers.length % 3 || numbers.some(value => !Number.isFinite(value) || value < 0 || value > duration)) {
+      return 'Enter trough, peak and trough times in seconds within the source.';
+    }
+    for (let i = 0; i < numbers.length; i += 3) {
+      if (!(numbers[i] < numbers[i + 1] && numbers[i + 1] < numbers[i + 2]) || (i && numbers[i] < numbers[i - 1])) {
+        return 'Each peak must be between its troughs. Successive triplets may share a trough.';
+      }
+    }
+    return '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envel-impose-modes.js
+Used by 2 pages: Impose, Replace
+----------------------------------------------------------------------------------------------------
+// The four source-envelope formats shared by ENVEL IMPOSE and REPLACE.
+const ENVEL_IMPOSE_MODES = (() => {
+  const {window, table, sourceClock, input} = ENVEL;
+  // One definition for IMPOSE and REPLACE. They share modes, inputs and parameters.
+  function definition(replace) {
+    const envelopeFile = mode => mode === 3 || mode === 4;
+    const windowModes = replace ? [1, 3, 4] : [1];
+    return {
+      //: intro. The one or two sentences under the heading: what the process does.
+      intro: replace
+        ? 'Replace the source amplitude contour with one derived from a WAV, a native envelope, or editable gain or dB breakpoints.'
+        : 'Apply an envelope to the source. Load a WAV or native envelope, or draw gain or decibel breakpoints.',
+      modes: ['Envelope from a WAV', 'Binary envelope (.evl)', 'Gain breakpoints', 'Decibel breakpoints'].map(label => ({label})),
+      modules: [input('envelope', [2], [1])],
+      timeline: sourceClock,
+      //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+      params: [
+        window(undefined, {modes: windowModes, init: d => Math.min(50, d * 1000)}),
+        table('shape', 'envelope file', false, {modes: [3]}),
+        table('decibels', 'envelope file', true, {modes: [4]})
+      ],
+      argv: mode => [...(envelopeFile(mode) ? [mode === 3 ? 'shape' : 'decibels'] : []), '@out', 'window'],
+      ...(replace ? {notes: [ENVEL_FAULTS.replace]} : {})
+    };
+  }
+  return definition;
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envel-peak-faults.js
+Used by 3 pages: Replot, Reshape, Warp
+----------------------------------------------------------------------------------------------------
+// Mode 16 is present in CDP8 WARP, RESHAPE and REPLOT. These commands compute a count,
+// then create no usable result file. RESHAPE and REPLOT also report a write error after the count.
+const ENVEL_PEAK_COUNT = (() => {
+  // Code added to the render worker for the peak-count mode.
+  function worker(CUSTOM) {
+    // Worker: runs mode 16 and reads the count from CDP's log. The write error that follows is a known fault.
+    CUSTOM.envelPeakCount = async (data, run, stdout) => {
+      let error;
+      try {
+        await run(data.argv, data.inputs, data.tables, /^out\.(wav|evl|txt)$/);
+      } catch (e) {
+        error = e;
+      }
+      const line = stdout.map(text => text.match(/INFO: Number of peaks = \d+/)?.[0]).find(Boolean);
+      if (!line || (error && !/CDP wrote no output file|Can't write to output soundfile|fput_brk\(\): Problem writing brkpnt/.test(error.message))) {
+        throw error || Error('CDP did not report a peak count.');
+      }
+      return {outs: [{name: 'peak-count-display', bytes: new TextEncoder().encode(line.replace('INFO: ', ''))}]};
+    };
+  }
+  // MODULE: peak count. Sends mode 16 to the worker function above.
+  CDP.modules.envelPeakCount = (ctx, {kind}) => ({
+    // The render job for mode 16; other modes use the normal render.
+    renderJob() {
+      if (ctx.mode !== 16) return null;
+      const {argv, tables} = ctx.command();
+      const inputs = kind === 'warp' ? {'/in.wav': ctx.source.bytes} : ctx.module('envelInput')?.inputFiles() || {};
+      return {message: {custom: 'envelPeakCount', argv, inputs, tables}, commandText: 'envel ' + argv.join(' '), tables};
+    }
+  });
+  // The fault note shown for this mode.
+  const note = (kind) => ({
+    id: kind.toUpperCase() + '-001',
+    text: 'The CDP8 source includes mode 16 (peak count), which the manual omits. CDP prints the count to its log' +
+      (kind === 'warp' ? ' without a WAV.' : ' and then reports a write error without a usable output file.') +
+      ' The page displays the actual count and leaves the native messages in the Render log.'
+  });
+  return {worker, note};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envel-warp-modes.js
+Used by 3 pages: Replot, Reshape, Warp
+----------------------------------------------------------------------------------------------------
+// Shared ENVEL WARP, RESHAPE and REPLOT modes. Ranges are from CDP8 tklib1.c and envlcon.h.
+const ENVEL_WARP_MODES = (() => {
+  const {number, integer, curve, window, reduce, input, output, table, tableDuration,
+    sourceClock, tableClock, waveOut, textOut, envOut, textPattern, envPattern} = ENVEL;
+  const labels = [
+    'Normalise', 'Reverse', 'Exaggerate', 'Attenuate', 'Lift', 'Time stretch', 'Flatten',
+    'Gate', 'Invert', 'Limit', 'Corrugate', 'Expand', 'Trigger', 'Ceiling', 'Duck', 'Count peaks'
+  ];
+  const group = 'Warp parameters';
+  const lane = (id, native, desc, range, value, modes, extra = {}) =>
+    curve(id, native, desc, range, value, {modes, group, ...extra});
+  const gate = lane('gate', 'gate', 'Gate level', [0, 1], .15, [8, 9, 12, 13, 15]);
+  const controls = [
+    lane('exaggerate', 'exaggerate', 'Contour exponent', [.01, 100], 2, [3]),
+    lane('attenuation', 'attenuation', 'Gain multiplier', [0, 1], .5, [4]),
+    lane('lift', 'lift', 'Level lift', [0, 1], .1, [5]),
+    number('stretch', 'timestretch', 'Envelope time multiplier', [.001, 1000], 1.4, {modes: [6]}),
+    lane('flatten', 'flatten', 'Flattening width', [2, 5000], 4, [7], {integer: true, unit: 'windows'}),
+    gate,
+    integer('smooth', 'smoothing', 'Excise short low-level segments', [0, 32767], 0, {modes: [8, 12], unit: 'windows', note: '0 = off'}),
+    lane('mirror', 'mirror', 'Mirror level', [0, 1], .45, [9]),
+    lane('limit', 'limit', 'Limit level', [0, 1], .7, [10]),
+    lane('threshold', 'threshold', 'Threshold level', [0, 1], .4, [10, 12, 15]),
+    lane('trough', 'trofdel', 'Windows zeroed per trough', [1, 32767], 2, [11], {integer: true, unit: 'windows'}),
+    lane('separation', 'peak_separation', 'Peak search separation', [2, 32767], 4, [11, 16], {integer: true, unit: 'windows'}),
+    number('rise', 'rise', 'Minimum rise to trigger', [1 / 32767, 1], .15, {modes: [13]}),
+    number('trigtime', 'dur', 'Time allowed for the rise', [5, Infinity], 80, {unit: 'ms', rangeText: 'envelope window to input duration', modes: [13]})
+  ];
+  const modeArg = [
+    [], [], ['exaggerate'], ['attenuation'], ['lift'], ['stretch'], ['flatten'], ['gate', 'smooth'],
+    ['gate', 'mirror'], ['limit', 'threshold'], ['trough', 'separation'], ['gate', 'threshold', 'smooth'],
+    ['gate', 'rise', 'trigtime'], [], ['gate', 'threshold'], ['separation']
+  ];
+  // Window size and duration in milliseconds for the page's input type: envelope file, breakpoint text or sound.
+  const timing = (kind, ctx) => {
+    if (kind === 'reshape') {
+      const evl = ctx.module('envelInput').get('/in.evl');
+      return {window: evl.milliseconds, duration: evl.duration * 1000};
+    }
+    const duration = kind === 'replot' ? tableDuration(ctx, 'shape') : ctx.d;
+    return {window: ctx.state.window, duration: duration * 1000};
+  };
+  // One definition for WARP, RESHAPE and REPLOT: the same transformations on a sound, a binary envelope and a
+  // breakpoint text.
+  function definition(kind) {
+    const audio = kind === 'warp', binary = kind === 'reshape', text = kind === 'replot';
+    return {
+      input: audio ? 'one' : 'none',
+      //: intro. The one or two sentences under the heading: what the process does.
+      intro: {
+        warp: 'Extract, transform and reapply the amplitude contour of a sound. Mode 16 counts envelope peaks.',
+        reshape: 'Load a native binary envelope and transform its contour. Mode 16 reports CDP’s peak count.',
+        replot: 'Transform editable gain breakpoints into another text envelope. Mode 16 reports CDP’s peak count.'
+      }[kind],
+      modes: labels.map(label => ({label})),
+      timeline: audio ? sourceClock : tableClock,
+      //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+      params: [
+        ...(text ? [table('shape', 'input breakpoint file', false)] : []),
+        ...(!binary ? [window(text ? Infinity : undefined, {
+          rangeText: text ? '5 ms to last breakpoint time' : '5 ms to source duration',
+          init: d => Math.min(20, d * 1000)
+        })] : []),
+        ...controls,
+        ...(text ? [reduce()] : [])
+      ],
+      //: modules. The interface modules mounted on the page, by name, with their options.
+      modules: [
+        ...(binary ? [{
+          ...input('binary envelope'), preview: true,
+          // A loaded envelope sets the length of the timeline.
+          onEnvelope(info, ctx) {
+            ctx.curves.transfer(false, info.duration);
+            ctx.curves.sync();
+          }
+        }] : []),
+        {use: 'textFile', key: 'ramp', file: '/ramp.txt', modes: [13],
+          label: 'Trigger envelope (rampfile, time in seconds and gain 0–1)',
+          init: '0 0\n0.015 1\n0.08 0.15\n0.12 0\n'},
+        output(kind, mode => binary && mode !== 16, text ? labels.slice(0, 15).map((_, i) => i + 1) : undefined, mode => mode === 16),
+        {use: 'envelPeakCount', kind}
+      ],
+      argv: mode => [...(text ? ['shape'] : []), '@out', ...(mode === 13 ? ['@module:ramp'] : []),
+        ...(!binary ? ['window'] : []), ...modeArg[mode - 1], ...(text ? ['reduce'] : [])],
+      textResult: mode => !audio || mode === 16,
+      outputPath: audio ? waveOut : binary ? envOut : textOut,
+      outPattern: audio ? undefined : binary ? envPattern : textPattern,
+      workerCode: ENVEL_PEAK_COUNT.worker.toString(),
+      //: check. Rules between parameters that a single range cannot express.
+      check(s, c) {
+        const {window, duration} = timing(kind, c);
+        if (window > duration) return 'The envelope window must fit within the input duration.';
+        if (c.mode === 13 && (s.trigtime < window || s.trigtime > duration)) return 'Trigger time must be between one envelope window and the input duration.';
+        return '';
+      },
+      notes: [ENVEL_PEAK_COUNT.note(kind)]
+    };
+  }
+  return definition;
+})();
+
+====================================================================================================
+ENVEL · Attack
+====================================================================================================
+Page:        library/Attack.html
+Engines:     envel
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/attack.js
+----------------------------------------------------------------------------------------------------
+// ENVEL ATTACK, dev/env/ap_envel.c and tklib1.c.
+(() => {
+  const {define, number, shape} = ENVEL;
+  define('attack', {
+    intro: 'Emphasise a detected or chosen attack with a rise and decay around it.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'First crossing of the gate'}, {label: 'Peak near the chosen time (±200 ms)'}, {label: 'Exact chosen time'}, {label: 'Peak of the whole source'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('gate', 'gate', 'First threshold crossing', [0, 1], .2, {modes: [1]}),
+      number('time', 'time', 'Attack position', [0, d => d - .005], d => Math.min(.5, d * .5), {unit: 's', rangeText: '0 to source duration minus 5 ms', modes: [2, 3]}),
+      number('gain', 'gain', 'Attack gain', [1, 32767], 2, {common: 'gain'}),
+      number('onset', 'onset', 'Onset length', [5, 32767], 50, {unit: 'ms'}),
+      number('decay', 'decay', 'Decay length', [5, d => d * 1000 - 5], d => Math.min(200, Math.max(5, d * 1000 - 5)), {unit: 'ms', rangeText: '5 ms to source duration minus 5 ms'}),
+      shape('envtype', '-t envtype', 'Envelope slope', {args: ['-t0', '-t1']})
+    ],
+    argv: ['gate', 'time', 'gain', 'onset', 'decay', 'envtype']
+  });
+})();
+
+====================================================================================================
+ENVEL · Brktoenv
+====================================================================================================
+Page:        library/Brktoenv.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/brktoenv.js
+----------------------------------------------------------------------------------------------------
+// ENVEL BRKTOENV.
+(() => {
+  const {define, table, tableClock, window, output, envOut, envPattern, tableDuration} = ENVEL;
+  define('brktoenv', {
+    input: 'none',
+    intro: 'Sample the gain breakpoints into a native binary envelope with a fixed window length.',
+    params: [table('shape', 'input breakpoint file', false), window(Infinity, {rangeText: '5 ms to last breakpoint time'})],
+    timeline: tableClock,
+    modules: [output('brktoenv', () => true)],
+    textResult: () => true, outputPath: envOut, outPattern: envPattern,
+    argv: ['shape', '@out', 'window'],
+    check: (s, c) => s.window > tableDuration(c, 'shape') * 1000 ? 'The envelope window must fit within the input envelope.' : '',
+    notes: [ENVEL_FAULTS.evl]
+  });
+})();
+
+====================================================================================================
+ENVEL · Create
+====================================================================================================
+Page:        library/Create.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/create-envelope.js
+----------------------------------------------------------------------------------------------------
+// CREATE: edit the native time/[e]level text through a breakpoint graph.
+(() => {
+  const {el, surface, line, clamp, fmt} = CDP.util;
+  const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+  const maximumTime = 32767, minimumGap = .010001;
+
+  // Reads 'time level' pairs. A level that starts with 'e' marks an exponential segment. Returns null when the text
+  // is incomplete.
+  function readPoints(text) {
+    const words = text.match(/\S+/g) || [], points = [];
+    if (words.length % 2) return null;
+    for (let i = 0; i < words.length; i += 2) {
+      const [time, level] = [words[i], words[i + 1]];
+      const exponential = level.startsWith('e');
+      const suffix = level.match(/(?:dB|DB|db)$/)?.[0] || '';
+      const value = level.slice(exponential ? 1 : 0, suffix ? -suffix.length : undefined);
+      const t = Number(time), v = Number(value);
+      if (!number.test(time) || !number.test(value) || !Number.isFinite(t) || !Number.isFinite(v) ||
+          t < 0 || t > maximumTime || (points.length && t <= points.at(-1).t + .01) ||
+          v > (suffix ? 0 : 1) || (!suffix && v < 0)) return null;
+      const gain = suffix ? v <= -96 ? 0 : 10 ** (v / 20) : v;
+      points.push({t, gain, time, level, exponential, suffix});
+    }
+    return points;
+  }
+
+  // CDP samples its e segments at up to 16 intervals, with a minimum interval of 5 ms.
+  function segment(a, b) {
+    const count = b.exponential && b.gain !== a.gain ? Math.max(1, Math.floor(Math.min(16, (b.t - a.t) / .005))) : 1;
+    return Array.from({length: count}, (_, i) => {
+      const f = (i + 1) / count;
+      const u = count === 1 ? f : b.gain > a.gain ? f ** 1.7 : 1 - (1 - f) ** 1.7;
+      return [a.t + f * (b.t - a.t), a.gain + u * (b.gain - a.gain)];
+    });
+  }
+
+  // MODULE: Create envelope. A drawn view of the native envelope text; every edit rewrites that text.
+  CDP.modules.createEnvelope = (ctx, {file, editor}) => {
+    const nativeEditor = () => ctx.module(editor);
+    let points = [], raw, span = 1, selected = -1, drag = null, override;
+    let graph, spanField, status, deleteButton, clearButton;
+    const bounds = (w, h) => ({left: 35, right: w - 12, top: 9, bottom: h - 19});
+
+    function draw() {
+      const g = surface(graph);
+      if (!g) return;
+      const {ctx: c, w, h} = g, {left, right, top, bottom} = bounds(w, h);
+      const x = t => left + (right - left) * t / span;
+      const y = v => bottom - (bottom - top) * v;
+      c.fillStyle = '#bbd0cb';
+      c.font = '11px ui-monospace, monospace';
+      for (const v of [0, .5, 1]) {
+        line(c, left, y(v), right, y(v), '#3f5555', 1);
+        c.fillText(String(v), 7, y(v) + 4);
+      }
+      c.fillText('0 s', left, h - 4);
+      const end = fmt(span, 6) + ' s';
+      c.fillText(end, right - c.measureText(end).width, h - 4);
+      if (!points?.length) return;
+      c.beginPath();
+      c.moveTo(x(points[0].t), y(points[0].gain));
+      for (let i = 1; i < points.length; i++) {
+        for (const [t, v] of segment(points[i - 1], points[i])) c.lineTo(x(t), y(v));
+      }
+      c.strokeStyle = '#a4d2d1'; c.lineWidth = 1.5; c.stroke();
+      points.forEach((point, i) => {
+        c.beginPath();
+        c.arc(x(point.t), y(point.gain), i === selected ? 5 : 3.5, 0, Math.PI * 2);
+        c.fillStyle = i === selected ? '#ffb178' : '#d8ffff'; c.fill();
+      });
+    }
+
+    function update() {
+      const editorText = nativeEditor().text();
+      const effective = ctx.command().tables[file];
+      override = effective !== editorText;
+      if (raw !== effective) {
+        raw = effective;
+        points = readPoints(raw);
+        if (!points || selected >= points.length) selected = -1;
+        span = Math.max(span, points?.at(-1)?.t || 0);
+        spanField.value = span;
+      }
+      const available = !override && points !== null;
+      deleteButton.disabled = !available || selected < 0;
+      clearButton.disabled = override || !raw.trim();
+      const point = points?.[selected];
+      status.textContent = override ? 'Pasted render text is active. Use “Load into the editor” to edit its points.' :
+        !points ? 'Enter increasing time and level pairs with more than 10 ms between points.' :
+        point ? fmt(point.t, 6) + ' s · ' + point.level : '';
+      graph.setAttribute('aria-disabled', String(!available));
+      draw();
+    }
+
+    // Writes the points back to the text panel, one 'time level' pair per line.
+    function write(next) {
+      const text = next.map(p => p.time + ' ' + p.level).join('\n');
+      nativeEditor().setText(text ? text + '\n' : '');
+    }
+    // Deletes the selected point. The button is disabled when no point is selected or pasted text is active.
+    function deletePoint() {
+      if (deleteButton.disabled) return;
+      const next = points.filter((_, i) => i !== selected);
+      selected = -1;
+      write(next);
+    }
+    // Pointer position as time and gain, limited to the drawing area.
+    function pointer(e) {
+      const rect = graph.getBoundingClientRect(), box = bounds(rect.width, rect.height);
+      const dx = clamp(e.clientX - rect.left, box.left, box.right) - box.left;
+      const dy = clamp(e.clientY - rect.top, box.top, box.bottom) - box.top;
+      return {t: dx * span / (box.right - box.left), gain: 1 - dy / (box.bottom - box.top),
+        width: box.right - box.left, height: box.bottom - box.top};
+    }
+    // A valid point between two neighbours for this pointer position, or null when there is no room. Keeps the
+    // point's notation (dB, exponential).
+    function pointAt(cursor, previous, next, old) {
+      const lo = previous ? previous.t + minimumGap : 0;
+      const hi = next ? next.t - minimumGap : span;
+      if (lo > hi) return null;
+      const t = Number(fmt(clamp(cursor.t, lo, hi), 7)), gain = Number(fmt(cursor.gain, 6));
+      const level = old?.suffix && gain >= 10 ** (-96 / 20)
+        ? fmt(20 * Math.log10(gain), 6) + old.suffix : fmt(gain, 6);
+      return {time: fmt(t, 7), level: (old?.exponential ? 'e' : '') + level};
+    }
+    // Pointer down: selects the nearest point, or adds one where there is none.
+    function start(e) {
+      if (e.button !== 0 || !points || override) return;
+      graph.focus();
+      const cursor = pointer(e);
+      selected = -1;
+      let best = 9;
+      points.forEach((p, i) => {
+        const distance = Math.hypot((cursor.t - p.t) / span * cursor.width, (cursor.gain - p.gain) * cursor.height);
+        if (distance < best) { best = distance; selected = i; }
+      });
+      if (selected === -1) {
+        const index = points.findIndex(p => p.t > cursor.t), i = index === -1 ? points.length : index;
+        const point = pointAt(cursor, points[i - 1], points[i]);
+        if (!point) { update(); return; }
+        selected = i;
+        write([...points.slice(0, i), point, ...points.slice(i)]);
+      }
+      drag = e.pointerId;
+      graph.setPointerCapture(drag);
+      update();
+    }
+
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        graph = el('canvas', {class: 'canvas wave create-envelope-graph', id: 'create-envelope-graph',
+          tabindex: 0, 'aria-label': 'Envelope breakpoints', 'aria-describedby': 'create-envelope-help'});
+        spanField = el('input', {type: 'number', min: .02, max: maximumTime, step: 'any', value: span});
+        status = el('output', {class: 'subtle', 'aria-live': 'polite'});
+        deleteButton = el('button', {text: 'Delete point', disabled: true, onclick: deletePoint});
+        clearButton = el('button', {text: 'Clear envelope', onclick: () => { selected = -1; write([]); }});
+        const help = el('div', {class: 'subtle', id: 'create-envelope-help', text: 'Click to add a point. Drag to move it.'});
+        holder.classList.add('create-envelope-editors');
+        holder.append(el('section', {class: 'graph', 'aria-label': 'Envelope graph'},
+          el('div', {class: 'controls'}, el('label', {}, 'View span (s) ', spanField), deleteButton, clearButton),
+          help, graph, status));
+        // Changes the visible time span, never to less than the last point.
+        spanField.onchange = () => {
+          span = clamp(spanField.valueAsNumber || span, Math.max(.02, points?.at(-1)?.t || 0), maximumTime);
+          spanField.value = span;
+          draw();
+        };
+        graph.onpointerdown = start;
+        // Dragging moves the selected point between its neighbours.
+        graph.onpointermove = e => {
+          if (drag !== e.pointerId || selected < 0 || override) return;
+          const next = points.slice();
+          const moved = pointAt(pointer(e), next[selected - 1], next[selected + 1], next[selected]);
+          if (!moved) return;
+          next[selected] = moved;
+          write(next);
+        };
+        graph.onpointerup = graph.onpointercancel = graph.onlostpointercapture = () => { drag = null; };
+        graph.onkeydown = e => {
+          if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deletePoint(); }
+        };
+        new ResizeObserver(draw).observe(graph);
+      },
+      update,
+      problem: () => !raw.trim() ? 'Add at least one envelope breakpoint.' : ''
+    };
+  };
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/create.js
+----------------------------------------------------------------------------------------------------
+// ENVEL CREATE uses its special time [e]level notation, including optional dB units.
+(() => {
+  const {define, window, output, envOut, textOut, envPattern, textPattern} = ENVEL;
+  define('create', {
+    input: 'none',
+    intro: 'Author an envelope as CDP time and level pairs. Prefix a level with e for an exponential segment and use dB after a decibel value.',
+    modes: [{label: 'Binary envelope'}, {label: 'Text breakpoints'}],
+    css: '.create-envelope-editors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}' +
+      '.create-envelope-graph{height:180px;margin-top:4px}@media(max-width:760px){.create-envelope-editors{grid-template-columns:1fr}}',
+    params: [window(10000, {modes: [1]})],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'textFile', key: 'createfile', file: '/create.txt', loadFromPanel: true,
+        label: 'Envelope definition (createfile, times in seconds more than 10 ms apart, gains 0–1 or −96–0 dB)',
+        init: '0 0\n0.1 e0.8\n0.5 -12dB\n1 0\n'},
+      {use: 'createEnvelope', editor: 'createfile', file: '/create.txt'},
+      output('create', mode => mode === 1, [2])
+    ],
+    argv: ['@out', '@module:createfile', 'window'],
+    textResult: () => true,
+    outputPath: mode => mode === 1 ? envOut() : textOut(),
+    outPattern: mode => mode === 1 ? envPattern : textPattern,
+    notes: [ENVEL_FAULTS.evl]
+  });
+})();
+
+====================================================================================================
+ENVEL · Curtail
+====================================================================================================
+Page:        library/Curtail.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/curtail.js
+----------------------------------------------------------------------------------------------------
+// ENVEL CURTAIL exposes all six combinations of endpoint and slope.
+(() => {
+  const {define, number, shape, timeType, timeValue} = ENVEL;
+  const ends = [1, 4], lengths = [2, 5];
+  // Converts a time field to seconds for the current mode (seconds, samples, or start plus duration).
+  const seconds = (s, id, ctx) => {
+    if (ctx.mode <= 3) return timeValue(s, id, ctx);
+    if (ctx.mode === 5 && id === 'duration') return Math.min(ctx.d, s.start + s.duration);
+    return s[id];
+  };
+  define('curtail', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => mode <= 3
+      ? 'Fade to zero at a chosen end time, after a chosen length, or at the source end.'
+      : 'Fade with a double exponential slope. These modes use seconds.' +
+        (mode === 5 ? ' CDP receives the calculated end time.' : ''),
+    modes: ['Start and end times', 'Start and duration', 'Start to end of source',
+      'Start and end times, double exponential', 'Start and duration, double exponential', 'Start to end of source, double exponential'].map(label => ({label})),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('start', 'fadestart', 'Fade start', [0, d => d], d => d / 3, {unit: 's', rangeText: '0 to before source end in seconds', value: (s, c) => seconds(s, 'start', c)}),
+      number('end', 'fadeend', 'Fade completion', [0, d => d], d => d * .8, {unit: 's', rangeText: 'after fade start to source end in seconds', modes: ends, value: (s, c) => seconds(s, 'end', c)}),
+      number('duration', 'fade-dur', 'Fade duration', [0, d => d], d => d / 3, {unit: 's', rangeText: 'above 0 to source duration in seconds', modes: lengths, value: (s, c) => seconds(s, 'duration', c), common: 'duration'}),
+      shape('envtype', 'envtype', 'Fade slope', {modes: [1, 2, 3]}), {...timeType, modes: [1, 2, 3]}
+    ],
+    argv: ['start', 'end', 'duration', 'envtype', 'times'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, ctx) {
+      if (ctx.mode > 3) cmd.argv.push('-t0');
+      return cmd;
+    },
+    notes: [ENVEL_FAULTS.curtail, ENVEL_FAULTS.curtailLength],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (s.start >= c.d) return 'Fade start must be before the source end.';
+      if (ends.includes(c.mode) && s.end - s.start <= 256 / (c.rate * c.source.channels)) return 'Leave more than one CDP sector (256 samples) between fade start and end.';
+      if (lengths.includes(c.mode) && s.duration <= 0) return 'Fade duration must be positive.';
+      return '';
+    }
+  });
+})();
+
+====================================================================================================
+ENVEL · Cyclic
+====================================================================================================
+Page:        library/Cyclic.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/cyclic.js
+----------------------------------------------------------------------------------------------------
+// ENVEL CYCLIC creates a binary envelope containing repetitions of one cell.
+(() => {
+  const {define, number, curve, window, table, output, envOut, envPattern, tableClock} = ENVEL;
+  define('cyclic', {
+    input: 'none',
+    intro: 'Create a repeated envelope with rising, falling, troughed or user-defined cells.',
+    modes: ['Rising', 'Falling', 'Falls then rises', 'User-defined cell'].map(label => ({label})),
+    //: timeline. The time axis of the curves: output time with a duration field, or source time (`sourceClock`).
+    timeline: {...tableClock, native: 'total-dur', desc: 'Output duration', unit: 's', range: [.0105, 32767], commonDuration: true, label: () => 'Output duration (total-dur, 0.0105 to 32767 s)'},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      window(10000),
+      curve('cell', 'cell-dur', 'Cell duration', [.0105, 32767], .2, {unit: 's', group: 'Cell timing'}),
+      number('phase', 'phase', 'Initial cell phase', [0, 1], 0),
+      curve('trough', 'trough', 'Minimum cell level', [0, 1], .2, {modes: [1, 2, 3], group: 'Cell level'}),
+      number('exponent', 'env-exp', 'Cell exponent', [.01, 100], 1, {modes: [1, 2, 3]}),
+      table('shape', 'userenv', false, {modes: [4], group: 'Cell shape', initialPoints: d => [[0, 0], [.25 * d, 1], [d, 0]]})
+    ],
+    modules: [output('cyclic', () => true)],
+    argv: mode => ['@out', ...(mode === 4 ? ['shape'] : []), 'window', '@duration', 'cell', 'phase', 'trough', 'exponent'],
+    // CDP needs more than two envelope windows in the output and in each cell.
+    curveCheck({lowest, duration, ctx}) {
+      const frames = ctx.state.window * .001;
+      return duration <= frames * 2 || lowest('cell') <= frames * 2 ? 'Output and cell durations need more than two envelope windows.' : '';
+    },
+    textResult: () => true, outputPath: envOut, outPattern: envPattern
+  });
+})();
+
+====================================================================================================
+ENVEL · Dbtoenv
+====================================================================================================
+Page:        library/Dbtoenv.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/dbtoenv.js
+----------------------------------------------------------------------------------------------------
+// ENVEL DBTOENV.
+(() => {
+  const {define, table, tableClock, window, output, envOut, envPattern, tableDuration} = ENVEL;
+  define('dbtoenv', {
+    input: 'none',
+    intro: 'Convert decibel breakpoints to gain and sample them into a native binary envelope.',
+    params: [table('shape', 'input breakpoint file', true), window(Infinity, {rangeText: '5 ms to last breakpoint time'})],
+    timeline: tableClock,
+    modules: [output('dbtoenv', () => true)],
+    textResult: () => true, outputPath: envOut, outPattern: envPattern,
+    argv: ['shape', '@out', 'window'],
+    check: (s, c) => s.window > tableDuration(c, 'shape') * 1000 ? 'The envelope window must fit within the input envelope.' : '',
+    notes: [ENVEL_FAULTS.evl]
+  });
+})();
+
+====================================================================================================
+ENVEL · Dbtogain
+====================================================================================================
+Page:        library/Dbtogain.html
+Engines:     envel
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/dbtogain.js
+----------------------------------------------------------------------------------------------------
+// ENVEL DBTOGAIN.
+(() => {
+  const {define, table, tableClock, textOutput, textOut, textPattern} = ENVEL;
+  define('dbtogain', {
+    input: 'none',
+    intro: 'Convert a decibel envelope to time and gain pairs.',
+    params: [table('shape', 'input breakpoint file', true)],
+    timeline: tableClock,
+    modules: [textOutput('dbtogain')],
+    textResult: () => true, outputPath: textOut, outPattern: textPattern,
+    argv: ['shape', '@out']
+  });
+})();
+
+====================================================================================================
+ENVEL · Dovetail
+====================================================================================================
+Page:        library/Dovetail.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/dovetail.js
+----------------------------------------------------------------------------------------------------
+// ENVEL DOVETAIL edits fade lengths in seconds and can export both native sample clocks.
+(() => {
+  const {define, number, shape, timeType, timeValue} = ENVEL;
+  define('dovetail', {
+    intro: 'Fade the start and end of a sound. The two fades use independent shapes in mode 1.',
+    modes: [{label: 'Choose both slopes'}, {label: 'Double exponential'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('start', 'infadedur', 'Fade in', [0, d => d], d => Math.min(.1, d / 3), {unit: 's', rangeText: '0 to source duration in seconds', value: (s, c) => timeValue(s, 'start', c)}),
+      number('end', 'outfadedur', 'Fade out', [0, d => d], d => Math.min(.2, d / 3), {unit: 's', rangeText: '0 to source duration in seconds', value: (s, c) => timeValue(s, 'end', c)}),
+      shape('intype', 'intype', 'Fade-in slope', {modes: [1]}),
+      shape('outtype', 'outtype', 'Fade-out slope', {modes: [1]}),
+      timeType
+    ],
+    argv: ['start', 'end', 'intype', 'outtype', 'times'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      if (!s.start && !s.end) return 'At least one fade must have a positive duration.';
+      if (s.start + s.end > c.d) return 'The start and end fades must fit within the source.';
+      return '';
+    }
+  });
+})();
+
+====================================================================================================
+ENVEL · Envtobrk
+====================================================================================================
+Page:        library/Envtobrk.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envtobrk.js
+----------------------------------------------------------------------------------------------------
+// ENVEL ENVTOBRK.
+(() => {
+  const {define, input, reduce, textOutput, textOut, textPattern} = ENVEL;
+  define('envtobrk', {
+    input: 'none',
+    intro: 'Convert the binary envelope to time and gain pairs. Set the breakpoint reduction tolerance to control the amount of data.',
+    params: [reduce()],
+    modules: [input('binary envelope'), textOutput('envtobrk')],
+    textResult: () => true, outputPath: textOut, outPattern: textPattern,
+    argv: ['reduce']
+  });
+})();
+
+====================================================================================================
+ENVEL · Envtodb
+====================================================================================================
+Page:        library/Envtodb.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envtodb.js
+----------------------------------------------------------------------------------------------------
+// ENVEL ENVTODB.
+(() => {
+  const {define, input, reduce, textOutput, textOut, textPattern} = ENVEL;
+  define('envtodb', {
+    input: 'none',
+    intro: 'Convert the binary envelope to time and decibel pairs, with optional breakpoint reduction.',
+    params: [reduce()],
+    modules: [input('binary envelope'), textOutput('envtodb')],
+    textResult: () => true, outputPath: textOut, outPattern: textPattern,
+    argv: ['reduce']
+  });
+})();
+
+====================================================================================================
+ENVEL · Extract
+====================================================================================================
+Page:        library/Extract.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/extract.js
+----------------------------------------------------------------------------------------------------
+// ENVEL EXTRACT writes a binary envelope or a text breakpoint file.
+(() => {
+  const {define, window, reduce, output, envOut, textOut, envPattern, textPattern} = ENVEL;
+  define('extract', {
+    intro: 'Measure the peak envelope of the source over successive windows. Save the native binary envelope or time and gain breakpoints.',
+    modes: [{label: 'Binary envelope'}, {label: 'Text breakpoints'}],
+    params: [window(undefined, {init: d => Math.min(d * 1000, 50)}), reduce([2])],
+    modules: [output('extract', mode => mode === 1, [2])],
+    argv: ['window', 'reduce'],
+    textResult: () => true,
+    outputPath: mode => mode === 1 ? envOut() : textOut(),
+    outPattern: mode => mode === 1 ? envPattern : textPattern,
+    notes: [ENVEL_FAULTS.evl]
+  });
+})();
+
+====================================================================================================
+ENVEL · Flatten
+====================================================================================================
+Page:        library/Flatten.html
+Engines:     flatten
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/flatten.js
+----------------------------------------------------------------------------------------------------
+// FLATTEN, dev/science/flatten.c. A different process from ENVEL WARP mode 7.
+(() => {
+  const {define, number} = ENVEL;
+  define('flatten', {
+    program: 'flatten', mono: true,
+    intro: 'Equalise the levels of sound elements in a mono source. Element size guides the search for boundaries.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('size', 'elementsize', 'Approximate element size', [.001, 100], .4, {unit: 's'}),
+      number('shoulder', 'shoulder', 'Level-change shoulder', [20, 50000], 20, {unit: 'ms', rangeText: '20 ms to half element size, at most 50000 ms', common: 'splice'}),
+      number('tail', 'tail', 'Tail treated as one element', [0, d => d], 0, {flag: '-t', unit: 's', rangeText: '0 to source duration'})
+    ],
+    argv: ['size', 'shoulder', 'tail'],
+    check: s => s.shoulder > s.size * 500 ? 'The shoulder cannot exceed half the element size.' : ''
+  });
+})();
+
+====================================================================================================
+ENVEL · Gaintodb
+====================================================================================================
+Page:        library/Gaintodb.html
+Engines:     envel
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/gaintodb.js
+----------------------------------------------------------------------------------------------------
+// ENVEL GAINTODB.
+(() => {
+  const {define, table, tableClock, textOutput, textOut, textPattern} = ENVEL;
+  define('gaintodb', {
+    input: 'none',
+    intro: 'Convert a gain envelope to time and decibel pairs.',
+    params: [table('shape', 'input breakpoint file', false)],
+    timeline: tableClock,
+    modules: [textOutput('gaintodb')],
+    textResult: () => true, outputPath: textOut, outPattern: textPattern,
+    argv: ['shape', '@out']
+  });
+})();
+
+====================================================================================================
+ENVEL · Impose
+====================================================================================================
+Page:        library/Impose.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt),
+             envel-impose-modes.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/impose.js
+----------------------------------------------------------------------------------------------------
+// ENVEL IMPOSE, four native envelope input types.
+ENVEL.define('impose', ENVEL_IMPOSE_MODES(false));
+
+====================================================================================================
+ENVEL · Pluck
+====================================================================================================
+Page:        library/Pluck.html
+Engines:     envel
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pluck.js
+----------------------------------------------------------------------------------------------------
+// ENVEL PLUCK reconstructs a noisy attack from the first cycle of a mono sound.
+(() => {
+  const {define, integer, number} = ENVEL;
+  define('pluck', {
+    mono: true,
+    intro: 'Make a plucked attack from a waveform cycle. Set the attack endpoint at a zero crossing and give the length of the cycle that follows it.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('start', 'startsamp', 'Pluck endpoint', [0, (d, rate) => Math.round(Math.min(d, 10)) * rate], 0, {unit: 'samples', rangeText: '0 to the rounded lesser of source duration and 10 s × sample rate'}),
+      integer('wave', 'wavelen', 'Cycle length', [(_d, rate) => Math.round(rate / 10000), (_d, rate) => Math.round(rate / 20)], (_d, rate) => Math.round(rate / 220), {unit: 'samples', rangeText: 'sample lengths corresponding to 10000–20 Hz'}),
+      integer('cycles', 'atkcycles', 'Attack cycles', [2, 32767], 32, {flag: '-a'}),
+      number('decay', 'decayrate', 'Decay rate', [1, 64], 48, {flag: '-d'})
+    ],
+    argv: ['start', 'wave', 'cycles', 'decay'],
+    check: (s, c) => s.start + s.wave > c.source.samples.length ? 'The selected waveform cycle must fit inside the source.' : ''
+  });
+})();
+
+====================================================================================================
+ENVEL · Replace
+====================================================================================================
+Page:        library/Replace.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt), envel-faults.js
+             (above), envel-impose-modes.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/replace.js
+----------------------------------------------------------------------------------------------------
+// ENVEL REPLACE, including the required wsize in modes 3 and 4.
+ENVEL.define('replace', ENVEL_IMPOSE_MODES(true));
+
+====================================================================================================
+ENVEL · Replot
+====================================================================================================
+Page:        library/Replot.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt),
+             envel-peak-faults.js (above), envel-warp-modes.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/replot.js
+----------------------------------------------------------------------------------------------------
+// ENVEL REPLOT.
+ENVEL.define('replot', ENVEL_WARP_MODES('replot'));
+
+====================================================================================================
+ENVEL · Reshape
+====================================================================================================
+Page:        library/Reshape.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt),
+             envel-peak-faults.js (above), envel-warp-modes.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/reshape.js
+----------------------------------------------------------------------------------------------------
+// ENVEL RESHAPE.
+ENVEL.define('reshape', ENVEL_WARP_MODES('reshape'));
+
+====================================================================================================
+ENVEL · Scaled
+====================================================================================================
+Page:        library/Scaled.html
+Engines:     envel
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/scaled.js
+----------------------------------------------------------------------------------------------------
+// ENVEL SCALED scales the time axis of the envelope file to the source duration.
+(() => {
+  const {define, table, tableClock} = ENVEL;
+  define('scaled', {
+    intro: 'Stretch the authored gain envelope to the length of the source, then apply it.',
+    timeline: tableClock,
+    params: [table('shape', 'imposed-brkfile', false)],
+    argv: ['shape', '@out']
+  });
+})();
+
+====================================================================================================
+ENVEL · Spike
+====================================================================================================
+Page:        library/Spike.html
+Engines:     spike
+Also loads:  envel-common.js (above), envel-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spike.js
+----------------------------------------------------------------------------------------------------
+// SPIKE loads one peak time or a native file containing trough/peak/trough triplets.
+(() => {
+  const {define, number, curve, choice, sourceClock} = ENVEL;
+  define('spike', {
+    program: 'spike',
+    intro: 'Create a sharply peaked envelope. Set one peak time or give a file of trough, peak and trough triplets.',
+    timeline: sourceClock,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      choice('peakForm', 'Peak input (peaks, time or triplet file)', ['One peak time', 'Triplet file'], 0, {args: ['', '']}),
+      number('peak', 'peak', 'Peak time', [0, d => d], d => d / 2, {unit: 's', rangeText: '0 s to source duration', activeWhen: s => s.peakForm === 0}),
+      curve('up', 'upslope', 'Rise exponent', [1, 100], 20, {group: 'Slope'}),
+      curve('down', 'downslope', 'Fall exponent', [1, 100], 20, {group: 'Slope'}),
+      number('maxup', 'maxup', 'Maximum rise time', [0, 1], 0, {flag: '-u', unit: 's', note: '0 = unlimited'}),
+      number('maxdown', 'maxdown', 'Maximum fall time', [0, 1], 0, {flag: '-d', unit: 's', note: '0 = unlimited'}),
+      {id: 'normalise', flag: '-n', type: 'switch', desc: 'Match all peaks to the loudest'}
+    ],
+    modules: [{use: 'textFile', key: 'triplets', file: '/peaks.txt', label: 'Peaks (peaks, trough–peak–trough triplets in source seconds)',
+      init: '0 0.25 0.5\n0.5 0.75 1\n', activeWhen: s => s.peakForm === 1}],
+    argv: ['@out', 'peak', '@module:triplets', 'up', 'down', 'maxup', 'maxdown', 'normalise'],
+    check: (s, c) => s.peakForm === 1 ? ENVEL_FAULTS.spikeTimes(c.command().tables['/peaks.txt'], c.d) : '',
+    notes: [ENVEL_FAULTS.spike]
+  });
+})();
+
+====================================================================================================
+ENVEL · SqueezedTremolo
+====================================================================================================
+Page:        library/SqueezedTremolo.html
+Engines:     tremolo
+Also loads:  envel-common.js (above), envel-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/squeezedtremolo.js
+----------------------------------------------------------------------------------------------------
+// Standalone TREMOLO, dev/new/tremolo.c.
+(() => {
+  const {define, curve, integer, sourceClock} = ENVEL;
+  define('squeezedtremolo', {
+    program: 'tremolo', argv0: 'tremolo', title: 'TREMOLO · WIDTH CONTROLLED',
+    intro: 'Apply tremolo and narrow its pulse by raising the modulation contour to an integer power.',
+    modes: [{label: 'Linear frequency interpolation'}, {label: 'Logarithmic frequency interpolation'}],
+    timeline: sourceClock,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      curve('frequency', 'frq', 'Tremolo rate', [0, 500], 15, {unit: 'Hz', group: 'Modulation'}),
+      curve('depth', 'depth', 'Tremolo depth', [0, 1], 1, {group: 'Modulation'}),
+      curve('gain', 'gain', 'Output gain', [0, 1], 1, {group: 'Level'}),
+      integer('fineness', 'fineness', 'Width exponent', [1, 100], 1)
+    ],
+    argv: ['frequency', 'depth', 'gain', 'fineness']
+  });
+})();
+
+====================================================================================================
+ENVEL · Swell
+====================================================================================================
+Page:        library/Swell.html
+Engines:     envel
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/swell.js
+----------------------------------------------------------------------------------------------------
+// ENVEL SWELL, source-time peak with native linear or exponential slopes.
+(() => {
+  const {define, number, shape} = ENVEL;
+  define('swell', {
+    intro: 'Fade in to a selected source position, then fade out. Move the peak on the source waveform or enter its time.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('peak', 'peaktime', 'Peak time', [.005, d => d - .005], d => d * .5, {unit: 's', rangeText: '5 ms to 5 ms before the source end'}),
+      shape('type', 'peaktype', 'Slope')
+    ],
+    markers: [{id: 'peak', label: 'Peak', get: s => s.peak, set: (s, t, c) => { s.peak = CDP.util.clamp(t, .005, c.d - .005); }, scale: (s, k) => { s.peak *= k; }}],
+    argv: ['peak', 'type']
+  });
+})();
+
+====================================================================================================
+ENVEL · Timegrid
+====================================================================================================
+Page:        library/Timegrid.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/timegrid.js
+----------------------------------------------------------------------------------------------------
+// ENVEL TIMEGRID writes native out_0.wav, out_1.wav, … in grid order.
+(() => {
+  const {define, integer, curve, sourceClock} = ENVEL;
+  define('timegrid', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Distribute successive windows of the source among staggered WAVs. Each window remains at its original time and each grid contains silence between its windows.',
+    timeline: sourceClock,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('count', 'gridcnt', 'Number of grids', [2, 32], 4),
+      curve('width', 'gridwidth', 'Window length', [.002, 10], .1, {unit: 's', group: 'Timing'}),
+      curve('splice', 'splicelen', 'Splice length', [2, 1000], 3, {unit: 'ms', group: 'Timing'})
+    ],
+    modules: [{use: 'numberedWavs', label: 'Grid file'}],
+    argv: ['count', 'width', 'splice'],
+    outPattern: '^out_\\d+\\.wav$',
+    curveCheck: ({highest, lowest}) => highest('splice') >= lowest('width') * 1000 ? 'The longest splice must be shorter than the shortest grid window.' : ''
+  });
+})();
+
+====================================================================================================
+ENVEL · Topantail2
+====================================================================================================
+Page:        library/Topantail2.html
+Engines:     topantail2
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/topantail2.js
+----------------------------------------------------------------------------------------------------
+// TOPANTAIL2 is called as topantail2 topantail.
+(() => {
+  const {define, number} = ENVEL;
+  define('topantail2', {
+    program: 'topantail2', argv0: 'topantail',
+    intro: 'Locate the beginning and end of the sound with independent level gates, then apply a splice at each boundary.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('start', 'startgate', 'Start gate', [0, 1], .05),
+      number('end', 'endgate', 'End gate', [0, 1], .05),
+      number('splice', 'splicelen', 'Splice length', [2, 200], 15, {flag: '-s', unit: 'ms', common: 'splice'}),
+      number('backtrack', 'backtrack', 'Backtrack from the start gate', [0, 1000], 0, {flag: '-b', unit: 'ms'})
+    ],
+    argv: ['start', 'end', 'splice', 'backtrack']
+  });
+})();
+
+====================================================================================================
+ENVEL · Tremenv
+====================================================================================================
+Page:        library/Tremenv.html
+Engines:     tremenv
+Also loads:  envel-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tremenv.js
+----------------------------------------------------------------------------------------------------
+// TREMENV, dev/science/tremenv.c.
+(() => {
+  const {define, number, integer} = ENVEL;
+  define('tremenv', {
+    program: 'tremenv',
+    intro: 'Extract the source envelope and apply tremolo with a narrower pulse after each peak.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      number('rate', 'frq', 'Tremolo rate', [0, 500], 15, {unit: 'Hz'}),
+      number('depth', 'depth', 'Tremolo depth', [0, 1], 1),
+      integer('window', 'winsize', 'Envelope window', [1, 40], 10, {unit: 'ms'}),
+      number('fineness', 'fineness', 'Width exponent', [1, 100], 1)
+    ],
+    argv: ['rate', 'depth', 'window', 'fineness']
+  });
+})();
+
+====================================================================================================
+ENVEL · Tremolo
+====================================================================================================
+Page:        library/Tremolo.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tremolo.js
+----------------------------------------------------------------------------------------------------
+// ENVEL TREMOLO (two frequency interpolation modes).
+(() => {
+  const {define, curve, sourceClock} = ENVEL;
+  define('tremolo', {
+    intro: 'Apply periodic amplitude modulation. Each parameter can be fixed or drawn over the source waveform.',
+    modes: [{label: 'Linear frequency interpolation'}, {label: 'Logarithmic frequency interpolation'}],
+    timeline: sourceClock,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      curve('frequency', 'frq', 'Tremolo rate', [0, 500], 15, {unit: 'Hz', group: 'Modulation'}),
+      curve('depth', 'depth', 'Tremolo depth', [0, 1], .25, {group: 'Modulation'}),
+      curve('gain', 'gain', 'Output gain', [0, 1], 1, {group: 'Level'})
+    ],
+    argv: ['frequency', 'depth', 'gain'],
+    notes: [ENVEL_FAULTS.tremolo]
+  });
+})();
+
+====================================================================================================
+ENVEL · Warp
+====================================================================================================
+Page:        library/Warp.html
+Engines:     envel
+Also loads:  envel-common.js (above), envel-files.js (in 00-shared-definitions.txt),
+             envel-peak-faults.js (above), envel-warp-modes.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/warp.js
+----------------------------------------------------------------------------------------------------
+// ENVEL WARP.
+ENVEL.define('warp', ENVEL_WARP_MODES('warp'));
+
+

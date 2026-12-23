@@ -1,0 +1,249 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · FOCUS
+====================================================================================================
+9 pages: Accu, Exag, Focus, Fold, Freeze, Hold, Step, Specfold, Superaccu
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FOCUS · Accu
+====================================================================================================
+Page:        library/FocusAccu.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focusaccu.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'focusaccu', 'focus', 'accu', {
+    ...S.result('FocusAccu analysis'),
+    intro: "Sustain each channel until louder analysis data appears in that channel.",
+    params: [S.curve('decay', 'Decay factor', [0.001, 1], 1, 'per second', {flag: '-d'}),
+      S.curve('glis', 'Glissando rate', [(d, r, c, a) => -.0625 / S.hop(d, r, c, a), (d, r, c, a) => .0625 / S.hop(d, r, c, a)], 0, 'octaves/s', {rangeText: '±1/16 octave per analysis frame', flag: '-g'})],
+    argv: ['decay', 'glis']
+  });
+})();
+
+====================================================================================================
+FOCUS · Exag
+====================================================================================================
+Page:        library/FocusExag.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focusexag.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'focusexag', 'focus', 'exag', {
+    ...S.result('FocusExag analysis'),
+    intro: "Change the contrast between spectral peaks and troughs.",
+    params: [S.curve('exaggeration', 'Spectral contrast', [0.001, 1000], 2, '', {note: '1 leaves the contour unchanged'})],
+    argv: ['exaggeration'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'FOCUS-001', text: "The usage describes positive and negative values. CDP accepts 0.001–1000 and takes the reciprocal internally. Use the values either side of 1 for the two directions of contrast."}]
+  });
+})();
+
+====================================================================================================
+FOCUS · Focus
+====================================================================================================
+Page:        library/FocusFocus.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focusfocus.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const [low, high, stability] = S.report;
+  S.process('FOCUS', 'focusfocus', 'focus', 'focus', {
+    ...S.result('FocusFocus analysis'),
+    intro: "Concentrate spectral energy around peaks in the formant envelope.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [...S.formants,
+      S.integer('pk', 'Maximum peaks', [1, 16], 16),
+      S.curve('bw', 'Bandwidth', [.08333333333333333, (d, r, c, a) => Math.log2(S.nyq(d, r) / (S.width(d, r, c, a) / 2))], 0.333333, 'octaves', {rangeText: '1 semitone to log₂(Nyquist / half a channel width)'}),
+      low, high, {...stability, init: null, optional: true, note: 'leave blank to keep peaks without a stability filter'}],
+    argv: [...S.formantArgs, 'pk', 'bw', ...S.reportArgs]
+  });
+})();
+
+====================================================================================================
+FOCUS · Fold
+====================================================================================================
+Page:        library/FocusFold.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focusfold.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'focusfold', 'focus', 'fold', {
+    ...S.result('FocusFold analysis'),
+    intro: "Octave-transpose analysis components into the selected range.",
+    params: [S.bound('lofrq', 'Lowest frequency', 220),
+      S.bound('hifrq', 'Highest frequency', 880), S.toggle('fuller', '-x', 'Fill the spectrum')],
+    argv: ['lofrq', 'hifrq', 'fuller']
+  });
+})();
+
+====================================================================================================
+FOCUS · Freeze
+====================================================================================================
+Page:        library/FocusFreeze.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focusfreeze.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'focusfreeze', 'focus', 'freeze', {
+    ...S.result('FocusFreeze analysis'),
+    intro: "Freeze amplitudes, frequencies or both over marked time ranges.",
+    params: [],
+    argv: ['@module:datafile'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...S.result('Rendered analysis').modules,
+      S.textFile('datafile', 'Freeze points (datafile, increasing seconds, a freezes after, b freezes before)', "0\na0.10\n0.30\n", (text, ctx) => {
+        const points = text.split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean);
+        if (!points.every(row => /^(?:[ab])?\d*(?:\.\d+)?$/.test(row) && /\d/.test(row)))
+          return 'Each line needs a non-negative time, optionally prefixed directly with a or b.';
+        const times = points.map(row => Number(row.replace(/^[ab]/, '').trim()));
+        return times.length < 2 || times.some((t, i) => t > ctx.d || (i && t <= times[i - 1]))
+          ? 'Enter at least two strictly increasing times within the analysis.' : '';
+      })], dataPanel: true,
+    notes: [{id: 'FOCUS-004', text: 'The parser needs a or b immediately attached to its time, as in a0.10 or b0.30.'}],
+    modes: S.modes('Amplitudes', 'Frequencies', 'Amplitudes and frequencies')
+  });
+})();
+
+====================================================================================================
+FOCUS · Hold
+====================================================================================================
+Page:        library/FocusHold.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focushold.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'focushold', 'focus', 'hold', {
+    ...S.result('FocusHold analysis'),
+    intro: "Extend the selected analysis frames by specified durations.",
+    params: [],
+    argv: ['@module:datafile'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [...S.result('Rendered analysis').modules,
+      S.textFile('datafile', 'Hold points (datafile, source time and hold duration in seconds)', "0.10 0.08\n0.25 0.10\n", (text, ctx) => {
+        const fields = text.split(/\r?\n/).flatMap(line => line.split(';')[0].trim().split(/\s+/).filter(Boolean));
+        const values = fields.map(Number);
+        return !values.length || values.length % 2 || values.some((v, i) => !Number.isFinite(v) ||
+          (i % 2 ? v <= 0 : v < 0 || v >= ctx.d || (i && v <= values[i - 2])))
+          ? 'Enter increasing source times paired with positive durations.' : '';
+      })], dataPanel: true
+  });
+})();
+
+====================================================================================================
+FOCUS · Step
+====================================================================================================
+Page:        library/FocusStep.html
+Engines:     focus, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/focusstep.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'focusstep', 'focus', 'step', {
+    ...S.result('FocusStep analysis'),
+    intro: "Hold the spectrum of each step’s first frame for the duration of the step.",
+    params: [S.number('timestep', 'Step time', [(d, r, c, a) => 2 * S.hop(d, r, c, a), d => d],
+      d => Math.min(.25, d), 's', {rangeText: 'two analysis frames to file length'})],
+    argv: ['timestep']
+  });
+})();
+
+====================================================================================================
+FOCUS · Specfold
+====================================================================================================
+Page:        library/Specfold.html
+Engines:     specfold, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specfold.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'specfold', 'specfold', 'specfold', {
+    ...S.result('Specfold analysis'),
+    intro: "Rearrange a contiguous group of analysis channels.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.integer('stt', 'First channel', [1, (d, r, c, a) => S.bins(d, r, c, a) - 4], 1, 'channels',
+        {rangeText: '1 to channel count minus four'}),
+      S.integer('len', 'Channel count', [4, S.bins], 16, 'channels', {rangeText: '4 to the analysis channel count, even in mode 1'}),
+      S.integer('cnt', 'Folds', [1, S.bins], 1, '', {modes: [1], rangeText: '1 to channel count, with fewer folds than selected channels'}),
+      S.integer('seed', 'Random seed', [1, 64], 1, '', {modes: [3], common: 'seed'}),
+      S.toggle('amps', '-a', 'Process amplitudes only')],
+    argv: ['stt', 'len', 'cnt', 'seed', 'amps'],
+    modes: S.modes('Fold', 'Invert', 'Randomise'),
+    check: (s, c) => s.stt + s.len > c.source.bins ? 'Choose a group within the analysis channel count.'
+      : c.mode === 1 && (s.len % 2 || s.cnt >= s.len) ? 'A fold needs an even group length and fewer folds than channels.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'FOCUS-002', text: "The SPECFOLD usage calls the third mode mode 2 a second time and the source default start channel is below the accepted range. Mode 3 randomises. The page starts at channel 1."}]
+  });
+})();
+
+====================================================================================================
+FOCUS · Superaccu
+====================================================================================================
+Page:        library/Superaccu.html
+Engines:     superaccu, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/superaccu.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('FOCUS', 'superaccu', 'superaccu', 'superaccu', {
+    ...S.result('Superaccu analysis'),
+    intro: "Sustain each band and optionally tune the start of each resonance.",
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.curve('decay', 'Decay factor', [0.00001, 0.9], 0.01, 'per second', {flag: '-d'}),
+      S.curve('glis', 'Glissando rate', [(d, r, c, a) => -.0625 / S.hop(d, r, c, a), (d, r, c, a) => .0625 / S.hop(d, r, c, a)], 0, 'octaves/s', {rangeText: '±1/16 octave per analysis frame', flag: '-g'}),
+      S.toggle('reassign', '-r', 'Reassign glissando to matching channels')],
+    argv: ['@module:tuning', 'decay', 'glis', 'reassign'],
+    modes: S.modes('Untuned', 'Tempered scale', 'Harmonic set', 'Harmonic field'),
+    dataPanel: true, modules: [...S.result('Sustained analysis').modules,
+      {...S.textFile('tuning', 'Tuning pitches (tuning, MIDI notes above 10 Hz and below two-thirds of Nyquist)', '45\n52\n57\n64\n69\n',
+        (raw, ctx) => {
+          const lines = raw.split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean);
+          if (lines.some(line => !/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(line))) return 'Enter one MIDI pitch per line.';
+          const values = lines.map(Number);
+          return values.length && values.every(v => {
+            const hz = 440 * 2 ** ((v - 69) / 12);
+            return Number.isFinite(v) && hz > 10 && hz < ctx.rate / 3;
+          }) ? '' : 'Enter MIDI pitches strictly between 10 Hz and two-thirds of Nyquist.';
+        }), modes: [3, 4]}],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'FOCUS-003', text: "The usage names 1 as the decay default. The executable sets a default of 0.01 and accepts at most 0.9. The control follows the executable. The tuning reader converts its inputs from MIDI to Hz. Enter one MIDI note per line because the engine allocates one slot per line."}]
+  });
+})();
+
+

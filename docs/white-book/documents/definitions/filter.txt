@@ -1,0 +1,1256 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · FILTER
+====================================================================================================
+14 pages: Bank, Bankfrqs, Filtrage, Fixed, Iterated, Lohi, Phasing, Phasor, Sweeping, Userbank, Variable,
+Varibank, Varibank2, Vfilters
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF FILTER
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bank-faults.js
+Used by 3 pages: Bank, Varibank, Varibank2
+----------------------------------------------------------------------------------------------------
+// FILTER BANK · engine-fault layer. Separate from the definition so the faithful page shows what CDP does.
+// BANK-003: in mode 4 a negative offset can put bands below 0 Hz. CDP's resonator for a negative frequency has a pole
+// outside the unit circle: the output is clipped noise (cdp-wasm 0.7.0: 312,090 overflows for lofrq 100, offset −250).
+window.BANK_FAULTS = {
+  check(ctx) {
+    if (ctx.mode !== 4) return '';
+    const {hz, problem} = window.BANK_FRQS(4, ctx.state.lof, ctx.state.hif, ctx.state.offset); if (problem) return '';
+    const i = hz.findIndex(h => h < 0); if (i < 0) return '';
+    const lof = Math.min(ctx.state.lof, ctx.state.hif);
+    return 'CDP fault: band ' + (i + 1) + ' would lie at ' + CDP.util.fmt(hz[i], 4) + ' Hz (lofrq × ' + (i + 1) + ' + offset). CDP filters a negative frequency with an unstable resonator and writes clipped noise. Use an offset of at least ' + CDP.util.fmt(-2 * lof, 4) + ' Hz (−2 × lofrq).';
+  }
+};
+// BANK-007: CDP reads the Q breakpoint table on three passes (input level, output level, the real pass) and never
+// rewinds it. Measured with cdp-wasm 0.7.0: the real pass starts at table time 2 × duration + tail when the tail is
+// above 0. Writing the curve once per pass makes every pass, including the real one, follow it. With -t0 the second
+// pass runs until the output dies away, a length that depends on the sound, so the table cannot be placed: the page
+// then writes the plain curve and shows the single Q CDP will use.
+window.BANK_Q_PASSES = function (rows, s, c) {
+  const sr = c.rate, frames = Math.round(c.d * sr), tailFrames = Math.round(s.tail * sr);
+  if (!(tailFrames > 0)) return rows;
+  return window.Q_PASS_COPIES(rows, [frames / sr, (2 * frames + tailFrames) / sr], c);
+};
+// One copy of a Q curve per pass of a multi-pass FILTER process: the first at 0, the others at the table times in
+// `starts` where each later pass begins (shared by BANK-007 and VARIBANK-002).
+window.Q_PASS_COPIES = function (rows, starts, c) {
+  const sr = c.rate, B = 128 / sr, M = 256 / sr, L1 = starts[0];
+  if (rows.every(n => n.v === rows[0].v) || L1 <= 2 * (M + B)) return rows;
+  // Value of the lane at time t as CDP reads it: a constant ratio per second between two timepoints, not a straight
+  // line.
+  const valueAt = t => {
+    const i = rows.findIndex(n => n.t >= t); if (i < 0) return rows.at(-1).v; if (i === 0) return rows[0].v;
+    const a = rows[i - 1], b = rows[i]; return b.t === a.t ? b.v : a.v * (b.v / a.v) ** ((t - a.t) / (b.t - a.t));   // CDP: constant ratio per block
+  };
+  // A pass starts with the filter coefficients of the previous pass's last 128-sample block, so every copy after the
+  // first is preceded by its start value, held for two blocks (M) and reached by a one-block step (B).
+  const copy = (offset, len) => {
+    const head = offset > 0 ? [{t: offset - M, v: rows[0].v}] : [];
+    const body = len === undefined ? rows : [...rows.filter(n => n.t < len - M - B - 1e-9), {t: len - M - B, v: valueAt(len - M - B)}];
+    return [...head, ...body.map(n => ({t: n.t + offset, v: n.v}))];
+  };
+  const at = [0, ...starts];
+  return at.flatMap((o, i) => copy(o, i + 1 < at.length ? at[i + 1] - o : undefined));
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bank-frqs.js
+Used by 2 pages: Bank, Bankfrqs
+----------------------------------------------------------------------------------------------------
+// FILTER BANK and BANKFRQS · the band frequencies CDP computes from mode, lofrq, hifrq and param.
+// A port of setup_internal_fltbankn_params() and count_filters() (fltpcon.c) and calc_frqs() (fltprepro.c), checked
+// against BANKFRQS in cdp-wasm 0.7.0 to six decimals. Scatter (-s) is not applied: CDP draws it at random (BANK-004).
+window.BANK_FRQS = function (mode, lof, hif, param) {
+  if (lof > hif) [lof, hif] = [hif, lof];                      // CDP swaps an inverted range
+  const off = mode === 4 ? param : 0, step = mode === 6 ? Math.pow(1.05946309436, param) : 0;
+  let cnt = mode === 5 ? Math.round(param) : 0, f;
+  switch (mode) {
+    case 1: case 4: f = lof; while (f + off < hif) { cnt++; f = lof * (cnt + 1); } break;
+    case 2: f = lof; while (f < hif) { cnt++; f = lof * (cnt * 2 + 1); } break;
+    case 3: f = hif; while (f > lof) { cnt++; f = hif / (cnt + 1); } break;
+    case 6: f = lof; while (f < hif) { cnt++; f *= step; } break;
+  }
+  if (cnt > 2000) return {hz: [], problem: 'CDP would stop: “Too many filters [' + cnt + ']: max 2000”. Narrow the frequency range' + (mode === 6 ? ' or widen the interval.' : '.')};
+  if (cnt < 1) return {hz: [], problem: 'CDP would stop: “Too few filters in range specified.” ' + (mode === 4 ? 'lofrq + offset must lie below hifrq.' : 'Widen the frequency range.')};
+  const hz = [];
+  for (let n = 0; n < cnt; n++) {
+    switch (mode) {
+      case 5: hz.push(lof * Math.pow(hif / lof, n * (1 / cnt))); break;
+      case 6: hz.push(n ? hz[n - 1] * step : lof); break;
+      case 1: case 4: hz.push(n ? lof * (n + 1) + off : lof); break;   // the first band has no offset (BANK-002)
+      case 2: hz.push(n ? lof * (n * 2 + 1) : lof); break;
+      case 3: hz.push(n ? hif / (n + 1) : hif); break;
+    }
+  }
+  return {hz, problem: ''};
+};
+window.BANK_PARAM = (s, mode) => mode === 4 ? s.offset : mode === 5 ? s.count : mode === 6 ? s.interval : 0;
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/filter-kernel.js
+Used by 12 pages: Bank, Bankfrqs, Fixed, Iterated, Lohi, Phasing, Sweeping, Userbank, Variable, Varibank, Varibank2, Vfilters
+----------------------------------------------------------------------------------------------------
+// FILTER pages · which engine runs the CDP filter processes.
+// Every FILTER page takes its program, argv0 and engine from FILTER_CMD, so a corrected filter kernel (a fixed
+// cdp-wasm build, or another filter executable compiled to WebAssembly) can replace CDP's in this one place.
+// A replacement must accept the same command lines (filter <process> <mode> infile outfile …). Its engine script
+// (cdp-lib/engines/<name>.js) must be loaded by the thin pages in place of engines/filter.js, and the
+// equivalence tests (tests/render.js) must then be run against it.
+window.FILTER_KERNEL = {program: 'filter', engine: ['filter'], name: 'CDP8 filter (cdp-wasm 0.7.0)'};
+window.FILTER_CMD = argv0 => ({program: window.FILTER_KERNEL.program, argv0, engine: window.FILTER_KERNEL.engine});
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/filter-response.js
+Used by 5 pages: Fixed, Lohi, Phasing, Sweeping, Variable
+----------------------------------------------------------------------------------------------------
+// Responses of FILTER FIXED, LOHI and PHASING, ported from the CDP8 source (filter/fltpcon.c, fltprepro.c, filters0.c).
+// Each function returns the linear magnitude of the filter at frequency f (Hz), as the engine computes it.
+// Also VARIABLE_RESPONSE (FILTER VARIABLE and SWEEPING), moved here from defs/variable.js.
+(function () {
+  // Magnitude response of CDP's state-variable filter (multifilter(), filters0.c), as the engine runs it:
+  // h = acuity·b − l − x;  b −= c·h;  l −= c·b;  notch = l + h;  c = 2π·frq/srate.
+  // With u = 1 − z⁻¹:  H = −X / (1 + acuity·c·z⁻¹/u + c²·z⁻¹/u²),  B = −c·H/u,  L = c²·H/u².
+  // Mode 1 takes the notch (L + H), mode 2 B, mode 3 L, mode 4 H (VARIABLE-001).
+  window.VARIABLE_RESPONSE = function (mode, f, acuity, frq, gain, rate) {
+    const c = 2 * Math.PI * frq / rate, w = 2 * Math.PI * f / rate;
+    const C = (re, im) => ({re, im}), add = (a, b) => C(a.re + b.re, a.im + b.im), mul = (a, b) => C(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
+    const div = (a, b) => { const m = b.re * b.re + b.im * b.im; return C((a.re * b.re + a.im * b.im) / m, (a.im * b.re - a.re * b.im) / m); }, sc = (a, k) => C(a.re * k, a.im * k);
+    const zi = C(Math.cos(w), -Math.sin(w)), u = C(1 - zi.re, -zi.im);
+    const H = div(C(-1, 0), add(add(C(1, 0), div(sc(zi, acuity * c), u)), div(sc(zi, c * c), mul(u, u))));
+    const B = div(sc(H, -c), u), L = div(sc(H, c * c), mul(u, u)), out = [add(L, H), B, L, H][mode - 1];
+    return Math.hypot(out.re, out.im) * gain;
+  };
+})();
+(function () {
+  const PII = 3.141592653589793238462643, ROOT2OF2 = 0.7071067811965475244, SPN = 1.65436e-24;
+  // |(a0 + a1 z⁻¹ + a2 z⁻²) / (1 + b1 z⁻¹ + b2 z⁻²)| at z = e^{iw}
+  function biquad(c, w) {
+    const cr = Math.cos(w), ci = -Math.sin(w), c2r = Math.cos(2 * w), c2i = -Math.sin(2 * w);
+    const nr = c.a0 + c.a1 * cr + c.a2 * c2r, ni = c.a1 * ci + c.a2 * c2i;
+    const dr = 1 + c.b1 * cr + c.b2 * c2r, di = c.b1 * ci + c.b2 * c2i;
+    return Math.hypot(nr, ni) / Math.hypot(dr, di);
+  }
+  // ---- FILTER FIXED: Andy Moorer's shelving and presence filters (fltpcon.c)
+  function establish(cf, boost) {
+    const a = Math.tan(PII * (cf - 0.25)), asq = a * a, A = 10 ** (boost / 20);
+    const F = boost < 6 && boost > -6 ? Math.sqrt(A) : A > 1 ? A / Math.sqrt(2) : A * Math.sqrt(2);
+    const F2 = F * F; return {a, asq, A, F, F2, tmp: A * A - F2};
+  }
+  const tvars = g => { const g2 = g * g, p1 = 1 + g2, s = 2 * ROOT2OF2 * g; return [p1 + s, -2 * (1 - g2), p1 - s]; };
+  const bilinear = (a, [t0, t1, t2], asq) => [t0 + a * t1 + asq * t2, 2 * a * (t0 + t2) + (1 + asq) * t1, asq * t0 + a * t1 + t2];
+  // Shelving filter coefficients (fltpcon.c). The high shelf is the low shelf with the signs of the middle terms
+  // changed.
+  function shelve(cf, boost, high) {
+    const {a, asq, A, F2, tmp} = establish(cf, boost);
+    const gd = Math.abs(tmp) <= SPN ? 1 : ((F2 - 1) / tmp) ** .25, gn = Math.sqrt(A) * gd;
+    const tn = tvars(gn), td = tvars(gd); if (high) { tn[1] = -tn[1]; td[1] = -td[1]; }
+    const [a0, a1, a2] = bilinear(a, tn, asq), [b0, b1, b2] = bilinear(a, td, asq);
+    return {a0: a0 / b0, a1: a1 / b0, a2: a2 / b0, b1: b1 / b0, b2: b2 / b0};
+  }
+  // Bandwidth after the frequency warping of the bilinear transform.
+  function bw2angle(a, bw) {
+    const T = Math.tan(2 * PII * bw), a2 = a * a, a4 = a2 * a2; let d = 2 * a2 * T;
+    const sn = (1 + a4) * T, cs = 1 - a4, mag = Math.hypot(sn, cs); d /= mag;
+    const delta = Math.atan2(sn, cs), asnd = Math.asin(d); let theta = .5 * (PII - asnd - delta); const tmp = .5 * (asnd - delta);
+    if (tmp > 0 && tmp < theta) theta = tmp; return theta / (2 * PII);
+  }
+  // Presence (peak) filter coefficients.
+  function presence(cf, boost, bw) {
+    const {a, asq, A, F2, tmp} = establish(cf, boost), C = 1 / Math.tan(2 * PII * bw2angle(a, bw));
+    const ad = Math.abs(tmp) <= SPN ? C : Math.sqrt(C * C * (F2 - 1) / tmp), an = A * ad;
+    const b0 = 1 + asq + ad * (1 - asq);
+    return {a0: (1 + asq + an * (1 - asq)) / b0, a1: 4 * a / b0, a2: (1 + asq - an * (1 - asq)) / b0, b1: 4 * a / b0, b2: (1 + asq - ad * (1 - asq)) / b0};
+  }
+  // mode 1 low shelf, 2 high shelf, 3 band (presence); prescale scales the input
+  window.FIXED_COEFFS = (mode, boost, frq, bw, rate) => mode === 3 ? presence(frq / rate, boost, bw / rate) : shelve(frq / rate, boost, mode === 2);
+  window.FIXED_RESPONSE = (f, mode, boost, frq, bw, prescale, rate) => prescale * biquad(window.FIXED_COEFFS(mode, boost, frq, bw, rate), 2 * Math.PI * f / rate);
+
+  // ---- FILTER LOHI (fltprepro.c: establish_order_of_filter, calculate_filter_poles_lphp; filters0.c: lphp_filt_chan)
+  // Returns the sections CDP computes, the order it reports, and whether it is a low-pass.
+  window.LOHI_DESIGN = function (atten, pass, stop, rate) {
+    const nyq = rate / 2, low = pass < stop;
+    const fp = Math.PI * (low ? pass : nyq - pass) / rate, fs = Math.PI * (low ? stop : nyq - stop) / rate;
+    const tp = Math.tan(fp), tc = Math.tan(fs), tt = (tc / tp) ** 2;
+    const g = Math.exp(Math.abs(atten) * Math.log(10) / 10) - 1, xx = Math.log(g) / Math.log(tt);
+    let yy = Math.floor(xx); if (xx - yy === 0) yy -= 1;
+    let order = yy + 1; if (order <= 1) order = 2;
+    let cnt = Math.floor(order / 2); const reported = 2 * cnt; cnt = Math.min(cnt, 200);   // FLT_LBF (filtcon.h)
+    const ss = Math.PI / (2 * 2 * cnt), sign = low ? -1 : 1, sections = [];
+    for (let k = 0; k < cnt; k++) {
+      const aa = -Math.sin((2 * (k + 1) - 1) * ss), tp2 = tp * tp, cc = 1 - 2 * aa * tp + tp2;
+      sections.push({den1: sign * 2 * (tp2 - 1) / cc, den2: -(1 + 2 * aa * tp + tp2) / cc, cn: tp2 / cc});
+    }
+    return {sections, order: reported, used: 2 * cnt, low, mul: low ? 2 : -2};
+  };
+  // CDP feeds every section the same input sample and keeps only the last section's output (LOHI-002):
+  // y = cn·x + den1·y⁻¹ + den2·y⁻² + mul·cn·x⁻¹ + cn·x⁻²
+  window.LOHI_RESPONSE = function (f, design, prescale, rate, cascade) {
+    const w = 2 * Math.PI * f / rate, one = s => biquad({a0: s.cn, a1: design.mul * s.cn, a2: s.cn, b1: -s.den1, b2: -s.den2}, w);
+    if (!design.sections.length) return prescale;
+    return prescale * (cascade ? design.sections.reduce((m, s) => m * one(s), 1) : one(design.sections.at(-1)));
+  };
+
+  // ---- FILTER PHASING (filters0.c: allpass): H = (−g + z^−D) / (1 − g z^−D); mode 2 output = (prescale·H + 1) / 2
+  window.PHASING_SAMPLES = (ms, rate) => Math.max(1, Math.round(ms / 1000 * rate));
+  // FILTER PHASING: gain at frequency f. Mode 1 is the allpass alone, mode 2 the mix of allpass and source.
+  window.PHASING_RESPONSE = function (f, mode, gain, ms, prescale, rate) {
+    const D = window.PHASING_SAMPLES(ms, rate), w = 2 * Math.PI * f / rate * D, cr = Math.cos(w), ci = -Math.sin(w);
+    const nr = -gain + cr, ni = ci, dr = 1 - gain * cr, di = -gain * ci, den = dr * dr + di * di;
+    const hr = (nr * dr + ni * di) / den, hi = (ni * dr - nr * di) / den;
+    return mode === 1 ? prescale * Math.hypot(hr, hi) : Math.hypot((prescale * hr + 1) / 2, prescale * hi / 2);
+  };
+})();
+// ---- FILTER SWEEPING (filters0.c: do_sweep_filter, getfrq; fltpcon.c: convert_sfrq, phase conversion)
+// Every 128-sample block CDP takes frq = lofrq + (hifrq − lofrq)·(cos θ + 1)/2, then advances θ by
+// 2π·sweepfrq·128/srate. θ starts at (phase + 0.5)·2π, so phase 0 starts at lofrq and 0.5 at hifrq. Breakpoint
+// values move by a constant ratio per block (as in VARIABLE). sweepfrq 0 is replaced by FLT_MINSWEEP.
+(function () {
+  // Value of a lane at time t with a constant ratio between timepoints; a straight line where a value is 0.
+  const geomAt = (rows, t) => {
+    if (t <= rows[0].t) return rows[0].v;
+    for (let i = 1; i < rows.length; i++) if (t <= rows[i].t) {
+      const a = rows[i - 1], b = rows[i]; if (b.t === a.t) return b.v;
+      const k = (t - a.t) / (b.t - a.t); return a.v > 0 && b.v > 0 ? a.v * (b.v / a.v) ** k : a.v + (b.v - a.v) * k;
+    }
+    return rows.at(-1).v;
+  };
+  window.FILTER_GEOM_AT = geomAt;
+  // rows: {lo, hi, swp} breakpoint rows ([{t, v}]); returns {times, frq} sampled once per block up to `seconds`.
+  window.SWEEP_PATH = function (rows, phase, rate, seconds, minSweep) {
+    const block = 128 / rate, n = Math.ceil(seconds / block) + 1, times = new Float64Array(n), frq = new Float64Array(n);
+    let theta = ((phase + .5) % 1) * 2 * Math.PI;
+    for (let k = 0; k < n; k++) {
+      const t = k * block, lo = geomAt(rows.lo, t), hi = geomAt(rows.hi, t); let s = geomAt(rows.swp, t); if (Math.abs(s) < 1e-12) s = minSweep;
+      times[k] = t; frq[k] = lo + (hi - lo) * (Math.cos(theta) + 1) * .5;
+      theta = (theta + s * block * 2 * Math.PI) % (2 * Math.PI);
+    }
+    return {times, frq, at: t => frq[Math.min(n - 1, Math.max(0, Math.floor(t / block)))]};
+  };
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/variable-faults.js
+Used by 2 pages: Sweeping, Variable
+----------------------------------------------------------------------------------------------------
+// VARIABLE_FAULTS · FILTER VARIABLE engine-fault layer (CDP page only).
+// MODIFIED EDITOR: the clean definition (defs/variable.js) calls this layer to block settings that make CDP write a
+// broken file. Remove this file from Variable.html when the engine is fixed. Register: CDP-interface-modules.md ›
+// CDP documentation discrepancy register › FILTER findings.
+window.VARIABLE_FAULTS = {
+  // VARIABLE-002: the state-variable filter in multifilter() (filters0.c) uses coeff = 2π·frq/srate with damping =
+  // acuity. Its poles leave the unit circle when coeff² + 2·acuity·coeff ≥ 4; CDP then writes non-finite samples
+  // (NaN) from that point on. Checked at the boundary with cdp-wasm 0.7.0 (acuity 1: 8600 Hz runs, 8750 Hz fails).
+  unstable(acuity, frq, rate) { const c = 2 * Math.PI * frq / rate; return c * c + 2 * acuity * c >= 4; },
+  limitHz(acuity, rate) { return rate / (2 * Math.PI) * (Math.sqrt(acuity * acuity + 4) - acuity); },
+  // Returns a message when any combination the engine will reach is unstable. Curves are sampled at their
+  // breakpoints and 2000 points between (the engine updates every 128 samples).
+  check(ctx) {
+    const c = ctx.curves, rate = ctx.rate, d = c.duration, times = new Set([0, d]);
+    if (c.problem()) return '';   // out-of-range curve values are reported by the curve editor first
+    for (const id of ['acuity', 'frq']) for (const r of c.rows(id)) times.add(r.t);
+    for (let i = 0; i <= 2000; i++) times.add(d * i / 2000);
+    for (const t of times) {
+      const q = c.valueAt('acuity', t), f = c.valueAt('frq', t);
+      if (this.unstable(q, f, rate)) return 'CDP fault: at ' + CDP.util.seconds(t) + ' the filter frequency ' + CDP.util.fmt(f, 6) + ' Hz is above the stable limit of ' + Math.floor(this.limitHz(q, rate)) + ' Hz for acuity ' + CDP.util.fmt(q, 4) + ' at this sample rate. CDP would write invalid samples. Lower the frequency or the acuity.';
+    }
+    return '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/varibank-faults.js
+Used by 2 pages: Varibank, Varibank2
+----------------------------------------------------------------------------------------------------
+// FILTER VARIBANK and VARIBANK2 · engine-fault layer. Separate from the definitions so the faithful pages show what CDP does.
+// VARIBANK-002: with -n CDP runs the filter twice (output level, then the real pass) and never rewinds the Q table,
+// so a plain Q curve gives the real pass the Q values from past the end of the source. Measured with cdp-wasm 0.7.0:
+// the real pass starts at table time duration + tail. With a tail above 0 the page writes the curve twice (as BANK-007,
+// Q_PASS_COPIES in defs/bank-faults.js); with -t0 the first pass length depends on the sound and the curve cannot be placed.
+window.VARIBANK_Q_ROWS = function (rows, s, c) {
+  if (!s.norm || !window.Q_PASS_COPIES) return rows;
+  const sr = c.rate, frames = Math.round(c.d * sr), tailFrames = Math.round(s.tail * sr);
+  return tailFrames > 0 ? window.Q_PASS_COPIES(rows, [(frames + tailFrames) / sr], c) : rows;
+};
+window.VARIBANK_FAULTS = {
+  // VARIBANK2-002: CDP does not check pitch × partial against the nyquist frequency (only each value on its own); such a filter is unstable and the
+  // output grows without limit (cdp-wasm 0.7.0: peak 1.2e27 for pitch 15000 Hz, partial 2).
+  check2(ctx) {
+    const m = ctx.module('timedBank'); if (!m || m.problem()) return '';
+    const nyq = ctx.rate / 2, lines = m.lines, parts = m.partials;
+    // Pitch and partial both move linearly, so their product can peak between breakpoints (pitch falling while the
+    // partial rises): check every breakpoint time and 32 points inside each segment between them.
+    const times = [...new Set([...lines.map(f => f.t), ...parts.map(p => p.t)])].sort((a, b) => a - b), probe = [];
+    times.forEach((t, i) => { probe.push(t); if (i + 1 < times.length) for (let k = 1; k < 32; k++) probe.push(t + (times[i + 1] - t) * k / 32); });
+    for (const t of probe) {
+      const bad = m.filtersAt(t).find(x => !(x.hz < nyq));
+      if (bad) return 'CDP fault: at ' + CDP.util.seconds(t) + ' a filter lies at ' + Math.round(bad.hz) + ' Hz (pitch × partial), above the nyquist frequency ' + CDP.util.fmt(nyq, 6) + ' Hz. CDP does not check this and writes an output that grows without limit. Lower the pitch or the partial number.';
+    }
+    return '';
+  }
+};
+// VARIBANK2-001: CDP builds the filters of each band in place (newfval2(), filters0.c). It first multiplies the band by
+// partial 1, then multiplies that result by partial 2, 3 … So partials 2 and up are relative to partial 1, and their
+// amplitudes are multiplied by the amplitude of partial 1. With partial 1 = 1 at amplitude 1 (the usual case) nothing changes.
+window.VARIBANK2_EXPAND = (bands, parts) => bands.flatMap(b => {
+  const base = {hz: b.p * parts[0].p, gain: Math.max(b.a, .001) * Math.max(parts[0].a, .001)};
+  return [base, ...parts.slice(1).map(q => ({hz: base.hz * q.p, gain: base.gain * Math.max(q.a, .001)}))];
+});
+
+====================================================================================================
+FILTER · Bank
+====================================================================================================
+Page:        library/Bank.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), bank-frqs.js (above), bank-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bank.js
+----------------------------------------------------------------------------------------------------
+// FILTER BANK · definition for cdp-lib
+// CDP: filter bank 1-3 infile outfile Q gain lofrq hifrq       [-ttail] [-sscat] [-d]
+//      filter bank 4-6 infile outfile Q gain lofrq hifrq param [-ttail] [-sscat] [-d]
+// The bands come from the mode (defs/bank-frqs.js); engine-fault layer: defs/bank-faults.js.
+// Ranges from the CDP8 source (tklib1.c, filtcon.h, fltpcon.c) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'bank', ...FILTER_CMD('bank'), title: 'BANK', processId: 'cdp.filter.bank',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › BANK', command: 'filter bank'},
+  manual: 'bank', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'A bank of resonant filters whose frequencies CDP computes from a rule: a harmonic or subharmonic series, a harmonic series with an offset, or equal steps between two frequencies. Every band has level 1. Q sets how narrowly the bands are tuned and may change over the source.',
+  modes: [{label: 'Harmonic series over lofrq'}, {label: 'Odd harmonics over lofrq'}, {label: 'Subharmonic series below hifrq'},
+    {label: 'Harmonic series with offset'}, {label: 'Equal steps, number of filters'}, {label: 'Equal steps, interval in semitones'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'higher = narrower bands', init: 20, view: [1, 200],
+      tableRows: (rows, s, c) => window.BANK_Q_PASSES ? window.BANK_Q_PASSES(rows, s, c) : rows,   // BANK-007: one copy of the curve per pass
+      holdUntil: (s, c) => Math.ceil(3 * c.d + 2 * s.tail + 300)},   // BANK-008: the last Q is repeated far past the end
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'no effect: CDP normalises the output', init: 1, common: 'gain'},
+    {id: 'lof', native: 'lofrq', type: 'number', desc: 'Low frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 100},
+    {id: 'hif', native: 'hifrq', type: 'number', desc: 'High frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist, not reached', init: 4000},
+    {id: 'offset', native: 'param', type: 'number', desc: 'Offset added to each harmonic', unit: 'Hz', range: [(_d, r) => -r / 2, (_d, r) => r / 2], rangeText: '± nyquist; not added to the first band', init: 40, modes: [4]},
+    {id: 'count', native: 'param', type: 'integer', desc: 'Number of filters', range: [1, 2000], init: 8, modes: [5]},
+    {id: 'interval', native: 'param', type: 'number', desc: 'Interval between filters', unit: 'semitones', range: [.25, 96], rangeText: '0.25–96 semitones', init: 5, modes: [6]},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until below −96 dB', init: 1},
+    {id: 'scat', native: 'scat', flag: '-s', type: 'number', desc: 'Random scatter of the frequencies', range: [0, 1], rangeText: '0–1', note: 'different on every render', init: 0, omitWhen: s => s.scat === 0},
+    {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'bankPreview', q: 'q', double: 'double', relative: true, qAtEnd: 'BANK-007', qAtEndWhen: ctx => !(ctx.state.tail > 0), qAtEndHint: 'Set Decay tail above 0 and the page makes CDP follow the Q curve. ',
+    handles: [{id: 'lof', name: 'lofrq'}, {id: 'hif', name: 'hifrq'}],
+    bands: ctx => window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)),
+    caption: ctx => (ctx.state.lof > ctx.state.hif ? 'lofrq is above hifrq: CDP swaps them. ' : '') + (ctx.state.scat > 0 ? 'Scatter ' + CDP.util.fmt(ctx.state.scat, 4) + ' moves every band except the first and last by a random amount on each render; the plot shows them unscattered. ' : '') + 'CDP rescales the output, so only the shape of the curve is known.'}],
+  argv: ['q', 'gain', 'lof', 'hif', 'offset', 'count', 'interval', 'tail', 'scat', 'double'],
+  check: (s, c) => window.BANK_FAULTS ? window.BANK_FAULTS.check(c) : '',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'BANK-001', text: 'Gain has no effect. Since 2012 BANK filters the whole source once to measure the output peak, then sets the gain to (input peak ÷ that output peak) × gain, which cancels the gain. In cdp-wasm 0.7.0 gains 0.5, 1 and 2 write identical samples. The output peak is close to the input peak, not equal: the measuring pass leaves the filters ringing into the real pass (input peak 0.424; output 0.457 at Q 20, 0.519 at Q 200, 0.391 at Q 2000).'},
+    {id: 'BANK-002', text: 'Mode 4 offset. The first band stays at lofrq; the offset is added to the second band and above (lofrq × n + offset). The count also stops when lofrq × n + offset reaches hifrq, so lofrq + offset at or above hifrq gives “Too few filters”.'},
+    {id: 'BANK-003', text: 'Mode 4 negative offset. An offset below −2 × lofrq puts bands below 0 Hz. The resonator for a negative frequency is unstable and CDP writes clipped noise; the page blocks the render.'},
+    {id: 'BANK-004', text: 'Scatter (-s). CDP seeds its random generator from the clock in seconds, with no seed option, so two renders with scatter differ and none can be repeated. The first and last bands are never scattered. The plot and list show the bands before scatter.'},
+    {id: 'BANK-005', text: 'Tail. -t0 does not mean “no tail”: CDP then keeps writing until the output falls below −96 dB, checking one buffer at a time. With BANK the result is long and hard to predict: 4 s of tail at Q 20 and about 10 s at Q 2000 for a 2 s mono source at 44.1 kHz. A value above 0 adds exactly that many seconds. -t is in the usage text but not in the HTML manual.'},
+    {id: 'BANK-006', text: 'Frequency limits. The usage text gives 0 to sample rate / 3 and the HTML manual 10 Hz to sample rate / 3; the engine accepts 0.1 Hz to the nyquist frequency, and the editor uses the engine limits. hifrq itself is never a band (the series stops below it), and in mode 5 the top band is one step below hifrq. An inverted range is swapped. At most 2000 bands.'},
+    {id: 'BANK-007', text: 'Time-varying Q. CDP reads the Q breakpoint file on each of its three passes over the source (input level, output level, then the real pass) and never rewinds it, so with a plain Q file the real pass starts past the end of the curve and the whole output uses the last Q (a curve from 200 to 5 sounds like a fixed Q of 5). Cause in the CDP8 source: filter_process (filters0.c) resets the sample counters between passes but not dz->brkptr. USERBANK and VARIABLE make one pass and follow a Q curve correctly. This page works around it with CDP’s own means: with Decay tail above 0 the page writes the curve once per pass (at 0, at the source duration, and at 2 × duration + tail, where the real pass starts), so CDP follows the curve in every pass, including the level measurement. With -t0 the second pass runs until the sound dies away, so the real pass start cannot be known: the page then writes the plain curve and the plot shows the single Q CDP uses.'},
+    {id: 'BANK-008', text: 'Q breakpoint file runs out. With a Q breakpoint file, BANK can stop with “INTERNAL ERROR: Ran out of Q values: do_qvary_filters()” while writing the tail. CDP extends the Q table to 21 s past the end of the source, and the measuring pass and the real pass both read from that one table, so long sources or long tails use it up. In cdp-wasm 0.7.0 it failed for 12 s with -t0, 2 s with -t9, 16 s with -t1 and 20 s with -t5; the limit is not regular because the tail is written a buffer at a time. The editor solves it the CDP way: the Q file it writes repeats the last Q value at a time far past the end (3 × duration + 2 × tail + 300 s). CDP holds the last value anyway, so the output is unchanged: identical samples in every case that worked before.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const m = c.module('bankPreview'), n = m.hz.length; return n ? n + ' band' + (n === 1 ? '' : 's') + ' · ' + CDP.util.fmt(m.hz[0], 3) + ' to ' + CDP.util.fmt(m.hz[n - 1], 3) + ' Hz · Q ' + CDP.util.fmt(m.q, 5) + (m.q !== c.curves.atCursor('q') ? ' for the whole output' : ' at cursor') : ''; }
+});
+
+====================================================================================================
+FILTER · Bankfrqs
+====================================================================================================
+Page:        library/Bankfrqs.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), bank-frqs.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bankfrqs.js
+----------------------------------------------------------------------------------------------------
+// FILTER BANKFRQS · definition for cdp-lib
+// CDP: filter bankfrqs 1-3 anysndfile outtextfile lofrq hifrq
+//      filter bankfrqs 4-6 anysndfile outtextfile lofrq hifrq param
+// Writes the frequencies FILTER BANK would use, one per line (%lf, six decimals). The sound sets only the sample rate.
+// The bands are previewed with defs/bank-frqs.js; the result is the text file CDP writes (Text result module).
+CDP.process({
+  key: 'bankfrqs', ...FILTER_CMD('bankfrqs'), title: 'BANKFRQS', processId: 'cdp.filter.bankfrqs',
+  plotsBesideTimeline: true,
+  paths: {cdp: 'Time domain › FILTER › BANKFRQS', command: 'filter bankfrqs'},
+  manual: 'bankfrqs', outputPath: () => '/out.txt', outPattern: '^out\\.txt$', textResult: true,
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'Writes the list of filter frequencies that FILTER BANK would use for the same mode and range, as a text file. Add a level to each line to use it with FILTER USERBANK. The sound file only sets the sample rate.',
+  modes: [{label: 'Harmonic series over lofrq'}, {label: 'Odd harmonics over lofrq'}, {label: 'Subharmonic series below hifrq'},
+    {label: 'Harmonic series with offset'}, {label: 'Equal steps, number of filters'}, {label: 'Equal steps, interval in semitones'}],
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'lof', native: 'lofrq', type: 'number', desc: 'Low frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 100},
+    {id: 'hif', native: 'hifrq', type: 'number', desc: 'High frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist, not reached', init: 4000},
+    {id: 'offset', native: 'param', type: 'number', desc: 'Offset added to each harmonic', unit: 'Hz', range: [(_d, r) => -r / 2, (_d, r) => r / 2], rangeText: '± nyquist; not added to the first band', init: 40, modes: [4]},
+    {id: 'count', native: 'param', type: 'integer', desc: 'Number of filters', range: [1, 2000], init: 8, modes: [5]},
+    {id: 'interval', native: 'param', type: 'number', desc: 'Interval between filters', unit: 'semitones', range: [.25, 96], rangeText: '0.25–96 semitones', init: 5, modes: [6]}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [
+    {use: 'bankPreview', label: 'Frequencies CDP will write', handles: [{id: 'lof', name: 'lofrq'}, {id: 'hif', name: 'hifrq'}],
+      bands: ctx => window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)),
+      caption: ctx => (ctx.state.lof > ctx.state.hif ? 'lofrq is above hifrq: CDP swaps them. ' : '') + (window.BANK_FRQS(ctx.mode, ctx.state.lof, ctx.state.hif, window.BANK_PARAM(ctx.state, ctx.mode)).hz.some(h => h <= 0) ? 'The list holds frequencies at or below 0 Hz; USERBANK will reject them. ' : '')},
+    {use: 'textResult', label: 'Text file written by CDP', name: 'bankfrqs.txt', userbank: true,
+      summary: text => 'Rendered · ' + text.split(/\r?\n/).filter(l => l.trim()).length + ' frequencies'}
+  ],
+  argv: ['lof', 'hif', 'offset', 'count', 'interval'],
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'BANKFRQS-001', text: 'Scatter. The HTML manual lists -sscat, but the engine rejects it (“Unknown flag -s”); the usage text has it commented out. -t is rejected too. The list is therefore always the unscattered series.'},
+    {id: 'BANK-002', text: 'Mode 4 offset. The first frequency stays at lofrq; the offset is added from the second frequency on (lofrq × n + offset).'},
+    {id: 'BANK-003', text: 'Mode 4 negative offset. An offset below −2 × lofrq writes frequencies below 0 Hz into the file. USERBANK rejects them; FILTER BANK with the same settings writes clipped noise.'},
+    {id: 'BANK-006', text: 'Frequency limits. The usage text gives 0 to sample rate / 3 and the HTML manual 10 Hz to sample rate / 3; the engine accepts 0.1 Hz to the nyquist frequency, and the editor uses the engine limits. hifrq itself is never written, and in mode 5 the top frequency is one step below hifrq. An inverted range is swapped. At most 2000 frequencies.'}
+  ],
+  readout: (s, c) => { const n = c.module('bankPreview').hz.length; return n ? n + ' frequenc' + (n === 1 ? 'y' : 'ies') : ''; }
+});
+
+====================================================================================================
+FILTER · Filtrage
+====================================================================================================
+Page:        library/Filtrage.html
+Engines:     filtrage
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/filtrage.js
+----------------------------------------------------------------------------------------------------
+// FILTRAGE FILTRAGE · definition for cdp-lib
+// CDP: filtrage filtrage 1 outfiltdata dur cnt min max distrib rand ampmin amprand ampdistrib [-sseed]
+//      filtrage filtrage 2 outfiltdata dur cnt min max distrib rand ampmin amprand ampdistrib timestep timerand [-sseed]
+// Writes a VARIBANK datafile (pitches as MIDI values, so for VARIBANK mode 2). No input sound.
+// Ranges from the CDP8 source (dev/new/filtrage.c: setup_filtrage_param_ranges_and_defaults) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'filtrage', program: 'filtrage', argv0: 'filtrage', title: 'FILTRAGE', processId: 'cdp.filtrage.filtrage',
+  plotsBesideTimeline: true, input: 'none',
+  paths: {cdp: 'Time domain › FILTER › FILTRAGE', command: 'filtrage filtrage'},
+  manual: 'filtrage', engine: ['filtrage'], outputPath: () => '/out.txt', outPattern: '^out\\.txt$', textResult: true,
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'Writes a datafile for FILTER VARIBANK with a set of filters spread over a MIDI pitch range, with randomised pitches and levels. Mode 2 writes a new set at regular, optionally randomised, time steps. The file holds MIDI values: use it with VARIBANK mode 2.',
+  modes: [{label: 'One fixed filter set'}, {label: 'Filter sets at time steps'}],
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'dur', native: 'dur', type: 'number', desc: 'Duration spanned by the file', unit: 's', range: [0, 32767], init: 10},
+    {id: 'cnt', native: 'cnt', type: 'integer', desc: 'Number of filters', range: [2, 400], init: 16},
+    {id: 'min', native: 'min', type: 'number', desc: 'Lowest pitch', unit: 'MIDI', range: [0, 127], init: 36},
+    {id: 'max', native: 'max', type: 'number', desc: 'Highest pitch', unit: 'MIDI', range: [0, 127], note: 'not reached', init: 96},
+    {id: 'distrib', native: 'distrib', type: 'number', desc: 'Pitch distribution', range: [.01, 100], rangeText: '0.01–100', note: '1 = even in pitch, above 1 closer at the bottom, below 1 closer at the top', init: 1},
+    {id: 'rand', native: 'rand', type: 'number', desc: 'Pitch randomisation', range: [0, 1], note: 'moves filters up only, except the last', init: 0},
+    {id: 'ampmin', native: 'ampmin', type: 'number', desc: 'Lowest amplitude', range: [0, 1], note: 'highest = 1', init: .1},
+    {id: 'amprand', native: 'amprand', type: 'number', desc: 'Amplitude randomisation', range: [0, 1], init: 0},
+    {id: 'ampdistrib', native: 'ampdistrib', type: 'number', desc: 'Amplitude order', range: [-1, 1], rangeText: '−1 to 1', note: '1 rising with pitch, −1 falling, 0 random', init: 0},
+    {id: 'timestep', native: 'timestep', type: 'number', desc: 'Time between filter sets', unit: 's', range: [.01, 3600], init: 1, modes: [2]},
+    {id: 'timerand', native: 'timerand', type: 'number', desc: 'Time step randomisation', range: [0, 1], init: 0, modes: [2]},
+    {id: 'seed', native: 'seed', flag: '-s', type: 'integer', desc: 'Random seed', range: [0, 512], note: '0 = not set', init: 0, omitWhen: s => s.seed === 0, common: 'seed'}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'textResult', label: 'VARIBANK datafile written by CDP (MIDI pitches)', name: 'filtrage.txt', from: 'FILTRAGE',
+    openIn: [{label: 'Open in VARIBANK (MIDI, mode 2)', page: 'Varibank.html', file: '/bank.txt', mode: 2}],
+    summary: text => { const lines = text.split(/\r?\n/).filter(l => l.trim()); return 'Rendered · ' + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' × ' + ((lines[0]?.trim().split(/\s+/).length || 1) - 1) / 2 + ' filters'; }}],
+  argv: ['dur', 'cnt', 'min', 'max', 'distrib', 'rand', 'ampmin', 'amprand', 'ampdistrib', 'timestep', 'timerand', 'seed'],
+  //: check. Rules between parameters that a single range cannot express.
+  check: s => {
+    if (s.min >= s.max) return 'Lowest pitch must be below the highest pitch (CDP: “INCOMPATIBLE MAXIMUM AND MINIMUM MIDI VALUES”).';
+    const d = Math.abs(s.ampdistrib); if (d < 1 && s.cnt * (1 - d) < 2) return 'Amplitude order too close to ' + (s.ampdistrib < 0 ? '−1' : '1') + ' for ' + s.cnt + ' filters: CDP needs number of filters × (1 − |ampdistrib|) of at least 2 (“FILTER DISTRIBUTION TOO CLOSE TO 1”). Use ' + (s.ampdistrib < 0 ? '−1' : '1') + ' exactly or move it towards 0.';
+    return '';
+  },
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'FILTRAGE-001', text: 'Pitch range. Filter n of cnt is placed at min + (max − min) × (n ÷ cnt)^distrib, n = 0 … cnt − 1, so the highest filter lies one step below max (with 4 filters from 40 to 80: 40, 50, 60, 70). Randomisation (rand) then moves the filters, but never down except the last: CDP draws a value from −½ to ½ for each inner filter and, when it is negative, subtracts it times the gap below, which moves the filter up as well. So inner filters rise by up to rand × half the gap above or below, the first filter rises by up to rand × half the gap above, and only the last filter falls (by up to rand × half the gap below). In 60 seeded runs no inner filter lay below its unrandomised place.'},
+    {id: 'FILTRAGE-002', text: 'Amplitudes. Before randomisation they rise evenly from ampmin to 1 with the filter number (ampdistrib 1) or fall (−1). With |ampdistrib| below 1 the amplitudes are shuffled within groups of cnt × (1 − |ampdistrib|) filters; at 0 all are shuffled. CDP stops when a group would hold fewer than 2 filters.'},
+    {id: 'FILTRAGE-003', text: 'Times. Mode 1 writes two identical lines, at 0 and at dur; with dur 0 both lines are at 0 and VARIBANK rejects the file (“Time is out of sequence”). Mode 2 writes a line every timestep, each moved by up to ± timestep × timerand ÷ 2, until the step passes dur, and always at least 2 lines; the last time can lie beyond dur.'},
+    {id: 'FILTRAGE-004', text: 'Random seed. With -s the same values are written on every run. Without -s, cdp-wasm 0.7.0 also writes the same values every run (the random generator starts from a fixed state); a different seed gives different values.'},
+    {id: 'FILTRAGE-005', text: 'Use. The file holds MIDI values, six decimals, and amplitudes 0–1: load it in VARIBANK with mode 2 (Load datafile). Parameters are fixed values; the manual allows no breakpoint files.'}
+  ]
+});
+
+====================================================================================================
+FILTER · Fixed
+====================================================================================================
+Page:        library/Fixed.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), filter-response.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fixed.js
+----------------------------------------------------------------------------------------------------
+// FILTER FIXED · definition for cdp-lib
+// CDP: filter fixed 1-2 infile outfile        boost/cut freq [-ttail] [-sprescale]
+//      filter fixed 3   infile outfile bwidth boost/cut freq [-ttail] [-sprescale]
+// Response: Andy Moorer's 2nd-order shelving and presence filters, ported in defs/filter-response.js.
+// Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'fixed', ...FILTER_CMD('fixed'), title: 'FIXED', processId: 'cdp.filter.fixed',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › FIXED', command: 'filter fixed'},
+  manual: 'fixed', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'One fixed 2nd-order filter: a shelf that boosts or cuts everything below or above a frequency, or a band boosted or cut around it. The slope is fixed by the design; only the frequency, the amount and (mode 3) the bandwidth can be set.',
+  //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+  modes: [{label: 'Boost or cut below the frequency (low shelf)'}, {label: 'Boost or cut above the frequency (high shelf)'}, {label: 'Boost or cut a band around the frequency'}],
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'bw', native: 'bwidth', type: 'number', desc: 'Bandwidth', unit: 'Hz', range: [.001, (_d, r) => r / 2], rangeText: '0.001 Hz to nyquist', init: 200, modes: [3]},
+    {id: 'boost', native: 'boost/cut', type: 'number', desc: 'Boost or cut', unit: 'dB', range: [-96, 36], rangeText: '−96 to 36 dB', note: 'negative = cut', init: 6},
+    {id: 'frq', native: 'freq', type: 'number', desc: 'Filter frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 1000},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'prescale', native: 'prescale', flag: '-s', type: 'number', desc: 'Input gain', range: [.005, 200], rangeText: '0.005–200', init: 1, omitWhen: s => s.prescale === 1}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'responsePlot', label: 'Filter response',
+    response: (f, ctx) => window.FIXED_RESPONSE(f, ctx.mode, ctx.state.boost, ctx.state.frq, ctx.state.bw, 1, ctx.rate),
+    gain: ctx => ctx.state.prescale, gainLabel: 'Input gain (prescale)',
+    handles: [{id: 'frq', name: 'freq'}],
+    markers: ctx => ctx.mode === 3 ? [{f: ctx.state.frq - ctx.state.bw / 2, label: ''}, {f: ctx.state.frq + ctx.state.bw / 2, label: 'bandwidth'}] : [],
+    info: ctx => 'Orange: response from the CDP filter equations' + (Math.abs(ctx.state.boost) < 6 ? '; below 6 dB of boost or cut, the edge is where half the boost (in dB) is reached' : '; the edge is where the response is 3 dB from the full boost or cut') + '. 0 dB = unchanged level.'}],
+  argv: ['bw', 'boost', 'frq', 'tail', 'prescale'],
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'FIXED-001', text: 'Documentation. The manual omits -t (decay tail, 0–20 s, default 1 s; 0 means “until the output falls below −96 dB”) and gives no ranges. Engine ranges: boost/cut −96 to 36 dB, frequency 0.1 Hz to nyquist, bandwidth 0.001 Hz to nyquist, prescale 0.005 to 200.'},
+    {id: 'FIXED-002', text: 'Filter shape. Each mode is one 2nd-order filter (Andy Moorer’s shelving and presence designs, fltpcon.c). The frequency is the edge of the shelf or the centre of the band: for boosts or cuts under 6 dB it is where half the boost (in dB) is reached; otherwise it is 3 dB from the full boost or cut. The plot uses the same equations and matches white-noise renders within 0.01 dB.'},
+    {id: 'FIXED-003', text: 'Prescale (-s) multiplies the input before the filter, so it changes the whole output level. It is shown in the caption, not in the curve.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => 'At ' + CDP.util.fmt(s.frq, 6) + ' Hz: ' + CDP.util.fmt(20 * Math.log10(window.FIXED_RESPONSE(s.frq, c.mode, s.boost, s.frq, s.bw, 1, c.rate)), 3) + ' dB · at 20 Hz: ' + CDP.util.fmt(20 * Math.log10(window.FIXED_RESPONSE(20, c.mode, s.boost, s.frq, s.bw, 1, c.rate)), 3) + ' dB · at ' + CDP.util.fmt(c.rate / 2 * .95, 5) + ' Hz: ' + CDP.util.fmt(20 * Math.log10(window.FIXED_RESPONSE(c.rate / 2 * .95, c.mode, s.boost, s.frq, s.bw, 1, c.rate)), 3) + ' dB'
+});
+
+====================================================================================================
+FILTER · Iterated
+====================================================================================================
+Page:        library/Iterated.html
+Engines:     filter
+Also loads:  filter-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/iterated-faults.js
+----------------------------------------------------------------------------------------------------
+// FILTER ITERATED · engine-fault layer (see docs/CDP-interface-modules.md, FILTER ITERATED findings).
+// ITERATED-001: create_fltiter_buffer() (ap_filter.c) takes the buffer size from CDP_MEMORY_BBSIZE
+// (osbind.c: kilobytes, default 1024, at most 20480) and subtracts what the source needs from an unsigned
+// size_t. If the source needs more, the value wraps and the read fails ("Failed to read all of source file").
+// The page sets CDP_MEMORY_BBSIZE for the run when the default is too small: a CDP-supported fix that
+// leaves the output unchanged (identical samples where the default works).
+// ITERATED-002: a delay under half a sample rounds to 0 samples and CDP never finishes.
+window.ITERATED_FAULTS = {
+  DEFAULT_KB: 1024, MAX_KB: 20 * 1024, SAFETY: 512,
+  // Floats the buffer must hold: two copies of the source plus the overflow buffer (create_fltiter_buffer).
+  floatsNeeded(src, pshift) {
+    const chans = src.channels, insams = Math.round(src.d * src.rate) * chans;
+    const space = insams + (pshift > 0 ? chans : 0);
+    const ovflw = pshift > 0 ? Math.round((insams / chans) * 2 ** (pshift / 12)) * chans + chans + this.SAFETY : space + this.SAFETY;
+    return 2 * space + ovflw;
+  },
+  fits(src, pshift, kb) { return this.floatsNeeded(src, pshift) <= Math.floor(kb * 1024 / 4); },
+  // The environment for the run: none when CDP's default works.
+  env(src, pshift) { return !src || this.fits(src, pshift, this.DEFAULT_KB) ? null : {CDP_MEMORY_BBSIZE: String(this.MAX_KB)}; },
+  // Longest source, in seconds, that fits the largest buffer CDP allows.
+  maxSeconds(src, pshift) {
+    const floats = Math.floor(this.MAX_KB * 1024 / 4), k = pshift > 0 ? 2 ** (pshift / 12) : 1;
+    return (floats - 3 * this.SAFETY) / ((2 + k) * src.channels) / src.rate;
+  },
+  check(s, ctx) {
+    const src = ctx.source; if (!src) return '';
+    if (Math.round(s.delay * src.rate) < 1) return 'CDP fault: a delay of ' + Number(s.delay.toPrecision(3)) + ' s is ' + CDP.util.fmt(s.delay * src.rate, 3) + ' samples, under half a sample. CDP rounds it to 0 samples and never finishes. Use a longer delay.';
+    if (!this.fits(src, s.pshift, this.MAX_KB)) return 'CDP fault: the source is too long for FILTER ITERATED. Even with the largest buffer CDP allows (CDP_MEMORY_BBSIZE 20480), it fails above about ' + CDP.util.fmt(this.maxSeconds(src, s.pshift), 3) + ' s for this source' + (s.pshift > 0 ? ' and pitch shift' : '') + '. Use a shorter source' + (s.pshift > 0 ? ' or a smaller pitch shift' : '') + '.';
+    return '';
+  },
+  transform(cmd, ctx) { const env = this.env(ctx.source, ctx.state.pshift); return env ? {...cmd, env} : cmd; }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/iterated.js
+----------------------------------------------------------------------------------------------------
+// FILTER ITERATED · definition for cdp-lib
+// CDP: filter iterated mode infile outfile datafile Q gain delay dur [-sprescale] [-rrand] [-ppshift] [-aashift] [-d] [-i] [-e] [-n]
+// mode 1: pitches in Hz · mode 2: pitches as MIDI values. datafile: one "pitch level" pair per line (Filter-bank table).
+// Ranges from the CDP8 source (tklib1.c, fltpcon.c, ap_filter.c, filters1.c) and checked with cdp-wasm 0.7.0.
+// Engine-fault layer: defs/iterated-faults.js (ITERATED-001 buffer size, ITERATED-002 zero delay).
+CDP.process({
+  key: 'iterated', ...FILTER_CMD('iterated'), title: 'ITERATED', processId: 'cdp.filter.iterated',
+  plotsBesideTimeline: true,
+  paths: {cdp: 'Time domain › FILTER › ITERATED', command: 'filter iterated'},
+  manual: 'iterated', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'Repeats the source at a regular delay until the output reaches the set duration. Each repeat is passed through the filter bank once more than the one before, so later repeats keep less than the bands. Delay, pitch and level of each repeat can be randomised.',
+  modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'q', native: 'Q', type: 'number', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'fixed value only', init: 20},
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'acts only with -n', init: 1, common: 'gain'},
+    {id: 'delay', native: 'delay', type: 'number', desc: 'Average delay between repeats', unit: 's', range: [.000002, 32767], rangeText: 'half a sample to 32767 s', init: .3},
+    {id: 'dur', common: 'duration', native: 'dur', type: 'number', desc: 'Output duration', unit: 's', range: [(d) => d, 32767], rangeText: 'source duration to 32767 s', init: 4},
+    {id: 'prescale', native: 'prescale', flag: '-s', type: 'number', desc: 'Input level before filtering', range: [-1, 1], rangeText: '−1 to 1', note: '0 = 1 ÷ largest number of overlapping repeats', init: 0, omitWhen: s => s.prescale === 0},
+    {id: 'rand', native: 'rand', flag: '-r', type: 'number', desc: 'Delay randomisation', range: [0, 1], rangeText: '0–1', note: 'different on every render', init: 0, omitWhen: s => s.rand === 0},
+    {id: 'pshift', native: 'pshift', flag: '-p', type: 'number', desc: 'Largest random pitch shift of a repeat', unit: 'semitones', range: [0, 48], rangeText: '0–48 semitones', note: 'up or down; different on every render', init: 0, omitWhen: s => s.pshift === 0},
+    {id: 'ashift', native: 'ashift', flag: '-a', type: 'number', desc: 'Largest random level reduction of a repeat', range: [0, 1], rangeText: '0–1', note: 'different on every render', init: 0, omitWhen: s => s.ashift === 0},
+    {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'},
+    {id: 'nointerp', flag: '-i', type: 'switch', desc: 'No interpolation in the pitch shift (faster, rougher; acts only with -p)'},
+    {id: 'expdecay', flag: '-e', type: 'switch', desc: 'Exponential decay: each repeat fades before the next enters'},
+    {id: 'nonorm', flag: '-n', type: 'switch', desc: 'No normalisation (gain acts; overload is not reported)'}
+  ],
+  modules: [{use: 'filterBank', file: '/bank.txt', midiModes: [2], q: 'q', gain: 'gain', double: 'double',
+    label: 'Filter bands (datafile: pitch 0.1 Hz to nyquist or −76.23 to 127 MIDI; level 0.001–10000 or −60 to +80 dB)'}],
+  argv: ['@module:filterBank', 'q', 'gain', 'delay', 'dur', 'prescale', 'rand', 'pshift', 'ashift', 'double', 'nointerp', 'expdecay', 'nonorm'],
+  check: (s, c) => window.ITERATED_FAULTS ? window.ITERATED_FAULTS.check(s, c) : '',
+  transformCommand: (cmd, ctx) => window.ITERATED_FAULTS ? window.ITERATED_FAULTS.transform(cmd, ctx) : cmd,
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'ITERATED-001', text: 'Long sources. CDP sizes its buffer from the environment variable CDP_MEMORY_BBSIZE (kilobytes; default 1024, at most 20480) and subtracts two copies of the source and an overflow buffer from it in an unsigned number (create_fltiter_buffer, ap_filter.c). Above about 87,000 samples (2 s mono at 44.1 kHz; less with -p) the value wraps and CDP stops with “Failed to read all of source file”. This page works around it with CDP’s own means: when the default is too small, the page runs CDP with CDP_MEMORY_BBSIZE=20480, as the CDP documentation advises; the command line shows it. Where the default works, the output is identical with or without it. Above about 5.2 million floats (about 39.6 s mono at 44.1 kHz; less with -p or stereo) even the largest buffer fails and the page blocks the render.'},
+    {id: 'ITERATED-002', text: 'Delay. The engine accepts delays from 0.000002 s, but CDP rounds the delay to whole samples; a delay under half a sample becomes 0 samples and CDP never finishes. The page blocks such delays. Delays of a few samples work but are slow: each repeat filters the whole source again (a 1-sample delay over 1 s took over 20 s).'},
+    {id: 'ITERATED-003', text: 'Q is a fixed value. The manual says Q may vary over time; the engine rejects a breakpoint file (“brkpnt_files not permitted”).'},
+    {id: 'ITERATED-004', text: 'Gain. Without -n CDP normalises the output and the gain has no effect (gains 1 and 2 write identical samples). With -n the gain acts and overload is not reported.'},
+    {id: 'ITERATED-005', text: 'Manual errors. The manual gives prescale 0 to 1, default 1; the engine accepts −1 to 1 and its default is 0, which means 1 ÷ the largest number of overlapping repeats (one more with -r). A negative prescale inverts the polarity. The manual says -i turns off interpolation during filtering; in the source it turns off interpolation in the pitch shift, so it has no effect without -p. -t is not accepted. Flags must follow the order of the usage line.'},
+    {id: 'ITERATED-006', text: 'Randomness. -r, -p and -a draw new random values on every render: CDP seeds its generator from the clock and has no seed option. Without them the output is the same on every render.'},
+    {id: 'ITERATED-007', text: 'Stereo output. With a stereo source CDP writes an odd number of samples, so the file ends with half a frame. The page leaves out that incomplete frame when it shows and plays the result; the downloaded file is as CDP wrote it.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => {
+    if (!c.source) return '';
+    const n = Math.max(1, Math.floor((s.dur - c.source.d) / s.delay) + 1), env = window.ITERATED_FAULTS?.env(c.source, s.pshift);
+    return 'About ' + n + ' repeat' + (n === 1 ? '' : 's') + ' · Q ' + CDP.util.fmt(s.q, 5) + (env ? ' · runs with CDP_MEMORY_BBSIZE=' + env.CDP_MEMORY_BBSIZE + '' : '');
+  }
+});
+
+====================================================================================================
+FILTER · Lohi
+====================================================================================================
+Page:        library/Lohi.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), filter-response.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/lohi.js
+----------------------------------------------------------------------------------------------------
+// FILTER LOHI · definition for cdp-lib
+// CDP: filter lohi mode infile outfile attenuation pass-band stop-band [-ttail] [-sprescale]
+// Response and filter design ported in defs/filter-response.js (LOHI_DESIGN, LOHI_RESPONSE).
+// Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+(function () {
+  const hz = m => 440 * 2 ** ((m - 69) / 12), midi = f => 69 + 12 * Math.log2(f / 440);
+  const edges = (s, mode) => mode === 2 ? [hz(s.passMidi), hz(s.stopMidi)] : [s.pass, s.stop];
+  window.LOHI_PAGE = {hz, midi, edges, design: (s, c) => { const [p, q] = edges(s, c.mode); return window.LOHI_DESIGN(s.atten, p, q, c.rate); }};
+})();
+CDP.process({
+  key: 'lohi', ...FILTER_CMD('lohi'), title: 'LOHI', processId: 'cdp.filter.lohi',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › LOHI', command: 'filter lohi'},
+  manual: 'lohi', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'A low-pass or high-pass filter set by two edges: the last frequency passed and the first frequency stopped. If the stop-band is above the pass-band the filter is a low-pass, otherwise a high-pass. CDP derives a filter order from the attenuation and the two edges, but applies only one 2nd-order section: the plot shows what the engine does.',
+  modes: [{label: 'Edges in Hz'}, {label: 'Edges as MIDI notes'}],
+  // LOHI-001: CDP mode 2 never converts the notes to Hz. The page sends mode 1 with the notes converted.
+  engineMode: () => 1,
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'atten', native: 'attenuation', type: 'number', desc: 'Attenuation', unit: 'dB', range: [-96, 0], rangeText: '0 to −96 dB', note: 'sets the order CDP reports', init: -60},
+    {id: 'pass', native: 'pass-band', type: 'number', desc: 'Pass-band edge', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 1000, modes: [1]},
+    {id: 'stop', native: 'stop-band', type: 'number', desc: 'Stop-band edge', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', note: 'above pass-band = low-pass', init: 1500, modes: [1]},
+    {id: 'passMidi', native: 'pass-band', type: 'number', desc: 'Pass-band edge', unit: 'MIDI', range: [-76.2, 127], rangeText: '−76.2 to 127 (0.1 Hz up)', init: 84, modes: [2],
+      value: s => CDP.util.cdpNumber(window.LOHI_PAGE.hz(s.passMidi))},
+    {id: 'stopMidi', native: 'stop-band', type: 'number', desc: 'Stop-band edge', unit: 'MIDI', range: [-76.2, 127], rangeText: '−76.2 to 127', note: 'above pass-band = low-pass', init: 91, modes: [2],
+      value: s => CDP.util.cdpNumber(window.LOHI_PAGE.hz(s.stopMidi))},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'prescale', native: 'prescale', flag: '-s', type: 'number', desc: 'Input gain', range: [.005, 200], rangeText: '0.005–200', note: 'CDP default 0.9', init: .9, omitWhen: s => s.prescale === .9}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'responsePlot', label: 'Filter response',
+    response: (f, ctx) => window.LOHI_RESPONSE(f, window.LOHI_PAGE.design(ctx.state, ctx), 1, ctx.rate),
+    gain: ctx => ctx.state.prescale, gainLabel: 'Input gain (prescale)',
+    handles: ['pass', 'stop'].map(k => ({id: c => c.mode === 2 ? k + 'Midi' : k, name: k + '-band',
+      toHz: (v, c) => c.mode === 2 ? window.LOHI_PAGE.hz(v) : v, fromHz: (f, c) => c.mode === 2 ? window.LOHI_PAGE.midi(f) : f})),
+    info: ctx => { const d = window.LOHI_PAGE.design(ctx.state, ctx); return 'Orange: the ' + (d.low ? 'low-pass' : 'high-pass') + ' response CDP produces: one 2nd-order section (12 dB per octave), although it reports order ' + (Number.isFinite(d.order) ? d.order : 'undefined') + '. From the CDP filter equations; matches white-noise renders. 0 dB = unchanged level.'; }}],
+  argv: ['atten', 'pass', 'passMidi', 'stop', 'stopMidi', 'tail', 'prescale'],
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'LOHI-001', text: 'MIDI mode does not work. In mode 2 CDP calls miditohz() on the two edges but discards the result (fltpcon.c), so the MIDI numbers are used as Hz: pass-band 84 and stop-band 72 give a high-pass at 84 Hz. This page works around it with CDP’s own means: in mode 2 the page converts the notes to Hz and runs CDP mode 1, which gives what mode 2 is meant to do.'},
+    {id: 'LOHI-002', text: 'The filter order is not applied. CDP computes an order from the attenuation and the two edges and prints it (for example “Order of filter is 16”), then runs that many 2nd-order sections, but every section receives the original input and only the last section’s output is kept (lphp_filt_chan, filters0.c). The result is one 2nd-order Butterworth section with a 12 dB-per-octave slope, and the attenuation in the stop-band is far below the value set. Checked with white-noise renders (within 0.02 dB of this model). The plot shows the response CDP produces; the attenuation only moves which section is last, which shifts the corner slightly.'},
+    {id: 'LOHI-003', text: 'Documentation. The usage text and manual do not list -t (decay tail, 0–20 s, default 1 s). The prescale default is 0.9 (−0.9 dB), not 1. Pass-band equal to stop-band is treated as a high-pass and CDP prints “Order of filter is 0”.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const d = window.LOHI_PAGE.design(s, c), [p, q] = window.LOHI_PAGE.edges(s, c.mode); return (d.low ? 'Low-pass' : 'High-pass') + ' · pass-band ' + CDP.util.fmt(p, 6) + ' Hz: ' + CDP.util.fmt(20 * Math.log10(window.LOHI_RESPONSE(p, d, 1, c.rate)), 3) + ' dB · stop-band ' + CDP.util.fmt(q, 6) + ' Hz: ' + CDP.util.fmt(20 * Math.log10(window.LOHI_RESPONSE(q, d, 1, c.rate)), 3) + ' dB (asked: ' + s.atten + ' dB)'; }
+});
+
+====================================================================================================
+FILTER · Phasing
+====================================================================================================
+Page:        library/Phasing.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), filter-response.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/phasing.js
+----------------------------------------------------------------------------------------------------
+// FILTER PHASING · definition for cdp-lib
+// CDP: filter phasing mode infile outfile gain delay [-ttail] [-sprescale] [-l]
+// Response: allpass (filters0.c: allpass, varidelay_allpass), ported in defs/filter-response.js (PHASING_RESPONSE).
+// Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'phasing', ...FILTER_CMD('phasing'), title: 'PHASING', processId: 'cdp.filter.phasing',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › PHASING', command: 'filter phasing'},
+  manual: 'phasing', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'An allpass filter built from one delay with feedback and feedforward. Mode 1 outputs the allpass signal: the level is unchanged at every frequency, only the phase moves. Mode 2 mixes it with the dry sound, which makes a comb of notches; a changing delay moves the notches (phasing).',
+  modes: [{label: 'Allpass filter (phase shift)'}, {label: 'Phasing effect (allpass + dry)'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Allpass gain', range: [-1, 1], rangeText: '−1 to 1', note: 'mode 2: 1 cancels the output', init: .5},
+    {id: 'delay', native: 'delay', type: 'curve', desc: 'Delay', unit: 'ms', range: [(_d, r) => 1000 / r, d => d * 500], rangeText: 'one sample to half the source duration', note: 'rounded to whole samples', init: 5, view: [0, 20]},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'prescale', native: 'prescale', flag: '-s', type: 'number', desc: 'Input gain', range: [-1, 1], rangeText: '−1 to 1', note: 'mode 2: scales only the allpass part', init: 1, omitWhen: s => s.prescale === 1},
+    {id: 'lin', flag: '-l', type: 'switch', desc: 'Linear interpolation of a changing delay', note: 'default: logarithmic'}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'responsePlot', label: 'Filter response at the timeline cursor',
+    response: (f, ctx) => window.PHASING_RESPONSE(f, ctx.mode, ctx.state.gain, ctx.curves.atCursor('delay'), ctx.mode === 2 ? ctx.state.prescale : 1, ctx.rate),
+    gain: ctx => ctx.mode === 1 ? ctx.state.prescale : undefined, gainLabel: 'Input gain (prescale)',
+    markers: ctx => { const D = window.PHASING_SAMPLES(ctx.curves.atCursor('delay'), ctx.rate); return ctx.mode === 2 ? [{f: ctx.rate / D, label: '1 ÷ delay'}] : []; },
+    info: ctx => { const ms = ctx.curves.atCursor('delay'), D = window.PHASING_SAMPLES(ms, ctx.rate); return 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (delay ' + CDP.util.fmt(ms, 5) + ' ms = ' + D + ' samples), from the CDP filter equations. ' + (ctx.mode === 1 ? 'An allpass filter keeps every frequency at the same level: the curve is flat; the sound changes through phase only.' : 'Mode 2 outputs (prescale × allpass + dry) ÷ 2, so 0 dB is the dry level and the notches repeat every ' + CDP.util.fmt(ctx.rate / D, 5) + ' Hz.') + ' 0 dB = unchanged level.'; }}],
+  argv: ['gain', 'delay', 'tail', 'prescale', 'lin'],
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'PHASING-001', text: 'Prescale range. The usage text and manual give 0 to 1; the engine accepts −1 to 1. In mode 2 the prescale multiplies only the allpass part, not the dry sound mixed with it, so it changes the depth of the notches rather than the output level.'},
+    {id: 'PHASING-002', text: 'Delay. A fixed delay is rounded to whole samples (at least 1). With a delay curve, each breakpoint value is rounded to whole samples first; between breakpoints the delay moves geometrically (or linearly with -l) and is read with linear interpolation between samples. The engine accepts one sample up to half the source duration; the manual quotes one example range (0.045 to 1644.35 ms).'},
+    {id: 'PHASING-003', text: 'Mode 2 level. CDP outputs (allpass + dry) × 0.5, so the peaks stay at the dry level and the notches are −∞ dB only at gain 1 with prescale 1, where the whole output is zero (as the usage text says). The plot uses the same equation and matches white-noise renders outside the deepest notches.'},
+    {id: 'PHASING-004', text: 'Documentation. -t (decay tail, 0–20 s, default 1 s; 0 means “until the output falls below −96 dB”) is in the usage text but not in the manual.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const ms = c.curves.atCursor('delay'), D = window.PHASING_SAMPLES(ms, c.rate); return 'At cursor · delay ' + CDP.util.fmt(ms, 5) + ' ms = ' + D + ' samples (' + CDP.util.fmt(D / c.rate * 1000, 5) + ' ms)' + (c.mode === 2 ? ' · notches every ' + CDP.util.fmt(c.rate / D, 5) + ' Hz' : ''); }
+});
+
+====================================================================================================
+FILTER · Phasor
+====================================================================================================
+Page:        library/Phasor.html
+Engines:     phasor
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/phasor.js
+----------------------------------------------------------------------------------------------------
+// PHASOR · definition for cdp-lib
+// CDP: phasor phasor infile outfile streams phasfrq shift ochans [-ooffset] [-s] [-e]
+// Model of one packet: calculate_phase_shifts() and calculate_streams() in dev/standnew/phasor.c (CDP8),
+// ported in PHASOR_PACKET below. Ranges from the same file and checked with cdp-wasm 0.7.0.
+(function () {
+  // One packet as CDP computes it: length in samples (floor(rate ÷ phasfrq), raised to a multiple of 4) and,
+  // for each stream after the first, the read increment per sample (a frequency ratio) and the lead over
+  // stream 0 in samples. Stream k reaches at most shift × k ÷ (streams − 1) semitones: up over the first
+  // quarter, back to 0 at the middle, down to the same amount below, back to 0 at the end, so it resyncs.
+  // The lead is kept at most every `step` samples (about 4000 points), so a 100 s packet needs no large arrays.
+  window.PHASOR_PACKET = function (streams, frq, shift, rate, points = 4000) {
+    let cnt = Math.floor(rate / frq); while (cnt % 4) cnt++;
+    const midway = cnt / 2, quartway = Math.floor(midway / 2), minshift = shift / (streams - 1), step = Math.max(1, Math.ceil(cnt / points)), out = [];
+    for (let n = 0; n < streams - 1; n++) {
+      const thismax = Math.min(shift, (n + 1) * minshift) / 12, pos = thismax / quartway;
+      // frequency ratio at sample k: rising A (0..quartway−1), mirrored B (quartway..midway−2), 1 at midway−1,
+      // and in the second half the inverse (negated octaves). R holds A once, so long packets stay cheap.
+      const R = new Float64Array(quartway); for (let k = 0; k < quartway; k++) R[k] = 2 ** Math.min((k + 1) * pos, thismax);
+      const half = k => k < quartway ? R[k] : k < midway - 1 ? R[midway - 2 - k] : 1;
+      let sum = 0; for (let k = 0; k < midway; k++) { const r = half(k); sum += r + 1 / r; }
+      const error = (sum - cnt) / cnt, lead = new Float32Array(Math.ceil(cnt / step)); let at = 0;
+      for (let k = 0; k < cnt; k++) { const r = k < midway ? half(k) : 1 / half(k - midway); at += r - error; if (k % step === 0) lead[k / step] = at - k; }   // stream 0 reads sample k; stream n+1 reads at
+      out.push({semitones: thismax * 12, lead});
+    }
+    return {cnt, step, streams: out};
+  };
+  // PHASOR-006 model: the packet sequence and CDP's input-buffer refills (dev/standnew/phasor.c). The input buffer
+  // holds the longest packet (ceil(rate ÷ phasfrq), to a multiple of 4, + 16, to a multiple of 256). Before each
+  // packet CDP refills it only when the packet would not fit after the current read position. In calculate_streams
+  // every stream after the first clamps its read position at the packet length, measured from the start of the
+  // buffer, not from the packet start, and then interpolates with the unclamped fraction. When a packet starts
+  // later in the buffer (no refill), nearly every sample of those streams is extrapolated far outside the signal;
+  // the normalising pass then scales the whole output down to almost nothing. With a fixed phasfrq every packet
+  // refills, so this never shows. Returns the start times of the packets that start without a refill.
+  window.PHASOR_STALE = function (frqAt, dur, rate) {
+    let maxlen = 0;
+    for (let t = 0; t < dur; ) { const f = frqAt(t); maxlen = Math.max(maxlen, Math.ceil(rate / f)); t += 1 / f; }
+    while (maxlen % 4) maxlen++; maxlen += 16;
+    const ibuflen = Math.ceil(maxlen / 256) * 256, stale = [];
+    let pos = 0, t = 0;
+    while (t < dur) {
+      const f = frqAt(t); let cnt = Math.floor(rate / f); while (cnt % 4) cnt++;
+      if (pos + cnt + 1 >= ibuflen) pos = 0; else if (pos > 0) stale.push(t);
+      pos += cnt; t += 1 / f;
+    }
+    return stale;
+  };
+  // Time offset of each stream in samples (-o): round(k ÷ (streams − 1) × offset).
+  window.PHASOR_OFFSETS = (streams, ms, rate) => Array.from({length: streams}, (_, k) => Math.round(k / (streams - 1) * Math.round(ms / 1000 * rate)));
+
+  // Page module: one packet at the timeline cursor, the lead of each stream over stream 0 in ms.
+  CDP.modules.phasorPacket = function (ctx) {
+    const {$, surface, line, fmt, seconds, el} = CDP.util;
+    const INK = ['#d8ffff', '#f0a050', '#9cc5d6', '#c4e08a', '#e08ac4', '#e0d68a', '#8ae0c4', '#b0a0ff'];
+    let cacheKey = '', cache = null;
+    // The predicted packet at the cursor. Computed again only when a value has changed.
+    function packet() {
+      if (!ctx.curves) return null;
+      const s = ctx.state, frq = ctx.curves.atCursor('phasfrq'), shift = ctx.curves.atCursor('shift');
+      const k = [s.streams, frq, shift, ctx.rate].join();
+      if (k !== cacheKey) { cacheKey = k; cache = {frq, shift, ...window.PHASOR_PACKET(s.streams, frq, shift, ctx.rate)}; }
+      return cache;
+    }
+    function draw() {
+      const box = surface('phasorPlot'), p = packet(); if (!box || !p) return;
+      const {ctx: g, w, h} = box, s = ctx.state, rate = ctx.rate, offs = window.PHASOR_OFFSETS(s.streams, s.offset, rate);
+      // lead of stream k in ms over the packet: pitch lead minus its fixed offset (an offset stream plays later)
+      const leadMs = (k, i) => ((k ? 1 + p.streams[k - 1].lead[i] : 0) - offs[k]) / rate * 1000, n = Math.ceil(p.cnt / p.step);
+      let lo = 0, hi = 0; for (let k = 0; k < s.streams; k++) for (let i = 0; i < n; i++) { const v = leadMs(k, i); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      const pad = Math.max(.05, (hi - lo) * .1); lo -= pad; hi += pad;
+      const X = i => i * p.step / p.cnt * w, Y = v => h - 14 - (v - lo) / (hi - lo) * (h - 24);
+      g.fillStyle = '#172e31'; g.fillRect(0, 0, w, h); g.font = '11px ui-monospace, monospace';
+      const step = 10 ** Math.floor(Math.log10((hi - lo) / 2)), first = Math.ceil(lo / step) * step;
+      for (let v = first; v <= hi; v += step) { line(g, 0, Y(v), w, Y(v), Math.abs(v) < 1e-9 ? '#4f7a7e' : '#2b4a4e', 1); g.fillStyle = '#7fa5a8'; g.fillText(fmt(v, 4) + ' ms', 4, Y(v) - 2); }
+      for (const q of [.25, .5, .75]) line(g, q * w, 0, q * w, h, '#2b4a4e', 1);
+      g.fillStyle = '#7fa5a8'; g.fillText('0', 2, h - 2); g.fillText(seconds(p.cnt / rate), w - 60, h - 2);
+      for (let k = s.streams - 1; k >= 0; k--) {
+        g.beginPath();
+        for (let i = 0; i < n; i++) { const x = X(i), y = Y(leadMs(k, i)); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.strokeStyle = INK[k]; g.lineWidth = k ? 1.6 : 1; g.stroke();
+      }
+      const maxLead = p.streams.length ? p.streams[p.streams.length - 1].lead.reduce((m, v) => Math.max(m, v), 0) : 0;
+      $('phasorInfo').textContent = 'One packet at the cursor (' + seconds(ctx.curves.cursor) + '): ' + p.cnt + ' samples (' + seconds(p.cnt / rate) + ', phasfrq ' + fmt(p.frq, 4) + ' Hz). Each line is one stream: how far ahead of the source it plays, in ms (white: stream 1, the source unchanged). The last stream is transposed by up to ' + fmt(p.shift, 4) + ' semitones, the others by equal steps less: up in the first quarter, down in the third, so each drifts ahead and is back in step at the end of the packet. The last stream leads by at most ' + fmt(maxLead / rate * 1000, 4) + ' ms' + (s.offset > 0 ? '; -o shifts the streams later by 0 to ' + fmt(s.offset, 4) + ' ms' : '') + '. Mixed together, the changing time differences give the phasing.';
+    }
+    function mount(holder) {
+      holder.append(el('div', {class: 'filterbank', html: '<h3>Packet at the timeline cursor</h3><canvas id="phasorPlot" class="canvas bankplot" aria-label="Lead of each stream over one packet"></canvas><div class="subtle" id="phasorInfo"></div>'}));
+      new ResizeObserver(draw).observe($('phasorPlot'));
+    }
+    return {mount, render: draw, update: draw, laneOverlay: draw, sourceLoaded: draw};
+  };
+})();
+// PHASOR-006 guard: a time-varying phasfrq that leaves packets starting inside the input buffer (see PHASOR_STALE).
+function phasorStale(c) {
+  const d = c.source?.d, lane = c.curves?.lane('phasfrq');
+  if (!d || !lane?.curve || !lane.points?.length) return '';
+  const stale = window.PHASOR_STALE(t => c.curves.valueAt('phasfrq', t), d, c.rate);
+  if (!stale.length) return '';
+  const rows = c.curves.rows('phasfrq'), lo = Math.min(...rows.map(r => r.v)), hi = Math.max(...rows.map(r => r.v)), U = CDP.util;
+  return 'CDP fault: with this phasfrq curve ' + stale.length + ' packet' + (stale.length === 1 ? '' : 's') + ' (first at ' + U.seconds(stale[0]) + ') would start without CDP refilling its input buffer. CDP then reads the transposed streams from the wrong place and extrapolates far outside the signal: the result is loud clicks and noise, and the normalising pass turns the rest of the output almost silent. The rule is a ratio, not absolute limits: CDP’s input buffer is as long as the longest packet (rounded up to 256 samples), and it is refilled only when the next packet does not fit after the previous one, so any two packets in a row must together be at least that long. In practice the highest phasfrq must stay below about twice the lowest (now ' + U.fmt(lo, 4) + ' to ' + U.fmt(hi, 4) + ' Hz, ratio ' + U.fmt(hi / lo, 3) + '); at high rates slightly less, because the 256-sample rounding is then a larger share of a packet.';
+}
+CDP.process({
+  key: 'phasor', program: 'phasor', argv0: 'phasor', title: 'PHASOR', processId: 'cdp.phasor.phasor',
+  plotsBesideTimeline: true,
+  paths: {cdp: 'Time domain › FILTER › PHASOR', command: 'phasor phasor'},
+  manual: 'phasor', engine: ['phasor'], output: '-f', mono: true,
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'Splits a mono source into 2 to 8 streams and plays them together. Every stream after the first is transposed slightly up and then down within each packet, so it drifts ahead of the source and comes back; the changing time differences between the streams give phasing. The streams can be spread over 1 to 8 output channels and offset in time.',
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'streams', native: 'streams', type: 'integer', desc: 'Number of streams', range: [2, 8], init: 2},
+    {id: 'phasfrq', native: 'phasfrq', type: 'curve', desc: 'Packets per second', unit: 'Hz', range: [.01, 100], rangeText: '0.01–100 Hz', note: 'read once per packet; keep its range within about 2×', init: 1, view: [0, 10]},
+    {id: 'shift', native: 'shift', type: 'curve', desc: 'Largest transposition in a packet', unit: 'semitones', range: [0, 12], rangeText: '0–12 semitones', note: '0 = no phasing', init: .5, view: [0, 4]},
+    {id: 'ochans', common: 'channels', native: 'ochans', type: 'integer', desc: 'Output channels', range: [1, 8], rangeText: '1–8, not more than streams', init: 1},
+    {id: 'offset', native: 'offset', flag: '-o', type: 'number', desc: 'Time offset of the most offset stream', unit: 'ms', range: [0, 500], rangeText: '0–500 ms', note: 'fixed value only', init: 0, omitWhen: s => s.offset === 0},
+    {id: 'surround', flag: '-s', type: 'switch', desc: 'Output channels surround the audience (more than 2 channels)'},
+    {id: 'warn', flag: '-e', type: 'switch', desc: 'Print rounding-error warnings in the render log'}
+  ],
+  modules: [{use: 'phasorPacket'}],
+  argv: ['streams', 'phasfrq', 'shift', 'ochans', 'offset', 'surround', 'warn'],
+  //: check. Rules between parameters that a single range cannot express.
+  check: (s, c) => s.ochans > s.streams ? 'Output channels (' + s.ochans + ') must not exceed the number of streams (' + s.streams + '): CDP stops with “Number of output channels exceeds number of streams”.'
+    : s.surround && s.ochans <= 2 ? 'Surround (-s) needs more than 2 output channels: CDP stops with “No sound-surround possible with ' + s.ochans + ' output channels”.'
+    : phasorStale(c),
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'PHASOR-001', text: 'Output length. CDP works a whole packet at a time and writes every packet to its end, so the output is padded with silence up to the end of the last packet (and lengthened by the -o offset). With a slow phasfrq this is long: a 1 s source gives 2 s at 0.5 Hz and 100 s at 0.01 Hz, all silent after the first second.'},
+    {id: 'PHASOR-002', text: 'Time-varying values. phasfrq and shift may be breakpoint curves, but CDP reads them once per packet, at its start: a change within a packet takes effect at the next packet. The manual warns that extreme phasfrq changes or reversals give anomalous output. -o takes a fixed value only (“brkpnt_files not permitted”).'},
+    {id: 'PHASOR-003', text: 'Stream layout. Stream 1 is the source unchanged. Stream k is transposed up to shift × (k − 1) ÷ (streams − 1) semitones, so only the last stream reaches the full shift. With as many output channels as streams each stream has its own channel; with fewer, the streams are panned along a line of channels, or round a circle with -s. With -o, stream k is delayed by (k − 1) ÷ (streams − 1) × offset.'},
+    {id: 'PHASOR-004', text: 'Level. CDP makes two passes: if the mixed streams peak above 0.95, the whole output is scaled so the peak is 0.95. There is no gain parameter.'},
+    {id: 'PHASOR-005', text: 'Input. The source must be mono (“must be mono”). -e prints a warning for each packet where a stream’s read position was clamped; the count appears in the render log.'},
+    {id: 'PHASOR-006', text: 'CDP fault: a phasfrq curve with a wide range breaks the output. CDP sizes its input buffer for the longest packet and refills it only when the next packet does not fit after the current one. In a packet that starts without a refill, every stream after the first clamps its read position at the packet length counted from the start of the buffer, not from the packet start, and interpolates with the unclamped fraction (calculate_streams in dev/standnew/phasor.c), so it produces values far outside the signal. The output has loud clicks and noise, and the normalising pass makes everything else almost silent. A fixed phasfrq refills before every packet and is not affected. The rule is a ratio, not absolute limits: any two packets in a row must together be at least as long as the input buffer (the longest packet, rounded up to 256 samples), so a curve whose highest value is below about twice its lowest is safe (1 to 2.2 Hz renders cleanly, 3.5 to 7.5 Hz already has a few broken packets, 10 to 22 Hz many); the page computes CDP’s packet sequence and refuses the render when a packet would be affected. Checked against CDP’s own -e warnings on 9 curves.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const f = c.curves.atCursor('phasfrq'); return 'At cursor · packet ' + CDP.util.fmt(1000 / f, 5) + ' ms · shift ' + CDP.util.fmt(c.curves.atCursor('shift'), 4) + ' semitones · ' + s.streams + ' streams on ' + s.ochans + ' channel' + (s.ochans === 1 ? '' : 's'); }
+});
+
+====================================================================================================
+FILTER · Sweeping
+====================================================================================================
+Page:        library/Sweeping.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), filter-response.js (above), variable-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sweeping-faults.js
+----------------------------------------------------------------------------------------------------
+// SWEEPING_FAULTS · FILTER SWEEPING engine-fault layer (CDP page only).
+// MODIFIED EDITOR: blocks settings that make CDP write a broken file. Remove this file from Sweeping.html when the
+// engine is fixed. Uses the VARIABLE-002 stability limit (defs/variable-faults.js): SWEEPING runs the same
+// state-variable filter, and its frequency moves along the sweep path (defs/filter-response.js, SWEEP_PATH).
+// Checked with cdp-wasm 0.7.0: acuity 0.0001, sweep 100–15000 Hz writes 115,385 NaN samples; 100–13000 Hz is clean.
+window.SWEEPING_FAULTS = {
+  check(ctx, path) {
+    if (!window.VARIABLE_FAULTS || !path || ctx.curves.problem()) return '';
+    for (let k = 0; k < path.times.length; k++) {
+      const t = path.times[k], q = ctx.curves.valueAt('acuity', t), f = path.frq[k];
+      if (window.VARIABLE_FAULTS.unstable(q, Math.abs(f), ctx.rate)) return 'CDP fault: at ' + CDP.util.seconds(t) + ' the sweep reaches ' + CDP.util.fmt(f, 6) + ' Hz, above the stable limit of ' + Math.floor(window.VARIABLE_FAULTS.limitHz(q, ctx.rate)) + ' Hz for acuity ' + CDP.util.fmt(q, 4) + '. CDP would write invalid samples. Lower hifrq or the acuity.';
+    }
+    return '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sweeping.js
+----------------------------------------------------------------------------------------------------
+// FILTER SWEEPING · definition for cdp-lib
+// CDP: filter sweeping mode infile outfile acuity gain lofrq hifrq sweepfrq [-ttail] [-pphase]
+// Modes as the engine outputs them (as VARIABLE-001): 1 notch, 2 band-pass, 3 low-pass, 4 high-pass.
+// Filter: VARIABLE_RESPONSE; sweep: SWEEP_PATH (defs/filter-response.js). Engine-fault layer: defs/sweeping-faults.js.
+// Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+(function () {
+  const MINSWEEP = .0001;   // FLT_MINSWEEP: CDP replaces a sweep frequency of 0
+  let cache = null, key = '';
+  // The sweep path CDP will follow, once per 128-sample block, over the source and the tail.
+  window.SWEEPING_PATH = function (ctx) {
+    const c = ctx.curves; if (!c) return null;
+    const rows = id => c.rows(id).map(n => ({t: n.t, v: id === 'swp' && Math.abs(n.v) < 1e-12 ? MINSWEEP : n.v}));
+    const r = {lo: rows('lof'), hi: rows('hif'), swp: rows('swp')}, end = ctx.d + (ctx.state.tail > 0 ? ctx.state.tail : 0);
+    const k = JSON.stringify([r, ctx.state.phase, ctx.rate, end]); if (k === key) return cache;
+    key = k; cache = window.SWEEP_PATH(r, ctx.state.phase, ctx.rate, end, MINSWEEP); return cache;
+  };
+  // Page module: the sweep path over time (frequency on a log scale), with lofrq and hifrq and the timeline cursor.
+  CDP.modules.sweepPath = function (ctx) {
+    const {$, surface, line, fmt, seconds, el} = CDP.util;
+    function draw() {
+      const box = surface('sweepPlot'), path = window.SWEEPING_PATH(ctx); if (!box || !path) return;
+      const {ctx: g, w, h} = box, n = path.times.length, end = path.times[n - 1] || 1, nyq = ctx.rate / 2;
+      let lo = Infinity, hi = 0; for (const f of path.frq) { lo = Math.min(lo, Math.abs(f)); hi = Math.max(hi, Math.abs(f)); }
+      lo = Math.max(10, lo / 1.5); hi = Math.min(nyq, Math.max(hi * 1.5, lo * 4));
+      const X = t => t / end * w, Y = f => h - 4 - Math.log(Math.max(f, lo) / lo) / Math.log(hi / lo) * (h - 8);
+      g.fillStyle = '#172e31'; g.fillRect(0, 0, w, h); g.font = '11px ui-monospace, monospace';
+      for (let f = 10; f <= hi; f *= 10) for (const m of [1, 2, 5]) { const v = f * m; if (v < lo || v > hi) continue; line(g, 0, Y(v), w, Y(v), '#2b4a4e', 1); g.fillStyle = '#7fa5a8'; g.fillText(fmt(v, 5) + ' Hz', 4, Y(v) - 2); }
+      if (ctx.d < end) { g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(X(ctx.d), 0, w - X(ctx.d), h); g.fillStyle = '#7fa5a8'; g.fillText('tail', X(ctx.d) + 4, h - 6); }
+      const trace = (fn, ink, width) => { g.beginPath(); for (let i = 0; i <= w; i++) { const t = i / w * end, y = Y(fn(t)); i ? g.lineTo(i, y) : g.moveTo(i, y); } g.strokeStyle = ink; g.lineWidth = width; g.stroke(); };
+      trace(t => ctx.curves.valueAt('lof', t), '#9cc5d6', 1); trace(t => ctx.curves.valueAt('hif', t), '#9cc5d6', 1);
+      g.beginPath(); for (let k = 0; k < n; k += Math.max(1, Math.floor(n / (w * 4)))) { const x = X(path.times[k]), y = Y(Math.abs(path.frq[k])); k ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.strokeStyle = '#f0a050'; g.lineWidth = 1.6; g.stroke();
+      const t = ctx.curves.cursor; line(g, X(t), 0, X(t), h, '#d8ffff', 1);
+      $('sweepInfo').textContent = 'Orange: the filter frequency CDP sets every 128 samples, from lofrq, hifrq, sweepfrq and phase (getfrq(), filters0.c). Blue: lofrq and hifrq. At the cursor (' + seconds(t) + '): ' + fmt(path.at(t), 6) + ' Hz.';
+    }
+    function mount(holder) {
+      holder.append(el('div', {class: 'filterbank', html: '<h3>Sweep path</h3><canvas id="sweepPlot" class="canvas bankplot" aria-label="Sweep path over time"></canvas><div class="subtle" id="sweepInfo"></div>'}));
+      new ResizeObserver(draw).observe($('sweepPlot'));
+    }
+    return {mount, render: draw, update: draw, laneOverlay: draw, sourceLoaded: draw};
+  };
+})();
+CDP.process({
+  key: 'sweeping', ...FILTER_CMD('sweeping'), title: 'SWEEPING', processId: 'cdp.filter.sweeping',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › SWEEPING', command: 'filter sweeping'},
+  manual: 'sweeping', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'One state-variable filter whose frequency sweeps up and down between lofrq and hifrq, sweepfrq times per second. The same filter as VARIABLE; the modes are listed as the engine outputs them.',
+  modes: [{label: 'Notch (band reject)'}, {label: 'Band-pass'}, {label: 'Low-pass'}, {label: 'High-pass'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'acuity', native: 'acuity', type: 'curve', desc: 'Acuity', range: [.0001, 1], rangeText: '0.0001–1', note: 'smaller = narrower', init: .05, view: [.0001, 1]},
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'rule of thumb: acuity (1/3)ⁿ → gain (2/3)ⁿ', init: 1, common: 'gain'},
+    {id: 'lof', native: 'lofrq', type: 'curve', desc: 'Low frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 200, view: [20, 8000], pitch: 'hz'},
+    {id: 'hif', native: 'hifrq', type: 'curve', desc: 'High frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 3000, view: [20, 8000], pitch: 'hz'},
+    {id: 'swp', native: 'sweepfrq', type: 'curve', desc: 'Sweep frequency', unit: 'Hz', range: [0, 200], rangeText: '0–200 Hz', note: 'sweeps per second; once over the source = 1 ÷ (2 × duration)', init: .5, view: [0, 4]},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'phase', native: 'phase', flag: '-p', type: 'number', desc: 'Start of the sweep', range: [0, 1], rangeText: '0–1', note: '0 = lofrq rising, 0.5 = hifrq falling', init: .25, omitWhen: s => s.phase === .25}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [
+    {use: 'responsePlot', label: 'Filter response at the timeline cursor',
+      response: (f, ctx) => { const p = window.SWEEPING_PATH(ctx); return window.VARIABLE_RESPONSE(ctx.mode, f, ctx.curves.atCursor('acuity'), Math.abs(p ? p.at(ctx.curves.cursor) : 1000), 1, ctx.rate); },
+      gain: ctx => ctx.state.gain,
+      markers: ctx => { const p = window.SWEEPING_PATH(ctx), t = ctx.curves.cursor; return [{f: p ? Math.abs(p.at(t)) : 0, label: 'frq ' + CDP.util.fmt(p ? p.at(t) : 0, 5) + ' Hz'}, {f: ctx.curves.atCursor('lof'), label: 'lofrq'}, {f: ctx.curves.atCursor('hif'), label: 'hifrq'}]; },
+      info: ctx => 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (acuity ' + CDP.util.fmt(ctx.curves.atCursor('acuity'), 4) + '), from the CDP filter equations. 0 dB = unchanged level.'},
+    {use: 'sweepPath'}],
+  argv: ['acuity', 'gain', 'lof', 'hif', 'swp', 'tail', 'phase'],
+  check: (s, c) => window.SWEEPING_FAULTS ? window.SWEEPING_FAULTS.check(c, window.SWEEPING_PATH(c)) : '',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'SWEEPING-001', text: 'Mode order. The HTML manual gives 1 high-pass, 2 low-pass, 3 band-pass, 4 notch. SWEEPING uses multifilter() like VARIABLE, so the engine outputs 1 notch, 2 band-pass, 3 low-pass, 4 high-pass, as the usage text says. This page labels the modes by the engine output.'},
+    {id: 'SWEEPING-002', text: 'Sweep frequency. The usage text and manual say “to sweep once over the source, set sweepfrq to infile duration / 2”. sweepfrq is in cycles per second: one sweep from lofrq to hifrq over the source needs sweepfrq = 1 ÷ (2 × duration), with phase 0 (up) or 0.5 (down). The manual also gives “infile duration / 2” as the default; there is no default, the value is required.'},
+    {id: 'SWEEPING-003', text: 'Instability. The state-variable filter becomes unstable above a frequency that depends on the acuity, and CDP then writes invalid (NaN) samples. This page follows the sweep path and blocks settings that reach that limit.'},
+    {id: 'SWEEPING-004', text: 'Sweep shape. Every 128 samples CDP sets frq = lofrq + (hifrq − lofrq) × (cos θ + 1) ÷ 2 and advances θ by 2π × sweepfrq × 128 ÷ sample rate (getfrq(), filters0.c). The sweep is a cosine in Hz, not in pitch, so it spends longer near hifrq than a pitch sweep would. lofrq above hifrq reverses the sweep. Breakpoint values move by a constant ratio per block. The Sweep path plot follows the same rule and matches renders within a third of a semitone.'},
+    {id: 'SWEEPING-005', text: 'Ranges. The manual gives lofrq and hifrq from 10 Hz; the engine accepts 0.1 Hz to nyquist. -t tail is accepted though not documented (default 1 s, 0–20 s; 0 means “until the output falls below −96 dB”). A sweep frequency of 0 is replaced by 0.0001 Hz.'},
+    {id: 'SWEEPING-006', text: 'Overflow. As in VARIABLE, when a sample exceeds ±1 CDP lowers the gain by 0.9999 and counts an overflow (shown in the log). With small acuity the band-pass and low-pass modes boost strongly; reduce the gain.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const p = window.SWEEPING_PATH(c); return p ? 'At cursor · frq ' + CDP.util.fmt(p.at(c.curves.cursor), 6) + ' Hz · acuity ' + CDP.util.fmt(c.curves.atCursor('acuity'), 4) : ''; }
+});
+
+====================================================================================================
+FILTER · Userbank
+====================================================================================================
+Page:        library/Userbank.html
+Engines:     filter
+Also loads:  filter-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/userbank.js
+----------------------------------------------------------------------------------------------------
+// FILTER USERBANK · definition for cdp-lib
+// CDP: filter userbank mode infile outfile datafile Q gain [-ttail] [-d]
+// mode 1: pitches in Hz · mode 2: pitches as MIDI values. datafile: one "pitch level" pair per line (Filter-bank table).
+// Ranges from the CDP8 source (tklib1.c, special.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'userbank', ...FILTER_CMD('userbank'), title: 'USERBANK', processId: 'cdp.filter.userbank',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › USERBANK', command: 'filter userbank'},
+  manual: 'userbank', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'A bank of fixed resonant filters, one per line of the table. Each band has a centre pitch and a level. Q sets how narrowly each band is tuned and may change over the source.',
+  modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'higher = narrower bands', init: 20, view: [1, 200]},
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', init: 1, common: 'gain'},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'}
+  ],
+  modules: [{use: 'filterBank', file: '/bank.txt', midiModes: [2], q: 'q', gain: 'gain', double: 'double',
+    label: 'Filter bands (datafile: pitch 0.1 Hz to nyquist or −76.23 to 127 MIDI; level 0.001–10000 or −60 to +80 dB)'}],
+  argv: ['@module:filterBank', 'q', 'gain', 'tail', 'double'],
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'USERBANK-001', text: 'Pitch range. The usage text gives 0 Hz to sample rate / 3 and the HTML manual 10 Hz to sample rate / 3. The engine accepts 0.1 Hz to the nyquist frequency (mode 1) and −76.23 to 127 (mode 2); the editor uses the engine limits.'},
+    {id: 'USERBANK-002', text: 'Q between breakpoints. CDP moves Q geometrically (by a constant ratio per 128-sample block), not linearly. The curve lane draws straight segments; between two breakpoints far apart in value, the engine’s Q runs below the drawn line.'},
+    {id: 'USERBANK-003', text: 'Overflow. When a filtered sample exceeds ±1, CDP multiplies the gain by 0.9999 and counts an overflow (reported in the log). Many overflows lower the level progressively during the render; reduce the gain or the band levels instead.'},
+    {id: 'USERBANK-004', text: 'Decay tail. -t is accepted although neither the usage text nor the manual lists it. CDP default 1 s, range 0–20 s. A value above 0 adds exactly that many seconds after the source; 0 does not mean “no tail” but “until the output falls below −96 dB”, checked a buffer at a time.'},
+    {id: 'USERBANK-005', text: 'Comments. CDP accepts comment lines that start with ; but not a comment after the values on the same line (“Too many values”). The editor writes comments on lines of their own.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const n = c.module('filterBank').rows.filter(r => r.comment === undefined).length; return n + ' band' + (n === 1 ? '' : 's') + ' · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5); }
+});
+
+====================================================================================================
+FILTER · Variable
+====================================================================================================
+Page:        library/Variable.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), filter-response.js (above), variable-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/variable.js
+----------------------------------------------------------------------------------------------------
+// FILTER VARIABLE · definition for cdp-lib
+// CDP: filter variable mode infile outfile acuity gain frq [-ttail]
+// Modes as the engine outputs them (VARIABLE-001): 1 notch, 2 band-pass, 3 low-pass, 4 high-pass.
+// Ranges from the CDP8 source (tklib1.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+// VARIABLE_RESPONSE (the engine's state-variable filter) is in defs/filter-response.js, shared with SWEEPING.
+CDP.process({
+  key: 'variable', ...FILTER_CMD('variable'), title: 'VARIABLE', processId: 'cdp.filter.variable',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › VARIABLE', command: 'filter variable'},
+  manual: 'variable', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'One state-variable filter whose frequency and acuity can change over the source. Smaller acuity values give a narrower filter. The modes are listed as the engine outputs them.',
+  modes: [{label: 'Notch (band reject)'}, {label: 'Band-pass'}, {label: 'Low-pass'}, {label: 'High-pass'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'acuity', native: 'acuity', type: 'curve', desc: 'Acuity', range: [.0001, 1], rangeText: '0.0001–1', note: 'smaller = narrower', init: .05, view: [.0001, 1]},
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'rule of thumb: acuity (1/3)ⁿ → gain (2/3)ⁿ', init: 1, common: 'gain'},
+    {id: 'frq', native: 'frq', type: 'curve', desc: 'Filter frequency', unit: 'Hz', range: [.1, (_d, r) => r / 2], rangeText: '0.1 Hz to nyquist', init: 440, view: [20, 8000], pitch: 'hz', glissando: true},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'responsePlot', label: 'Filter response at the timeline cursor',
+    response: (f, ctx) => window.VARIABLE_RESPONSE(ctx.mode, f, ctx.curves.atCursor('acuity'), ctx.curves.atCursor('frq'), 1, ctx.rate),
+    gain: ctx => ctx.state.gain,
+    markers: ctx => [{f: ctx.curves.atCursor('frq'), label: 'frq ' + CDP.util.fmt(ctx.curves.atCursor('frq'), 5) + ' Hz'}],
+    info: ctx => 'Orange: response at ' + CDP.util.seconds(ctx.curves.cursor) + ' (acuity ' + CDP.util.fmt(ctx.curves.atCursor('acuity'), 4) + '), from the CDP filter equations. 0 dB = unchanged level. Stable up to ' + Math.floor(window.VARIABLE_FAULTS ? window.VARIABLE_FAULTS.limitHz(ctx.curves.atCursor('acuity'), ctx.rate) : ctx.rate / 2) + ' Hz at this acuity.'}],
+  argv: ['acuity', 'gain', 'frq', 'tail'],
+  // Monophonic roll on frq: CDP recomputes the filter coefficient once per 128-sample block (BSIZE, filtcon.h), so each
+  // held note changes at a block boundary, with a two-point step half a block wide that ends 32 samples before it (VARIABLE-007).
+  rollLookupRate: ctx => ctx.rate / 128,
+  check: (s, c) => window.VARIABLE_FAULTS ? window.VARIABLE_FAULTS.check(c) : '',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'VARIABLE-001', text: 'Mode order. The HTML manual and the mode names in the source (modeno.h) give 1 high-pass, 2 low-pass, 3 band-pass, 4 notch. multifilter() is called with its state arguments in a different order from its declaration (filters0.c), so the engine outputs 1 notch, 2 band-pass, 3 low-pass, 4 high-pass, as the usage text says. This page labels the modes by the engine output. Verified with white-noise renders.'},
+    {id: 'VARIABLE-002', text: 'Instability. The filter uses coefficient c = 2π × frq / sample rate with damping = acuity, and is unstable when c² + 2 × acuity × c ≥ 4: about 14 kHz at 44.1 kHz for small acuity, 8.7 kHz for acuity 1. CDP then writes invalid (NaN) samples. This page blocks such settings.'},
+    {id: 'VARIABLE-006', text: 'Mode 1 is a weak notch. multifilter() computes the high-pass term from the previous low-pass and band-pass values, then updates the band-pass, then the low-pass from the new band-pass. In this order the notch output (low-pass + high-pass) has no true zero: at acuity 0.3 the centre is cut by 6.5 dB; at acuity 0.05 it rises by 2 dB instead. The plot shows the response the engine produces (checked against white-noise renders).'},
+    {id: 'VARIABLE-003', text: 'Breakpoints. CDP moves frq and acuity geometrically (by a constant ratio per 128-sample block), not linearly. The curve lanes draw straight segments.'},
+    {id: 'VARIABLE-004', text: 'Ranges. The manual gives frq 10 Hz to nyquist; the engine accepts 0.1 Hz to nyquist. -t tail is accepted though not documented (default 1 s, 0–20 s). A value above 0 adds exactly that many seconds after the source; 0 means “until the output falls below −96 dB”, checked a buffer at a time, not “no tail”.'},
+    {id: 'VARIABLE-007', text: 'Glissando and note roll on frq. Both write ordinary frq breakpoints; CDP needs nothing new. Between two breakpoints CDP moves frq by a constant ratio per 128-sample block, which is a straight line in pitch, so a glissando curve sampled densely is followed closely. CDP sets the filter coefficient only at the start of each 128-sample block, so a note in the roll starts at the next block boundary (2.9 ms at 44.1 kHz), not at the exact time drawn.'},
+    {id: 'VARIABLE-005', text: 'Overflow. When a sample exceeds ±1, CDP multiplies the gain by 0.9999 and counts an overflow (reported in the log). Band-pass and low- or high-pass with small acuity boost the filter frequency strongly (see the plot); reduce the gain.'}
+  ],
+  readout: (s, c) => 'At cursor · frq ' + CDP.util.fmt(c.curves.atCursor('frq'), 6) + ' Hz · acuity ' + CDP.util.fmt(c.curves.atCursor('acuity'), 4)
+});
+
+====================================================================================================
+FILTER · Varibank
+====================================================================================================
+Page:        library/Varibank.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), bank-faults.js (above), varibank-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/varibank.js
+----------------------------------------------------------------------------------------------------
+// FILTER VARIBANK · definition for cdp-lib
+// CDP: filter varibank mode infile outfile data Q gain [-ttail] [-hhcnt] [-rrolloff] [-d] [-o] [-n]
+// mode 1: pitches in Hz · mode 2: pitches as MIDI values. data: lines of "time pitch1 amp1 pitch2 amp2 …"
+// (Time-varying filter-bank table). Flags must keep this order (CDP: “option flag -t out of order”).
+// Ranges from the CDP8 source (tklib1.c, special.c, ap_filter.c, filtcon.h) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'varibank', ...FILTER_CMD('varibank'), title: 'VARIBANK', processId: 'cdp.filter.varibank',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › VARIBANK', command: 'filter varibank'},
+  manual: 'varibank', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'A bank of resonant filters whose pitches and levels change over time. Each line of the datafile is a timepoint that sets every band; between timepoints CDP glides each band to its next value. Each band can add harmonics above it.',
+  modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'one Q for every band; higher = narrower bands', init: 20, view: [1, 200],
+      tableRows: (rows, s, c) => window.VARIBANK_Q_ROWS ? window.VARIBANK_Q_ROWS(rows, s, c) : rows,   // VARIBANK-002: one copy per pass with -n
+      holdUntil: (s, c) => Math.ceil(2 * c.d + 2 * s.tail + 300)},   // the last Q is repeated far past the end (as BANK-008)
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'no effect with -n', init: 1, common: 'gain'},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'hcnt', native: 'hcnt', flag: '-h', type: 'integer', desc: 'Harmonics per band', range: [1, 200], rangeText: '1–200, all below nyquist', init: 1, omitWhen: s => s.hcnt === 1},
+    {id: 'rolloff', native: 'rolloff', flag: '-r', type: 'number', desc: 'Level drop from one harmonic to the next', unit: 'dB', range: [-96, 0], rangeText: '−96 to 0 dB', init: -6, omitWhen: s => s.rolloff === -6 || s.hcnt === 1},
+    {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'},
+    {id: 'stop', flag: '-o', type: 'switch', desc: 'Stop on overflow', note: 'undocumented: CDP ends with “Filter overflowed” at the first sample beyond ±1'},
+    {id: 'norm', flag: '-n', type: 'switch', desc: 'Normalise the output to the input peak', note: 'undocumented'}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'timedBank', file: '/bank.txt', midiModes: [2], q: 'q', gain: 'gain', double: 'double', interp: 'geometric',
+    label: 'Filter bands over time (datafile: time, then pitch 0.1 Hz to nyquist or −76.24 to 127 MIDI and amplitude per band)',
+    expand: (bands, _p, ctx) => { const n = ctx.state.hcnt || 1, r = 10 ** ((ctx.state.rolloff ?? -6) / 20); return bands.flatMap(b => Array.from({length: n}, (_, j) => ({hz: b.p * (j + 1), gain: Math.max(b.a, .001) * r ** j}))); },
+    note: ctx => (ctx.state.hcnt > 1 ? ctx.state.hcnt + ' harmonics per band, each ' + CDP.util.fmt(-ctx.state.rolloff, 4) + ' dB below the one before. ' : '') +
+      (ctx.state.norm ? 'With -n CDP scales the output so its peak equals the input peak; the curve shows the shape before that scaling. ' : '')}],
+  argv: ['@module:timedBank', 'q', 'gain', 'tail', 'hcnt', 'rolloff', 'double', 'stop', 'norm'],
+  //: check. Rules between parameters that a single range cannot express.
+  check: (s, c) => {
+    const m = c.module('timedBank'); if (!m || m.problem()) return '';
+    const nyq = c.rate / 2, n = s.hcnt || 1;
+    for (const [i, f] of m.lines.entries()) for (const [k, b] of f.b.entries()) {
+      const hz = (c.mode === 2 ? 440 * 2 ** ((b.p - 69) / 12) : b.p) * n;
+      if (hz > nyq) return 'Harmonics per band (-h): harmonic ' + n + ' of band ' + (k + 1) + ' at timepoint ' + (i + 1) + ' lies at ' + CDP.util.fmt(hz, 6) + ' Hz, above the nyquist frequency ' + CDP.util.fmt(nyq, 6) + ' Hz. CDP stops with “Filter Harmonic … beyond filter limit”.';
+    }
+    return '';
+  },
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'VARIBANK-001', text: 'Documentation. The manual and usage text do not list -o (stop with “Filter overflowed” at the first output sample beyond ±1) or -n (normalise: CDP measures the input peak, runs the filter once to measure the output peak, then runs it again with the gain scaled so the output peak matches the input). Both are accepted by the engine. -t (decay tail, 0–20 s, default 1 s) is in the usage text but not in the manual. The flags must be given in the order -t -h -r -d -o -n.'},
+    {id: 'VARIBANK-002', text: 'Q curve with -n. CDP reads the Q breakpoint table on both passes and never rewinds it, so the real pass uses Q values from beyond the end of the source: the output keeps one Q, close to the last value. Measured with cdp-wasm 0.7.0. This page works around it with CDP’s own means: when -n is on and Decay tail is above 0, the page writes the Q curve twice in the Q file (at 0 and at source duration + tail), so the real pass follows the curve (defs/varibank-faults.js). With -t0 the length of the first pass depends on the sound and the curve cannot be placed; set a tail above 0.'},
+    {id: 'VARIBANK-003', text: 'Gain with -n. With normalisation the measured output peak already includes the gain, so the gain cancels out (as in FILTER BANK).'},
+    {id: 'VARIBANK-004', text: 'Datafile. A first timepoint later than 0 is copied to time 0; the last timepoint is held to the end. Between timepoints CDP moves each pitch and amplitude by a constant ratio per 128-sample block (a straight line in pitch). Amplitudes are not range-checked: values below 0.001, including 0 and negative values, are raised to 0.001 (“set its amplitude to 0.0” to remove a band); dB values (−6dB) are accepted. Comments must be lines of their own. Pitch range: 0.1 Hz to nyquist (mode 1), −76.24 to 127 (mode 2); with -h every harmonic must lie below nyquist.'},
+    {id: 'VARIBANK-005', text: 'Overflow. Without -o, each sample beyond ±1 lowers the gain by 0.9999 and is counted (shown in the log); with -o the render stops at the first one.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const m = c.module('timedBank'); if (!m) return ''; const n = m.lines[0]?.b.length || 0; return m.lines.length + ' timepoints × ' + n + ' band' + (n === 1 ? '' : 's') + ((s.hcnt || 1) > 1 ? ' × ' + s.hcnt + ' harmonics' : '') + ' · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5); }
+});
+
+====================================================================================================
+FILTER · Varibank2
+====================================================================================================
+Page:        library/Varibank2.html
+Engines:     filter
+Also loads:  filter-kernel.js (above), bank-faults.js (above), varibank-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/varibank2.js
+----------------------------------------------------------------------------------------------------
+// FILTER VARIBANK2 · definition for cdp-lib
+// CDP: filter varibank2 mode infile outfile data Q gain [-ttail] [-d] [-n]
+// data: lines of "time pitch1 amp1 pitch2 amp2 …", a line starting with "#", then lines of
+// "time partial1 amp1 partial2 amp2 …" (Time-varying filter-bank table with partials). Both sections start at time 0.
+// Ranges from the CDP8 source (ap_filter.c: check_seq_and_range_of_filter_data2) and checked with cdp-wasm 0.7.0.
+CDP.process({
+  key: 'varibank2', ...FILTER_CMD('varibank2'), title: 'VARIBANK2', processId: 'cdp.filter.varibank2',
+  plotsBesideTimeline: true, dataPanel: true,
+  paths: {cdp: 'Time domain › FILTER › VARIBANK2', command: 'filter varibank2'},
+  manual: 'varibank2', output: '-f',
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'A bank of resonant filters whose pitches and levels change over time, each band carrying a set of partials. The partials (multiples of the band pitch, with their own levels) can change over time too.',
+  modes: [{label: 'Pitches in Hz'}, {label: 'Pitches as MIDI values'}],
+  timeline: {sourceClock: true},
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params: [
+    {id: 'q', native: 'Q', type: 'curve', desc: 'Filter Q', range: [.001, 10000], rangeText: '0.001–10000', note: 'one Q for every band; higher = narrower bands', init: 20, view: [1, 200],
+      tableRows: (rows, s, c) => window.VARIBANK_Q_ROWS ? window.VARIBANK_Q_ROWS(rows, s, c) : rows,   // VARIBANK-002 applies with -n
+      holdUntil: (s, c) => Math.ceil(2 * c.d + 2 * s.tail + 300)},
+    {id: 'gain', native: 'gain', type: 'number', desc: 'Overall gain', range: [.001, 10000], rangeText: '0.001–10000', note: 'no effect with -n', init: 1, common: 'gain'},
+    {id: 'tail', native: 'tail', flag: '-t', type: 'number', desc: 'Decay tail', unit: 's', range: [0, 20], note: '0 = until the output falls below −96 dB', init: 1},
+    {id: 'double', flag: '-d', type: 'switch', desc: 'Double filtering'},
+    {id: 'norm', flag: '-n', type: 'switch', desc: 'Normalise the output to the input peak', note: 'undocumented'}
+  ],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [{use: 'timedBank', file: '/bank.txt', midiModes: [2], q: 'q', gain: 'gain', double: 'double', interp: 'linear', partials: true, firstAtZero: true,
+    init: {frames: [{t: 0, b: [{p: 110, a: 1}, {p: 165, a: .7}]}, {t: 2, b: [{p: 98, a: 1}, {p: 196, a: .7}]}], partials: [{t: 0, b: [{p: 1, a: 1}, {p: 2, a: .5}, {p: 3, a: .3}]}, {t: 2, b: [{p: 1, a: 1}, {p: 2.5, a: .5}, {p: 4, a: .3}]}]},
+    pitchRange: (ctx, midi) => midi ? [69 + 12 * Math.log2(.1 / 440), 69 + 12 * Math.log2(ctx.rate / 2 / 440)] : [.1, ctx.rate / 2],
+    partialRange: ctx => [1, ctx.rate / .2],
+    label: 'Filter bands over time (datafile: time, then pitch 0.1 Hz to nyquist or the MIDI equivalent and amplitude per band)',
+    expand: (bands, parts) => window.VARIBANK2_EXPAND(bands, parts),
+    note: ctx => (ctx.state.norm ? 'With -n CDP scales the output so its peak equals the input peak; the curve shows the shape before that scaling. ' : '')}],
+  argv: ['@module:timedBank', 'q', 'gain', 'tail', 'double', 'norm'],
+  check: (s, c) => window.VARIBANK_FAULTS ? window.VARIBANK_FAULTS.check2(c) : '',
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'VARIBANK2-001', text: 'Partials relative to partial 1. CDP builds each band’s filters in place (newfval2(), filters0.c): it multiplies the band by partial 1 and then multiplies that result, not the band, by partials 2, 3 …; the amplitudes likewise. With partial 1 = 1 at amplitude 1 (the usual case) the file means what the manual says. Otherwise partial n sounds at pitch × partial 1 × partial n. Measured with cdp-wasm 0.7.0 (220 Hz, partials 2 and 3: filters at 440 and 1320 Hz). The response plot shows what CDP builds.'},
+    {id: 'VARIBANK2-002', text: 'Partials above nyquist. CDP checks each pitch and each partial number on its own, not their product. A filter above the nyquist frequency is unstable and the output grows without limit (peak 1.2e27 for 15000 Hz × partial 2). This page blocks such settings.'},
+    {id: 'VARIBANK2-003', text: 'Datafile. Both sections must start at time 0 (“FIRST TIME VALUE … MUST BE ZERO”). Between timepoints CDP moves pitches (in Hz), partial numbers and amplitudes linearly, recomputing every 128 samples; the last timepoint is held to the end. The “#” line may carry text after the sign. Partial numbers: 1 to sample rate ÷ 0.2. Amplitudes below 0.001 are raised to 0.001. Pitch: 0.1 Hz to nyquist, or the MIDI equivalent (up to 135.08 at 44.1 kHz, higher than VARIBANK’s 127).'},
+    {id: 'VARIBANK2-004', text: 'Documentation. -t (decay tail, 0–20 s, default 1 s) is in the usage text but not the manual; -n (normalise to the input peak, as VARIBANK) is in neither. The manual’s -h flag is rejected (“Unknown variant flag -h”). With -n a Q curve needs Decay tail above 0 and the gain has no effect.'}
+  ],
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout: (s, c) => { const m = c.module('timedBank'); if (!m) return ''; const n = m.lines[0]?.b.length || 0, p = m.partials[0]?.b.length || 0; return m.lines.length + ' timepoints × ' + n + ' band' + (n === 1 ? '' : 's') + ' × ' + p + ' partial' + (p === 1 ? '' : 's') + ' · Q at cursor ' + CDP.util.fmt(c.curves.atCursor('q'), 5); }
+});
+
+====================================================================================================
+FILTER · Vfilters
+====================================================================================================
+Page:        library/Vfilters.html
+Engines:     filter
+Also loads:  filter-kernel.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/vfilters.js
+----------------------------------------------------------------------------------------------------
+// FILTER VFILTERS · definition for cdp-lib
+// CDP: filter vfilters inpitchfile outfile
+// Each line of the pitch file becomes a VARIBANK datafile for a fixed set of pitches: outfile0.txt, outfile1.txt …
+// The values are copied as written (MIDI or Hz: the VARIBANK mode decides), each with amplitude 1, at times 0 and 10000.
+CDP.process({
+  key: 'vfilters', ...FILTER_CMD('vfilters'), title: 'VFILTERS', processId: 'cdp.filter.vfilters',
+  plotsBesideTimeline: true, dataPanel: true, input: 'none',
+  paths: {cdp: 'Time domain › FILTER › VFILTERS', command: 'filter vfilters'},
+  manual: 'vfilters', outputPath: () => '/out.txt', outPattern: '^out\\d+\\.txt$', textResult: true,
+  //: intro. The one or two sentences under the heading: what the process does.
+  intro: 'Turns a list of pitches into VARIBANK datafiles: each line of the list becomes one file holding those pitches as fixed filters, each at amplitude 1. Use MIDI values or Hz; “Open in VARIBANK” passes the file shown to the VARIBANK page in the matching mode.',
+  params: [],
+  //: modules. The interface modules mounted on the page, by name, with their options.
+  modules: [
+    {use: 'textFile', file: '/pitches.txt', label: 'Pitch list (inpitchfile: one or more MIDI or Hz values per line; one output file per line). Type or paste here, or load a text file.', init: '48 55 60 64\n50 57 62 65\n', rows: 8},
+    {use: 'textResult', label: 'VARIBANK datafiles written by CDP', name: 'out.txt', set: true, from: 'VFILTERS',
+      openIn: [{label: 'Open in VARIBANK as Hz (mode 1)', page: 'Varibank.html', file: '/bank.txt', mode: 1},
+        {label: 'Open in VARIBANK as MIDI (mode 2)', page: 'Varibank.html', file: '/bank.txt', mode: 2}],
+      summary: (_t, files) => 'Rendered · ' + files.length + ' datafile' + (files.length === 1 ? '' : 's')}
+  ],
+  argv: ['@module:textFile', '@out'],
+  //: check. Rules between parameters that a single range cannot express.
+  check: (s, c) => {
+    const text = c.module('textFile')?.text() ?? '', lines = text.split(/\r?\n/).filter(l => l.trim());
+    if (!lines.length) return 'Enter at least one line of pitches.';
+    for (const [i, l] of lines.entries()) if (!l.trim().split(/[\s,]+/).filter(Boolean).every(w => Number.isFinite(Number(w)))) return 'Line ' + (i + 1) + ': use numbers only, separated by spaces.';
+    return '';
+  },
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    {id: 'VFILTERS-001', text: 'Some pitch lists are rejected. CDP decides the kind of a text file from its contents before it runs a process, and VFILTERS accepts only some kinds. Checked with cdp-wasm 0.7.0: two values per line with the first value rising (“60 50 / 70 40”) is taken for a breakpoint file and rejected, and so are some lists whose lines hold different numbers of values (“60 64 67 / 72”), while “60 64 / 72” and “60 / 64 67” are accepted. CDP then stops with “Application doesn’t work with this type of infile”. Reordering the lines or the values usually helps.'},
+    {id: 'VFILTERS-002', text: 'No range check. Values are copied as written (six decimals), including values VARIBANK will reject (above 127 in mode 2, above nyquist in mode 1, below 0.1 Hz). Each file has two lines, at 0 and 10000 s, with amplitude 1 for every pitch.'},
+    {id: 'VFILTERS-003', text: 'File names. The output name gets the line number before the extension: out0.txt, out1.txt … (counting from 0).'}
+  ]
+});
+
+

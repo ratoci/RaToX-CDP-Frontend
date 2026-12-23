@@ -38,9 +38,9 @@ The important result for the engine is that almost all faults are in the origina
 
 Both lists keep apart what was confirmed in the native build and what was not. An unconfirmed entry was seen in the browser engine and may have another explanation.
 
-{{bugs:data/bugs-larkin.md:List 1. cdp-wasm}}
+{{bugs:docs/bug-lists/cdp-wasm-bug-list.md:List 1. cdp-wasm}}
 
-{{bugs:data/bugs-cdp.md:List 2. The CDP8 programs}}
+{{bugs:docs/bug-lists/CDP8-bug-list.md:List 2. The CDP8 programs}}
 
 # The tests
 

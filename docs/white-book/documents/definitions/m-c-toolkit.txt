@@ -1,0 +1,758 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · M-C TOOLKIT
+====================================================================================================
+13 pages: Abfdcode, Abfpan, Abfpan2, Channelx, Chorder, Chxformat, Copysfx, Fmdcode, Interlx, Njoin, Nmix,
+Rmsinfo, Sfprops
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF M-C TOOLKIT
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/abf-plain.js
+Used by 5 pages: Abfdcode, Abfpan, Abfpan2, Copysfx, Fmdcode
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {$} = CDP.util;
+  const number = (id, desc, range, init, unit, options = {}) => ({id, native: id, desc, type: 'number', range, init, unit, ...options});
+  const choice = (id, label, options, extra = {}) => ({id, label, type: 'choice', options, init: 0, ...extra});
+  const positions = [
+    number('startpos', 'Start position', [0, 1], 0, 'turns', {rangeText: '0–1 turns, 0 and 1 = front'}),
+    number('endpos', 'End position', [-Number.MAX_VALUE, Number.MAX_VALUE], 1, 'turns',
+      {rangeText: 'any finite turns, above start = clockwise, below start = anticlockwise, equal = fixed'})
+  ];
+  const mono = (_s, {source}) => source && source.channels !== 1 ? 'The input sound must be mono.' : '';
+  // One definition for each of ABFPAN, ABFPAN2 and FMDCODE: the shared path line, engine, output pattern and monitor.
+  // The page's own fields come in through def.
+  function page(key, def) {
+    CDP.process({
+      key, title: key.toUpperCase(), processId: 'cdp.' + key, manual: key, program: key,
+      engine: [key], standaloneEngine: key, output: '', sourceCheck: mono,
+      paths: {cdp: 'Time domain › M-C TOOLKIT › ' + key.toUpperCase(), command: key},
+      outPattern: '^out\\.(wav|amb)$', ...def,
+      modules: [...(def.modules || []), {use: 'multichannelMonitor'}]
+    });
+  }
+  // MODULE: Ambisonic source. Lets the source picker accept .amb as well as .wav and relabels it.
+  CDP.modules.abfSoundSource = () => ({
+    mountSource() {
+      const file = $('file');
+      file.accept = '.wav,.wave,.amb,audio/wav';
+      file.setAttribute('aria-label', 'Load Ambisonic WAV or AMB');
+      file.parentElement.firstChild.textContent = 'Load WAV or AMB';
+    }
+  });
+  // MODULE: native Ambisonic result. When the current settings write B-format, the download button saves CDP's file
+  // as .amb; otherwise it stays a WAV download.
+  CDP.modules.abfNativeResult = (ctx, {active}) => ({
+    rendered(data) {
+      if (!active(ctx.state)) { $('download').textContent = 'Download WAV'; return; }
+      const name = ctx.source.name.replace(/\.[^.]+$/, '') + '-' + ctx.key + '.amb';
+      ctx.showResult(data.out, {filename: name, downloadText: 'Download AMB'});
+    }
+  });
+  const orbitNote = {id: 'MCTOOLKIT-ABF-003', text: 'externals/mctools/abfpan.cpp and abfpan2.cpp use endpos minus startpos to set the direction. Endpos 0.25 moves anticlockwise from startpos 0.5 even though endpos is positive.'};
+  window.ABF_PLAIN = {page, choice, number, positions, orbitNote};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/mctoolkit-wave.js
+Used by 3 pages: Chxformat, Njoin, Nmix
+----------------------------------------------------------------------------------------------------
+// PORTSF identifies an extensible WAV by its subformat and recognised speaker layout.
+window.MCToolkitWave = (() => {
+  const layouts = new Map([[0x4, 1], [0x3, 2], [0x33, 4], [0x107, 4], [0x3f, 6], [0x37, 5], [0x13f, 7], [0xff, 8], [0x2d033, 8]]);
+  // Reads the format of a WAV or AMB file: channels, rate, speaker mask and whether it is Ambisonic.
+  function header(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let offset = 12; offset + 8 <= bytes.length;) {
+      const size = view.getUint32(offset + 4, true), start = offset + 8;
+      if (view.getUint32(offset, false) === 0x666d7420 && size >= 16) {
+        const tag = view.getUint16(start, true);
+        const extended = size >= 40 && tag === 0xfffe && view.getUint16(start + 16, true) === 22;
+        const sampleType = extended ? view.getUint16(start + 24, true) : tag;
+        // NJOIN ranks integer 32-bit above float32, then the smaller PCM word sizes.
+        const precision = sampleType === 3 ? 31 : view.getUint16(start + 14, true);
+        if (!extended) return {extended, format: 'standard', precision};
+        const mask = view.getUint32(start + 20, true), channels = view.getUint16(start + 2, true);
+        const ambisonic = view.getUint16(start + 28, true) === 0x721 && view.getUint16(start + 30, true) === 0x11d3;
+        const knownGuid = ambisonic
+          ? view.getUint32(start + 32, false) === 0x8644c8c1 && view.getUint32(start + 36, false) === 0xca000000
+          : view.getUint32(start + 28, false) === 0x00001000 && view.getUint32(start + 32, false) === 0x800000aa && view.getUint32(start + 36, false) === 0x00389b71;
+        const format = ambisonic ? 'ambisonic' : mask === 0 ? 'generic' : layouts.get(mask) === channels ? mask : 'other';
+        return {extended, knownGuid, ambisonic, format, precision};
+      }
+      offset = start + size + size % 2;
+    }
+    return {extended: false, format: 'standard'};
+  }
+  return {header};
+})();
+
+====================================================================================================
+M-C TOOLKIT · Abfdcode
+====================================================================================================
+Page:        library/Abfdcode.html
+Engines:     abfdcode
+Also loads:  abf-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/abfdcode.js
+----------------------------------------------------------------------------------------------------
+ABF_PLAIN.page('abfdcode',{
+ manualLabel:'CDP usage text',intro:'Decode first-order horizontal B-format to four loudspeaker channels. CDP designates FMDCODE (layout 4) as the successor to this historical process.',
+ params:[{id:'wavex',flag:'-x',type:'switch',desc:'Write WAVE_EX quad speaker positions'}],modules:[],argv:[],transformCommand(cmd,{state}){return {...cmd,argv:[...(state.wavex?['-x']:[]),...cmd.argv]};},
+ sourceCheck(_s,{source}){return source&&![3,4].includes(source.channels)?'ABFDCODE requires a 3- or 4-channel first-order B-format input.':'';},
+ //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+ notes:[{id:'ABFDCODE-001',text:'abfdcode2.cpp:98–120 checks 3 or 4 input channels and writes 4. With -x it writes the MC_QUAD WAVE_EX format. Usage identifies FMDCODE as its replacement.'}]
+});
+
+====================================================================================================
+M-C TOOLKIT · Abfpan
+====================================================================================================
+Page:        library/Abfpan.html
+Engines:     abfpan
+Also loads:  abf-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/abfpan.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const B = ABF_PLAIN;
+  B.page('abfpan', {
+    intro: 'Place or orbit a mono sound. Output four decoded speakers or horizontal first-order B-format.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      ...B.positions,
+      B.choice('format', 'Output encoding (standard quad, -x WAVEX quad, -b B-format)', ['Standard quad WAV', 'Quad WAVEX with speaker positions', 'B-format AMB']),
+      B.choice('outchannels', 'B-format channel count (-oN, 3 or 4)', ['3 · W X Y', '4 · W X Y Z (Z silent)'],
+        {init: 1, common: 'channels', activeWhen: s => s.format === 2})
+    ],
+    argv: ['startpos', 'endpos'],
+    outputPath: (_mode, s) => s.format === 2 ? '/out.amb' : '/out.wav',
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, {state: s}) {
+      const flags = s.format === 2 ? ['-b', '-o' + (s.outchannels + 3)] : s.format === 1 ? ['-x'] : [];
+      return {...cmd, argv: [...flags, ...cmd.argv]};
+    },
+    modules: [{use: 'abfNativeResult', active: s => s.format === 2}],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [B.orbitNote, {id: 'MCTOOLKIT-ABF-001', text: 'externals/mctools/abfpan.cpp uses -o only with -b. Naming the output .amb writes the native Ambisonic header.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Abfpan2
+====================================================================================================
+Page:        library/Abfpan2.html
+Engines:     abfpan2
+Also loads:  abf-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/abfpan2.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const B = ABF_PLAIN;
+  B.page('abfpan2', {
+    intro: 'Encode a mono sound into second-order B-format. Choose horizontal channels or the full periphonic set with an optional fixed elevation.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      ...B.positions,
+      B.number('gain', 'Input gain', [Number.MIN_VALUE, Number.MAX_VALUE], 1, '×',
+        {flag: '-g', rangeText: 'greater than 0', common: 'gain'}),
+      B.choice('format', 'Output encoding (AMB or -w standard WAV)', ['B-format AMB', 'Standard WAV carrying B-format channels']),
+      B.choice('periphonic', 'B-format channel count (-p, 5 horizontal or 9 periphonic)', ['5 · horizontal', '9 · periphonic'],
+        {common: 'channels'}),
+      B.number('elevation', 'Elevation', [-180, 180], 0, 'degrees',
+        {native: 'DEG', flag: '-p', activeWhen: s => s.periphonic === 1, rangeText: '−180° to +180°, −90° nadir, +90° zenith'})
+    ],
+    argv: ['startpos', 'endpos'],
+    outputPath: (_mode, s) => s.format ? '/out.wav' : '/out.amb',
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, {state: s}) {
+      const flags = [];
+      if (s.gain !== 1) flags.push('-g' + s.gain);
+      if (s.format) flags.push('-w');
+      if (s.periphonic) flags.push(s.elevation === 0 ? '-p' : '-p' + s.elevation);
+      return {...cmd, argv: [...flags, ...cmd.argv]};
+    },
+    modules: [{use: 'abfNativeResult', active: s => s.format === 0}],
+    notes: [B.orbitNote]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Channelx
+====================================================================================================
+Page:        library/Channelx.html
+Engines:     channelx
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/channelx.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {el} = CDP.util;
+  const sourcePath = '/in.wav';
+  const channels = ctx => Array.from({length: Math.min(ctx.source?.channels || 0, 16)}, (_, i) => i + 1);
+  const selected = (state, ctx) => channels(ctx).filter(n => state['channel' + n]);
+  // MODULE: output base name. CHANNELX names its files from this text.
+  CDP.modules.channelxBasename = (ctx) => {
+    let input;
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        input = el('input', {id: 'channelxBasename', type: 'text', placeholder: 'in', maxlength: 99,
+          oninput: () => { ctx.markChanged(); ctx.update(); }});
+        holder.append(el('div', {class: 'controls'}, el('label', {}, 'Output basename (-oBASENAME, optional WAV basename, 1–95 UTF-8 bytes before .wav) ', input)));
+      },
+      get stem() { return input.value.trim().replace(/\.wav$/i, ''); },
+      //: problem. The first reason why the module's data cannot be sent to CDP, as a message.
+      problem() {
+        if (!input.value.trim()) return '';
+        return this.stem && !/[\x00-\x1f\x7f/\\]/.test(this.stem) && new TextEncoder().encode(this.stem).length <= 95
+          ? '' : 'Enter a WAV basename with 1 to 95 UTF-8 bytes before .wav and no path separators.';
+      },
+      save: () => ({basename: input.value}),
+      restore: p => { input.value = typeof p.basename === 'string' ? p.basename : ''; }
+    };
+  };
+  CDP.process({
+    key: 'channelx', program: 'channelx', title: 'CHANNELX', manual: 'channelx', engine: ['channelx'], standaloneEngine: 'channelx',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › CHANNELX', command: 'channelx'},
+    intro: 'Extract the selected channels to individual mono WAVs. The result list offers each file and a ZIP of the set.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: Array.from({length: 16}, (_, i) => ({
+      id: 'channel' + (i + 1), type: 'switch', init: true, activeWhen: (_s, ctx) => (ctx.source?.channels || 0) > i,
+      label: 'Channel ' + (i + 1) + ' (chan_no, 1 to source channel count, maximum 16, off = skip, on = extract)'
+    })), argv: ['@out', ...Array.from({length: 16}, (_, i) => 'channel' + (i + 1))], outputPath: () => '',
+    modules: [{use: 'channelxBasename'}, {use: 'numberedWavs', label: 'Extracted channel'}],
+    outPattern: '^.+_c(?:[1-9]|1[0-6])\\.wav$',
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (_cmd, ctx) => {
+      const stem = ctx.module('channelxBasename').stem;
+      return {argv: [...(stem ? ['-o' + stem + '.wav'] : []), sourcePath, ...selected(ctx.state, ctx).map(String)], tables: {}};
+    },
+    sourceCheck: (_s, ctx) => ctx.source.channels > 16 ? 'CDP: “Channelx: infile has too many channels!” (maximum 16).' : '',
+    check: (s, ctx) => selected(s, ctx).length ? '' : 'CDP: “channelx: must extract at least one channel”.',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'CHANNELX-001', text: 'The usage advertises extracting all channels without a selection. The engine requires at least one explicit chan_no, so the page initially selects every channel.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Chorder
+====================================================================================================
+Page:        library/Chorder.html
+Engines:     chorder
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chorder.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {el} = CDP.util;
+  // MODULE: channel order. The letter string that names the source channel for each output channel.
+  CDP.modules.chorderOrder = ctx => {
+    let input;
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        input = el('input', {id: 'orderstring', type: 'text', placeholder: 'Source channel order', spellcheck: 'false',
+          oninput: () => { ctx.markChanged(); ctx.update(); }});
+        holder.append(el('div', {class: 'controls'}, el('label', {}, 'Channel order (orderstring, 1–26 characters, a–z up to source channel count, 0 = silence, repetitions allowed) ', input)));
+      },
+      argument: () => input.value || input.placeholder,
+      update: () => { if (ctx.source) input.placeholder = 'abcdefghijklmnopqrstuvwxyz'.slice(0, ctx.source.channels); },
+      save: () => ({orderstring: input.value}),
+      restore: p => { input.value = typeof p.orderstring === 'string' ? p.orderstring : ''; }
+    };
+  };
+  CDP.process({
+    key: 'chorder', program: 'chorder', title: 'CHORDER', manual: 'chorder', engine: ['chorder'], standaloneEngine: 'chorder',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › CHORDER', command: 'chorder'},
+    intro: 'Reorder, duplicate or omit channels, and insert silent channels. CDP writes a WAV with unassigned speaker positions.',
+    params: [], argv: ['@out', '@module:chorderOrder'], outputPath: () => '/out.wav',
+    modules: [{use: 'chorderOrder'}, {use: 'multichannelMonitor'}],
+    //: check. Rules between parameters that a single range cannot express.
+    check: (_s, ctx) => {
+      const order = ctx.module('chorderOrder').argument();
+      if (order.length > 26) return 'CDP: “error: order string too long.” (maximum 26 characters).';
+      if (!/^[a-z0]+$/.test(order)) return 'CDP: “illegal character in order string”. Use lowercase letters a–z or 0.';
+      if ([...order].some(c => c !== '0' && c.charCodeAt(0) - 96 > ctx.source.channels)) {
+        return 'CDP: “order string defines non-existent channels.”';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'CHORDER-001', text: 'The classic WAV command always writes generic WAVE_EX, even for mono and stereo results. Existing speaker positions are discarded, as described in the usage.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Chxformat
+====================================================================================================
+Page:        library/Chxformat.html
+Engines:     chxformat
+Also loads:  mctoolkit-wave.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chxformat.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {el, $} = CDP.util;
+  const inspect = 1, preview = 2, edit = 3, masks = 4;
+  const reportName = 'wave-format.txt';
+  // MODULE: speaker mask. The channel mask to write in the edit mode, and a file picker that accepts .amb.
+  CDP.modules.chxformatMask = ctx => {
+    let input, row;
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        $('file').accept = '.wav,.wave,.amb,audio/wav';
+        input = el('input', {type: 'text', id: 'speakerMask', spellcheck: 'false', placeholder: 'Keep current mask',
+          oninput: () => { ctx.markChanged(); ctx.update(); }});
+        row = el('div', {class: 'controls'}, el('label', {}, 'Speaker mask (-sMASK, 0–262143 decimal or 0x0–0x3ffff hex, 0 = unset, at most one position per source channel) ', input));
+        holder.append(row);
+      },
+      update: () => { row.hidden = ![preview, edit].includes(ctx.mode) || ctx.state.guid === 2; },
+      inputFiles: () => ctx.mode === masks || !ctx.source ? {} : {[ctx.mode === edit ? '/out.wav' : '/in.wav']: ctx.source.bytes},
+      get value() { return input.value.trim(); },
+      save: () => ({mask: input.value}),
+      restore: p => { input.value = typeof p.mask === 'string' ? p.mask : ''; }
+    };
+  };
+  // MODULE: result name. Saves the edited file as .amb or .wav, according to the header CDP wrote.
+  CDP.modules.chxformatResultName = ctx => ({
+    rendered({out}) {
+      if (ctx.mode !== edit) return;
+      const {ambisonic} = MCToolkitWave.header(out);
+      const sourceName = ctx.source.name.replace(/\.(wav|wave|amb)$/i, '');
+      $('download').dataset.filename = sourceName + '-chxformat.' + (ambisonic ? 'amb' : 'wav');
+      $('download').textContent = ambisonic ? 'Download AMB' : 'Download WAV';
+    }
+  });
+  const reports = [inspect, preview, masks];
+  CDP.process({
+    key: 'chxformat', program: 'chxformat', title: 'CHXFORMAT', manual: 'chxformat', engine: ['chxformat'], standaloneEngine: 'chxformat',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › CHXFORMAT', command: 'chxformat'},
+    intro: 'Inspect a WAVE_EX header, preview changes, or download a modified copy. The source file on disk is never changed.',
+    modeLabel: 'Operation (filename alone = report, -t = test, -g/-s = modify, -m = mask table)',
+    modes: [{label: 'Inspect header'}, {label: 'Preview changes'}, {label: 'Modify copy'}, {label: 'List speaker masks'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'guid', type: 'choice', desc: 'Subformat', flag: '-g', native: 'GUID',
+      rangeText: 'omitted = keep current, 1 = PCM/float WAVE_EX, 2 = Ambisonic B-format',
+      options: ['Keep current', '1 · PCM/float WAVE_EX', '2 · Ambisonic B-format'], init: 0, modes: [preview, edit]}],
+    argv: ['@out', 'guid'], outputPath: () => '',
+    sourceless: mode => mode === masks,
+    importPreset: p => p?.mode === masks && p.reference === null ? {...p, reference: {seconds: 1, rate: 48000, name: ''}} : p,
+    textResult: mode => mode !== edit, outPattern: '^out\\.wav$',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'chxformatMask'}, {use: 'printedResult', modes: reports, name: reportName},
+      {use: 'textResult', modes: reports, name: reportName, label: 'CDP header report'},
+      {use: 'multichannelMonitor'}, {use: 'chxformatResultName'}],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (_cmd, ctx) => {
+      if (ctx.mode === masks) return {argv: ['-m'], tables: {}};
+      const changes = ctx.mode !== inspect;
+      const mask = changes && ctx.state.guid !== 2 && ctx.module('chxformatMask').value;
+      return {argv: [...(ctx.mode === preview ? ['-t'] : []),
+        ...(changes && ctx.state.guid ? ['-g' + ctx.state.guid] : []), ...(mask ? ['-s' + mask] : []),
+        ctx.mode === edit ? '/out.wav' : '/in.wav'], tables: {}};
+    },
+    //: sourceCheck. Conditions the source must meet (channels, length, sample rate).
+    sourceCheck: (_s, ctx) => {
+      if (ctx.mode === masks) return '';
+      const source = MCToolkitWave.header(ctx.source.bytes);
+      if (!source.extended) return 'CDP: “not a recognized WAVEX file.” Load a WAVE_FORMAT_EXTENSIBLE WAV.';
+      return source.knownGuid ? '' : 'CHXFORMAT requires a PCM, float or Ambisonic WAVE_EX subformat.';
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, ctx) => {
+      if (ctx.mode === inspect || ctx.mode === masks) return '';
+      const mask = s.guid === 2 ? '' : ctx.module('chxformatMask').value;
+      if (!mask) return ctx.mode === edit && !s.guid ? 'Choose a subformat or speaker mask to modify the staged copy.' : '';
+      if (!/^(?:[0-9]+|0x[0-9a-f]+)$/i.test(mask) || mask.startsWith('0X')) return 'CDP: “Bad format for mask argument.” Use decimal or a lowercase 0x prefix.';
+      if (Number(mask) >= 0x40000) return 'CDP: “Mask value out of range!” Use 0–262143.';
+      if (s.guid !== 1 && MCToolkitWave.header(ctx.source.bytes).ambisonic) return 'CDP: “-s flag only supported for PCM files (AMB speaker mask must be zero).”';
+      if (Number(mask).toString(2).replaceAll('0', '').length > ctx.source.channels) return 'CDP: the number of requested positions exceeds the source channel count.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'CHXFORMAT-001', text: 'CDP changes the header in place and retains the sample data. The browser stages a copy. Selecting Ambisonic B-format lets CDP clear the speaker mask, and the download uses .amb.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Copysfx
+====================================================================================================
+Page:        library/Copysfx.html
+Engines:     copysfx
+Also loads:  abf-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/copysfx.js
+----------------------------------------------------------------------------------------------------
+(() => {
+ const formats=['Preserve source format','0 · Standard WAV','1 · Generic WAVE_EX','2 · Mono / stereo / quad WAVE_EX','3 · LCRS quad','4 · 5.1 surround','5 · Ambisonic B-format','6 · 5.0 surround','7 · 7.1 surround','8 · Cube','9 · 6.1 surround (native refusal)'];
+ const counts={2:[1,2,4],3:[4],4:[6],6:[5],7:[8],8:[8],9:[7]},bformat=[2,3,4,5,6,7,8,9,11,16];
+ ABF_PLAIN.page('copysfx',{
+  manualLabel:'CDP usage text',intro:'Copy a WAV while changing its sample representation or header speaker assignment. Sound channels are not remixed.',sourceCheck:()=>'',
+  //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+  params:[ABF_PLAIN.choice('sample','Sample representation (-s, 1–4 or preserve)', ['Preserve source type','1 · 16-bit integer','2 · 32-bit integer','3 · 32-bit float','4 · 24-bit packed integer']),ABF_PLAIN.choice('format','WAV format (-t, 0–9 or preserve; 9 refused by engine)',formats),{id:'dither',type:'switch',flag:'-d',desc:'TPDF dither for 16-bit output'},{id:'header',type:'switch',flag:'-h',desc:'Minimum header without PEAK data'}],argv:[],
+  //: transformCommand. Changes the finished command just before it runs.
+  transformCommand(cmd,{state:s}){return {...cmd,argv:[...(s.dither?['-d']:[]),...(s.header?['-h']:[]),...(s.sample?['-s'+s.sample]:[]),...(s.format?['-t'+(s.format-1)]:[]),...cmd.argv]};},
+  //: check. Rules between parameters that a single range cannot express.
+  check(s,c){const f=s.format-1,n=c.source?.channels;if(f===9)return 'COPYSFX refuses -t9: wave type out of range.';if(counts[f]&&n&&!counts[f].includes(n))return 'WAV format -t'+f+' requires '+counts[f].join(' or ')+' source channels.';return '';},
+  //: readout. The line of calculated information under the fields, for example the predicted length.
+  readout(s,c){const n=c.source?.channels;return s.format===6&&n&&!bformat.includes(n)?'CDP warns that no B-format definition exists for this channel count; it still writes the header.':'';},
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes:[{id:'COPYSFX-001',text:'copysf.c:49,188–192,480–490 defines -t9 but caps the accepted flag at OPT_WAVEX_CUBE (8). Verified: -t9 exits 1 with “wave type out of range”. It is labelled but cannot render.'},{id:'COPYSFX-002',text:'copysf.c:425–438 warns for unknown B-format channel counts but continues; the page shows the warning before rendering.'}]
+ });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Fmdcode
+====================================================================================================
+Page:        library/Fmdcode.html
+Engines:     fmdcode
+Also loads:  abf-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/fmdcode.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const B = ABF_PLAIN;
+  const anticlockwise = 'anticlockwise from front';
+  const layouts = [
+    '1 · Mono (1 channel, W)',
+    '2 · Stereo (2 channels, W + Y / W − Y)',
+    '3 · Square (4 channels, front left, rear left, rear right, front right)',
+    '4 · Quad (4 channels, front left, front right, rear left, rear right)',
+    '5 · Pentagon (5 channels, ' + anticlockwise + ')',
+    '6 · 5.0 (5 channels, front left, front right, centre, rear left, rear right)',
+    '7 · 5.1 (6 channels, front left, front right, centre, silent LFE, rear left, rear right)',
+    '8 · Hexagon (6 channels, ' + anticlockwise + ')',
+    '9 · Octagon 1 (8 channels, front pair, ' + anticlockwise + ')',
+    '10 · Octagon 2 (8 channels, front centre, ' + anticlockwise + ')',
+    '11 · Cube (8 channels, square order with low and high interleaved)',
+    '12 · Cube WAVEX (8 channels, low quad followed by high quad)'
+  ];
+  B.page('fmdcode', {
+    intro: 'Decode an Ambisonic WAV or AMB to a selected loudspeaker layout. The monitor can solo each output channel.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      B.choice('layout', 'Loudspeaker layout (layout, 1–12 in native channel order)', layouts, {init: 1}),
+      B.choice('format', 'Output header (generic WAVEX, -x speaker positions, -w input format)', [
+        'Generic WAVEX', 'WAVEX speaker positions for supported layouts', 'Preserve the input container format'
+      ])
+    ],
+    modules: [{use: 'abfSoundSource'}],
+    //: sourceCheck. Conditions the source must meet (channels, length, sample rate).
+    sourceCheck(_s, {source}) {
+      if (source && ![3, 4, 5, 6, 7, 8, 9, 11, 16].includes(source.channels))
+        return 'FMDCODE requires 3–9, 11 or 16 input channels.';
+      return '';
+    },
+    argv: [],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, {state: s}) {
+      const flags = s.format ? [s.format === 1 ? '-x' : '-w'] : [];
+      return {...cmd, argv: [...flags, ...cmd.argv, String(s.layout + 1)]};
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'MCTOOLKIT-ABF-002', text: 'externals/mctools/fmdcode.c describes -w as plain WAVE. In cdp-wasm 0.7.0 the output instead inherits the source format field, so an AMB input may still give WAVEX output. Layouts 1, 2, 4, 6, 7 and 12 carry the WAVEX positions with -x.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Interlx
+====================================================================================================
+Page:        library/Interlx.html
+Engines:     interlx
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/interlx.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {el} = CDP.util;
+  const maxInputs = 16, output = '/out.wav';
+  const formats = [
+    '0 · Standard WAV', '1 · Generic WAVE_EX', '2 · WAVE_EX mono, stereo or quad', '3 · LCRS quad surround',
+    '4 · 5.1 surround', '5 · Ambisonic B-format', '6 · 5.0 surround', '7 · 7.1 surround', '8 · Cube surround', '9 · 6.1 surround'
+  ];
+  const limits = {2: [1, 2, 4], 3: [4], 4: [6], 6: [5], 7: [8], 8: [8], 9: [7]};
+  const errors = {2: 'infile nchans incompatible with requested WAVE-EX format', 3: 'result must have four channels',
+    4: 'result must have six channels', 6: 'result must have five channels.', 7: 'result must have  channels',
+    8: 'result must have  channels', 9: 'result must have  channels'};
+  // MODULE: silences. One field per input file: the number of silent entries to put after it.
+  CDP.modules.interlxSilence = ctx => {
+    let rows, previous = [], counts = [];
+    function update() {
+      if (previous.length === ctx.bank.length && previous.every((f, i) => f === ctx.bank[i])) return;
+      previous = ctx.bank.slice();
+      rows.replaceChildren(...ctx.bank.map((file, i) => {
+        const field = el('input', {id: 'silentAfter' + i, type: 'number', min: 0, max: maxInputs - 1, step: 1,
+          value: counts[i] ?? 0, oninput: e => { counts[i] = e.target.valueAsNumber; ctx.markChanged(); ctx.update(); }});
+        return el('label', {}, 'Silent entries after source ' + (i + 1) + ' · ' + file.name + ' (0 as filename, 0–15 silent entries, total inputs 2–16) ', field);
+      }));
+    }
+    return {
+      mount(holder) { rows = el('div', {class: 'controls'}); holder.append(rows); },
+      update,
+      bankDrop: index => { counts.splice(index, 1); },
+      bankMove: (from, to) => { [counts[from], counts[to]] = [counts[to], counts[from]]; },
+      silence: i => counts[i] ?? 0,
+      save: () => ({silence: ctx.bank.map((_, i) => counts[i] ?? 0)}),
+      //: restore. Puts the module's part of a preset back.
+      restore(p) {
+        counts = Array.isArray(p.silence) ? p.silence.slice(0, ctx.bank.length) : [];
+        previous = []; update();
+      }
+    };
+  };
+  const positions = ctx => ctx.bank.map((_, i) => ctx.module('interlxSilence').silence(i));
+  const validCount = n => Number.isInteger(n) && n >= 0 && n < maxInputs;
+  CDP.process({
+    key: 'interlx', program: 'interlx', title: 'INTERLX', manual: 'interlx', engine: ['interlx'], standaloneEngine: 'interlx',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › INTERLX', command: 'interlx'},
+    intro: 'Interleave matching mono or stereo WAVs in source order. Each silent entry adds the same number of channels as one input file.',
+    input: 'bank',
+    params: [{id: 'format', type: 'choice', desc: 'Output format', flag: '-t', native: 'N', init: 0, options: formats,
+      rangeText: '0–9, 2 = 1/2/4 channels, 3 = 4, 4 = 6, 6 = 5, 7/8 = 8, 9 = 7, 5 warns outside 2/3/4/5/6/7/8/9/11/16'}],
+    argv: ['format', '@out'], outputPath: () => output,
+    modules: [{use: 'interlxSilence'}, {use: 'multichannelMonitor'}],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const silence = positions(ctx);
+      const inputs = cmd.argv.slice(0, -2).flatMap((file, i) => [file, ...Array(validCount(silence[i]) ? silence[i] : 0).fill('0')]);
+      return {argv: ['-t' + ctx.state.format, output, ...inputs], tables: {}};
+    },
+    sourceCheck: (_s, ctx) => [1, 2].includes(ctx.source.channels) ? '' : 'CDP: “only mono and stereo files can be used”.',
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, ctx) => {
+      const counts = positions(ctx);
+      if (counts.some(n => !validCount(n))) return 'Silent entries must be whole numbers from 0 to 15.';
+      const inputs = ctx.bank.length + counts.reduce((total, n) => total + n, 0);
+      if (inputs < 2) return 'CDP: “interlx error: at least two infiles required!” Add another source or a silent entry.';
+      if (inputs > maxInputs) return 'CDP: “The maximum accepted is 16 inputs.”';
+      const total = ctx.source.channels * inputs;
+      if (limits[s.format] && !limits[s.format].includes(total)) {
+        return 'CDP: “' + errors[s.format] + '”. Format ' + s.format + ' accepts ' + limits[s.format].join(', ') + ' output channels.';
+      }
+      return '';
+    },
+    notes: [{id: 'INTERLX-001', text: 'The usage omits two channels from the B-format list. The executable accepts two and warns on unrecognised B-format counts.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Njoin
+====================================================================================================
+Page:        library/Njoin.html
+Engines:     njoin
+Also loads:  mctoolkit-wave.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/njoin.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {el, $, download} = CDP.util;
+  const manifest = '/filelist.txt', output = 'out.wav', cue = '/out.wav.cue', report = 2;
+  const files = ctx => ctx.bank.map((_, i) => '/in' + i + '.wav');
+  // MODULE: file list. Writes the names of the sounds to the text file NJOIN reads.
+  CDP.modules.njoinFiles = ctx => ({
+    argument(tables) {
+      tables[manifest] = files(ctx).join('\n') + '\n';
+      return manifest;
+    }
+  });
+  // MODULE: report. In the report mode the result is the text CDP prints.
+  CDP.modules.njoinReport = (ctx, opts) => {
+    const result = CDP.modules.textResult(ctx, opts);
+    const rendered = result.rendered;
+    result.rendered = data => {
+      if (ctx.mode === report) return rendered({...data, out: new TextEncoder().encode(data.stderr + '\n')});
+    };
+    return result;
+  };
+  // MODULE: cue sheet. Shows and saves the cue file that NJOIN writes next to the sound.
+  CDP.modules.njoinCue = ctx => {
+    let panel, preview, text;
+    return {
+      mountResult(holder) {
+        preview = el('pre', {class: 'textresult', 'aria-label': 'CDP cue sheet'});
+        const save = el('button', {text: 'Save out.cue', onclick: () => download('out.cue', text, 'text/plain')});
+        panel = el('div', {hidden: true}, el('h3', {text: 'CDP cue sheet'}), preview, save);
+        holder.append(panel);
+      },
+      update() { panel.hidden = ctx.mode === report || !text; },
+      // Shows the cue sheet if CDP wrote one.
+      rendered({outs}) {
+        if (ctx.mode === report) return;
+        const sheet = outs.find(file => '/' + file.name === cue);
+        text = sheet ? new TextDecoder().decode(sheet.bytes) : '';
+        preview.textContent = text;
+        panel.hidden = !text;
+        if (text) $('download').dataset.filename = output;
+      }
+    };
+  };
+  CDP.process({
+    key: 'njoin', program: 'njoin', title: 'NJOIN', manual: 'njoin', engine: ['njoin'], standaloneEngine: 'njoin',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › NJOIN', command: 'njoin'},
+    intro: 'Concatenate an ordered WAV bank or scan its properties. The cue sheet uses the name out.wav for the audio download.',
+    input: 'bank', dataPanel: true, modeLabel: 'Result mode (outfile, include = join, omit = scan only)',
+    modes: [{label: 'Join WAVs'}, {label: 'Scan and report'}], textResult: mode => mode === report,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'spacing', type: 'choice', desc: 'Silence placement', native: '-s / -S',
+        rangeText: 'off = no gaps, -s = before first and between, -S = between only', options: ['No gaps', 'Before first and between', 'Between only'], init: 0},
+      {id: 'gap', native: 'SECS', label: 'Silence duration (-sSECS / -SSECS, 0 s to available output length)', type: 'number',
+        range: [0, (_d, rate) => Math.floor(0x7fffffff / rate)], init: 0.1, activeWhen: s => s.spacing !== 0},
+      {id: 'cue', type: 'switch', flag: '-c', native: 'CUEFILE', desc: 'Write cue sheet', states: ['WAV only', 'WAV and cue file'], modes: [1]},
+      {id: 'strict', type: 'switch', flag: '-x', desc: 'Require CD-compatible sources', states: ['any matched WAVs', 'stereo, 44.1 kHz, at least 4 s each']}
+    ],
+    argv: ['spacing', 'gap', 'cue', 'strict', '@module:njoinFiles', '@out'], outputPath: () => '',
+    outPattern: '^out\\.wav(?:\\.cue)?$',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'njoinFiles'}, {use: 'printedResult', modes: [report], name: 'njoin-report.txt'},
+      {use: 'njoinReport', key: 'textResult', modes: [report], name: 'njoin-report.txt', label: 'CDP file-list report'},
+      {use: 'multichannelMonitor'}, {use: 'njoinCue'}],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const {spacing, gap, cue: writeCue, strict} = ctx.state;
+      return {...cmd, argv: [...(spacing ? [(spacing === 1 ? '-s' : '-S') + gap] : []),
+        ...(writeCue && ctx.mode !== report ? ['-c' + cue] : []), ...(strict ? ['-x'] : []),
+        manifest, ...(ctx.mode === report ? [] : [output])]};
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, ctx) => {
+      const paths = ctx.command().tables[manifest].split('\n').map(line => line.replace(/^ +/, '')).filter(Boolean);
+      if (paths.length < 2) return 'CDP: “njoin: only one file listed - nothing to do!” Load at least two sources or list a staged source twice.';
+      if (paths.length > 512) return 'NJOIN can read up to 512 filelist.txt entries.';
+      const staged = new Map(files(ctx).map((path, i) => [path, ctx.bank[i]]));
+      if (paths.some(path => !staged.has(path))) return 'Use the staged WAV paths shown in filelist.txt, one per line.';
+      const sources = paths.map(path => staged.get(path));
+      const bad = sources.findIndex(file => s.strict && (file.rate !== 44100 || file.d < 4 || file.channels !== 2));
+      if (bad >= 0) return 'CDP: “Strict: file ' + paths[bad] + ' is not CD-compatible.”';
+      const first = MCToolkitWave.header(sources[0].bytes);
+      let {format, precision} = first;
+      for (let i = 1; i < sources.length; i++) {
+        const next = MCToolkitWave.header(sources[i].bytes);
+        if (format !== next.format && format !== 'generic' && next.format !== 'generic') {
+          return 'CDP: “njoin: channel format mismatch in file ' + paths[i] + '”.';
+        }
+        if (next.precision > precision) {
+          ({format, precision} = next);
+        } else if ((format === 'standard' && next.format === 'generic') || (format === 'generic' && next.format !== 'standard')) {
+          format = next.format;
+        }
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'NJOIN-001', text: 'The scan report goes to stderr even when CDP exits successfully. The page shows that stream as the report.'},
+      {id: 'NJOIN-002', text: 'The strict check requires stereo in addition to the documented sample-rate and duration rules.'},
+      {id: 'NJOIN-003', text: 'The native cue timecode can be malformed at track positions at or after 60 seconds. The cue download contains CDP’s original text.'}
+    ]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Nmix
+====================================================================================================
+Page:        library/Nmix.html
+Engines:     nmix
+Also loads:  mctoolkit-wave.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/nmix.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  CDP.process({
+    key: 'nmix', program: 'nmix', title: 'NMIX', manual: 'nmix', engine: ['nmix'], standaloneEngine: 'nmix',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › NMIX', command: 'nmix'},
+    intro: 'Mix two WAVs with matching channel counts, sample rates and CDP channel formats. The offset delays the second source.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'dither', type: 'switch', flag: '-d', desc: 'TPDF dither', states: ['off', 'on for 16-bit output']},
+      {id: 'float', type: 'switch', flag: '-f', desc: 'Force float output', states: ['match source 1', '32-bit float']},
+      {id: 'offset', type: 'number', flag: '-o', native: 'OFFSET', desc: 'Second source offset', unit: 's', init: 0,
+        rangeText: '0 s to available output length', range: [0, (_d, rate) => 0x7fffffff / rate], omitWhen: s => s.offset === 0}
+    ],
+    argv: ['dither', 'float', 'offset', '@out'], outputPath: () => '/out.wav',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['First source (infile1)', 'Second source (infile2)'], swap: true,
+      check: ([first, second]) => {
+        if (first.channels !== second.channels) return 'CDP: “files do not have the same number of channels”.';
+        return MCToolkitWave.header(first.bytes).format === MCToolkitWave.header(second.bytes).format
+          ? '' : 'CDP: “files do not have the same channel format”.';
+      }}, {use: 'multichannelMonitor'}],
+    transformCommand: cmd => ({...cmd, argv: [...cmd.argv.slice(2, -1), ...cmd.argv.slice(0, 2), cmd.argv.at(-1)]}),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'NMIX-001', text: 'The source checks matching sample rates as well as channel count and layout. CDP accepts -d with -f and ignores dither for float output.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Rmsinfo
+====================================================================================================
+Page:        library/Rmsinfo.html
+Engines:     rmsinfo
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/rmsinfo.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const time = (id, desc) => ({id, native: id, desc, type: 'number', unit: 's', optional: true, init: null,
+    range: [0, duration => duration], rangeText: id === 'startpos' ? '0 s to source duration, omitted = start of source' : 'after startpos to source duration, omitted = end of source'});
+  CDP.process({
+    key: 'rmsinfo', program: 'rmsinfo', title: 'RMSINFO', manual: 'rmsinfo', engine: ['rmsinfo'], standaloneEngine: 'rmsinfo',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › RMSINFO', command: 'rmsinfo'},
+    intro: 'Report RMS, average and DC levels for each source channel over the selected time range.',
+    renderLabel: 'Scan levels', textResult: true,
+    params: [{id: 'normalised', type: 'switch', flag: '-n', desc: 'Include equivalent normalised levels', states: ['omit', 'report RMS and average at 0 dBFS peak']},
+      time('startpos', 'Scan start'), time('endpos', 'Scan end')],
+    argv: ['normalised', '@out', 'startpos', 'endpos'], outputPath: () => '',
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (_cmd, ctx) => {
+      const {normalised, startpos, endpos} = ctx.state;
+      return {argv: [...(normalised ? ['-n'] : []), '/in.wav',
+        ...(startpos !== null || endpos !== null ? [String(startpos ?? 0)] : []), ...(endpos !== null ? [String(endpos)] : [])], tables: {}};
+    },
+    check: (s, ctx) => s.endpos !== null && Math.trunc(s.endpos * ctx.rate) <= Math.trunc((s.startpos ?? 0) * ctx.rate)
+      ? 'CDP: “Error: endpos must be beyond startpos.” Choose distinct sample frames.' : '',
+    modules: [{use: 'printedResult', name: 'rmsinfo.txt'}, {use: 'textResult', name: 'rmsinfo.txt', label: 'CDP level report'}],
+    notes: [{id: 'RMSINFO-001', text: 'An end time beyond the source produces an error in the executable despite a warning that says it will be reset to the end.'}]
+  });
+})();
+
+====================================================================================================
+M-C TOOLKIT · Sfprops
+====================================================================================================
+Page:        library/Sfprops.html
+Engines:     sfprops
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfprops.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  CDP.process({
+    key: 'sfprops', program: 'sfprops', title: 'SFPROPS', manual: 'sfprops', engine: ['sfprops'], standaloneEngine: 'sfprops',
+    paths: {cdp: 'Time domain › M-C TOOLKIT › SFPROPS', command: 'sfprops'},
+    intro: 'Report source WAV properties, including the WAVE_EX speaker layout when present.',
+    renderLabel: 'Read WAV properties', textResult: true,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'report', type: 'choice', desc: 'Report', native: '-c / -d / -r', init: 0,
+      rangeText: 'omitted = full report, -c = channels, -d = duration in s, -r = sample rate in Hz',
+      options: ['Full report', 'Channel count', 'Duration', 'Sample rate'], args: ['', '-c', '-d', '-r']}],
+    argv: ['report', '@out'], outputPath: () => '',
+    transformCommand: cmd => ({...cmd, argv: [...cmd.argv.slice(1), cmd.argv[0]]}),
+    modules: [{use: 'printedResult', name: 'sfprops.txt'}, {use: 'textResult', name: 'sfprops.txt', label: 'CDP soundfile report'}],
+    notes: [{id: 'SFPROPS-001', text: 'The manual syntax shows the full report. The executable also provides the single-value flags -c, -d and -r.'}]
+  });
+})();
+
+

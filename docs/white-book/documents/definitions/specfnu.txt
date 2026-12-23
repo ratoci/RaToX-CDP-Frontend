@@ -1,0 +1,567 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SPECFNU
+====================================================================================================
+2 pages: Specfnu, Specfnu+
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF SPECFNU
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specfnu-common.js
+Used by 2 pages: Specfnu, Specfnu+
+----------------------------------------------------------------------------------------------------
+// SPECFNU, shared by the plain page (defs/specfnu.js) and SPECFNU+ (defs/specfnuplus.js): modes, controls, checks,
+// engine notes. SPECFNU.define(extra) builds the page; extra adds or replaces definition fields.
+(() => {
+  const S = SPECTRAL, {el} = CDP.util;
+  const modes = S.modes('Narrow formants', 'Squeeze spectrum', 'Invert formants', 'Rotate formants', 'Spectral negative', 'Suppress formants', 'Generate filter', 'Move formants by', 'Move formants to', 'Arpeggiate', 'Octave shift', 'Transpose', 'Frequency shift', 'Respace partials', 'Pitch invert', 'Pitch exaggerate or smooth', 'Pitch quantise', 'Pitch randomise', 'Randomise partials', 'See spectral envelopes', 'See spectral peaks and troughs', 'Get loudness troughs', 'Sine speech');
+  const textModes = [7, 21, 22], analysisModes = modes.map((_, i) => i + 1).filter(m => ![...textModes, 20].includes(m));
+  const recolour = [11, 12, 13, 14, 15, 16, 17, 18, 19], pitch = [15, 16, 17, 18];
+  const d = (id, desc, range, init, modes, extra = {}) => S.number(id, desc, range, init, '', {modes, ...extra});
+  const i = (id, desc, range, init, modes, extra = {}) => d(id, desc, range, init, modes, {type: 'integer', ...extra});
+  const c = (id, desc, range, init, modes, extra = {}) => d(id, desc, range, init, modes, {type: 'curve', ...extra});
+  const v = (id, flag, desc, modes) => S.toggle(id, flag, desc, {modes});
+  const flags = [
+    v('zeroTop', '-t', 'Zero spectrum above fourth formant', [1, 8, 9]),
+    v('aroundTrough', '-t', 'Squeeze around the trough above centre', [2]),
+    v('fundamental', '-f', 'Force fundamental as lowest formant peak', [1, 2, 7, 23]),
+    v('flat', '-f', 'Leave negative spectrum unenveloped', [5]),
+    v('fill', '-f', 'Fill spectrum top with additional partials', [11, 12, 13, 14]),
+    v('short', '-s', 'Use short window for spectral envelope', [1, 2, 3, 4, 6, 7, 8, 9, 10, ...recolour, 20, 21, 23]),
+    v('exclude', '-x', 'Exclude non-harmonic partials', [1, 2, 3, 4, 6, 8, 9, 10, ...recolour]),
+    v('kill', '-k', 'Suppress harmonic partials', [1, 2, 3, 4, 8, 9]),
+    v('silence', '-r', 'Replace unpitched or quiet windows with silence', [1, 2, 3, 4, 8, 9, 10, ...recolour, 23]),
+    v('keepAmplitude', '-k', 'Keep relative peak amplitudes', [7]),
+    v('inverseAmplitude', '-i', 'Use inverse peak amplitudes', [7]),
+    v('narrowBands', '-n', 'Use narrow formant bands', [9]),
+    v('down', '-d', 'Arpeggiate downwards', [10, ...recolour]),
+    v('cycle', '-c', 'Arpeggiate up and down', [10, ...recolour]),
+    v('tieTop', '-T', 'Tie to top of pitch range', [16]),
+    v('tieFoot', '-F', 'Tie to foot of pitch range', [16]),
+    v('tieMiddle', '-M', 'Tie to middle of pitch range', [16]),
+    v('above', '-A', 'Change range above mean', [16]),
+    v('below', '-B', 'Change range below mean', [16]),
+    v('ornaments', '-o', 'Allow ornaments or fast movement', [17, 18]),
+    v('noSmooth', '-n', 'Disable pitch transition smoothing', [17, 18]),
+    v('killReshape', '-k', 'Disable formant reshaping', [18]),
+    v('peaks', '-P', 'List loudness peaks', [22]),
+    v('both', '-B', 'List both troughs and peaks', [22]),
+    v('smooth', '-S', 'Smooth between pitches in formant traces', [23])
+  ];
+  const rows = text => text.split(/\r?\n/).map(row => row.trim()).filter(row => row && !row.startsWith(';'));
+  const nums = lines => lines.flatMap(line => line.split(/\s+/).map(Number));
+  const midi = value => Number.isFinite(value) && value >= 0 && value <= 127;
+  // Checks the pitch-field text: a marker (#HS, #HF, …) and its rows.
+  function pitchField(text, ctx, filter = false) {
+    if (!filter && [18, 23].includes(ctx.mode) && ['0', '0.0'].includes(text.trim())) return '';
+    const lines = rows(text), markerAt = lines.findIndex(row => row.startsWith('#'));
+    const marker = lines[markerAt];
+    if (!['#HS', '#HF', '#SCALE', '#ELACS', ...(!filter ? ['#THF'] : [])].includes(marker)) return 'Specify a valid pitch-field marker (#HS, #HF, #THF, #SCALE or #ELACS; filter mode excludes #THF).';
+    if (filter) {
+      const times = nums(lines.slice(0, markerAt));
+      if (!times.length) return 'Filter segmentation times must be non-negative and strictly increasing.';
+      for (let n = 0; n < times.length; n++) {
+        const t = times[n];
+        if (!Number.isFinite(t) || t < 0 || (n && t <= times[n - 1])) return 'Filter segmentation times must be non-negative and strictly increasing.';
+        if (t >= ctx.d) break; // CDP ignores later boundaries once a time reaches the file end.
+      }
+    } else if (markerAt !== 0) return 'The pitch-field marker must precede the pitch data.';
+    const entries = lines.slice(markerAt + 1), values = nums(entries);
+    if (marker === '#THF') {
+      const groups = entries.map(row => nums([row]));
+      if (!groups.length || groups[0].length < 2 || groups.some(g => g.length !== groups[0].length)) return 'Timed harmonic fields need equal-length time-and-pitch timepoints.';
+      if (groups[0][0] !== 0 || groups.some((g, n) => !Number.isFinite(g[0]) || (n && g[0] <= groups[n - 1][0]))) return 'Timed harmonic field times must start at zero and strictly increase.';
+      if (groups.some(g => g.slice(1).some(p => !midi(p)))) return 'Pitch values must be MIDI 0–127.';
+    } else if (marker === '#SCALE' || marker === '#ELACS') {
+      const elastic = marker === '#ELACS', offset = elastic ? 1 : 0;
+      if (values.length > 2 + offset || values.some(v => !Number.isFinite(v))) return 'Scale requires at most ' + (2 + offset) + ' numeric values.';
+      if (elastic && values[0] !== undefined && (values[0] < 4 || values[0] > 48)) return 'Pseudo-octave size must be 4–48 semitones.';
+      if (values[offset] !== undefined && (values[offset] < 1 || values[offset] > 100)) return 'Scale division must be 1–100.';
+      if (values[offset + 1] !== undefined && !midi(values[offset + 1])) return 'Reference pitch must be MIDI 0–127.';
+    } else if (!values.length || values.some(p => !midi(p))) return 'Pitch values must be MIDI 0–127.';
+    return '';
+  }
+  const zero = text => ['0', '0.0'].includes(text.trim()) ? text.trim() : null;
+  // Checks the pairs of the mapping text.
+  function mappingProblem(text) {
+    if (text.trim() === '0') return '';
+    const values = nums(rows(text));
+    return values.length && values.length % 2 === 0 && values.every(v => Number.isFinite(v) && Math.abs(v) <= 96) ? '' : 'Mapping requires pairs of intervals from −96 to 96 semitones.';
+  }
+  const mapping = {...S.textFile('map', 'Interval mapping (map, 0 for none, or pairs of source and target intervals −96 to 96 semitones)', '0'), modes: [15], inline: text => text.trim() === '0' ? '0' : null};
+  const field = {...S.textFile('pitchfield', 'Pitch field (#HS, #HF, #THF, #SCALE, #ELACS; MIDI 0–127, scale division 1–100, pseudo-octave 4–48 semitones)', '#HF\n60 64 67\n'), modes: [17]};
+  const optionalField = {...S.textFile('hffile', 'Pitch field (hffile, 0 for none, or #HS, #HF, #THF, #SCALE, #ELACS data)', '0'), modes: [18, 23], inline: zero};
+  const filter = {...S.textFile('filterdata', 'Filter data (datafile, increasing segmentation times in seconds, then #HS, #HF, #SCALE or #ELACS and pitch data)', '0\n#HF\n60 64 67\n'), modes: [7]};
+  // MODULE: SPECFNU result. Text in the data modes, analysis in the others.
+  CDP.modules.specfnuResult = ctx => {
+    const analysis = CDP.modules.analysisResult(ctx, {label: () => 'Modified analysis', suffix: () => 'specfnu-' + ctx.mode});
+    const text = CDP.modules.textResult(ctx, {name: 'specfnu-data.txt'});
+    const current = () => textModes.includes(ctx.mode) ? text : analysis;
+    let a, t;
+    return {
+      mountResult(holder) { a = el('div'); t = el('div'); holder.append(a, t); analysis.mountResult(a); text.mountResult(t); },
+      update() { if (a) { a.hidden = !analysisModes.includes(ctx.mode); t.hidden = !textModes.includes(ctx.mode); } },
+      rendered(data) { return ctx.mode === 20 ? undefined : current().rendered(data); },
+      hasData: () => ctx.mode !== 20 && current().hasData(),
+      get bytes() { return analysis.bytes; }, get text() { return text.text; }
+    };
+  };
+  const params = [
+    c('narrow', 'Narrowing factor', [1, 1000], 2, [1]),
+    c('squeeze', 'Squeeze factor', [1, 10], 2, [2]), i('centre', 'Centre formant', [1, 4], 1, [2]),
+    c('vibrate', 'Inversion oscillation rate', [0, 300], 0, [3], {unit: 'Hz'}),
+    c('rspeed', 'Spectrum rotation rate', [-300, 300], 1, [4], {unit: 'cycles/s'}),
+    i('formantlist', 'Formants to suppress', [1, 1234], 1, [6], {rangeText: '1–1234, distinct digits 1–4'}),
+    i('filtcnt', 'Maximum peaks per formant', [1, 12], 1, [7]),
+    ...[1, 2, 3, 4].map(n => c('mov' + n, 'Formant ' + n + ' displacement', [-8000, 8000], 0, [8], {unit: 'Hz'})),
+    ...[200, 1200, 2000, 3200].map((init, n) => c('frq' + (n + 1), 'Formant ' + (n + 1) + ' frequency', [10, 8000], init, [9], {unit: 'Hz'})),
+    c('arprate', 'Arpeggiation rate', [-50, 50], 1, [10], {unit: 'Hz'}),
+    c('octshift', 'Octave shift', [-4, 4], 1, [11], {integer: true, unit: 'octaves'}),
+    c('transpos', 'Transposition', [-48, 48], 1, [12], {unit: 'semitones'}),
+    c('frqshift', 'Partial frequency shift', [-1000, 1000], 100, [13], {unit: 'Hz'}),
+    c('respace', 'New partial spacing', [1, 1000], 10, [14], {unit: 'Hz'}),
+    c('about', 'Pivot pitch (0 uses mean)', [0, 127], 60, [15, 16], {unit: 'MIDI'}),
+    c('rang', 'Pitch range factor', [0, 128], 1, [16]),
+    c('range', 'Random pitch interval range', [0, 96], 2, [18], {unit: 'semitones'}),
+    c('slew', 'Upward to downward variation ratio', [.1, 10], 1, [18]),
+    c('rand', 'Partial randomisation', [0, 1], .1, [19]),
+    c('sining', 'Degree of sinusoidisation', [0, 1], 1, [23]),
+    d('gain', 'Output gain', [.01, 10], 1, analysisModes.filter(m => m !== 23), {flag: '-g', common: 'gain'}),
+    i('off', 'Suppress selected formants', [0, 234], 0, [1], {flag: '-o', rangeText: '0–234, distinct digits 1–4 or 0'}),
+    d('belowPitch', 'Try to include pitch below MIDI value', [0, 127], 0, [7], {native: 'below', flag: '-b', unit: 'MIDI'}),
+    d('locut', 'Low frequency cutoff', [0, 10000], 0, recolour, {flag: '-l', unit: 'Hz'}),
+    d('hicut', 'High frequency cutoff', [50, 10000], 2000, recolour, {flag: '-h', unit: 'Hz'}),
+    c('arp', 'Arpeggiation rate', [-50, 50], 0, recolour, {native: 'arprate', flag: '-p', unit: 'Hz'}),
+    d('lopch', 'Minimum accepted pitch', [4, 127], 4, pitch, {flag: '-b', unit: 'MIDI'}),
+    d('hipch', 'Maximum accepted pitch', [4, 127], 127, pitch, {flag: '-t', unit: 'MIDI'}),
+    d('syldur', 'Minimum syllable duration', [.05, .5], .08, [22], {flag: '-s', unit: 's'}),
+    d('pktrof', 'Minimum peak height above troughs', [.01, .2], .08, [22], {flag: '-p'}),
+    d('sinGain', 'Output gain', [.01, 10], 1, [23], {native: 'gain', flag: '-a', common: 'gain'}),
+    ...['b','c','d','e'].map((flag,n) => c('amp' + (n + 1), 'Formant ' + (n + 1) + ' gain', [0, 10], 1, [23], {flag: '-' + flag})),
+    ...['q','p','o','n'].map((flag,n) => c('qdep' + (n + 1), 'Formant ' + (n + 1) + ' quantisation depth', [0, 1], 0, [23], {flag: '-' + flag})),
+    ...flags
+  ];
+  const digits = n => /^[1-4]+$/.test(String(n)) && new Set(String(n)).size === String(n).length;
+  const startValue = (ctx, id) => ctx.curves.rows(id)[0].v;
+  const baseModules = [{use: 'specfnuResult', key: 'textResult'}, mapping, field, optionalField, filter];
+  // One definition for SPECFNU and Specfnu+; extra holds what differs.
+  const define = (extra = {}) => S.process('SPECFNU', extra.key || 'specfnu', 'specfnu', 'specfnu', {
+    ...S.result('Modified analysis'), title: 'SPECFNU', paths: {cdp: 'Spectral domain › SPECFNU', command: 'specfnu specfnu'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Modify the spectral envelope and pitch in relation to four formants, or extract formant and loudness data. Plain faithful page. A dedicated interface for this process is planned.',
+    modes, params, dataPanel: true, textResult: mode => mode !== 20,
+    // SPECFNU-001 fault layer: the text modes count as complete when they trap after CDP has written the file.
+    trapAfter: mode => mode === 22 ? 'INFO: Extracting loudness contour' : [7, 21].includes(mode) ? 'INFO: Writing output' : undefined,
+    outputPath: mode => textModes.includes(mode) ? '/out.txt' : mode === 20 ? '/out.wav' : '/out.ana',
+    outPattern: '^out\\.(ana|pvx|wav|txt)$',
+    modules: baseModules,
+    argv: ['@out', '@module:filterdata', '@module:map', '@module:pitchfield', '@module:hffile', ...params.map(p => p.id)],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      const m = ctx.mode;
+      // Validate the actual data files staged for CDP, including text pasted in the Data files panel.
+      if ([7, 15, 17, 18, 23].includes(m)) {
+        const tables = ctx.command().tables;
+        let issue = '';
+        if (m === 7) issue = pitchField(tables['/filterdata.txt'], ctx, true);
+        if (m === 15 && '/map.txt' in tables) issue = mappingProblem(tables['/map.txt']);
+        if (m === 17) issue = pitchField(tables['/pitchfield.txt'], ctx);
+        if ([18, 23].includes(m) && '/hffile.txt' in tables) issue = pitchField(tables['/hffile.txt'], ctx);
+        if (issue) return issue;
+      }
+      if ((m === 1 && s.off !== 0 && !digits(s.off)) || (m === 6 && !digits(s.formantlist))) return 'Suppress parameter must contain distinct digits 1–4.';
+      if ([1, 2, 3, 4, 8, 9].includes(m) && s.exclude && s.kill) return 'Suppressing both harmonics and non-harmonics produces zero signal.';
+      if (m === 7 && s.keepAmplitude && s.inverseAmplitude) return 'Cannot use peak amplitudes and their inverses together.';
+      if ([10, ...recolour].includes(m) && s.down && s.cycle) return 'Cannot arpeggiate downwards and cyclically together.';
+      if (recolour.includes(m) && s.locut >= s.hicut) return 'Low frequency cutoff must be below high cutoff.';
+      if (pitch.includes(m) && s.lopch >= s.hipch) return 'Minimum pitch must be below maximum accepted pitch.';
+      if (m === 18 && startValue(ctx, 'range') === 0) return 'Randomisation range is zero.';
+      if ([3, 4].includes(m) && startValue(ctx, m === 3 ? 'vibrate' : 'rspeed') > Math.floor(ctx.source.frameRate)) return 'Rate too high for this analysis data.';
+      if ([15, 16].includes(m) && ctx.curves.snapshot().parameters.about.curve && startValue(ctx, 'about') <= 0) return 'Use 0 for mean pitch only as a fixed value.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'SPECFNU-001', text: 'Modes 7, 21 and 22 write a text file and then trap ("null function or function signature mismatch"). The cause is in CDP8: complete_output() (cdp2k/writedata.c) closes the text file, and main() in science/specfnu.c then calls superfree() (added in CDP8 2e9185a, 2026), which closes it a second time (cdp2k/dzsetup.c). The text is complete before the trap. When CDP has printed "INFO: Writing output." (modes 7, 21) or "INFO: Extracting loudness contour." (mode 22) before the trap, the page reads the finished file. The CDP command is unchanged.'},
+      {id: 'SPECFNU-002', text: 'With the tested 44.1 kHz voice input, analysis sizes of 128 and 256 cause Formant array too small: set_the_specenv_frqs(). A 512-point analysis succeeds for the analysis-output modes. CDP can also report a failed PEAK-data write while returning valid analysis.'},
+      {id: 'SPECFNU-003', text: 'Mode 20 produces a pseudo-soundfile for visual display; the pinned engine reports inability to truncate the output file and can return an empty data chunk. With short windows, 512- and 1024-point analyses also hit the buffer-overrun check in formants_see().'},
+      {id: 'SPECFNU-004', text: 'The source ranges differ from usage: mode 6 gain is 0.01–10, mode 16 rang is 0–128, and mode 23 formant gains are 0–10. Suppress values are bounded by 234 in mode 1 and 1234 in mode 6.'},
+      {id: 'SPECFNU-005', text: 'Mode 23 registers the depth options in the order q, p, o, n for formants 1 through 4, the reverse of the printed usage. The controls follow the source.'},
+      {id: 'SPECFNU-006', text: 'The pitch-field reader rounds pseudo-octave size and scale divisions to integers, accepts omitted scale values using its initial defaults, and requires a separate marker timepoint. The page exposes the native inputs.'},
+      {id: 'BLUR-002', text: 'Use the same analysis container for native output as for the input to avoid legacy header block-alignment limits.'}
+    ],
+    ...extra, manual: 'specfnu'
+  });
+  window.SPECFNU = {define, baseModules, modes, params, textModes, analysisModes, pitchField};
+})();
+
+====================================================================================================
+SPECFNU · Specfnu
+====================================================================================================
+Page:        library/Specfnu.html
+Engines:     specfnu, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), specfnu-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specfnu.js
+----------------------------------------------------------------------------------------------------
+// SPECFNU plain faithful page: every mode as fields and data files. The shared definition is in specfnu-common.js.
+SPECFNU.define();
+
+====================================================================================================
+SPECFNU · Specfnu+
+====================================================================================================
+Page:        library/SpecfnuPlus.html
+Engines:     specfnu, pvoc, repitch
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), specfnu-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specfnu-map.js
+----------------------------------------------------------------------------------------------------
+// SPECFNU+ · Formant map (process-specific interface module, CDP.modules.formantMap).
+// The source spectrogram with CDP's own formant analysis drawn over it: SPECFNU mode 21 prints, per analysis window,
+// "trough PEAK-1 trough PEAK-2 trough PEAK-3 trough PEAK-4 trough" (Hz). The page runs it on load and when -s changes,
+// with the SPECFNU-001 fault layer (CDP closes the text file twice after writing it; trapAfter reads the finished file).
+// The pitch line is REPITCH GETPITCH mode 2 (time/Hz breakpoints). After a render the same two analyses run on the
+// result, so Source / Result / Both compare CDP's analysis before and after.
+// Mode layers: 1 click formants for -o; 2 click a peak (or the trough above it: -t) as centre; 6 click a formant to switch
+// it off (formantlist); 8 drag a formant (movN at the cursor); 9 draw the new path of a formant (frq1–frq4); 11, 12 drag
+// the shifted pitch line (octshift, transpos); 13 drag the shifted lowest partial (frqshift); 14 drag the spacing line
+// (respace); 11–19 drag locut / hicut; 15–18 drag lopch / hipch; 16 shows about; 7, 17, 18, 23 draw the pitch field,
+// 17, 18 with the nearest field pitch under the pitch line (a guide: CDP also smooths transitions unless -n).
+// Options: none. Reads ctx.module('pitchfield') for mode 17.
+(() => {
+  const {el, surface, line, clamp, fmt, seconds} = CDP.util;
+  const left = 51, top = 10, right = 12, bottom = 25;
+  const INK = ['#ff8a65', '#ffd54f', '#81c784', '#64b5f6'], TROUGH = '#e8efe766', PITCH = '#f4f6f2';
+  const position = (hz, nyquist) => Math.log1p(Math.max(0, hz) / 20) / Math.log1p(nyquist / 20);
+  const midiOf = hz => 69 + 12 * Math.log2(hz / 440), hzOf = m => 440 * 2 ** ((m - 69) / 12);
+
+  // Same raster as STRANGE SHIFT (strange-shift-spectrum.js): loudest partial per pixel from the paired amp/frq data.
+  function spectrogram(source) {
+    const {bytes, frames, bins, rate} = source;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let at = 12;
+    while (at + 8 < bytes.length && view.getUint32(at) !== 0x64617461) at += 8 + view.getUint32(at + 4, true) + view.getUint32(at + 4, true) % 2;
+    const start = at + 8, w = Math.min(512, frames), h = 220, nyquist = rate / 2, peaks = new Float32Array(w * h);
+    let max = 0;
+    for (let x = 0; x < w; x++) {
+      const first = Math.floor(x * frames / w), last = Math.floor((x + 1) * frames / w) - 1;
+      for (let frame = first; frame <= last; frame += Math.max(1, last - first)) {
+        const base = start + frame * bins * 8;
+        if (base + bins * 8 > bytes.length) break;
+        for (let i = 0; i < bins; i++) {
+          const amp = view.getFloat32(base + i * 8, true), hz = Math.abs(view.getFloat32(base + i * 8 + 4, true));
+          if (!(amp > 0) || !Number.isFinite(amp) || !(hz <= nyquist)) continue;
+          const pixel = Math.round((1 - position(hz, nyquist)) * (h - 1)) * w + x;
+          if (amp > peaks[pixel]) peaks[pixel] = amp;
+          if (amp > max) max = amp;
+        }
+      }
+    }
+    const image = document.createElement('canvas');
+    image.width = w; image.height = h;
+    const c = image.getContext('2d'), pixels = c.createImageData(w, h);
+    for (let i = 0; i < peaks.length; i++) {
+      const v = max ? clamp(1 + Math.log10(peaks[i] / max) / 3, 0, 1) : 0;
+      pixels.data.set([20 + 90 * v, 34 + 110 * v, 38 + 92 * v, 255], i * 4);
+    }
+    c.putImageData(pixels, 0, 0);
+    return image;
+  }
+
+  // Mode 21 text → [{t, f: [P1..P4], tr: [T0..T4]}]; one row per analysis window.
+  function parsePeaks(text, frameRate) {
+    return text.trim().split(/\r?\n/).map(r => r.trim().split(/\s+/).map(Number)).filter(r => r.length >= 9 && r.every(Number.isFinite))
+      .map((r, i) => ({t: i / frameRate, f: [r[1], r[3], r[5], r[7]], tr: [r[0], r[2], r[4], r[6], r[8]]}));
+  }
+  const parseBrk = text => text.trim().split(/\r?\n/).map(r => r.trim().split(/\s+/).map(Number)).filter(r => r.length >= 2 && r.every(Number.isFinite));
+  // Value of a breakpoint table at time t; a straight line between rows.
+  function brkAt(rows, t) {
+    if (!rows?.length) return null;
+    let lo = 0, hi = rows.length - 1;
+    if (t <= rows[0][0]) return rows[0][1];
+    if (t >= rows[hi][0]) return rows[hi][1];
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (rows[m][0] <= t) lo = m; else hi = m; }
+    const [a, u] = rows[lo], [b, v] = rows[hi];
+    return u > 0 && v > 0 ? u + (v - u) * (t - a) / (b - a) : (t - a < b - t ? u : v);
+  }
+  const rowAt = (rows, t) => rows?.length ? rows[clamp(Math.round(t / (rows[1]?.t || 1) ), 0, rows.length - 1)] : null;
+
+  // Pitch field text (#HS #HF #THF #SCALE #ELACS, specfnu.c handle_the_pquantise_special_data) → pitches (MIDI) at time t.
+  function fieldAt(text, t) {
+    const lines = (text || '').split(/\r?\n/).map(r => r.trim()).filter(r => r && !r.startsWith(';'));
+    const at = Math.max(0, lines.findIndex(r => r.startsWith('#'))), marker = lines[at], nums = lines.slice(at + 1).join(' ').split(/\s+/).filter(Boolean).map(Number);
+    const octaves = list => { const out = []; for (const p of list) for (let o = -10; o <= 10; o++) { const q = p + 12 * o; if (q >= 0 && q <= 127) out.push(q); } return out; };
+    const scale = (size, div, ref) => { const out = []; if (!(size > 0 && div > 0)) return out; const step = size / div; for (let q = ref % step; q <= 127; q += step) if (q >= 0) out.push(q); return out; };
+    if (marker === '#HS') return nums;
+    if (marker === '#HF') return octaves(nums);
+    if (marker === '#SCALE') return scale(12, Math.round(nums[0] ?? 12), nums[1] ?? 60);
+    if (marker === '#ELACS') return scale(Math.round(nums[0] ?? 12), Math.round(nums[1] ?? 12), nums[2] ?? 60);
+    if (marker === '#THF') {
+      const rows = lines.slice(at + 1).map(r => r.split(/\s+/).map(Number));
+      let row = rows[0];
+      for (const r of rows) if (r[0] <= t) row = r;
+      return row ? row.slice(1) : [];
+    }
+    return [];
+  }
+  const RECOLOUR = [11, 12, 13, 14, 15, 16, 17, 18, 19], PITCHED = [15, 16, 17, 18];
+  const FIELD = {7: 'filterdata', 17: 'pitchfield', 18: 'hffile', 23: 'hffile'};   // the text module holding each mode's pitch field
+  const nearest = (list, m) => list.reduce((best, p) => Math.abs(p - m) < Math.abs(best - m) ? p : best, list[0]);
+
+  // MODULE: Formant map. Shows the sonogram with formants and pitch found by CDP; the lines can be dragged in the
+  // modes that use them.
+  CDP.modules.formantMap = ctx => {
+    let plot, readout, viewSel, status, tools, raster, rasterOf, drag, pending, active = 0, revision = 0;
+    const data = {source: null, result: null};   // {peaks, pitch, short}
+    const nyquist = () => ctx.rate / 2;
+    const W = () => plot.clientWidth, H = () => plot.clientHeight;
+    const xFor = t => left + (t / ctx.d) * (W() - left - right);
+    const yFor = hz => top + (1 - position(clamp(hz, 0, nyquist()), nyquist())) * (H() - top - bottom);
+    const timeFor = x => clamp((x - left) / (W() - left - right), 0, 1) * ctx.d;
+    const hzFor = y => 20 * Math.expm1(clamp(1 - (y - top) / (H() - top - bottom), 0, 1) * Math.log1p(nyquist() / 20));
+    const off = () => String(ctx.state.formantlist ?? '');
+    const curve = id => t => ctx.curves.valueAt(id, t);
+    const view = () => viewSel?.value || 'source';
+
+    // Finds the formant peaks (SPECFNU 21) and the pitch (GETPITCH 2) of the source or the result.
+    async function analyse(which, bytes, ext) {
+      const short = !!ctx.state.short, request = ++revision, path = '/in.' + (ext || 'ana');
+      status.textContent = 'Running specfnu specfnu 21 and repitch getpitch 2 on the ' + which + '…';
+      try {
+        const peaksRun = CDP.batch(['specfnu'], [['specfnu', '21', path, '/out.txt', ...(short ? ['-s'] : [])]], {[path]: bytes}, null,
+          {outPattern: '^out\\.txt$', trapAfter: 'INFO: Writing output'});
+        const pitchRun = CDP.batch(['repitch'], [['getpitch', '2', path, '/out.wav', '/pitch.txt']], {[path]: bytes}, null, {outPattern: '^pitch\\.txt$'});
+        const [p, q] = await Promise.allSettled([peaksRun.done, pitchRun.done]);
+        if (request !== revision && which === 'source') return;
+        if (p.status === 'rejected') throw p.reason;
+        const dec = new TextDecoder(), frameRate = ctx.source.frameRate;
+        data[which] = {peaks: parsePeaks(dec.decode(p.value[0].bytes), frameRate), pitch: q.status === 'fulfilled' ? parseBrk(dec.decode(q.value[0].bytes)) : null, short};
+        status.textContent = 'Formants: CDP specfnu mode 21' + (short ? ' -s' : '') + ' on the ' + which + ' (' + data[which].peaks.length + ' windows)' +
+          (data[which].pitch ? ' · pitch: repitch getpitch 2' : ' · no pitch found (' + (q.reason?.message || '').split('\n')[0] + ')') + '.';
+      } catch (e) {
+        data[which] = null;
+        status.textContent = 'Formant analysis failed: ' + e.message.split('\n').slice(-2).join(' ');
+      }
+      redraw();
+    }
+    const analyseSource = () => { if (ctx.source) analyse('source', ctx.source.bytes, ctx.source.ext); };
+
+    // Draws the formant and pitch tracks.
+    function drawTracks(c, d, dashed) {
+      if (!d?.peaks?.length) return;
+      const step = Math.max(1, Math.floor(d.peaks.length / (W() - left - right)));
+      c.setLineDash(dashed ? [5, 4] : []);
+      c.fillStyle = TROUGH;   // troughs as dots: CDP's trough values jump (0 Hz below F1 in unvoiced windows)
+      for (let i = 0; i < d.peaks.length; i += step) for (const hz of d.peaks[i].tr) if (hz > 0) c.fillRect(xFor(d.peaks[i].t) - 1, yFor(hz) - 1, 2, 2);
+      for (let k = 0; k < 4; k++) {
+        const silenced = ctx.mode === 6 && off().includes(String(k + 1)) && !dashed;
+        c.beginPath();
+        for (let i = 0; i < d.peaks.length; i += step) { const r = d.peaks[i]; const x = xFor(r.t), y = yFor(r.f[k]); i ? c.lineTo(x, y) : c.moveTo(x, y); }
+        c.strokeStyle = silenced ? '#8a8a8a' : INK[k]; c.lineWidth = active === k && ctx.mode === 9 ? 2.6 : 1.8;
+        c.globalAlpha = silenced ? 0.45 : ctx.mode === 9 && !dashed ? 0.55 : 1; c.stroke(); c.globalAlpha = 1;
+      }
+      if (d.pitch?.length) {
+        c.beginPath(); let pen = false;
+        for (const [t, hz] of d.pitch) { if (!(hz > 0)) { pen = false; continue; } pen ? c.lineTo(xFor(t), yFor(hz)) : c.moveTo(xFor(t), yFor(hz)); pen = true; }
+        c.strokeStyle = PITCH; c.lineWidth = 1.4; c.stroke();
+      }
+      c.setLineDash([]);
+    }
+
+    // Draws one line over the visible time.
+    function polyline(c, f, ink, width = 2, dash = []) {
+      c.beginPath(); let pen = false;
+      for (let px = left; px <= W() - right; px += 2) {
+        const hz = f(timeFor(px)); if (!(hz > 0)) { pen = false; continue; }
+        pen ? c.lineTo(px, yFor(hz)) : c.moveTo(px, yFor(hz)); pen = true;
+      }
+      c.setLineDash(dash); c.strokeStyle = ink; c.lineWidth = width; c.stroke(); c.setLineDash([]);
+    }
+
+    function draw() {
+      if (!plot) return;
+      const box = surface(plot); if (!box) return;
+      const {ctx: c, w, h} = box, end = h - bottom;
+      plot.dataset.nyquist = nyquist();
+      c.fillStyle = '#142629'; c.fillRect(0, 0, w, h);
+      if (!ctx.source) { readout.textContent = 'Load a mono WAV, .ana or .pvx to see its formants.'; return; }
+      if (rasterOf !== ctx.source) { rasterOf = ctx.source; raster = spectrogram(ctx.source); }
+      c.drawImage(raster, left, top, w - left - right, end - top);
+      c.font = '11px ui-monospace, monospace'; c.fillStyle = '#d1ddd3'; c.textAlign = 'right';
+      let previous = end + 16;
+      for (const hz of [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
+        const row = yFor(hz); if (hz > nyquist() || previous - row < 14) continue; previous = row;
+        line(c, left, row, w - right, row, '#80958c44'); c.fillText(hz >= 1000 ? hz / 1000 + 'k' : hz, left - 6, row + 4);
+      }
+      c.textAlign = 'left'; c.fillText('Hz', 8, 15); c.fillText('0 s', left, h - 7); c.textAlign = 'right'; c.fillText(seconds(ctx.d), w - right, h - 7);
+      const v = view(), src = data.source, res = data.result;
+      if (v !== 'result') drawTracks(c, src, false);
+      if (v !== 'source') drawTracks(c, res, v === 'both');
+      const m = ctx.mode, cursor = clamp(ctx.curves?.cursor ?? 0, 0, ctx.d), pitchAt = t => brkAt(src?.pitch, t);
+      if (m === 9 && ctx.curves) for (let k = 0; k < 4; k++) polyline(c, curve('frq' + (k + 1)), INK[k], active === k ? 3 : 2, [7, 4]);
+      if (m === 12 && ctx.curves && src?.pitch) polyline(c, t => { const p = pitchAt(t); return p > 0 ? p * 2 ** (curve('transpos')(t) / 12) : 0; }, '#ff80ff', 2.2, [7, 4]);
+      if (m === 8 && ctx.curves && src?.peaks) for (let k = 0; k < 4; k++) polyline(c, t => { const r = rowAt(src.peaks, t); return r ? r.f[k] + curve('mov' + (k + 1))(t) : 0; }, INK[k], 2, [7, 4]);
+      if (m === 11 && ctx.curves && src?.pitch) polyline(c, t => { const p = pitchAt(t); return p > 0 ? p * 2 ** Math.round(curve('octshift')(t)) : 0; }, '#ff80ff', 2.2, [7, 4]);
+      if (m === 13 && ctx.curves && src?.pitch) polyline(c, t => { const p = pitchAt(t); return p > 0 ? p + curve('frqshift')(t) : 0; }, '#ff80ff', 2.2, [7, 4]);
+      if (m === 14 && ctx.curves) polyline(c, curve('respace'), '#ff80ff', 2.2, [7, 4]);
+      if (m === 16 && ctx.curves) polyline(c, t => { const a = curve('about')(t); return a > 0 ? hzOf(a) : 0; }, '#9fe3ff', 1.6, [3, 3]);
+      if (PITCHED.includes(m)) for (const id of ['lopch', 'hipch']) { const y = yFor(hzOf(ctx.state[id])); line(c, left, y, w - right, y, '#9fe3ff88', 1); c.fillStyle = '#9fe3ff'; c.textAlign = 'right'; c.fillText(id + ' ' + fmt(ctx.state[id], 1), w - right - 4, y - 4); }
+      if (RECOLOUR.includes(m)) for (const id of ['locut', 'hicut']) { const y = yFor(ctx.state[id]); line(c, left, y, w - right, y, '#ffb4b4', 1.5); c.fillStyle = '#ffb4b4'; c.textAlign = 'left'; c.fillText(id + ' ' + fmt(ctx.state[id], 0) + ' Hz', left + 4, y - 4); }
+      if (FIELD[m] && ctx.module(FIELD[m])?.text) {
+        const text = ctx.module(FIELD[m]).text() || '';
+        for (const p of fieldAt(text, cursor)) { const y = yFor(hzOf(p)); if (y > top && y < end) line(c, left, y, w - right, y, '#c9a2ff55'); }
+        if ((m === 17 || m === 18) && src?.pitch) polyline(c, t => { const p = pitchAt(t), list = fieldAt(text, t); return p > 0 && list.length ? hzOf(nearest(list, midiOf(p))) : 0; }, '#c9a2ff', 2.2, [7, 4]);
+      }
+      line(c, xFor(cursor), top, xFor(cursor), end, '#eff4e9aa');
+      const r = rowAt(src?.peaks, cursor), p = pitchAt(cursor);
+      readout.textContent = seconds(cursor) + (r ? ' · ' + r.f.map((f, k) => 'F' + (k + 1) + ' ' + fmt(f, 0)).join(' · ') + ' Hz' : '') + (p > 0 ? ' · pitch ' + fmt(p, 1) + ' Hz' : '');
+      tools.hidden = m !== 9;
+    }
+    function redraw() { if (!plot || pending) return; pending = requestAnimationFrame(() => { pending = 0; draw(); }); }
+    const coords = e => { const b = plot.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const changed = () => { ctx.markChanged(); ctx.update(); redraw(); };
+
+    // Mode 9: copy CDP's measured track of the active formant into its frqN lane (one point per 50 ms).
+    function copyTrack() {
+      const d = data.source; if (!d?.peaks?.length) return;
+      const lane = ctx.curves.lane('frq' + (active + 1)), step = Math.max(1, Math.round(0.05 / (d.peaks[1]?.t || 0.05)));
+      lane.curve = true; lane.points = d.peaks.filter((_, i) => i % step === 0).map(r => ({t: r.t, v: clamp(r.f[active], 10, 8000)}));
+      ctx.curves.sync(); changed();
+    }
+
+    // Pointer down: grabs what the mode allows, such as a formant line, a pitch limit or a cut-off.
+    function pointerDown(e) {
+      if (e.button !== 0 || !ctx.source || !ctx.curves) return;
+      const [px, py] = coords(e); if (px < left || px > W() - right || py < top || py > H() - bottom) return;
+      const t = timeFor(px), m = ctx.mode;
+      ctx.curves.fromSource(t);
+      const r = rowAt(data.source?.peaks, t);
+      if ((m === 1 || m === 2) && r) {
+        const peak = r.f.map((f, i) => ({i, d: Math.abs(yFor(f) - py)})).sort((a, b) => a.d - b.d)[0];
+        const trough = r.tr.slice(1).map((f, i) => ({i, d: Math.abs(yFor(f) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (m === 2 && (peak.d <= 12 || trough.d <= 12)) {
+          const onTrough = trough.d < peak.d - 4 && trough.i < 4,   // a trough must be clearly nearer: CDP troughs can lie a few px from peaks
+                k = onTrough ? trough.i : peak.i;
+          ctx.state.centre = k + 1; ctx.state.aroundTrough = onTrough; ctx.touch('centre'); ctx.touch('aroundTrough'); ctx.sync(); changed();
+        } else if (m === 1 && peak.d <= 12) {
+          const set = new Set(String(ctx.state.off || '').replace('0', '').split('').filter(Boolean)), n = String(peak.i + 1);
+          set.has(n) ? set.delete(n) : set.add(n);
+          if (set.size === 4) { status.textContent = 'CDP accepts one to three formants for -o.'; return; }
+          ctx.state.off = Number([...set].sort().join('') || 0); ctx.touch('off'); ctx.sync(); changed();
+        }
+      } else if (m === 8 && r) {
+        const k = r.f.map((f, i) => ({i, d: Math.abs(yFor(f + curve('mov' + (i + 1))(t)) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (k.d <= 12) drag = {kind: 'move', k: k.i};
+      } else if (m === 6 && r) {
+        const k = r.f.map((f, i) => ({i, d: Math.abs(yFor(f) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (k.d <= 12) {
+          const set = new Set(off().split('').filter(Boolean)), n = String(k.i + 1);
+          set.has(n) ? set.delete(n) : set.add(n);
+          if (set.size === 0 || set.size === 4) { status.textContent = 'CDP needs one to three formants to suppress.'; return; }
+          ctx.state.formantlist = Number([...set].sort().join('')); ctx.touch('formantlist'); ctx.sync(); changed();
+        }
+      } else if (m === 9) {
+        const hit = [0, 1, 2, 3].map(i => ({i, d: Math.abs(yFor(curve('frq' + (i + 1))(t)) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (hit.d <= 12) active = hit.i;
+        drag = {kind: 'draw', id: 'frq' + (active + 1), last: px};
+        const lane = ctx.curves.lane(drag.id);
+        if (!lane.curve) { lane.curve = true; lane.points = [{t: 0, v: lane.value}, {t: ctx.d, v: lane.value}]; }
+        paint(t, t, clamp(hzFor(py), 10, 8000));
+      } else if (RECOLOUR.includes(m) || PITCHED.includes(m)) {
+        const p = brkAt(data.source?.pitch, t);
+        const ids = [...(RECOLOUR.includes(m) ? ['locut', 'hicut'] : []), ...(PITCHED.includes(m) ? ['lopch', 'hipch'] : [])];
+        const lines = ids.map(id => ({id, d: Math.abs(yFor(/pch$/.test(id) ? hzOf(ctx.state[id]) : ctx.state[id]) - py)})).sort((a, b) => a.d - b.d)[0];
+        if (lines && lines.d <= 8) drag = {kind: 'cut', id: lines.id};
+        else if (m === 14) drag = {kind: 'value', id: 'respace', hz: true};
+        else if (m === 13 && p > 0) drag = {kind: 'value', id: 'frqshift', base: p};
+        else if ((m === 11 || m === 12) && p > 0) drag = {kind: 'transpose', pitch: p, id: m === 11 ? 'octshift' : 'transpos'};
+      }
+      if (drag) plot.setPointerCapture(e.pointerId);
+      redraw();
+    }
+    // Replace the lane's points between t0 and t1 with one at t1 (drawing at about one point per 20 ms).
+    function paint(t0, t1, hz) {
+      const lane = ctx.curves.lane(drag.id), [a, b] = t0 < t1 ? [t0, t1] : [t1, t0];
+      lane.points = lane.points.filter(n => n.t < a - 1e-9 || n.t > b + 1e-9 || n.t === 0 || Math.abs(n.t - ctx.d) < 1e-9);
+      const node = lane.points.find(n => Math.abs(n.t - t1) < 1e-6);
+      if (node) node.v = Math.round(hz); else lane.points.push({t: t1, v: Math.round(hz)});
+      lane.points.sort((x, y) => x.t - y.t);
+    }
+    // Dragging draws or moves the grabbed line.
+    function pointerMove(e) {
+      if (!drag) return;
+      const [px, py] = coords(e), t = timeFor(px);
+      if (drag.kind === 'draw') {
+        if (Math.abs(timeFor(px) - timeFor(drag.last)) < 0.02) return;
+        paint(timeFor(drag.last), t, clamp(hzFor(py), 10, 8000)); drag.last = px; ctx.curves.sync(); changed();
+      } else if (drag.kind === 'cut') {
+        const pitchLine = /pch$/.test(drag.id);
+        ctx.state[drag.id] = pitchLine ? Math.round(clamp(midiOf(hzFor(py)), 4, 127) * 10) / 10 : Math.round(clamp(hzFor(py), drag.id === 'locut' ? 0 : 50, 10000));
+        ctx.touch(drag.id); ctx.sync(); changed();
+      } else if (drag.kind === 'transpose') {
+        const semis = clamp(12 * Math.log2(hzFor(py) / drag.pitch), -48, 48);
+        ctx.curves.setAtCursor(drag.id, drag.id === 'octshift' ? clamp(Math.round(semis / 12), -4, 4) : Math.round(semis * (e.shiftKey ? 10 : 1)) / (e.shiftKey ? 10 : 1)); redraw();
+      } else if (drag.kind === 'value') {
+        const hz = hzFor(py);
+        ctx.curves.setAtCursor(drag.id, drag.id === 'respace' ? Math.round(clamp(hz, 1, 1000)) : Math.round(clamp(hz - drag.base, -1000, 1000))); redraw();
+      } else if (drag.kind === 'move') {
+        const r = rowAt(data.source?.peaks, ctx.curves.cursor);
+        if (r) ctx.curves.setAtCursor('mov' + (drag.k + 1), Math.round(clamp(hzFor(py) - r.f[drag.k], -8000, 8000))); redraw();
+      }
+    }
+
+    return {
+      mountSource(holder) {
+        plot = el('canvas', {id: 'formantMap', class: 'canvas lane', style: 'height: clamp(280px, 48vh, 460px)', role: 'img',
+          'aria-label': 'Spectrogram with CDP formant tracks F1 to F4, troughs and pitch'});
+        viewSel = el('select', {id: 'formantView', 'aria-label': 'Formant map view', onchange: redraw},
+          el('option', {value: 'source', text: 'Source'}), el('option', {value: 'result', text: 'Result'}), el('option', {value: 'both', text: 'Both (result dashed)'}));
+        readout = el('output', {id: 'formantReadout'});
+        status = el('div', {class: 'subtle', id: 'formantStatus', role: 'status'});
+        const copy = el('button', {type: 'button', id: 'formantCopy', text: 'Copy measured track into the active lane', onclick: copyTrack});
+        tools = el('div', {class: 'controls'}, copy);
+        holder.append(el('h3', {text: 'Formant map'}), plot,
+          el('div', {class: 'controls'}, el('label', {}, 'Show ', viewSel), readout), tools, status,
+          el('p', {class: 'subtle', text: 'Coloured lines: formant peaks F1 (orange) to F4 (blue), from CDP (specfnu specfnu 21). Thin lines: the troughs between them. White: pitch (repitch getpitch 2). ' +
+            'Click a formant: mode 1 -o, mode 2 centre (a trough sets -t), mode 6 formantlist. Drag: mode 8 a formant (movN), mode 9 draws the nearest formant\'s new path, modes 11–14 the violet line (octshift, transpos with Shift for 0.1 semitone, frqshift, respace), red lines locut / hicut, blue lines lopch / hipch. ' +
+            'Modes 7, 17, 18, 23: violet lines are the pitch field; in 17 and 18 the dashed line is the nearest field pitch, a guide only (CDP smooths transitions unless -n).'}));
+        new ResizeObserver(redraw).observe(plot);
+        plot.onpointerdown = pointerDown; plot.onpointermove = pointerMove;
+        plot.onpointerup = plot.onpointercancel = () => { drag = null; };
+      },
+      sourceLoaded() { data.result = null; viewSel.value = 'source'; analyseSource(); },
+      // After a render: analyses the result and shows it over the source.
+      rendered(d) {
+        if (d?.out && ![7, 21, 22].includes(ctx.mode) && ctx.mode !== 20) {
+          const ext = /^out\.pvx$/.test(d.outs?.[0]?.name || '') ? 'pvx' : 'ana';
+          analyse('result', d.out, ext).then(() => { if (view() === 'source') { viewSel.value = 'both'; redraw(); } });
+        }
+      },
+      //: update. Redraws the module after any change on the page.
+      update() {
+        if (ctx.source && data.source && data.source.short !== !!ctx.state.short) analyseSource();
+        redraw();
+      }
+    };
+  };
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specfnuplus.js
+----------------------------------------------------------------------------------------------------
+// SPECFNU+ · the SPECFNU page with the Formant map (defs/specfnu-map.js). Same processId, controls and command as the plain
+// page (specfnu-common.js); presets move between the two. All modes except 20 (SPECFNU-003). A WAV source is analysed with pvoc anal 1.
+SPECFNU.define({
+  key: 'specfnuplus', title: 'SPECFNU+', onlyModes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23], firstMode: 6, downloadSuffix: 'specfnu',
+  sourceFile: CDP.analysisSource.wav,
+  intro: 'SPECFNU with a formant map: CDP\'s own formant tracks (specfnu mode 21) and pitch over the spectrogram, edited on the map. ' +
+    'The command and the render are those of the plain Specfnu page. Mode 20 (viewable pseudo-sound file) is only on the plain page; the map shows the formant peaks instead.',
+  modules: [...SPECFNU.baseModules, {use: 'formantMap'}]
+});
+
+

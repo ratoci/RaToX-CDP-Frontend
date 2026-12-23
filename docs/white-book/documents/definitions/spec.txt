@@ -1,0 +1,212 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SPEC
+====================================================================================================
+8 pages: Analjoin, Bare, Clean, Cut, Gain, Gate, Grab, Magnify
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+SPEC · Analjoin
+====================================================================================================
+Page:        library/Analjoin.html
+Engines:     analjoin, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/analjoin.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const result = S.result('Joined analysis');
+  S.process('SPEC', 'analjoin', 'analjoin', 'join', {
+    ...result,
+    intro: 'Join two or more analysis files end to end in the displayed order.',
+    modules: [...result.modules, {use: 'labelledSources', analysis: true, min: 2, swap: true,
+      roles: ['First analysis (infile1)', 'Second analysis (infile2)'], more: n => 'Analysis ' + n}],
+    argv: []
+  });
+})();
+
+====================================================================================================
+SPEC · Bare
+====================================================================================================
+Page:        library/SpecBare.html
+Engines:     spec, pvoc, repitch
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specbare.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const result = S.result('Harmonic analysis');
+  S.process('SPEC', 'specbare', 'spec', 'bare', {
+    ...result,
+    intro: 'Keep channels that contain harmonics of the fundamental. Use REPITCH GETPITCH mode 1 on this analysis to make the binary pitch data.',
+    params: [S.toggle('lessBody', '-x', 'Reduce body in the spectrum')],
+    modules: [...result.modules, {use: 'specBarePitch'}],
+    argv: ['lessBody'],
+    notes: [{id: 'SPEC-001', text: 'The manual says -x gives more body. CDP usage and harmonic selection say it gives less body.'}]
+  });
+})();
+
+====================================================================================================
+SPEC · Clean
+====================================================================================================
+Page:        library/SpecClean.html
+Engines:     spec, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specclean.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const result = S.result('Cleaned analysis');
+  const roles = ['Main analysis (infile)', 'Noise analysis (nfile)'];
+  S.process('SPEC', 'specclean', 'spec', 'clean', {
+    ...result,
+    intro: 'Remove low-level channels by comparing their levels with a noise analysis. Mode 4 compares a third analysis of the wanted signal against the noise.',
+    modes: S.modes('Remove quiet channels to the end', 'Remove channels where quiet',
+      'Remove quiet channels above a frequency', 'Compare against good signal'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('skiptime', 'Preserve the start', [0, (d, r, c, a) => d - S.hop(d, r, c, a)], 0, 's',
+        {modes: [1, 2], rangeText: '0 s to the last frame'}),
+      S.number('freq', 'Clean above', [5, (d, r, c, a) => S.nyq(d, r) - S.width(d, r, c, a) / 2], 5, 'Hz',
+        {modes: [3], rangeText: '5 Hz to Nyquist minus half a channel'}),
+      S.number('noisgain', 'Noise reference gain', [1, 40], 2, '×', {flag: '-g', common: 'gain'})
+    ],
+    modules: [...result.modules, {use: 'labelledSources', analysis: true, roles,
+      byMode: {4: {roles: [...roles, 'Good signal analysis (gfile)']}}}],
+    argv: ['skiptime', 'freq', 'noisgain'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'SPEC-003', text: 'CDP requires matching original sample types. For a PCM16 PVOC-EX source, SPEC CUT writes a file marked float, so CDP can refuse it as a noise or good signal reference for the original.'}]
+  });
+})();
+
+====================================================================================================
+SPEC · Cut
+====================================================================================================
+Page:        library/SpecCut.html
+Engines:     spec, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/speccut.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPEC', 'speccut', 'spec', 'cut', {
+    ...S.result('Cut analysis'),
+    intro: 'Extract analysis frames from the start time up to the end time.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('starttime', 'Start of cut', [0, (d, r, c, a) => d - S.hop(d, r, c, a)], 0, 's',
+        {rangeText: '0 s to the last frame'}),
+      S.number('endtime', 'End of cut', [S.hop, d => d], d => d, 's',
+        {rangeText: 'one frame to the analysis duration'})
+    ],
+    argv: ['starttime', 'endtime'],
+    // CDP8 dev/spec/ap_simple.c divides by the float frame period and truncates to an index.
+    check: (state, ctx) => {
+      const dt = Math.fround(1 / ctx.source.frameRate);
+      if (Math.trunc(state.endtime / dt) <= Math.trunc(state.starttime / dt)) {
+        return 'CDP: “Incompatible start and end times for cut.” Choose an end at least one frame after the start.';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'SPEC-003', text: 'SPEC CUT writes PVOC-EX with float source metadata. CDP can reject the cut as a SPEC CLEAN reference for the original PCM16 analysis.'}]
+  });
+})();
+
+====================================================================================================
+SPEC · Gain
+====================================================================================================
+Page:        library/SpecGain.html
+Engines:     spec, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specgain.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPEC', 'specgain', 'spec', 'gain', {
+    ...S.result('Gain-adjusted analysis'),
+    intro: 'Multiply the amplitude in each channel by a fixed or time-varying gain.',
+    params: [S.curve('gain', 'Spectral gain', [0, 10000], 1, '×', {common: 'gain', view: [0, 4]})],
+    argv: ['gain'],
+    notes: [{id: 'SPEC-002', text: 'The manual describes gain as above zero. CDP accepts zero, which silences the spectrum.'}]
+  });
+})();
+
+====================================================================================================
+SPEC · Gate
+====================================================================================================
+Page:        library/SpecGate.html
+Engines:     spec, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specgate.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPEC', 'specgate', 'spec', 'gate', {
+    ...S.result('Gated analysis'),
+    intro: 'Zero channels whose amplitude falls below the threshold.',
+    params: [S.curve('threshold', 'Amplitude threshold', [0, 1], 0)],
+    argv: ['threshold']
+  });
+})();
+
+====================================================================================================
+SPEC · Grab
+====================================================================================================
+Page:        library/SpecGrab.html
+Engines:     spec, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specgrab.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPEC', 'specgrab', 'spec', 'grab', {
+    ...S.result('Single analysis frame'),
+    intro: 'Extract one analysis frame. A time past the end selects the last frame.',
+    params: [S.number('time', 'Frame position', [0, d => d + 1], d => d / 2, 's',
+      {rangeText: '0 s to the analysis duration + 1 s'})],
+    argv: ['time']
+  });
+})();
+
+====================================================================================================
+SPEC · Magnify
+====================================================================================================
+Page:        library/SpecMagnify.html
+Engines:     spec, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specmagnify.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  S.process('SPEC', 'specmagnify', 'spec', 'magnify', {
+    ...S.result('Extended analysis frame'),
+    intro: 'Repeat the analysis frame at the chosen time for the requested duration.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.number('time', 'Frame position', [0, d => d], d => d / 2, 's', {rangeText: '0 s to the analysis duration'}),
+      S.number('dur', 'Output duration', [(d, r, c, a) => 2 * S.hop(d, r, c, a), 32767], 2, 's',
+        {rangeText: 'two analysis frames to 32767 s', common: 'duration'})
+    ],
+    argv: ['time', 'dur']
+  });
+})();
+
+

@@ -1,0 +1,338 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · COMBINE
+====================================================================================================
+11 pages: Cross, Diff, Interleave, Make, Make2, Max, Mean, Sum, Specross, Specsphinx, Spectwin
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF COMBINE
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combine-make.js
+Used by 2 pages: Make, Make2
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S=SPECTRAL;
+  const source=CDP.wavInput({
+    label:'Load native pitch file',prompt:'Load a binary pitch trace from REPITCH GETPITCH mode 1',accept:'.frq,.wav',
+    // Accepts binary pitch data only. A transposition file has the same container and is refused.
+    parse(bytes) {
+      const file=CDP_PITCH_DATA.parse(bytes);
+      if(file.transposition) throw Error('Load pitch data from REPITCH GETPITCH, rather than a transposition file.');
+      return file;
+    },
+    summary:file=>file.frames+' pitch frames · '+CDP.util.seconds(file.d)+' · '+file.rate+' Hz source',
+    path:()=>'/in.frq'
+  },'pitch');
+  // One definition for MAKE and MAKE2. MAKE2 also takes the window-loudness file.
+  window.spectralMake=withEnvelope=>{
+    const process=withEnvelope ? 'make2' : 'make';
+    const result=S.result('Spectrum reconstructed from pitch and formants');
+    const files=[{path:'/in2.for',label:'Load formants (formantfile, native FORMANTS GET file)',accept:'.for,.wav',parse:FORMANTS.source.parse,wav:'formants'}];
+    if(withEnvelope) files.push({
+      path:'/in3.evl',label:'Load window loudness (envfile, native REPITCH ANALENV file)', accept:'.evl,.wav',wav:'envelope',
+      // Accepts a native CDP envelope only: its header states the window size.
+      parse(bytes) {
+        const header=new TextDecoder().decode(bytes.subarray(0,Math.min(4096,bytes.length)));
+        if(!/window size\n[\da-f]{8}/i.test(header)) throw Error('Load a native CDP envelope made by REPITCH ANALENV.');
+        return CDP.envelopeInfo(bytes);
+      }
+    });
+    S.process('COMBINE','combine'+process,'combine',process,{
+      ...result,sourceFile:source,argv:[],
+      intro:withEnvelope ? 'Reconstruct from REPITCH GETPITCH, FORMANTS GET and REPITCH ANALENV data. CDP uses the envelope for unpitched windows.' :
+        'Reconstruct a spectrum from a native REPITCH GETPITCH pitch trace and a native FORMANTS GET envelope.',
+      modules:[...result.modules,{use:'envelInput',files,mainPath:'/in.frq'}],
+      //: check. Rules between parameters that a single range cannot express.
+      check(_s,c) {
+        const formants=c.module('envelInput').get('/in2.for');
+        if(!formants) return '';
+        const noun=withEnvelope ? 'formant file' : 'input file';
+        for(const [kind,x,y] of [['original-sample-rate',formants.rate,c.source.rate],
+          ['analysis-sample-rate',Math.fround(formants.rate/formants.hop),c.source.frameRate],
+          ['analysis-window-length',formants.window,c.source.window],['decimation-factor',formants.hop,c.source.hop]]) {
+          if(x!==y) return 'CDP: “Incompatible '+kind+' in '+noun+' /in2.for.”';
+        }
+        return '';
+      },
+      //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+      notes:withEnvelope ? [{id:'COMBINE-002',text:'MAKE2 takes envelope samples by window index and truncates to the shorter pitch/envelope length. The envelope governs unpitched windows. Use REPITCH ANALENV on the same analysis to match its window clock.'}] : []
+    });
+  };
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combine-spectral-common.js
+Used by 9 pages: Cross, Diff, Interleave, Max, Mean, Sum, Specross, Specsphinx, Spectwin
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S=SPECTRAL;
+  const inputs=(first='First analysis (infile)',second='Second analysis (infile2)',more=false) => ({
+    use:'labelledSources',analysis:true,roles:[first,second],...(more ? {more:n=>'Analysis '+n+' (infile'+n+')'} : {})
+  });
+  // Registers one COMBINE page with its analysis inputs and the standard analysis result.
+  const register=(key,process,config,program='combine')=>{
+    const {roles,more,resultLabel,...def}=config;
+    const result=S.result(resultLabel);
+    S.process('COMBINE',key,program,process,{
+      ...result,...def,modules:[...result.modules,inputs(roles?.[0],roles?.[1],more)]
+    });
+  };
+  window.SPECTRAL_COMBINE={register};
+})();
+
+====================================================================================================
+COMBINE · Cross
+====================================================================================================
+Page:        library/CombineCross.html
+Engines:     combine, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinecross.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  SPECTRAL_COMBINE.register('combinecross','cross',{
+    resultLabel:'Cross analysis',
+    intro:'Transfer amplitudes from the second analysis to the first, keeping the first file’s frequencies.',
+    params:[S.curve('interp','Amount of amplitude replacement',[0,1],1,'',{flag:'-i'})], argv:['interp']
+  });
+})();
+
+====================================================================================================
+COMBINE · Diff
+====================================================================================================
+Page:        library/CombineDiff.html
+Engines:     combine, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinediff.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  SPECTRAL_COMBINE.register('combinediff','diff',{
+    resultLabel:'Diff analysis',
+    intro:'Subtract the second analysis amplitudes from the first.',
+    params:[S.curve('crossover','Amount to subtract',[0,1],1,'',{flag:'-c'}),
+    S.toggle('negative','-a','Keep negative amplitudes')],argv:['crossover','negative']
+  });
+})();
+
+====================================================================================================
+COMBINE · Interleave
+====================================================================================================
+Page:        library/CombineInterleave.html
+Engines:     combine, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combineinterleave.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  SPECTRAL_COMBINE.register('combineinterleave','interleave',{
+    resultLabel:'Interleave analysis',
+    intro:'Alternate groups of analysis windows in source order.',
+    more:true,params:[S.integer('leafsize','Windows per group',[1,S.frames],1,'windows',{rangeText:'1 to first input frame count'})],
+    argv:['leafsize']
+  });
+})();
+
+====================================================================================================
+COMBINE · Make
+====================================================================================================
+Page:        library/CombineMake.html
+Engines:     combine, pvoc, repitch, formants
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), formants-common.js (in 00-shared-definitions.txt),
+             envel-files.js (in 00-shared-definitions.txt), combine-make.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinemake.js
+----------------------------------------------------------------------------------------------------
+spectralMake(false);
+
+====================================================================================================
+COMBINE · Make2
+====================================================================================================
+Page:        library/CombineMake2.html
+Engines:     combine, pvoc, repitch, formants
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), pitch-data.js (in
+             00-shared-definitions.txt), formants-common.js (in 00-shared-definitions.txt),
+             envel-files.js (in 00-shared-definitions.txt), combine-make.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinemake2.js
+----------------------------------------------------------------------------------------------------
+spectralMake(true);
+
+====================================================================================================
+COMBINE · Max
+====================================================================================================
+Page:        library/CombineMax.html
+Engines:     combine, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinemax.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  SPECTRAL_COMBINE.register('combinemax','max',{
+    resultLabel:'Max analysis',
+    intro:'Keep the maximum bin amplitude among all inputs in each analysis window.',
+    more:true,argv:[]
+  });
+})();
+
+====================================================================================================
+COMBINE · Mean
+====================================================================================================
+Page:        library/CombineMean.html
+Engines:     combine, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinemean.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  SPECTRAL_COMBINE.register('combinemean','mean',{
+    resultLabel:'Mean analysis',
+    intro:'Take a mean pitch or frequency from two analyses and choose where the output amplitude comes from.',
+    modes:S.modes('Mean amplitude and pitch','Mean amplitude and frequency','File 1 amplitude with mean pitch','File 1 amplitude with mean frequency',
+      'File 2 amplitude with mean pitch','File 2 amplitude with mean frequency','Maximum amplitude with mean pitch','Maximum amplitude with mean frequency'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      S.number('lofrq','Low frequency limit',[5,(...a)=>S.nyq(...a)-S.width(...a)/2],5,'Hz',{flag:'-l',rangeText:'5 Hz to Nyquist minus half a bin'}),
+      S.number('hifrq','High frequency limit',[(...a)=>5+S.width(...a),S.nyq],S.nyq,'Hz',{flag:'-h',rangeText:'5 Hz plus one bin to Nyquist'}),
+      S.integer('chans','Significant channels',[2,S.bins],S.bins,'channels',{flag:'-c',rangeText:'2 to the number of bins'}),
+      S.toggle('zero','-z','Zero channels outside the frequency limits')
+    ],argv:['lofrq','hifrq','chans','zero']
+  });
+})();
+
+====================================================================================================
+COMBINE · Sum
+====================================================================================================
+Page:        library/CombineSum.html
+Engines:     combine, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/combinesum.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  SPECTRAL_COMBINE.register('combinesum','sum',{
+    resultLabel:'Sum analysis',
+    intro:'Add amplitudes from the second analysis to the first.',
+    params:[S.curve('crossover','Amount to add',[0,1],1,'',{flag:'-c'})],argv:['crossover']
+  });
+})();
+
+====================================================================================================
+COMBINE · Specross
+====================================================================================================
+Page:        library/Specross.html
+Engines:     specross, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specross.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S=SPECTRAL;
+  SPECTRAL_COMBINE.register('specross','partials',{
+    resultLabel:'Interpolated partials',
+    intro:'Track the pitch of both sources and interpolate corresponding partials, with separate pitch-detection and interpolation controls.',
+    roles:['Destination pitch and partials (analfile1)','Starting partials (analfile2)'],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      S.number('tuning','Harmonic tolerance',[0,6],1,'semitones'),
+      S.integer('minwin','Consecutive pitched windows',[0,S.frames],2,'windows',{rangeText:'0 to the shorter frame count'}),
+      S.number('signois','Signal-to-noise threshold',[0,1000],80,'dB'),
+      S.integer('harmcnt','Harmonics needed to confirm pitch',[1,8],5,'partials'),
+      S.number('lo','Lowest accepted pitch',[10,(_d,r)=>r/16],10,'Hz',{rangeText:'10 Hz to Nyquist ÷ 8'}),
+      S.number('hi','Highest accepted pitch',[10,(_d,r)=>r/16],(_d,r)=>r/16,'Hz',{rangeText:'10 Hz to Nyquist ÷ 8'}),
+      S.number('thresh','Partial amplitude threshold',[0,1],.02),
+      S.number('level','Output level',[0,1],1,'×',{common:'gain'}),
+      S.curve('interp','Interpolation toward source 1',[0,1],1),
+      S.toggle('retain','-a','Retain the loudness contour of source 2'),
+      S.toggle('extend','-p','Extend the first stable pitch to the start')
+    ],
+    argv:['tuning','minwin','signois','harmcnt','lo','hi','thresh','level','interp','retain','extend'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s,c) {
+      if(s.hi<=s.lo) return 'CDP: “Impossible pitch range specified.”';
+      const secondary=c.module('labelledSources').list()[1];
+      if(secondary && s.minwin>secondary.frames) return 'CDP: minwin must be at most the shorter input frame count.';
+      return '';
+    }
+  },'specross');
+})();
+
+====================================================================================================
+COMBINE · Specsphinx
+====================================================================================================
+Page:        library/Specsphinx.html
+Engines:     specsphinx, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/specsphinx.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S=SPECTRAL;
+  SPECTRAL_COMBINE.register('specsphinx','specsphinx',{
+    resultLabel:'Combined channel spectrum',
+    intro:'Transfer channel amplitudes onto the first spectrum or multiply the two spectra.',
+    modes:S.modes('Impose amplitudes','Multiply spectra'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      S.curve('ampbalance','Proportion of amplitudes kept from file 1',[0,1],0,'',{flag:'-a',modes:[1]}),
+      S.curve('frqbalance','Proportion of frequencies taken from file 2',[0,1],0,'',{flag:'-f',modes:[1]}),
+      S.curve('bias','Original-spectra balance',[-1,1],0,'',{flag:'-b',modes:[2]}),
+      S.curve('gain','Output gain',[.01,100],1,'×',{flag:'-g',modes:[2],common:'gain'})
+    ],
+    argv:['ampbalance','frqbalance','bias','gain'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes:[{id:'COMBINE-001',text:'SPECSPHINX mode 2 uses negative bias to add file 1 and positive bias to add file 2. At ±1 the selected input supplies the amplitudes. The source formula uses a linear mixture, unlike the formula printed by CDP usage.'}]
+  },'specsphinx');
+})();
+
+====================================================================================================
+COMBINE · Spectwin
+====================================================================================================
+Page:        library/Spectwin.html
+Engines:     spectwin, pvoc
+Also loads:  spectral-common.js (in 00-shared-definitions.txt), combine-spectral-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectwin.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S=SPECTRAL;
+  SPECTRAL_COMBINE.register('spectwin','spectwin',{
+    resultLabel:'Combined spectral envelopes',
+    intro:'Interpolate frequency and envelope information from two analyses. Select whether CDP measures each file’s formant or total envelope.',
+    modes:S.modes('Formant and formant','Formant and total','Total and formant','Total and total'),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params:[
+      S.curve('envint','Envelope contribution from file 2',[0,1],1,'',{flag:'-e'}),
+      S.curve('frqint','Frequency contribution from file 2',[0,1],1,'',{flag:'-f'}),
+      S.integer('dupl','Higher-pitched copies',[0,8],0,'',{flag:'-d'}),
+      S.number('step','Step between copies',[0,48],0,'semitones',{flag:'-s'}),
+      S.number('dec','Level multiplier per copy',[0,1],1,'×',{flag:'-r'})
+    ],
+    argv:['envint','frqint','dupl','step','dec'],
+    //: check. Rules between parameters that a single range cannot express.
+    check:s=>s.dupl*s.step>192 ? 'CDP: “Transposition of '+s.dupl+' * '+s.step+' semitones ( = '+s.dupl*s.step/12+' octaves) too great.” The highest copy must stay within 192 semitones.' : '',
+    notes:[{id:'COMBINE-003',text:'SPECTWIN writes legacy .ana even when given a .pvx output name. The download uses the container CDP wrote.'}]
+  },'spectwin');
+})();
+
+

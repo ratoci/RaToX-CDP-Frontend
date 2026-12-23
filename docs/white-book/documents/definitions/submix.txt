@@ -1,0 +1,1140 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SUBMIX
+====================================================================================================
+24 pages: Addtomix, Atstep, Attenuate, Balance, Crossfade, Dummy, Faders, Fileformat, Getlevel, Inbetween,
+Inbetween2, Interleave, Merge, Mergemany, Mix, Model, Ongrid, Pan, Shuffle, Spacewarp, Sync,
+Syncattack, Test, Timewarp
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF SUBMIX
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submix-common.js
+Used by 24 pages: Addtomix, Atstep, Attenuate, Balance, Crossfade, Dummy, Faders, Fileformat, Getlevel, Inbetween, Inbetween2, Interleave, Merge, Mergemany, Mix, Model, Ongrid, Pan, Shuffle, Spacewarp, Sync, Syncattack, Test, Timewarp
+----------------------------------------------------------------------------------------------------
+// SUBMIX pages share the engine selection. A replacement must accept the same commands.
+window.SUBMIX_KERNEL = {
+  name: 'CDP8 SUBMIX (cdp-wasm 0.7.0)',
+  engines: {submix: ['submix']}
+};
+window.SUBMIX_CMD = (program, argv0) => ({program, argv0, engine: window.SUBMIX_KERNEL.engines[program] || [program]});
+
+window.SUBMIX_COMMON = {
+  note: (id, text) => ({id, text}),
+  paths: (name, command) => ({cdp: 'Time domain › SUBMIX › ' + name, command}),
+  sources: (check, options = {}) => ({use: 'labelledSources',
+    roles: ['First sound (sndfile1)', 'Second sound (sndfile2)'], swap: true, check, ...options}),
+  // A time field; CDP's default is left out of the command.
+  time: (id, flag, desc, hi, rangeText, init = 0) => ({
+    id, flag, native: id, desc, type: 'number', unit: 's', range: [0, hi], rangeText, init,
+    omitWhen: state => typeof init === 'number' && state[id] === init,
+    value: state => CDP.util.cdpNumber(state[id])
+  })
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submix-plain.js
+Used by 4 pages: Faders, Inbetween, Inbetween2, Mergemany
+----------------------------------------------------------------------------------------------------
+(() => {
+  const common = SUBMIX_COMMON;
+  const rows = text => (text || '').split(/\r?\n/).map(line => line.split(';')[0].trim()).filter(Boolean)
+    .map(line => line.split(/\s+/).map(Number));
+  const text = (key, label, init) => ({use: 'textFile', key, label, init, file: '/' + key + '.txt', loadFromPanel: true});
+  // The input list for processes that take many sounds with the same channel count.
+  const many = () => common.sources(files => {
+    const bad = files.findIndex(file => file.channels !== files[0].channels);
+    return bad >= 0 ? 'Sound ' + (bad + 1) + ' must have the same number of channels as sound 1.' : '';
+  }, {min: 2, swap: false, more: n => 'Sound ' + n + ' (insndfile' + n + ')'});
+  const count = {id: 'count', native: 'count', desc: 'Number of intermediate sounds', type: 'integer', range: [1, 999], init: 3};
+  // Registers one SUBMIX page.
+  function process(argv0, def) {
+    const title = 'SUBMIX ' + argv0.toUpperCase(), key = 'submix' + argv0;
+    CDP.process({key, title, processId: 'cdp.submix.' + argv0, manual: key, ...SUBMIX_CMD('submix', argv0),
+      paths: common.paths(argv0.toUpperCase(), 'submix ' + argv0), params: [], argv: [], output: '', ...def});
+  }
+  window.SUBMIX_PLAIN = {process, rows, text, many, count, numbered: '^out[0-9]{3}\\.wav$'};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submix-rewrite.js
+Used by 7 pages: Addtomix, Attenuate, Model, Pan, Shuffle, Spacewarp, Timewarp
+----------------------------------------------------------------------------------------------------
+// Standard SUBMIX mixfile rewriting pages: range fields and native argv staging.
+// Keep these definition helpers separate from the shared page shell.
+(function () {
+  const active = m => m.doc.items.filter(i => i.kind === 'entry').map(i => i.entry);
+  const maxLine = () => Math.max(1, CDP.page?.module('maquette') ? active(CDP.page.module('maquette')).length : 32767);
+  // Optional first and last line of the mixfile to change.
+  const lines = modes => [
+    {id: 'start', flag: '-s', native: 'STARTLINE', desc: 'First sound line', type: 'integer', range: [1, maxLine],
+      rangeText: '1 to active sound-line count; 1 = first, comments and muted lines excluded', init: 1, modes,
+      omitWhen: s => s.start === 1},
+    {id: 'end', flag: '-e', native: 'ENDLINE', desc: 'Last sound line', type: 'integer', range: [1, maxLine],
+      rangeText: 'first to last active sound line, inclusive; blank = last', init: null, optional: true, modes}
+  ];
+  const selected = (m, s) => active(m).slice(s.start - 1, s.end ?? undefined);
+  const rangeProblem = s => s.end !== null && s.end < s.start ? 'Last sound line (-e) must not precede first sound line (-s).' : '';
+  const transformCommand = (cmd, ctx) => {
+    const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+  };
+  // Settings shared by the pages that rewrite a mixfile as text.
+  const page = (name, options = {}) => {
+    const key = 'submix' + name.toLowerCase(), S = window.SUBMIX_COMMON;
+    return {key, ...SUBMIX_CMD('submix', name.toLowerCase()), title: 'SUBMIX ' + name,
+      processId: 'cdp.submix.' + name.toLowerCase(), paths: S.paths(name, 'submix ' + name.toLowerCase()),
+      manual: key, input: 'none', textResult: true, outputPath: () => '/out.mix', outPattern: '^out\\.mix$',
+      renderLabel: 'Write mixfile', transformCommand, ...options};
+  };
+  const modules = (opts = {}, extra = []) => [
+    {use: 'maquette', format: 'standard', output: true, inspectButtons: false, ...opts},
+    ...extra, {use: 'textResult', name: 'output.mix'}
+  ];
+  window.SUBMIX_REWRITE = {active, maxLine, lines, selected, rangeProblem, page, modules};
+})();
+
+====================================================================================================
+SUBMIX · Addtomix
+====================================================================================================
+Page:        library/SubmixAddtomix.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixaddtomix.js
+----------------------------------------------------------------------------------------------------
+// ADDTOMIX: ap_mix.c addtomix_consistency, newmix0.c addtomix.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE;
+  CDP.process(R.page('ADDTOMIX', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Append sounds to an existing mixfile. Load the original sounds and mixfile, then queue sounds in the separate list. All queued sounds begin at the original mix end.',
+    modules: R.modules({extraSounds: 'append'}),
+    params: [],
+    argv: ['@module:maquette', '@module:maquette:extras', '@out'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Native placement', 'CDP appends every queued sound at the same time: the maximum of the original active entry times plus their sound durations. Mono is written at level 1, pan C; stereo is written with both levels 1 and pans L and R. Order affects the written lines, not their entry times.'),
+      S.note('Sound arguments', 'At least one mono or stereo WAV is required in the addition list (sndfile1 and any further sndfiles). Repeated names are allowed. Names are staged once under bare CDP names and passed in queue order. The original mixfile remains editable separately.'),
+      S.note('Output compatibility', 'CDP does not require the appended sounds to have the original sample rate (ap_mix.c addtomix_consistency, newmix0.c addtomix). The output can therefore name sounds that cannot be mixed together; the maquette warns about differing rates. Comments and muted lines are omitted.')
+    ]
+  }));
+})();
+
+====================================================================================================
+SUBMIX · Atstep
+====================================================================================================
+Page:        library/SubmixAtstep.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixatstep.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX ATSTEP · standard mixfile output.
+// tklib1.c MIX_AT_STEP: default 0, range 0–10000 seconds.
+(function () {
+  const S = window.SUBMIX_COMMON;
+  CDP.process({
+    key: 'submixatstep', ...SUBMIX_CMD('submix', 'atstep'), title: 'SUBMIX ATSTEP', processId: 'cdp.submix.atstep',
+    paths: S.paths('ATSTEP', 'submix atstep'), manual: 'submixatstep', input: 'none',
+    intro: 'Writes a mixfile with a fixed time interval between successive sound entries.',
+    modules: [{use: 'maquette', role: 'list', minSounds: 2, output: true, inspectButtons: false}, {use: 'textResult', name: 'atstep.mix'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'step', native: 'STEP', desc: 'Entry step', type: 'number', unit: 's', range: [0, 10000], rangeText: '0–10000 s; 0 = simultaneous starts', init: 0, value: s => CDP.util.cdpNumber(s.step)}],
+    textResult: true, outputPath: () => '/out.mix', outPattern: '^out\\.mix$', renderLabel: 'Write mixfile',
+    argv: ['@module:maquette', '@out', 'step'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('Entry times', 'CDP writes the first entry at zero, then advances the entry time by STEP for every following sound, regardless of its duration. A zero step starts all sounds together. At least two sounds are required.')]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Attenuate
+====================================================================================================
+Page:        library/SubmixAttenuate.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixattenuate.js
+----------------------------------------------------------------------------------------------------
+// MIXGAIN: tklib1.c range 0–MAXSHORT, mixshuf1.c get_levels and convert_level.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE;
+  CDP.process(R.page('ATTENUATE', {
+    intro: 'Scales the levels of selected sound lines. Select blocks to set the active line range, or enter line numbers directly.',
+    modules: R.modules({lines: true}),
+    params: [{id: 'gain', native: 'GAINVAL', desc: 'Level multiplier', type: 'number', range: [0, 32767],
+      rangeText: '0–32767 linear gain; 0 = silence, 1 = unchanged', init: 1, common: 'gain', value: s => CDP.util.cdpNumber(s.gain)}, ...R.lines()],
+    argv: ['@module:maquette', '@out', 'gain', 'start', 'end'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      const m = ctx.module('maquette'); if (m.problem()) return '';
+      return R.rangeProblem(s);
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-018', 'Engine fault (mixshuf1.c get_levels). The right channel of a stereo line immediately after -e may also be multiplied: the right-channel bound uses <= instead of <. The maquette shows the exact resulting levels.'),
+      S.note('SUBMIX-019', 'Usage discrepancy (ap_mix.c usage2; tklib1.c MIXGAIN). The native range includes zero despite the usage saying the gain must be positive. Zero was verified to produce zero levels.'),
+      S.note('SUBMIX-020', 'Engine fault (mixshuf1.c get_levels, convert_level). CDP sizes each level column from the original values and can stop with a word alignment error when the new value needs more digits, for example unity levels multiplied by 10. The full accepted gain range remains available; failures are reported by CDP.'),
+      S.note('Mixfile output', 'CDP rewrites levels as linear gains, including unselected dB levels, and drops comments and muted lines. Use GETLEVEL to measure the overall mix level.')
+    ]
+  }));
+})();
+
+====================================================================================================
+SUBMIX · Balance
+====================================================================================================
+Page:        library/SubmixBalance.html
+Engines:     submix
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixbalance.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX BALANCE · -k is a number or breakpoint file (D); -b and -e are fixed doubles.
+(function () {
+  const S = window.SUBMIX_COMMON;
+
+  CDP.process({
+    key: 'submixbalance', ...SUBMIX_CMD('submix', 'balance'), title: 'SUBMIX BALANCE', processId: 'cdp.submix.balance',
+    paths: S.paths('BALANCE', 'submix balance'), manual: 'submixbalance', output: '-f', dataPanel: true,
+    timeline: {sourceClock: true}, refreshInitials: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Mixes two sounds. The balance multiplies the first sound by its value and the second by one minus that value. In curve mode, use Data files to inspect or paste the breakpoint file for the render.',
+    modules: [S.sources(([a, b]) => Math.max(a.channels, b.channels) > 2 && a.channels !== b.channels ?
+      'When either sound has more than two channels, both sounds must have the same channel count.' : '')],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'balance', flag: '-k', native: 'balance', type: 'curve', desc: 'First sound share',
+        range: [0, 1], rangeText: '0–1, 0 = second sound only, 1 = first sound only', init: .5, view: [0, 1]},
+      S.time('start', '-b', 'Mix start', d => d, '0 s to length of sndfile1, before mix end'),
+      S.time('end', '-e', 'Mix end', d => d, '0 s to length of sndfile1, after mix start', d => d)
+    ],
+    argv: ['balance', 'start', 'end'],
+    check: s => s.end <= s.start ? 'Mix end (-e end) must be after mix start (-b start).' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-004', 'Engine. With mono first and stereo second, CDP writes stereo samples with a mono header. With stereo first and mono second, the header is stereo. CDP processes through the selected end on the first sound’s clock, even when the second sound is longer. The page preserves CDP’s output.'),
+      S.note('SUBMIX-005', 'Engine. A breakpoint file can give the wrong mix when -b is above zero. With timepoints 0, 1 and 2 s and a 1.25 s start, CDP wrote the full first sound’s duration instead of the remaining 0.75 s. The page sends both the start and the breakpoint file unchanged.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Crossfade
+====================================================================================================
+Page:        library/SubmixCrossfade.html
+Engines:     submix
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixcrossfade.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX CROSSFADE · options sbe in mode 1 and sbep in mode 2 are fixed doubles (parstruct.c).
+(function () {
+  const S = window.SUBMIX_COMMON;
+
+  function check(state, ctx) {
+    const [first, second] = ctx.module('labelledSources').list();
+    if (state.begin >= state.stagger + second.d) return 'Crossfade begin (-b begin) must be before the end of sndfile2.';
+    if (state.end > first.d + second.d) return 'Crossfade end (-e end) cannot exceed the sum of the two source durations.';
+    const frames = t => Math.round(t * first.rate);
+    const stagger = frames(state.stagger), begin = frames(state.begin);
+    const secondEnd = stagger + frames(second.d), overlapEnd = Math.min(frames(first.d), secondEnd);
+    const end = state.end > 0 ? Math.min(frames(state.end), overlapEnd) : overlapEnd;
+    if (begin < stagger) return 'Crossfade begin (-b begin) must be at or after the second sound entry after rounding to frames.';
+    if (begin >= secondEnd) return 'Crossfade begin (-b begin) must be before the end of sndfile2.';
+    if (end <= begin) return 'Crossfade must be at least one sample frame long within the overlap of the two sounds.';
+    return '';
+  }
+
+  CDP.process({
+    key: 'submixcrossfade', ...SUBMIX_CMD('submix', 'crossfade'), title: 'SUBMIX CROSSFADE', processId: 'cdp.submix.crossfade',
+    paths: S.paths('CROSSFADE', 'submix crossfade'), manual: 'submixcrossfade', output: '-f',
+    intro: 'Crossfades from the first sound into the second. The second sound continues after the crossfade.',
+    modeLabel: 'Fade shape (mode, 1 = linear, 2 = cosine)',
+    modes: [{label: 'Linear crossfade'}, {label: 'Cosine crossfade'}],
+    modules: [S.sources(([a, b]) => a.channels !== b.channels ? 'Both sounds must have the same channel count.' : '')],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.time('stagger', '-s', 'Second sound entry', d => d, '0 s to length of sndfile1'),
+      S.time('begin', '-b', 'Crossfade begin', d => d, '0 s to length of sndfile1, at or after second sound entry and before overlap end'),
+      S.time('end', '-e', 'Crossfade end', 32767, '0 s = overlap end, otherwise above begin to the sum of the source durations, maximum 32767 s'),
+      {id: 'powfac', flag: '-p', native: 'powfac', desc: 'Cosine fade exponent', type: 'number', range: [.125, 8],
+        rangeText: 'mode 2, 0.125–8, 1 = standard cosine', init: 1, modes: [2], omitWhen: s => s.powfac === 1}
+    ],
+    argv: ['stagger', 'begin', 'end', 'powfac'], check,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SUBMIX-003', 'Engine and documentation. CDP rounds stagger to the nearest sample frame. Begin may equal the stagger at that frame. End defaults to the end of the overlap. CDP accepts a later end up to the sum of the two durations, then shortens the fade to the overlap; the page sends the entered value. The exact minimum cosine exponent is 0.125.')]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Dummy
+====================================================================================================
+Page:        library/SubmixDummy.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixdummy.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX DUMMY · standard mixfile output.
+// ap_mix.c usage2; tklib1.c get_maxmode: 3 modes.
+(function () {
+  const S = window.SUBMIX_COMMON;
+  CDP.process({
+    key: 'submixdummy', ...SUBMIX_CMD('submix', 'dummy'), title: 'SUBMIX DUMMY', processId: 'cdp.submix.dummy',
+    paths: S.paths('DUMMY', 'submix dummy'), manual: 'submixdummy', input: 'none',
+    intro: 'Writes a basic mixfile from an ordered list of sounds, ready to edit in SUBMIX MIX.',
+    modes: [{label: 'All starts at zero'}, {label: 'End to start'}, {label: 'First mono sound left, remaining mono sounds right'}],
+    params: [],
+    modules: [{use: 'maquette', role: 'list', minSounds: 2, output: true, inspectButtons: false}, {use: 'textResult', name: 'dummy.mix'}],
+    textResult: true, outputPath: () => '/out.mix', outPattern: '^out\\.mix$', renderLabel: 'Write mixfile',
+    argv: ['@module:maquette', '@out'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, ctx) {
+      if (ctx.mode === 3 && ctx.module('maquette').sounds().some(s => s.chans !== 1))
+        return 'DUMMY mode 3 accepts mono sounds only.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Modes', 'All three native modes are available (the manual lists two). Mode 3 requires mono input. CDP requires at least two sounds. Mono entries in modes 1 and 2 have level 1 and centre pan; stereo entries have level 1 on each channel and L/R pans.'),
+      S.note('Names', 'CDP writes the names as given on the command line. The staged names are bare file names; the output ZIP uses the same names.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Faders
+====================================================================================================
+Page:        library/SubmixFaders.html
+Engines:     submix
+Also loads:  submix-common.js (above), submix-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixfaders.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const N = SUBMIX_PLAIN;
+  N.process('faders', {
+    intro: 'Mix time-varying shares of the input sounds. CDP scales the shares at each timepoint to sum to one. The overall gain can be constant or time-varying.',
+    timeline: {init: d => d, sectionTitle: 'Mix gain timeline'}, dataPanel: true,
+    params: [{id: 'envelope', native: 'envelope-data', desc: 'Overall mix gain', unit: '×', type: 'curve',
+      range: [0, 256], init: 1, view: [0, 2], common: 'gain'}],
+    modules: [N.many(), N.text('balance', 'Relative levels (balance-data, seconds from 0, one nonnegative gain per source, positive total)', '0 1 1\n1 1 0\n'),
+      {use: 'multichannelMonitor'}],
+    argv: ['@module:balance', 'envelope'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, ctx) {
+      const rows = N.rows(ctx.command().tables['/balance.txt']);
+      const width = ctx.module('labelledSources').list().length + 1;
+      if (!rows.length) return 'No data in textdata file /balance.txt.';
+      if (rows.some(row => row.length !== width || row.some(x => !Number.isFinite(x))))
+        return 'Each balance timepoint must give one level per loaded sound.';
+      if (rows[0][0] !== 0) return 'Data in balance file must begin at time zero.';
+      for (let i = 0; i < rows.length; i++) {
+        const [time, ...levels] = rows[i];
+        if (i && time < rows[i - 1][0] + 1 / ctx.rate) return 'Times in balance file must increase by at least one source sample frame.';
+        if (levels.some(v => v < 0)) return 'Negative gain values are not permitted in the balance file.';
+        if (!levels.some(v => v > 0)) return 'All levels are zero at balance timepoint ' + (i + 1) + '.';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [SUBMIX_COMMON.note('SUBMIX-008', 'submix/ap_mix.c reads the balance file plus a fixed gain or breakpoint file for envelope-data. FADERS mixes matched channel counts. Its text reader checks later times against the first time only; the editor asks for increasing timepoints.')]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Fileformat
+====================================================================================================
+Page:        library/SubmixFileformat.html
+Engines:     submix
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixfileformat.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX FILEFORMAT · native usage-only command (ap_mix.c usage2).
+// The engine prints the format and returns USAGE_ONLY (-1), not a failure for this command.
+(function () {
+  const S = window.SUBMIX_COMMON;
+  // Use the existing Printed result interface module; accept the documented usage-only exit
+  // for this command only, with no change to the shared worker or other pages.
+  CDP.modules.submixFileformatPrinted = (ctx, opts) => {
+    const printed = CDP.modules.printedResult(ctx, opts);
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        holder.append(CDP.util.el('p', {}, CDP.util.el('a', {href: 'SubmixMix.html', text: 'Open SUBMIX MIX to edit a mixfile', id: 'openSubmixMix'})));
+      },
+      // This command prints its text and returns −1, so −1 counts as success.
+      renderJob() {
+        const job = printed.renderJob();
+        return {...job, message: {...job.message, successCode: -1}};
+      }
+    };
+  };
+  CDP.process({
+    key: 'submixfileformat', ...SUBMIX_CMD('submix', 'fileformat'), title: 'SUBMIX FILEFORMAT', processId: 'cdp.submix.fileformat',
+    paths: S.paths('FILEFORMAT', 'submix fileformat'), manual: 'submixfileformat', input: 'none',
+    intro: 'Displays CDP’s own description of the standard mixfile syntax. No input files or parameters are required.',
+    params: [],
+    modules: [{use: 'submixFileformatPrinted', name: 'mixfile-format.txt'},
+      {use: 'textResult', label: 'Mixfile format printed by CDP', name: 'mixfile-format.txt'}],
+    textResult: true, renderLabel: 'Show mixfile format', outputPath: () => '', argv: ['@out'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('Usage-only exit', 'FILEFORMAT calls usage2 in ap_mix.c and returns USAGE_ONLY (-1) after printing the format. The page accepts that native exit for FILEFORMAT only and displays the printed text.')]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Getlevel
+====================================================================================================
+Page:        library/SubmixGetlevel.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixgetlevel.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX GETLEVEL · mode 1 prints the level; modes 2–3 write an output text file.
+// ap_mix.c usage2; parstruct.c MIXMAX "se" "dd"; tklib1.c start/end 0–duration.
+// Native level-check faults: dev/submix/newmix1.c, do_level_check and do_the_level.
+(function () {
+  const S = window.SUBMIX_COMMON, mix = () => CDP.page?.module('maquette'), mixEnd = () => mix()?.duration() || 32767;
+  CDP.process({
+    key: 'submixgetlevel', ...SUBMIX_CMD('submix', 'getlevel'), title: 'SUBMIX GETLEVEL', processId: 'cdp.submix.getlevel',
+    paths: S.paths('GETLEVEL', 'submix getlevel'), manual: 'submixgetlevel', input: 'none',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Measures the mix described by the mixfile without creating a soundfile. Inspect its maximum level and suggested normalisation, clipping locations, or both.',
+    modes: [{label: 'Maximum level'}, {label: 'Clipping locations'}, {label: 'Maximum level and clipping locations'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'start', flag: '-s', native: 'START', desc: 'Test start', type: 'number', unit: 's',
+        range: [0, mixEnd], rangeText: '0 s to before the mix end', init: 0,
+        omitWhen: s => s.start === 0, value: s => CDP.util.cdpNumber(s.start)},
+      {id: 'end', flag: '-e', native: 'END', desc: 'Test end', type: 'number', unit: 's',
+        range: [0, mixEnd], rangeText: 'after start to mix end in s; blank = mix end', init: null, optional: true,
+        value: s => CDP.util.cdpNumber(s.end)}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'maquette', format: 'standard', program: 'submix', inspectButtons: false, clipReport: true},
+      {use: 'printedResult', modes: [1], name: 'getlevel.txt'},
+      {use: 'textResult', name: 'getlevel.txt', label: 'Level and clipping report from CDP',
+        // Status text from the values CDP prints.
+        summary: text => {
+          const peak = /MAX SAMPLE ENCOUNTERED\s*:\s*([\d.]+)/.exec(text);
+          const gain = /NORMALISATION REQUIRED\s*:\s*([\d.]+)/.exec(text);
+          const clips = CDP.page.module('maquette').clippingTimes().length;
+          return 'Rendered' + (peak ? ' · maximum sample ' + peak[1] : '') +
+            (gain ? ' · normalisation ' + gain[1] : '') +
+            (CDP.page.mode !== 1 ? ' · ' + clips + ' reported clipping location(s)' : '');
+        }}],
+    textResult: true, renderLabel: 'Measure mix',
+    outputPath: m => m === 1 ? '' : '/out.txt', outPattern: '^out\\.txt$',
+    argv: ['@module:maquette', '@out', 'start', 'end'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths();
+      return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check(state) {
+      const end = state.end ?? mix()?.duration();
+      if ((end > 0 && state.start >= end) || (state.end !== null && state.end <= state.start))
+        return 'Test end (-e) must be after the test start (-s): CDP stops with “Mix starts after it ends”.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Native output', 'Mode 1 prints its maximum sample and normalisation factor; modes 2 and 3 write a report. Clipping marks are the times CDP actually prints, not a separate analysis. A gain of 1 is unity: a suggested gain below 1 reduces the level.'),
+      S.note('SUBMIX-013', 'Engine fault (newmix1.c, do_level_check). For a nonzero -s the first active sound pointer is captured before it is advanced to the requested start. CDP can therefore report samples from an earlier part of that sound. A test sound with peaks at 0.1 and 0.6 s returned the earlier peak for -s0.5 -e0.9. The page shows the original report; use start 0 for a full-mix test.'),
+      S.note('SUBMIX-014', 'Engine fault (newmix1.c, do_the_level and mix_level_check). A clipping run is written when the level drops to or below the clipping threshold; a run lasting to the final sample may be omitted. Mode 2 can write an empty report for a continuously clipping sound. Mode 3 still reports the peak in that case.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Inbetween
+====================================================================================================
+Page:        library/SubmixInbetween.html
+Engines:     submix
+Also loads:  submix-common.js (above), submix-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixinbetween.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const N = SUBMIX_PLAIN;
+  N.process('inbetween', {
+    intro: 'Produce a series of weighted mixes of the two sources. Each ratio specifies the contribution of the second sound.',
+    modes: [{label: 'Evenly spaced ratios'}, {label: 'Ratios from a text file'}],
+    params: [{...N.count, modes: [1]}], dataPanel: true,
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [SUBMIX_COMMON.sources(([a, b]) => a.channels === b.channels ? '' : 'Both input sounds must have the same channel count.'),
+      {...N.text('ratios', 'Second-source ratios (ratios, 1–999 values from 0 to 1)', '0.25\n0.5\n0.75\n'), modes: [2]},
+      {use: 'numberedWavs'}, {use: 'multichannelMonitor'}],
+    argv: ['count', '@module:ratios'],
+    outPattern: N.numbered,
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, ctx) {
+      if (ctx.mode !== 2) return '';
+      const ratios = N.rows(ctx.command().tables['/ratios.txt']).flat();
+      if (!ratios.length || ratios.length > 999) return 'Supply between 1 and 999 inbetween ratios.';
+      if (ratios.some(v => !Number.isFinite(v) || v < 0 || v > 1)) return 'Inbetween value out of range (0–1).';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [SUBMIX_COMMON.note('SUBMIX-009', 'submix/ap_mix.c reads a file in mode 2. A single ratio is a one-value file. Odd counts and custom ordering work; output files follow the supplied order.')]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Inbetween2
+====================================================================================================
+Page:        library/SubmixInbetween2.html
+Engines:     submix
+Also loads:  submix-common.js (above), submix-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixinbetween2.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const N = SUBMIX_PLAIN;
+  N.process('inbetween2', {
+    intro: 'Produce intermediate sounds by aligning and interpolating wavesets between zero crossings. The cutoff controls the shortest accepted cycle.',
+    params: [N.count, {id: 'cutoff', native: 'cutoff', desc: 'Highest frequency of an accepted cycle', type: 'number',
+      unit: 'Hz', range: [10, (_d, rate) => rate / 2], rangeText: '10 Hz to Nyquist', init: (_d, rate) => Math.min(8000, rate / 2)}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [SUBMIX_COMMON.sources(([first]) => first.channels === 1 ? '' : 'INBETWEEN2 needs a mono first sound.'), {use: 'numberedWavs'}, {use: 'multichannelMonitor'}],
+    argv: ['count', 'cutoff'], outPattern: N.numbered,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [SUBMIX_COMMON.note('SUBMIX-010', 'submix/ap_mix.c accepts a mono first sound. A multichannel second sound can pass the native parser and its interleaved samples are treated as one waveform.')]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Interleave
+====================================================================================================
+Page:        library/SubmixInterleave.html
+Engines:     submix
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixinterleave.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX INTERLEAVE · one mono input per output channel, in list order.
+(function () {
+  const S = window.SUBMIX_COMMON;
+
+  CDP.process({
+    key: 'submixinterleave', ...SUBMIX_CMD('submix', 'interleave'), title: 'SUBMIX INTERLEAVE', processId: 'cdp.submix.interleave',
+    paths: S.paths('INTERLEAVE', 'submix interleave'), manual: 'submixinterleave', output: '',
+    intro: 'Places each mono sound on its own output channel in the listed order. Shorter sounds are padded with silence to the length of the longest.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [S.sources(list => {
+      if (list.length > 1000) return 'INTERLEAVE accepts at most 1000 input sounds.';
+      const nonMono = list.findIndex(f => f.channels !== 1);
+      return nonMono < 0 ? '' : 'Sound ' + (nonMono + 1) + ' must be mono.';
+    }, {
+      roles: ['First sound (sndfile1, mono)', 'Second sound (sndfile2, mono)'],
+      more: n => 'Sound ' + n + ' (sndfile' + n + ', mono)',
+      min: 2, swap: false, title: 'Input sounds (sndfile1 … sndfileN, 2–1000 mono sounds, WAV output succeeds through 999)'
+    })],
+    params: [], argv: [],
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout: (_s, ctx) => {
+      const channels = ctx.module('labelledSources').list().length;
+      return 'Output: ' + channels + ' channels, in source order.';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-006', 'Engine and documentation. The usage example lists up to four files. The process limit is 1000 mono files; short sources rendered through 999 in WASM. At 1000, the WAV writer reported “Cannot open output file /out.wav”. The page exposes the process limit.'),
+      S.note('SUBMIX-007', 'Engine. With a variable-length source list, CDP does not read the -f float-output prefix in the output position. The page sends a plain output name and uses CDP’s default sample format.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Merge
+====================================================================================================
+Page:        library/SubmixMerge.html
+Engines:     submix
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixmerge.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX MERGE · options sjkbe are fixed doubles (parstruct.c).
+(function () {
+  const S = window.SUBMIX_COMMON;
+  const timeLimit = 32767;
+  const skew = 1 / 32767;
+
+  function check(state, ctx) {
+    const [first, second] = ctx.module('labelledSources').list();
+    // CDP takes its stereo conversion path when only sndfile2 has more than two channels (SUBMIX-001).
+    // Leave the mixed-channel fault case to CDP's own time checks.
+    if (first.channels <= 2 && second.channels > 2) return '';
+    if (state.skip >= second.d) return 'Second sound skip (-j skip) must be before the end of sndfile2.';
+    // mixtwo_preprocess() rounds to frames, then floors stagger, skip and start to 256-frame sectors.
+    const sectorFrame = t => Math.floor(Math.round(t * first.rate) / 256) * 256;
+    const firstFrames = Math.round(first.d * first.rate), secondFrames = Math.round(second.d * first.rate);
+    const stagger = Math.min(sectorFrame(state.stagger), firstFrames - 1);
+    const skip = Math.min(sectorFrame(state.skip), secondFrames - 1);
+    const start = sectorFrame(state.start), end = Math.round(state.end * first.rate);
+    if (end <= stagger) return 'Mix end (-e end) must be after the rounded entry of sndfile2.';
+    if (start >= firstFrames) return 'Mix start (-b start) must be before the end of sndfile1 after rounding.';
+    if (end <= start) return 'Mix end (-e end) must be after the rounded mix start.';
+    if (skip + Math.max(0, start - stagger) > secondFrames) return 'Mix start and skip together pass the end of sndfile2 after rounding.';
+    return '';
+  }
+
+  CDP.process({
+    key: 'submixmerge', ...SUBMIX_CMD('submix', 'merge'), title: 'SUBMIX MERGE', processId: 'cdp.submix.merge',
+    paths: S.paths('MERGE', 'submix merge'), manual: 'submixmerge', output: '-f',
+    intro: 'Mixes two sounds. Set the entry and skip of the second sound, the gain ratio, and the part of the mix to render.',
+    modules: [S.sources(([a, b]) => a.channels > 2 && a.channels !== b.channels ?
+      'When sndfile1 has more than two channels, both sounds must have the same channel count.' : '')],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      S.time('stagger', '-s', 'Second sound entry', d => d, '0 s to length of sndfile1'),
+      S.time('skip', '-j', 'Second sound skip', timeLimit, '0–32767 s, before the end of sndfile2'),
+      {id: 'skew', flag: '-k', native: 'skew', desc: 'First-to-second gain ratio', type: 'number',
+        range: [skew, 32767], rangeText: '1/32767–32767, 1 = equal gains', init: 1, omitWhen: s => s.skew === 1},
+      S.time('start', '-b', 'Mix start', timeLimit, '0–32767 s, rounded start before the end of sndfile1'),
+      S.time('end', '-e', 'Mix end', timeLimit, '0–32767 s, after rounded start and entry, 32767 = through the mix end', timeLimit)
+    ],
+    argv: ['stagger', 'skip', 'skew', 'start', 'end'], check,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-001', 'Engine and documentation. Two equal multichannel sources render, although usage says mono or stereo only. A mono/stereo pair renders in stereo. If only sndfile2 has more than two channels, CDP can take its stereo conversion path and misinterpret its channels. If sndfile1 has more than two channels, CDP rejects a channel-count mismatch.'),
+      S.note('SUBMIX-002', 'Engine and documentation. CDP accepts -j by itself. CDP rounds stagger, skip and mix start down to a 256-frame boundary after rounding to the nearest frame. The page leaves that timing to CDP.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Mergemany
+====================================================================================================
+Page:        library/SubmixMergemany.html
+Engines:     submix
+Also loads:  submix-common.js (above), submix-plain.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixmergemany.js
+----------------------------------------------------------------------------------------------------
+SUBMIX_PLAIN.process('mergemany', {
+  intro: 'Mix the loaded sounds from their starts. CDP measures the combined peak before writing the normalised mix.',
+  modules: [SUBMIX_PLAIN.many(), {use: 'multichannelMonitor'}],
+  //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+  notes: [
+    SUBMIX_COMMON.note('Inputs and output', 'At least two sounds with matching channel counts and sample rates are required. CDP sums coincident samples, continues until the longest sound ends and writes one sound with the input channel count. In mixmerge.c mixmany, a first pass measures the maximum absolute sum, then a second pass scales by 1 divided by that maximum; even a quiet mix is amplified to unity peak.'),
+    SUBMIX_COMMON.note('SUBMIX-025', 'Engine fault (mixmerge.c mixmany). For an exactly silent sum the maximum is zero, so the scale factor divides by zero. Two silent mono WAVs produced NaN samples in float output with exit code 0. Avoid entirely silent inputs or exact cancellation; this page retains native behaviour.')
+  ]
+});
+
+====================================================================================================
+SUBMIX · Mix
+====================================================================================================
+Page:        library/SubmixMix.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixmix.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX MIX · the mixfile editor pilot (cdp-lib/maquette.js, docs/proposals/mixfile-editor-design.md).
+// submix mix mixfile outsndfile [-sSTART] [-eEND] [-gATTENUATION] [-a] (parstruct.c: "seg" ddd, "a"; tklib1.c: start and
+// end 0 to the mix duration, attenuation 0–1, default end = mix duration).
+(function () {
+  const S = window.SUBMIX_COMMON;
+  const mix = () => CDP.page?.module('maquette');
+  const mixEnd = () => mix()?.duration() || 32767;
+  CDP.process({
+    key: 'submixmix', ...SUBMIX_CMD('submix', 'mix'), title: 'SUBMIX MIX', processId: 'cdp.submix.mix',
+    paths: S.paths('MIX', 'submix mix'), manual: 'submixmix', input: 'none', downloadSuffix: 'submix-mix',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Mixes sounds as a mixfile instructs. Each line of the mixfile is a block in the maquette: x is its entry time; the view sets what the height shows (pan, level, or a free place). The mixfile text below is what CDP reads.',
+    modules: [{use: 'maquette', format: 'standard', gainField: 'gain', program: 'submix'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'start', flag: '-s', native: 'START', desc: 'Mix start', type: 'number', unit: 's', range: [0, mixEnd], rangeText: '0 s to before the mix end, for testing',
+        init: 0, omitWhen: s => s.start === 0, value: s => CDP.util.cdpNumber(s.start)},
+      {id: 'end', flag: '-e', native: 'END', desc: 'Mix end', type: 'number', unit: 's', range: [0, mixEnd], rangeText: 'after the start, up to the mix end; blank = mix end',
+        init: null, optional: true, value: s => CDP.util.cdpNumber(s.end)},
+      {id: 'gain', flag: '-g', native: 'ATTENUATION', desc: 'Attenuation', type: 'number', range: [0, 1], rangeText: 'above 0 to 1, 1 = none', init: 1, common: 'gain',
+        omitWhen: s => s.gain === 1, value: s => CDP.util.cdpNumber(s.gain)},
+      {id: 'alt', flag: '-a', type: 'switch', desc: 'Alternative mix algorithm, slower, may avoid clipping'}
+    ],
+    argv: ['@module:maquette', '@out', 'start', 'end', 'gain', 'alt'],
+    // The sounds are staged under their own names; only the mixfile goes on the command line.
+    transformCommand: (cmd, ctx) => { const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))}; },
+    //: check. Rules between parameters that a single range cannot express.
+    check(state) {
+      if (!(state.gain > 0)) return 'Attenuation (-g) must be above 0.';
+      if (state.end !== null && state.end <= state.start) return 'Mix end (-e) must be after the mix start (-s): CDP stops with “Mix starts after it ends”.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-011', 'Engine fault (setupmix.c check_right_pan). In a stereo line, CDP reads the right channel’s pan word C as 0.5, not centre (the left channel’s C is 0). Verified: “1 L 1 C” renders the same as “1 L 1 0.5”. The page draws such a channel at 0.5 and writes numbers when you move it.'),
+      S.note('Mixfile rules', 'Behaviour, verified with cdp-wasm 0.7.0. A line starting with ; is a comment (a muted line in the maquette). Levels are gains or dB (-6dB), never negative. Pans are numbers (beyond ±1 = hard and quieter) or L, C, R. SUBMIX mixes only mono and stereo sounds, all at one sample rate. A file name with a space, or without an extension, refuses the whole mixfile. Silence before the first entry is skipped: the output starts at the first sound. Mono sounds without pan, or all panned hard to one side, give a mono output; otherwise stereo.'),
+      S.note('Names', 'The page stages every sound under its CDP name: its file name with characters CDP cannot read replaced by _, ending in .wav. The mixfile and the ZIP use the same names, so the ZIP renders in a folder with submix mix as it does here.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Model
+====================================================================================================
+Page:        library/SubmixModel.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixmodel.js
+----------------------------------------------------------------------------------------------------
+// MIX_MODEL: ap_mix.c mixmodel_consistency, setupmix.c mix_model.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE;
+  CDP.process(R.page('MODEL', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Replace the sounds of a mixfile without changing its timing, levels or pans. Queue exactly one replacement per active sound line, in file order. The line table shows which replacement is assigned to each line.',
+    modules: R.modules({extraSounds: 'model'}),
+    params: [],
+    argv: ['@module:maquette', '@module:maquette:extras', '@out'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Native replacement', 'CDP substitutes the first word of each active mixfile line. Each replacement must have the same channel count as its original line (1 or 2); repeated names are allowed. Entry times, channel counts, and written level and pan words are preserved. Different sound durations may change the resulting mix length.'),
+      S.note('SUBMIX-012', 'Message fault (ap_mix.c mixmodel_consistency): CDP prints the word-store index rather than the line number on a channel mismatch. In a mixfile with three lines of 5, 5 and 7 words, a mismatch on line 3 is reported as line 19. The page checks the actual active line and reports its correct index before rendering.'),
+      S.note('Output compatibility', 'CDP accepts replacement sounds with differing sample rates; the output maquette warns if the resulting mixfile references different rates. Comments and muted lines do not count as lines for replacement and are omitted from the result.')
+    ]
+  }));
+})();
+
+====================================================================================================
+SUBMIX · Ongrid
+====================================================================================================
+Page:        library/SubmixOngrid.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixongrid.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX ONGRID · standard mixfile output.
+// ap_mix.c read_mixgrid_file: nondecreasing nonnegative times, x-marked subset, at least one time per sound.
+(function () {
+  const S = window.SUBMIX_COMMON;
+  // Reads the grid file. After the first line marked with x, only marked times are used.
+  function grid(text, count) {
+    const marks = []; let marked = false, previous = 0, selected = 0, problem = '';
+    for (const [i, line] of String(text).split(/\r?\n/).entries()) {
+      const word = line.trim().split(/\s+/)[0]; if (!word) continue;
+      const x = word.startsWith('x');
+      if (x && !marked) { marked = true; previous = 0; selected = 0; marks.forEach(m => { m.used = false; }); }
+      const m = (x ? word.slice(1) : word).match(/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+      const time = m ? Number(m[0]) : NaN;
+      if (marked && !x) { if (Number.isFinite(time) && time >= 0) marks.push({time, used: false}); continue; }
+      if (!Number.isFinite(time) || time < 0) { problem = 'Grid line ' + (i + 1) + ': time must be a nonnegative number (s).'; break; }
+      if (selected && time < previous) { problem = 'Grid line ' + (i + 1) + ': selected times must be in ascending order.'; break; }
+      marks.push({time, used: selected < count}); previous = time; selected++;
+    }
+    if (!problem && selected < count) problem = 'Grid needs at least one selected time per sound (' + selected + ' times for ' + count + ' sounds).';
+    return {marks, problem};
+  }
+  CDP.process({
+    key: 'submixongrid', ...SUBMIX_CMD('submix', 'ongrid'), title: 'SUBMIX ONGRID', processId: 'cdp.submix.ongrid',
+    paths: S.paths('ONGRID', 'submix ongrid'), manual: 'submixongrid', input: 'none', dataPanel: 'editor',
+    intro: 'Places each listed sound at a grid time. Orange ticks are times used for the loaded sounds; grey ticks are unused grid times.',
+    params: [],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'textFile', key: 'grid', file: '/grid.txt', label: 'Grid file (gridfile: nonnegative times in s, ascending; x marks used times)', init: '0\n0.5\n', rows: 5, loadFromPanel: true,
+        check: (text, ctx) => grid(text, ctx.module('maquette').sounds().length).problem},
+      {use: 'maquette', role: 'list', minSounds: 2, output: true, inspectButtons: false,
+        gridMarkers: ctx => grid(ctx.module('grid')?.text() || '', ctx.module('maquette').sounds().length).marks},
+      {use: 'textResult', name: 'ongrid.mix'}],
+    textResult: true, outputPath: () => '/out.mix', outPattern: '^out\\.mix$', renderLabel: 'Write mixfile',
+    argv: ['@module:maquette', '@out', '@module:grid'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Grid rules', 'CDP reads the first word on every nonblank line. If any time starts with x (no space), it uses only the marked times. Names or numbers after that time stay in the grid text, but CDP ignores them. It refuses too few times and warns about extra times, using only the number of loaded sounds. Equal times are valid.'),
+      S.note('First entry', 'The output retains the requested entry times, but SUBMIX MIX skips silence before the first sound. To retain that silence, add a silent sound starting at zero.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Pan
+====================================================================================================
+Page:        library/SubmixPan.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixpan.js
+----------------------------------------------------------------------------------------------------
+// MIX_PAN: tklib1.c MAX_PANNING = 256; mixshuf0.c panmix reads the curve at the entry time.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE;
+  CDP.process(R.page('PAN', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Sets each sound’s pan position from a fixed value or the pan curve at its entry time. The amber line in the maquette shows the requested pan; CDP’s result is drawn separately.',
+    dataPanel: 'editor', timeline: {init: 4, range: [.01, 32767], label: () => 'Pan curve authoring span (s)', sectionTitle: 'Pan positions'},
+    modules: R.modules({panCurve: 'pan'}, [{use: 'panLane', lane: 'pan'}]),
+    params: [{id: 'pan', native: 'PAN', type: 'curve', desc: 'Pan position', range: [-256, 256],
+      rangeText: '−256 to 256; −1 = left, 1 = right, beyond speakers = quieter', init: 0, view: [-1.5, 1.5]}],
+    argv: ['@module:maquette', '@out', 'pan'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Entry-time pan', 'CDP reads the value at each sound’s absolute entry time, holding its position for the entire sound. It does not pan continuously within the sound. Positions outside the Maquette display’s ±1.5 range remain editable in the Pan lane. Stereo channels are placed at the same position, with their levels averaged and halved.'),
+      S.note('SUBMIX-021', 'Engine fault (mixshuf0.c panmix). CDP treats every four-word line as stereo, even when it names a mono sound. It writes seven words with channel count 1, an invalid standard mixfile. Give mono lines an explicit pan word before rendering to avoid this fault. The original output text is available for inspection.'),
+      S.note('SUBMIX-022', 'Engine fault (mixshuf0.c panmix). For stereo lines, CDP reads levels with atof instead of the dB-aware level reader. Negative dB levels become negative linear gains, which SUBMIX MIX refuses. Convert stereo levels to linear gains before PAN to avoid this fault.'),
+      S.note('Text output', 'Comments and muted lines are discarded. The output is the native mixfile, not a rendered sound.')
+    ]
+  }));
+})();
+
+====================================================================================================
+SUBMIX · Shuffle
+====================================================================================================
+Page:        library/SubmixShuffle.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixshuffle.js
+----------------------------------------------------------------------------------------------------
+// MIXSHUFL: parstruct.c seven modes, -s/-e all modes, -x only mode 7.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE;
+  CDP.process(R.page('SHUFFLE', {
+    intro: 'Duplicates, reorders, replaces or removes sound lines. In mode 7 use the new-name button in the sound table to choose the sound for the duplicates.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [
+      {label: 'Duplicate each line'}, {label: 'Reverse the file names'}, {label: 'Scatter the file names'},
+      {label: 'Use the first selected file name'}, {label: 'Omit selected lines'}, {label: 'Omit alternate lines'},
+      {label: 'Duplicate and rename'}
+    ],
+    modules: R.modules({lines: true, replacement: (s, mode) => mode === 7}),
+    params: [...R.lines(), {id: 'noCheck', flag: '-x', type: 'switch', desc: 'Disable new-name compatibility check',
+      modes: [7], states: ['check compatibility', 'skip native check']}],
+    argv: mode => ['@module:maquette', '@out', ...(mode === 7 ? ['@module:maquette:replacement'] : []), 'start', 'end', 'noCheck'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      const m = ctx.module('maquette'); if (m.problem()) return '';
+      const issue = R.rangeProblem(s); if (issue) return issue;
+      const all = R.active(m), chosen = R.selected(m, s);
+      if (ctx.mode === 5 && chosen.length === all.length) return 'SHUFFLE mode 5 would delete the whole mixfile; leave at least one sound line.';
+      if ([5, 6].includes(ctx.mode) && all.some((e, i) => i && e.time < all[i-1].time))
+        return 'SHUFFLE omission requires time-ordered lines. Use TIMEWARP mode 1 first.';
+      if (ctx.mode === 6 && chosen.length < 2) return 'SHUFFLE mode 6 needs at least two selected lines (single-line selection can corrupt the output).';
+      if (ctx.mode === 7) {
+        const name = m.replacementName(), sound = m.sounds().find(x => x.name === name);
+        if (!sound) return 'Choose a loaded sound as newname in the sound table.';
+        if (/^out(_\d+)?\.wav$/i.test(name)) return 'Rename ' + name + ' (reserved output name).';
+        if (!s.noCheck && chosen.some(e => e.chans !== sound.chans)) return 'SHUFFLE mode 7: newname must match every selected line’s channel count, unless -x is enabled.';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Names and channels', 'Modes 2–4 change the names, not the channel counts, times, levels or pans. If the names refer to sounds with different channel counts, CDP can write an incompatible mixfile. The page highlights such an output. Mode 7 checks the new sound’s channel count against each copied line unless -x disables the test. The page still stages the chosen loaded sound under its bare name.'),
+      S.note('SUBMIX-023', 'Engine fault (mixshuf1.c altdel_times). With a one-line selection mode 6 can read beyond meaningful time-gap data and write nonsensical or empty output. Verified with -s1 -e1 on a four-line mixfile. The page requires at least two selected sound lines in mode 6. Other ranges retain CDP’s own result, which may omit more lines than expected.'),
+      S.note('Line order', 'Modes 5–6 assume increasing entry times. CDP closes gaps when removing lines; sort with TIMEWARP 1 first if necessary. Comments and muted lines do not count as sound lines.')
+    ]
+  }));
+})();
+
+====================================================================================================
+SUBMIX · Spacewarp
+====================================================================================================
+Page:        library/SubmixSpacewarp.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixspacewarp.js
+----------------------------------------------------------------------------------------------------
+// MIXSWARP: tklib1.c Q bounds; parstruct.c mode 3–6 two doubles, mode 8 one integer.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE, bands = [3, 4, 5, 6], rangeModes = [1, 2, ...bands];
+  const pan = (id, desc, init, modes, native = 'Q') => ({id, native, desc, type: 'number', range: [-1, 1],
+    rangeText: '−1 left to 1 right; 0 centre', init, modes, value: s => CDP.util.cdpNumber(s[id])});
+  CDP.process(R.page('SPACEWARP', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Changes the spatial distribution of selected sound lines. The amber band in Pan view marks the requested position range; in mode 8 click a block to choose the sound line to invert.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [
+      {label: 'All selected sounds at one position'}, {label: 'Narrow spatial spread'}, {label: 'Sequence leftwards'},
+      {label: 'Sequence rightwards'}, {label: 'Random positions'}, {label: 'Random positions alternating halves'},
+      {label: 'Invert alternate lines'}, {label: 'Invert one line'}
+    ],
+    modules: R.modules({lines: (s, mode) => rangeModes.includes(mode), lineTarget: (s, mode) => mode === 8 ? 'line' : null,
+      panBand: (s, mode) => bands.includes(mode) ? [s.q1, s.q2] : mode === 1 ? [s.position, s.position] : null}),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pan('position', 'Position', 0, [1]),
+      {id: 'narrow', native: 'Q', desc: 'Spread multiplier', type: 'number', range: [0, 1], rangeText: '0–1; 0 = centre, 1 = unchanged', init: .5, modes: [2], value: s => CDP.util.cdpNumber(s.narrow)},
+      pan('q1', 'First position boundary', -1, bands, 'Q1'), pan('q2', 'Second position boundary', 1, bands, 'Q2'),
+      {id: 'line', native: 'Q', desc: 'Sound line to invert', type: 'integer', range: [1, R.maxLine],
+        rangeText: '1 to active sound-line count; select a block', init: 1, modes: [8]},
+      ...R.lines(rangeModes)
+    ],
+    argv: mode => ['@module:maquette', '@out', ...({1: ['position'], 2: ['narrow'], 3: ['q1', 'q2'], 4: ['q1', 'q2'],
+      5: ['q1', 'q2'], 6: ['q1', 'q2'], 7: [], 8: ['line']}[mode]), 'start', 'end'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      const m = ctx.module('maquette'); if (m.problem()) return '';
+      if (rangeModes.includes(ctx.mode)) {
+        const issue = R.rangeProblem(s); if (issue) return issue;
+      }
+      if ([3, 4].includes(ctx.mode)) {
+        const times = R.selected(m, s).map(e => e.time);
+        if (times.length && Math.max(...times) - Math.min(...times) <= .000002)
+          return 'SPACEWARP modes 3–4 need selected sounds with different entry times.';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-017', 'Usage omission (ap_mix.c usage2; parstruct.c MIXSWARP). Mode 3 reads two pan boundaries, Q1 and Q2, as modes 4–6 do. Verified with −1 and 1.'),
+      S.note('Position range', 'The native boundaries are −1 through 1 inclusive; CDP sorts Q1 and Q2 internally. Narrowing multiplies the positions by Q, including zero and one. Coincident stereo channel positions in modes 1 and 3–6 do not change the file’s channel count.'),
+      S.note('Time and inversion', 'Modes 3–4 use absolute entry time within the selected range to sequence positions, not line number. Modes 7 and 8 invert existing pan words, including mono pan words; short lines without pan words remain unchanged. No -s/-e in modes 7–8.')
+    ]
+  }));
+})();
+
+====================================================================================================
+SUBMIX · Sync
+====================================================================================================
+Page:        library/SubmixSync.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixsync.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX SYNC · standard mixfile output.
+// mixshuf1.c mix_sync / mix_sync_a_mixfile: midpoint, end, or start synchronisation.
+(function () {
+  const S = window.SUBMIX_COMMON;
+  CDP.process({
+    key: 'submixsync', ...SUBMIX_CMD('submix', 'sync'), title: 'SUBMIX SYNC', processId: 'cdp.submix.sync',
+    paths: S.paths('SYNC', 'submix sync'), manual: 'submixsync', input: 'none',
+    intro: 'Aligns the midpoints, ends or starts of sounds. With an existing mixfile, CDP replaces its entry times and sorts the lines by time.',
+    modes: [{label: 'Synchronise midpoints'}, {label: 'Synchronise ends'}, {label: 'Synchronise starts'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'inputKind', native: 'INTEXTFILE', desc: 'Input', type: 'choice', rangeText: 'sound list or standard mixfile', options: ['Sound list', 'Mixfile'], init: 0}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'maquette', role: state => state.inputKind === 1 ? 'edit' : 'list', listFile: '/list.txt', output: true, inspectButtons: false}, {use: 'textResult', name: 'sync.mix'}],
+    textResult: true, outputPath: () => '/out.mix', outPattern: '^out\\.mix$', renderLabel: 'Write synchronised mixfile',
+    argv: ['@module:maquette', '@out'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-015', 'Usage omission (ap_mix.c usage2; mixshuf1.c mix_sync and mix_sync_a_mixfile). Mode 3 exists despite the native usage listing only modes 1–2: it sets every entry to zero. Verified on sound lists and mixfiles.'),
+      S.note('Entry times', 'CDP measures full sound durations. Mode 1 aligns midpoints with the longest sound’s midpoint; mode 2 aligns ends with the longest sound’s end. The previous entry times are not offsets. Existing mixfiles are sorted by the new start times; comments and muted lines are dropped. Sound lists retain the listed order.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Syncattack
+====================================================================================================
+Page:        library/SubmixSyncattack.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixsyncattack.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX SYNCATTACK · standard mixfile output.
+// parstruct.c MIXSYNCATT: -w integer, -p switch; mixxcon.h MIN_WINFAC=1, MAX_WINFAC=32;
+// ap_mix.c get_filesearch_data and check_syncatt_window_factor.
+(function () {
+  const S = window.SUBMIX_COMMON;
+  CDP.process({
+    key: 'submixsyncattack', ...SUBMIX_CMD('submix', 'syncattack'), title: 'SUBMIX SYNCATTACK', processId: 'cdp.submix.syncattack',
+    paths: S.paths('SYNCATTACK', 'submix syncattack'), manual: 'submixsyncattack', input: 'none',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Aligns sound attacks as CDP detects them. In a sound list, leave both search bounds blank to scan the entire sound, or enter two times in seconds. End times past the sound are treated as its end.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'inputKind', native: 'INTEXTFILE', desc: 'Input', type: 'choice', rangeText: 'sound list with optional search bounds or standard mixfile', options: ['Sound list', 'Mixfile'], init: 0},
+      {id: 'divisor', native: 'DIV', flag: '-w', desc: 'Scan window divisor', type: 'choice', options: ['1', '2', '4', '8', '16', '32'], optionValues: [1, 2, 4, 8, 16, 32], rangeText: '1, 2, 4, 8, 16, 32; default 1', init: 1, omitWhen: s => s.divisor === 1},
+      {id: 'power', flag: '-p', type: 'switch', desc: 'Search peak-power segment before maximum sample', rangeText: 'off = maximum sample only; on = peak-power search'}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'maquette', role: state => state.inputKind === 1 ? 'edit' : 'list', listFile: '/list.txt', searchTimes: true, output: true, inspectButtons: false}, {use: 'textResult', name: 'syncattack.mix'}],
+    textResult: true, outputPath: () => '/out.mix', outPattern: '^out\\.mix$', renderLabel: 'Write attack-synchronised mixfile',
+    argv: ['@module:maquette', '@out', 'divisor', 'power'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths(); return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check(state) {
+      if (![1, 2, 4, 8, 16, 32].includes(state.divisor)) return 'Scan window divisor (-w) must be 1, 2, 4, 8, 16 or 32.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('SUBMIX-016', 'Usage omission (ap_mix.c usage2 and check_syncatt_window_factor; mixxcon.h MIN_WINFAC). The usage lists divisors 2–32, but divisor 1 is accepted and is the native default. Verified with -w1.'),
+      S.note('Search bounds', 'For a sound list, CDP accepts either a name alone or a name followed by two seconds values, both nonnegative. Their difference must exceed 256 × (2 at rates above 28000 Hz, otherwise 1) / 32 / sample rate; the start must precede the sound end by more than that interval. An end beyond the sound is clamped by CDP. Existing mixfiles cannot specify these extra times.'),
+      S.note('Levels', 'CDP estimates gain to avoid clipping; this estimate can be conservative. It may change the levels of the output mixfile. Comments and muted lines are dropped from an input mixfile.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Test
+====================================================================================================
+Page:        library/SubmixTest.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixtest.js
+----------------------------------------------------------------------------------------------------
+// SUBMIX TEST · standard mixfile inspection.
+// CDP: submix test mixfile (dev/submix/ap_mix.c usage2, mix_syntax_check).
+(function () {
+  const S = window.SUBMIX_COMMON;
+  CDP.process({
+    key: 'submixtest', ...SUBMIX_CMD('submix', 'test'), title: 'SUBMIX TEST', processId: 'cdp.submix.test',
+    paths: S.paths('TEST', 'submix test'), manual: 'submixtest', input: 'none',
+    intro: 'Checks a standard mixfile and the headers of the sounds it names. Load or edit the mixfile, load its sounds, then run CDP’s syntax test.',
+    params: [],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'maquette', format: 'standard', program: 'submix', inspectButtons: false},
+      {use: 'printedResult', name: 'mixfile-test.txt'},
+      {use: 'textResult', label: 'Syntax test printed by CDP', name: 'mixfile-test.txt'}],
+    textResult: true, renderLabel: 'Test mixfile', outputPath: () => '',
+    argv: ['@module:maquette', '@out'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand: (cmd, ctx) => {
+      const paths = ctx.module('maquette').stagedPaths();
+      return {...cmd, argv: cmd.argv.filter(a => !paths.has(a))};
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Mixfile rules', 'The test requires the sounds named by the mixfile, not just its text. The page checks missing files, channel counts, names, sample rates and syntax before calling CDP. Sound lines may be out of time order; a semicolon marks an ignored line.'),
+      S.note('Native result', 'CDP prints its syntax message rather than writing a report file. The page displays the printed text.')
+    ]
+  });
+})();
+
+====================================================================================================
+SUBMIX · Timewarp
+====================================================================================================
+Page:        library/SubmixTimewarp.html
+Engines:     submix
+Editor file: cdp-lib/maquette.js
+Also loads:  submix-common.js (above), submix-rewrite.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/submixtimewarp.js
+----------------------------------------------------------------------------------------------------
+// MIXTWARP: tklib1.c range Q 0–1 (6), ±BIG_TIME (7–8), 0–BIG_TIME (9–16); BIG_TIME=32767.
+(function () {
+  const S = window.SUBMIX_COMMON, R = window.SUBMIX_REWRITE, lineModes = Array.from({length: 15}, (_, i) => i + 2);
+  const q = (id, desc, mode, range, rangeText, init, unit) => ({id, native: 'Q', desc, type: 'number', range, rangeText, init, unit,
+    modes: [mode], value: s => CDP.util.cdpNumber(s[id])});
+  const qIds = ['scatter', 'shift', 'add', 'fixed', 'createAdd', 'createMul', 'createExp', 'enlarge', 'enlargeAdd', 'enlargeMul', 'enlargeExp'];
+  CDP.process(R.page('TIMEWARP', {
+    intro: 'Changes the timing pattern of the mixfile. Select active sound lines for a partial warp; mode 1 sorts the whole mixfile by time.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [
+      {label: 'Sort by entry time'}, {label: 'Reverse timing pattern'}, {label: 'Reverse timing pattern and names'},
+      {label: 'Freeze gaps at first gap'}, {label: 'Freeze gaps and names'}, {label: 'Scatter entry times'},
+      {label: 'Shift selected entry times'}, {label: 'Add to each gap'}, {label: 'Create constant gaps'},
+      {label: 'Create gaps with arithmetic increments'}, {label: 'Create gaps with linear multipliers'}, {label: 'Create gaps with exponential multipliers'},
+      {label: 'Multiply each gap'}, {label: 'Enlarge gaps with arithmetic increments'}, {label: 'Enlarge gaps with linear multipliers'},
+      {label: 'Enlarge gaps with exponential multipliers'}
+    ],
+    modules: R.modules({lines: (s, mode) => mode !== 1}),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      q('scatter', 'Time scatter', 6, [0, 1], '0–1, fraction of adjacent gaps', .5),
+      q('shift', 'Shift time', 7, [-32767, 32767], '−32767 to 32767 s', 0, 's'),
+      q('add', 'Add to gaps', 8, [-32767, 32767], '−32767 to 32767 s', .1, 's'),
+      q('fixed', 'Constant entry gap', 9, [0, 32767], '0–32767 s', .1, 's'),
+      q('createAdd', 'Increment from first gap', 10, [0, 32767], '0–32767 s', .1, 's'),
+      q('createMul', 'Multiplier of first gap: Q, 2Q, 3Q…', 11, [0, 32767], '0–32767, ratio', .1),
+      q('createExp', 'Multiplier of first gap: Q, Q², Q³…', 12, [0, 32767], '0–32767, ratio', .1),
+      q('enlarge', 'Multiply gaps', 13, [0, 32767], '0–32767, ratio', .1),
+      q('enlargeAdd', 'Add Q, 2Q, 3Q… to successive gaps', 14, [0, 32767], '0–32767 s', .1, 's'),
+      q('enlargeMul', 'Multiply gaps by Q, 2Q, 3Q…', 15, [0, 32767], '0–32767, ratio', .1),
+      q('enlargeExp', 'Multiply gaps by Q, Q², Q³…', 16, [0, 32767], '0–32767, ratio', .1),
+      ...R.lines(lineModes)
+    ],
+    argv: mode => ['@module:maquette', '@out', ...(mode >= 6 ? [qIds[mode - 6]] : []), 'start', 'end'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      const m = ctx.module('maquette'); if (m.problem() || ctx.mode === 1) return '';
+      const issue = R.rangeProblem(s); if (issue) return issue;
+      const all = R.active(m), chosen = R.selected(m, s);
+      if ([2, 3].includes(ctx.mode) && chosen.length < 2) return 'TIMEWARP reversal needs at least two selected sound lines.';
+      if (ctx.mode === 6 && all.length < 2) return 'TIMEWARP scatter needs at least two sound lines.';
+      if ([7, 8].includes(ctx.mode)) {
+        const first = Math.max(s.start - 1, 1), last = s.end ?? all.length;
+        let time = ctx.mode === 7 ? all[first - 1]?.time : all[0].time;
+        for (let i = ctx.mode === 7 ? first : 1; i < (ctx.mode === 7 ? last : all.length); i++) {
+          const offset = (ctx.mode === 7 ? i === first : i >= first && i < last) ? (ctx.mode === 7 ? s.shift : s.add) : 0;
+          time += all[i].time - all[i-1].time + offset;
+          if (time < 0) return 'TIMEWARP would generate a negative entry time at sound line ' + (i + 1) + '.';
+        }
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('Timing pattern', 'The transformations work on gaps between consecutive entries in file order; sort first if the intended pattern is chronological. Modes 10–12 retain the first gap and generate later gaps from it. Mode 16 can grow very rapidly for Q above 1; CDP refuses arithmetic overflow.'),
+      S.note('Names', 'Modes 3 and 5 replace only file names, not channel counts. Native output may require channel-count corrections before mixing.'),
+      S.note('SUBMIX-024', 'Engine fault (mixshuf1.c scatter_times). A one-line mixfile has no adjacent timegap, yet the scatter routine reads both timediff[0] and timediff[linecnt−2]. The page requires at least two lines for scatter. Other modes preserve CDP results.'),
+      S.note('Native line range', 'All modes except sorting accept inclusive -s/-e sound-line numbers; blank end uses the final active sound line. Comments and muted lines are discarded.')
+    ]
+  }));
+})();
+
+

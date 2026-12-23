@@ -1,0 +1,664 @@
+====================================================================================================
+CDP FRONTEND · DEFINITION FILES USED BY SEVERAL FAMILIES
+====================================================================================================
+8 files. Each is loaded by its pages before the page’s own definition.
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envel-files.js
+Used by 15 pages: Brktoenv, Make, Make2, Create, Cyclic, Dbtoenv, Envtobrk, Envtodb, Extract, Impose, Analenv, Replace, Replot, Reshape, Warp
+----------------------------------------------------------------------------------------------------
+// Native envelope file input and result modules. No conversion is applied to CDP's binary files.
+(() => {
+  const {el, download, fmt, seconds, parseWave, surface, line} = CDP.util;
+
+  // Reads CDP's binary envelope: a WAV container whose header states the window size.
+  function envelopeInfo(bytes) {
+    const wave = parseWave(bytes, true);
+    const header = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 4096)));
+    const windowSize = header.match(/window size\n([a-f0-9]{8})/i)?.[1];
+    let milliseconds = 1000 / wave.rate;
+    if (windowSize) {
+      const property = Uint8Array.from(windowSize.match(/../g), hex => parseInt(hex, 16));
+      const size = new DataView(property.buffer).getFloat32(0, true);
+      if (Number.isFinite(size) && size > 0) milliseconds = size;
+    }
+    return {wave, milliseconds, duration: wave.samples.length * milliseconds / 1000};
+  }
+
+  // Draws an envelope as a contour.
+  function contour(graph, info) {
+    const g = surface(graph);
+    if (!g) return;
+    const {ctx: c, w, h} = g, envelope = info.wave.samples;
+    line(c, 0, h - 1, w, h - 1, '#3f5555', 1);
+    c.beginPath();
+    for (let i = 0; i < envelope.length; i++) {
+      const x = i * (w - 1) / Math.max(1, envelope.length - 1);
+      const y = (1 - Math.max(0, Math.min(1, envelope[i]))) * (h - 2);
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.strokeStyle = '#a4d2d1';
+    c.stroke();
+  }
+  const windowInfo = info => info.wave.samples.length + ' windows · ' + fmt(info.milliseconds, 7) + ' ms per window';
+
+  CDP.envelopeInfo = envelopeInfo;
+
+  // opts.files: {path, label, modes, accept, parse(bytes)}, with optional mainPath, preview and onEnvelope.
+  // wav: 'formants' or 'envelope' lets the slot take a mono WAV (CDP.wavAnalysis.slot). When the source was made from a WAV,
+  // the slot is filled from the same WAV.
+  CDP.modules.envelInput = (ctx, {files, preview, onEnvelope, mainPath = '/in.wav'}) => {
+    const assets = new Map();
+    const fields = [];
+    const active = spec => !spec.modes || spec.modes.includes(ctx.mode);
+    return {
+      //: mount. Builds the module's part of the page when the page opens.
+      mount(holder) {
+        for (const spec of files) {
+          const id = 'envel-' + spec.path.slice(1).replace('.', '-');
+          const message = el('span', {role: 'status', text: 'Choose a file.'});
+          const input = el('input', {id, type: 'file', accept: spec.accept, 'aria-label': spec.label});
+          const controls = el('div', {class: 'controls'}, el('label', {class: 'button'}, spec.label, input), message);
+          const binary = spec.path.endsWith('.evl');
+          const graph = preview && binary ? el('canvas', {class: 'canvas wave', 'aria-label': 'Loaded binary envelope contour'}) : null;
+          const metadata = graph && el('p', {class: 'subtle'});
+          const pane = graph && el('div', {hidden: true}, graph, metadata);
+          const wrap = pane ? el('div', {}, controls, pane) : controls;
+          const draw = () => {
+            const info = assets.get(spec.path)?.info;
+            if (info) contour(graph, info);
+          };
+          if (graph) new ResizeObserver(draw).observe(graph);
+          const slot = spec.wav && CDP.wavAnalysis.available(spec.wav) && CDP.wavAnalysis.slot(ctx, {kind: spec.wav, auto: true,
+            parse: bytes => ({bytes, info: spec.parse ? spec.parse(bytes) : envelopeInfo(bytes)}), say: text => { message.textContent = text; },
+            use: asset => { if (asset) assets.set(spec.path, asset); else assets.delete(spec.path); }});
+          let request = 0;
+          input.onchange = slot ? () => { const file = input.files[0]; input.value = ''; if (file) slot.load(file); } : async () => {
+            const file = input.files[0], sequence = ++request;
+            input.value = '';
+            if (!file) return;
+            try {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              const info = spec.parse ? spec.parse(bytes) : spec.path.endsWith('.wav') ? parseWave(bytes) : envelopeInfo(bytes);
+              if (sequence !== request) return;
+              assets.set(spec.path, {bytes, info});
+              message.textContent = file.name;
+              if (binary) onEnvelope?.(info, ctx);
+              if (pane) {
+                metadata.textContent = windowInfo(info) + ' · ' + seconds(info.duration);
+                pane.hidden = false;
+                draw();
+              }
+              ctx.markChanged();
+              ctx.update();
+            } catch (error) {
+              if (sequence === request) message.textContent = error.message;
+            }
+          };
+          holder.append(wrap);
+          fields.push({spec, wrap, slot});
+        }
+      },
+      update() { for (const {spec, wrap} of fields) wrap.hidden = !active(spec); },
+      sourceLoaded() { for (const {slot} of fields) if (slot) slot.sourceLoaded(); },
+      get: path => assets.get(path)?.info,
+      //: inputFiles. The files the module gives to the engine, under the names used in the command.
+      inputFiles() {
+        const inputs = ctx.source ? {[mainPath]: ctx.source.bytes} : {}, used = files.filter(spec => active(spec) && assets.has(spec.path));
+        // Formants made from a WAV get the sample type of the source in their header, as CDP requires.
+        const typed = spec => spec.wav && ctx.source ? CDP.wavAnalysis.sameType([ctx.source, {...assets.get(spec.path).info, bytes: assets.get(spec.path).bytes}])[1] : assets.get(spec.path).bytes;
+        for (const spec of used) inputs[spec.path] = typed(spec);
+        return inputs;
+      },
+      earlyProblem() {
+        for (const {slot} of fields) if (slot?.pending) return slot.pending;
+        for (const spec of files) {
+          if (active(spec) && !assets.has(spec.path)) return spec.label + ' before rendering.';
+        }
+        return '';
+      }
+    };
+  };
+
+  // opts: {name, binary(mode), textModes, report(mode)}. The standard Text result handles any text mode.
+  CDP.modules.envelOutput = (ctx, opts) => {
+    let current, countText, panel, graph, metadata, save, report;
+    const text = opts.textModes && CDP.modules.textResult(ctx, {
+      modes: opts.textModes, label: 'Breakpoint file written by CDP', name: opts.name + '.txt'
+    });
+    const binary = () => opts.binary?.(ctx.mode);
+    const reportMode = () => opts.report?.(ctx.mode);
+    function draw() {
+      if (current?.info && binary()) contour(graph, current.info);
+    }
+    return {
+      mountResult(holder) {
+        graph = el('canvas', {class: 'canvas wave', 'aria-label': 'Binary envelope preview'});
+        metadata = el('p', {class: 'subtle', text: 'Render to inspect the envelope.'});
+        report = el('pre', {class: 'textresult'});
+        save = el('button', {disabled: true, text: 'Save .evl envelope',
+          onclick: () => download(opts.name + '.evl', current.bytes, 'application/octet-stream')});
+        panel = el('div', {}, metadata, graph, save, report);
+        holder.append(panel);
+        text?.mountResult(holder);
+        new ResizeObserver(draw).observe(graph);
+      },
+      //: update. Redraws the module after any change on the page.
+      update() {
+        if (!panel) return;
+        panel.hidden = !(binary() || reportMode());
+        graph.hidden = metadata.hidden = save.hidden = !binary();
+        report.hidden = !reportMode();
+        text?.update();
+        // The shell handles player visibility. Give its non-audio heading the native result type.
+        if (!panel.hidden) document.getElementById('resultTitle').textContent = binary() ? 'Binary envelope result' : 'Peak count';
+      },
+      // Shows CDP's text report in the report modes; the other modes use the normal result.
+      rendered(data) {
+        if (reportMode()) {
+          countText = new TextDecoder().decode(data.out);
+          report.textContent = countText;
+          return 'Rendered · ' + countText;
+        }
+        if (!binary()) return text?.rendered(data);
+        const info = envelopeInfo(data.out);
+        current = {bytes: data.out, info};
+        metadata.textContent = windowInfo(info);
+        save.disabled = false;
+        draw();
+        return 'Rendered · ' + metadata.textContent;
+      },
+      get bytes() { return current?.bytes; },
+      get report() { return countText; },
+      get text() { return text?.text; },
+      hasData: () => binary() ? !!current?.bytes : reportMode() ? !!countText : !!text?.hasData()
+    };
+  };
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/formants-common.js
+Used by 11 pages: Make, Make2, Get, Getsee, Put, See, Vocode, Combine, Get, Put, Specenv
+----------------------------------------------------------------------------------------------------
+(() => {
+  const S = SPECTRAL;
+  const {el, download, seconds} = CDP.util;
+  // The frequency limits and output gain that the FORMANTS processes share.
+  const limits = maxGain => [
+    S.number('lof', 'Low frequency cutoff', [5, S.nyq], 5, 'Hz', {flag: '-l', rangeText: '5 Hz to Nyquist'}),
+    S.number('hif', 'High frequency cutoff', [5, S.nyq], S.nyq, 'Hz', {flag: '-h', rangeText: '5 Hz to Nyquist'}),
+    S.number('gain', 'Output gain', [0.000002, maxGain], 1, '×', {flag: '-g', common: 'gain'})
+  ];
+  const limitArgs = ['lof', 'hif', 'gain'];
+  const roles = (first, second) => ({use: 'labelledSources', analysis: true, roles: [first, second]});
+
+  // Reads the header of a binary formant file and checks it before CDP does.
+  function parseFormants(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const u32 = at => view.getUint32(at, true);
+    const tag = at => String.fromCharCode(...bytes.subarray(at, at + 4));
+    const bad = () => Error('Choose a binary formant file made by FORMANTS GET.');
+    if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw bad();
+    let dataBytes, validFormat = false;
+    const props = new Map(), decoder = new TextDecoder();
+    for (let at = 12; at + 8 <= bytes.length;) {
+      const size = u32(at + 4), start = at + 8, end = start + size;
+      if (end > bytes.length) throw bad();
+      if (tag(at) === 'fmt ' && size >= 16) {
+        const type = view.getUint16(start, true);
+        const pcm = type === 65534 && size >= 40 ? view.getUint16(start + 24, true) : type;
+        validFormat = pcm === 3 && view.getUint16(start + 2, true) === 1 && view.getUint16(start + 14, true) === 32;
+      }
+      if (tag(at) === 'data') dataBytes = size;
+      if (tag(at) === 'LIST' && size >= 4 && tag(start) === 'adtl') {
+        for (let p = start + 4; p + 8 <= end;) {
+          const length = u32(p + 4), limit = p + 8 + length;
+          if (limit > end) throw bad();
+          if (tag(p) === 'note' && length >= 4 && tag(p + 8) === 'sfif') {
+            const lines = decoder.decode(bytes.subarray(p + 12, limit)).split('\n');
+            for (let i = 0; i + 1 < lines.length; i += 2) {
+              if (!/^[\da-f]{8}$/i.test(lines[i + 1])) continue;
+              const value = Uint8Array.from(lines[i + 1].match(/../g), hex => parseInt(hex, 16));
+              props.set(lines[i], new DataView(value.buffer).getUint32(0, true));
+            }
+          }
+          p = limit + length % 2;
+        }
+      }
+      at = end + size % 2;
+    }
+    const bands = props.get('specenvcnt'), rate = props.get('original sample rate');
+    const hop = props.get('decfactor'), window = props.get('analwinlen');
+    const bins = props.get('orig channels') / 2;
+    const frames = dataBytes / (4 * bands) - 2;  // CDP prepends two descriptor rows: band centres and upper edges.
+    if (!validFormat || !props.has('is a formant file') || !bands || !rate || !hop || !window ||
+        !Number.isInteger(bins) || bins < 2 || !Number.isInteger(frames) || frames < 1) throw bad();
+    const frameRate = new Float32Array(new Uint32Array([props.get('arate')]).buffer)[0] || rate / hop;
+    return {bytes, bands, rate, channels: 1, hop, window, bins, frames, frameRate, d: frames * hop / rate,
+      originalSampleType: props.get('original sampsize')};
+  }
+
+  const source = {
+    label: 'Load formant file', prompt: 'Load a native CDP formant file', accept: '.for,.wav',
+    parse: parseFormants, path: () => '/in.for',
+    summary: f => f.bands + ' formant bands · ' + f.frames + ' frames · ' + seconds(f.d) + ' · ' + f.rate + ' Hz source'
+  };
+  // MODULE: formant file result. Describes the binary formant file and offers it for download.
+  CDP.modules.formantFileResult = (ctx, opts) => {
+    let result, caption, save;
+    return {
+      mountResult(holder) {
+        caption = el('p', {class: 'subtle', text: opts.help || 'GET writes binary envelope data for FORMANTS PUT or SEE.'});
+        save = el('button', {text: 'Download formant file', disabled: true, onclick: () =>
+          download(result.name, result.bytes, 'application/octet-stream')});
+        holder.append(caption, save);
+      },
+      // Checks and describes the file CDP wrote.
+      rendered(data) {
+        const info = source.parse(data.out);
+        result = {bytes: data.out, name: ctx.source.name.replace(/\.[^.]+$/, '') + '-' + opts.suffix + '.for'};
+        caption.textContent = source.summary(info);
+        save.disabled = false;
+        return 'Rendered · ' + info.frames + ' analysis frames';
+      },
+      hasData: () => !!result,
+      get bytes() { return result?.bytes; }
+    };
+  };
+
+  // Settings for a process whose result is a drawing of formants instead of sound.
+  function display(suffix) {
+    return {textResult: true, resultTitle: 'Formant display', outputPath: () => '/out.wav', outPattern: '^out\\.wav$',
+      modules: [{use: 'formantDisplay', key: 'textResult', suffix}]};
+  }
+  window.FORMANTS = {source, limits, limitArgs, roles, display,
+    quickNote: {id: 'FORMANTS-001', text: 'CDP also accepts -i for quick formant search. Place it after the extraction spacing and before the process flags.'}};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/modify-grains.js
+Used by 3 pages: Brassage, Sausage, Wrappage
+----------------------------------------------------------------------------------------------------
+// MODIFY BRASSAGE and SAUSAGE · the grain parameters both programs share (GRS_* in the CDP8 source).
+// Ranges and defaults from cdp2k/tklib1.c (BRASSAGE, SAUSAGE), argument types from cdp2k/parstruct.c: every grain
+// parameter is "D" (number or breakpoint file); -r and -j are "D", -l "d", -c "i". Breakpoint times are source
+// times (granula1.c reads the tables at the input position).
+window.MODIFY_GRAINS = (() => {
+  const ms = d => d * 1000;
+  const pitchMax = (_d, rate) => 12 * Math.log2(rate / 2 / 10);   // LOG2(nyquist / MIN_LIKELY_PITCH) × 12
+  const curve = (id, native, desc, range, init, extra = {}) => ({id, native, type: 'curve', desc, range, init, ...extra});
+  // The sixteen grain parameters, in CDP's order. `modes`: the modes that use each one (BRASSAGE; SAUSAGE has no modes).
+  function params(m = {}) {
+    const all = m.all, full = m.full, six = m.six;
+    const on = list => all ? undefined : list;
+    return [
+      curve('velocity', 'velocity', 'Speed of advance in the source', [0, 32767], 1, {rangeText: '0–32767, 1 = original speed, 0 = frozen (needs outlength)', view: [0, 4], modes: on([2, 6, 7])}),
+      curve('density', 'density', 'Grain overlap', [2e-6, 16384], 2, {rangeText: '0.000002–16384, below 1 leaves gaps', view: [0, 8], modes: on([6, 7])}),
+      curve('hvelocity', 'hvelocity', 'Speed of advance, high limit', [0, 32767], 1, {view: [0, 4], modes: on(full)}),
+      curve('hdensity', 'hdensity', 'Grain overlap, high limit', [(_d, r) => 1 / r, 16383.5], 2, {rangeText: '1/sample rate–16383.5', view: [0, 8], modes: on(full)}),
+      curve('grainsize', 'grainsize', 'Grain size', [2, ms], 50, {unit: 'ms', rangeText: '2 ms–source duration, more than bsplice + esplice', view: [0, 200], modes: on([4, 6, 7])}),
+      curve('pitch', 'pitchshift', 'Pitch shift', [(d, r) => -pitchMax(d, r), pitchMax], 0, {unit: 'semitones',
+        rangeText: '± 12 × log2(nyquist ÷ 10) semitones (±133.3 at 44.1 kHz)', view: [-24, 24], pitch: 'st', glissando: true, rollTransitions: true, modes: on([1, 6, 7])}),
+      curve('amp', 'amp', 'Grain gain', [0, 1], 1, {modes: on([3, 6, 7])}),
+      curve('space', 'space', 'Stereo position', [0, 16], .5, {rangeText: '0 = left, 1 = right (CDP accepts 0–16)', view: [0, 1], modes: on(six)}),
+      curve('bsplice', 'bsplice', 'Grain start splice', [1, d => ms(d) / 2], 5, {unit: 'ms', rangeText: '1 ms–half the source duration', view: [0, 25], modes: on(six)}),
+      curve('esplice', 'esplice', 'Grain end splice', [1, d => ms(d) / 2], 5, {unit: 'ms', rangeText: '1 ms–half the source duration', view: [0, 25], modes: on(six)}),
+      curve('hgrainsize', 'hgrainsize', 'Grain size, high limit', [2, ms], 50, {unit: 'ms', rangeText: '2 ms–source duration', view: [0, 200], modes: on(full)}),
+      curve('hpitch', 'hpitchshift', 'Pitch shift, high limit', [(d, r) => -pitchMax(d, r), pitchMax], 0, {unit: 'semitones', rangeText: '± 12 × log2(nyquist ÷ 10) semitones', view: [-24, 24], pitch: 'st', glissando: true, rollTransitions: true, modes: on(full)}),
+      curve('hamp', 'hamp', 'Grain gain, high limit', [0, 1], 1, {modes: on(full)}),
+      curve('hspace', 'hspace', 'Stereo position, high limit', [0, 16], .5, {rangeText: '0 = left, 1 = right (CDP accepts 0–16)', view: [0, 1], modes: on(full)}),
+      curve('hbsplice', 'hbsplice', 'Grain start splice, high limit', [1, d => ms(d) / 2], 5, {unit: 'ms', rangeText: '1 ms–half the source duration', view: [0, 25], modes: on(full)}),
+      curve('hesplice', 'hesplice', 'Grain end splice, high limit', [1, d => ms(d) / 2], 5, {unit: 'ms', rangeText: '1 ms–half the source duration', view: [0, 25], modes: on(full)})
+    ];
+  }
+  // Options of BRASSAGE modes 6–7 and SAUSAGE.
+  function flags(m = {}) {
+    const on = list => m.all ? undefined : list;
+    return [
+      curve('range', 'range', 'Search range for the next grain, before the current source position', [0, d => 2 * ms(d)], 0,
+        {flag: '-r', unit: 'ms', rangeText: '0 ms–twice the source duration', view: [0, 200], modes: on([4, 6, 7])}),
+      curve('jitter', 'jitter', 'Random shift of grain positions', [0, 1], .5, {flag: '-j', modes: on([6, 7])}),
+      {id: 'outlen', native: 'outlength', flag: '-l', type: 'number', desc: 'Maximum output length', unit: 's', range: [0, 32767],
+        rangeText: '0 = off; needed when velocity reaches 0', init: 0, modes: on([6, 7])},
+      {id: 'channel', native: 'channel', flag: '-c', type: 'integer', desc: 'Work on one channel of a stereo source', range: [-16, 16],
+        rangeText: '0 = all, 1 or 2 = that channel; CDP accepts −16 to 16', init: 0, modes: on([6, 7])},
+      {id: 'decel', flag: '-d', type: 'switch', desc: 'No-deceleration flag (-d; accepted, has no effect in CDP8)', modes: on(m.decel)},
+      {id: 'expsplice', flag: '-x', type: 'switch', desc: 'Exponential splices (-x; default linear)', modes: on([6, 7])},
+      {id: 'nointerp', flag: '-n', type: 'switch', desc: 'No interpolation for pitch values, quick but rough (-n)', modes: on([6, 7])}
+    ];
+  }
+  const ORDER = ['velocity', 'density', 'hvelocity', 'hdensity', 'grainsize', 'pitch', 'amp', 'space', 'bsplice', 'esplice',
+    'hgrainsize', 'hpitch', 'hamp', 'hspace', 'hbsplice', 'hesplice'];
+  const PAIRS = [['velocity', 'hvelocity', 'Speed of advance'], ['density', 'hdensity', 'Grain overlap'], ['grainsize', 'hgrainsize', 'Grain size'],
+    ['pitch', 'hpitch', 'Pitch shift'], ['amp', 'hamp', 'Grain gain'], ['space', 'hspace', 'Stereo position'],
+    ['bsplice', 'hbsplice', 'Start splice'], ['esplice', 'hesplice', 'End splice']];
+  // Grains must be longer than their two splices (CDP: "grainsize must be > 2 * splicelen"). Checked on fixed values.
+  function spliceCheck(c) {
+    const v = id => c.curves?.lane(id) && !c.curves.lane(id).curve ? c.curves.lane(id).value : null;
+    for (const [g, b, e] of [['grainsize', 'bsplice', 'esplice'], ['hgrainsize', 'hbsplice', 'hesplice']]) {
+      const [gs, bs, es] = [v(g), v(b), v(e)];
+      if (gs !== null && bs !== null && es !== null && gs <= bs + es) return 'Grain size (' + g + ') must be longer than its two splices together (' + b + ' + ' + e + ').';
+    }
+    return '';
+  }
+  // With a velocity of 0 the reading does not advance, so a maximum output length is required.
+  function velocityCheck(s, c) {
+    const lane = c.curves?.lane('velocity');
+    if (!lane) return '';
+    const zero = c.curves.rows('velocity').some(n => n.v <= 0);
+    return zero && !(s.outlen > 0) ? 'Velocity reaches 0: give a maximum output length (-l outlength).' : '';
+  }
+  return {params, flags, ORDER, PAIRS, spliceCheck, velocityCheck};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pitch-data.js
+Used by 38 pages: Brktopi, Make, Make2, Combine, Altharms, Convert, Hear, Info, See, Zeros, Octmove, Analenv, Approx, Combine, Combineb, Cut, Exag, Fix, Generate, Getpitch, Insertsil, Insertzeros, Interp, Invert, Noisetosil, Pchshift, Pchtotext, Pitchtosil, Quantise, Randomise, Smooth, Synth, Transpose, Transposef, Vibrato, Vowels, RTX Getpitch, Bare
+----------------------------------------------------------------------------------------------------
+// CDP binary pitch and transposition data · one reader for every page that loads it (REPITCH, PITCHINFO, SPEC BARE).
+// CDP8 writes a float32 mono RIFF/WAVE file and stores its properties in a LIST/adtl "note" chunk that starts "sfif":
+// name/hex-value line pairs ("is a pitch file" or "is a transpos file", "arate" = windows per second as float,
+// "original sample rate", "analwinlen", "decfactor"). Pitch values: Hz, −1 no pitch (NOT_PITCH), −2 no sound
+// (NOT_SOUND) (include/globcon.h). Transposition values: frequency ratios.
+// CDP_PITCH_DATA.parse(bytes) → {bytes, kind 'pitch'|'transpos', transposition, values (Float32Array), frames,
+//   frameRate, d, rate, channels: 1, window, hop, negative, pitched, unity}. Throws a plain-language error.
+(() => {
+  // Reads CDP's binary pitch and transposition files: a mono float WAV whose header holds CDP properties.
+  function parse(bytes) {
+    const bad = () => Error('Choose a CDP binary pitch file (.frq) from REPITCH GETPITCH or GENERATE, or a transposition file from REPITCH COMBINE.');
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const tag = i => view.getUint32(i);
+    if (bytes.length < 44 || tag(0) !== 0x52494646 || tag(8) !== 0x57415645) throw bad();
+    let floatMono = false, data, size;
+    const properties = new Map(), decoder = new TextDecoder('latin1');
+    for (let at = 12; at + 8 <= bytes.length;) {
+      const length = view.getUint32(at + 4, true), start = at + 8, end = start + length;
+      if (end > bytes.length) throw bad();
+      if (tag(at) === 0x666d7420 && length >= 16) {
+        const type = view.getUint16(start, true);
+        const format = type === 65534 && length >= 40 ? view.getUint16(start + 24, true) : type;
+        floatMono = format === 3 && view.getUint16(start + 2, true) === 1 && view.getUint16(start + 14, true) === 32;
+      }
+      if (tag(at) === 0x64617461) { data = start; size = length; }
+      if (tag(at) === 0x4c495354 && length >= 4 && tag(start) === 0x6164746c) {
+        for (let p = start + 4; p + 8 <= end;) {
+          const n = view.getUint32(p + 4, true), limit = p + 8 + n;
+          if (limit > end) throw bad();
+          if (tag(p) === 0x6e6f7465 && n >= 4 && tag(p + 8) === 0x73666966) {
+            const lines = decoder.decode(bytes.subarray(p + 12, limit)).split('\n');
+            for (let i = 0; i + 1 < lines.length; i++) {
+              if (!/^[\da-f]{8}$/i.test(lines[i + 1])) continue;
+              const value = Uint8Array.from(lines[i + 1].match(/../g), hex => parseInt(hex, 16));
+              properties.set(lines[i], new DataView(value.buffer)); i++;
+            }
+          }
+          p = limit + n % 2;
+        }
+      }
+      at = end + length % 2;
+    }
+    const int = k => properties.get(k)?.getInt32(0, true) || 0;
+    const transposition = !!int('is a transpos file'), pitch = !!int('is a pitch file');
+    const rate = int('original sample rate'), frameRate = properties.get('arate')?.getFloat32(0, true);
+    if (!floatMono || !size || size % 4 || !rate || !Number.isFinite(frameRate) || frameRate <= 0 || (!transposition && !pitch)) throw bad();
+    const frames = size / 4, values = new Float32Array(frames);
+    let negative = false, pitched = false, unity = transposition;
+    for (let i = 0; i < frames; i++) {
+      const value = view.getFloat32(data + i * 4, true);
+      if (!Number.isFinite(value)) throw Error('The CDP pitch data contains a non-finite value.');
+      values[i] = value; negative ||= value < 0; pitched ||= value > 0.000002; unity &&= value === 1;
+    }
+    return {bytes, kind: transposition ? 'transpos' : 'pitch', transposition, values, frames, frameRate, d: frames / frameRate,
+      rate, channels: 1, bins: int('orig channels') / 2, originalSampleType: int('original sampsize'), window: int('analwinlen'), hop: int('decfactor'), negative, pitched, unity};
+  }
+  window.CDP_PITCH_DATA = {parse};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/spectral-common.js
+Used by 134 pages: Analjoin, Avrg, Blur, Chorus, Drunk, Noise, Scatter, Shuffle, Spread, Suppress, Weave, Brktopi, Caltrain, Cross, Diff, Interleave, Make, Make2, Max, Mean, Sum, Accu, Exag, Focus, Fold, Freeze, Hold, Step, Get, Getsee, Put, See, Vocode, FractalSpectrum, GetPartials, Glisten, Arpeg, Band, Bltr, Filter, Greq, Pluck, Trace, Vowels, Matrix, Bridge, Glide, Morph, Newmorph, Newmorph2, Combine, Get, Put, PeakExtract, Altharms, Chord, Chordf, Convert, Hear, Info, See, Zeros, Octmove, Pick, Transp, Tune, Analenv, Approx, Combine, Combineb, Cut, Exag, Fix, Generate, Getpitch, Insertsil, Insertzeros, Interp, Invert, Noisetosil, Pchshift, Pchtotext, Pitchtosil, Quantise, Randomise, Smooth, Synth, Transpose, Transposef, Vibrato, Vowels, Selfsim, Bare, Clean, Cut, Specenv, Specfnu, Specfnu+, Specfold, Gain, Gate, Grab, Specgrids, Channel, Frequency, Level, Octvu, Peak, Print, Report, Windowcnt, Magnify, Clean, Rand, Remove, Slice, Squeeze, Subtract, Specross, Specsphinx, Spectstr, Spectune, Spectwin, Speculate, Glis, Invert, Shift, Waver, Stretcha, Spectrum, Time, Superaccu, SuppressPartials, Tunevary
+----------------------------------------------------------------------------------------------------
+// Controls shared by analysis-file processes. Ranges follow CDP8's tklib1.c and speccon.h.
+(() => {
+  const nyq = (_d, rate) => rate / 2;
+  const bins = (_d, _rate, _channels, analysis) => analysis?.bins ?? 513;
+  const frames = (_d, _rate, _channels, analysis) => analysis?.frames ?? 345;
+  const hop = (_d, _rate, _channels, analysis) => analysis ? 1 / analysis.frameRate : 128 / 44100;
+  const width = (d, rate, channels, analysis) => nyq(d, rate) / (bins(d, rate, channels, analysis) - 1);
+  const number = (id, desc, range, init, unit = '', extra = {}) =>
+    ({id, native: id, desc, type: 'number', range, init, unit, ...extra});
+  const integer = (id, desc, range, init, unit = '', extra = {}) =>
+    number(id, desc, range, init, unit, {...extra, type: 'integer'});
+  const curve = (id, desc, range, init, unit = '', extra = {}) =>
+    number(id, desc, range, init, unit, {...extra, type: 'curve'});
+  const toggle = (id, flag, desc, extra = {}) => ({id, flag, desc, type: 'switch', ...extra});
+  const modes = (...labels) => labels.map(label => ({label}));
+  const textFile = (key, label, init, check) => ({
+    use: 'textFile', key, file: '/' + key + '.txt', label, init, check, loadFromPanel: true
+  });
+  // BLUR-002: a wide PVOC-EX frame can overflow the legacy .ana header's block alignment.
+  // Choose the native output format by keeping the loaded analysis container.
+  const result = title => ({
+    textResult: true, resultTitle: 'Analysis result', outputPath: () => '/out.ana', outPattern: '^out\\.(ana|pvx)$',
+    modules: [{use: 'analysisResult', key: 'textResult', label: () => title}],
+    transformCommand: (cmd, ctx) => ctx.source?.ext === 'pvx'
+      ? {...cmd, argv: cmd.argv.map(arg => arg === '/out.ana' ? '/out.pvx' : arg)} : cmd
+  });
+  const preserveFormatNote = {id: 'BLUR-002', text:
+    'A wide PVOC-EX frame can overflow the block alignment in a legacy .ana header. The page asks CDP for .pvx output with .pvx input and .ana output with .ana input. The result can be saved in either format; the frames are identical.'};
+  const formants = [
+    {id: 'spacing', type: 'choice', desc: 'Envelope spacing', label: 'Envelope spacing (-f frequency or -p pitch)',
+      options: ['Frequency channels', 'Bands per octave'], init: 0},
+    integer('channels', 'Channels per envelope point', [1, (d, r, c, a) => Math.floor((bins(d, r, c, a) - 1) / 2)],
+      (d, r, c, a) => Math.min(4, Math.floor((bins(d, r, c, a) - 1) / 2)), '', {flag: '-f', native: 'N', rangeText: '1 to half the non-DC bins', activeWhen: s => s.spacing === 0}),
+    integer('bands', 'Envelope bands per octave', [1, 12], 4, '', {flag: '-p', native: 'N', activeWhen: s => s.spacing === 1}),
+    toggle('quick', '-i', 'Quick formant search')
+  ];
+  const formantArgs = ['channels', 'bands', 'quick'];
+  const bound = (id, desc, init, flag) =>
+    curve(id, desc, [5, nyq], init, 'Hz', {flag, rangeText: '5 Hz to Nyquist', view: [5, 8000]});
+  const report = [
+    bound('bt', 'Low search frequency', 5, '-b'), bound('tp', 'High search frequency', nyq, '-t'),
+    integer('val', 'Stability window', [2, 4097], 9, 'frames', {flag: '-s'})
+  ];
+  const reportArgs = ['bt', 'tp', 'val'];
+  const process = (family, key, program, argv0, def) => {
+    // A program whose only process has the program's name shows it once (SELFSIM); BLUR BLUR keeps the family's name.
+    const name = (argv0 || program).toUpperCase(), prefix = program.toUpperCase();
+    const title = !argv0 || argv0 === program && prefix !== family ? prefix : prefix + ' ' + name;
+    const parts = def.params ?? [], curveParams = parts.filter(p => p.type === 'curve');
+    const timeline = curveParams.length ? {sourceClock: true, sectionTitle: 'Analysis timeline'} : undefined;
+    const groups = {};
+    for (const p of curveParams) {
+      const group = p.group || (p.unit === 'Hz' ? 'Frequencies' : 'Other parameters');
+      (groups[group] ??= []).push(p.id);
+    }
+    const suffix = argv0 && argv0 !== program ? program + '-' + argv0 : program;
+    const analysisResult = def.modules?.some(m => m.use === 'analysisResult');
+    const modules = !analysisResult ? def.modules : def.modules.map(m =>
+      m.use === 'analysisResult' && !m.suffix ? {...m, suffix: () => suffix} : m);
+    const notes = analysisResult ? [...(def.notes ?? []), preserveFormatNote] : def.notes;
+    CDP.process({key, title, processId: 'cdp.' + program + (argv0 ? '.' + argv0 : ''), program, argv0, engine: [program],
+      paths: {cdp: 'Spectral domain › ' + family + ' › ' + (prefix === family ? name : title), command: [program, argv0].filter(Boolean).join(' ')},
+      manual: key, sourceFile: CDP.analysisSource.wav, refreshInitials: true, timeline,
+      ...(curveParams.length > 1 ? {groups: {musical: groups}} : {}),
+      dataPanel: curveParams.length > 0, ...def, params: parts, modules, notes});
+  };
+  window.SPECTRAL = {nyq, bins, frames, hop, width, modes, number, integer, curve, toggle, textFile, result,
+    formants, formantArgs, report, reportArgs, bound, process};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synth-fields.js
+Used by 16 pages: Chirikov, Chord, Impulse, Multiosc, Multisynth, Newscales, Newsynth, PulserSynth, RTX Chord, RTX Synfilt, Spectra, Synfilt, Synspline, Tsconvert, TsOscil, TsTrace
+----------------------------------------------------------------------------------------------------
+// Shared declaration helpers for SYNTH definitions. Units and CDP bounds live in each definition.
+window.SYNTH_FIELDS = (() => {
+  const {cdpNumber} = CDP.util;
+  const field = (type, id, desc, range, init, unit, opts) => ({type, id, native: id, desc, range, init, unit, ...opts});
+  const number = (id, desc, range, init, unit, opts) => field('number', id, desc, range, init, unit, opts);
+  const integer = (id, desc, range, init, unit, opts) => field('integer', id, desc, range, init, unit, opts);
+  const curve = (id, desc, range, init, unit, opts) => field('curve', id, desc, range, init, unit, opts);
+  const option = (flag, opts = {}) => ({flag, ...opts});
+  const toggle = (id, flag, desc, opts) => ({id, flag, type: 'switch', desc, ...opts});
+  const duration = (range = [0, 32767], init = 1) => ({native: 'dur', desc: 'Output duration', range, init, unit: 's', commonDuration: true});
+  const span = (init = 1) => ({init, range: [.001, 32767]});
+  // A pitch lane in MIDI or Hz with the piano-roll view.
+  const pitch = (id, desc, range, init, unit, opts) => curve(id, desc, range, init, unit, {
+    pitch: unit === 'MIDI' ? 'midi' : 'hz', glissando: true, group: 'Pitch',
+    view: unit === 'MIDI' ? [Math.max(36, range[0]), Math.min(84, range[1])] : [Math.max(init / 4, range[0]), Math.min(init * 4, range[1])], ...opts
+  });
+  const text = (key, native, desc, range, init, extra) => ({
+    use: 'textFile', key, native, file: '/' + key + '.txt', label: desc + ' (' + native + ', ' + range + ')', init, ...extra
+  });
+  const tableArg = key => '@module:' + key;
+  const series = text('series', 'indata', 'Time series', 'list of finite numbers', '0 .25 .5 .75 1 .5 0 -.5 -1 -.75 -.5 -.25\n');
+  function dataRows(text) {
+    return text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith(';'));
+  }
+  function rowsIn(ctx, key) { return dataRows(ctx.module(key).text()); }
+  // Numbers of a data file, in order; a word that is not a number becomes NaN.
+  function numberData(ctx, key) {
+    return rowsIn(ctx, key).flatMap(line => line.split(/\s+/).map(v =>
+      /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(v) ? Number(v) : NaN));
+  }
+  // Checks the time series.
+  function requireSeries(ctx) {
+    const values = numberData(ctx, 'series');
+    return values.length < 2 || values.some(v => !Number.isFinite(v)) ? 'Enter at least two finite time-series values.' : '';
+  }
+  // Converts presets of the earlier SYNTH pages.
+  function importLegacy(name, def) {
+    return (old, _ctx, current) => {
+      if (old?.process !== name || old.version !== 1) return old;
+      const saved = old.states?.[old.mode];
+      if (!saved?.fields || !Number.isInteger(old.mode)) throw Error('Choose a ' + name + ' preset.');
+      const p = current(), mode = old.mode + 1, {fields} = saved;
+      p.name = old.name; p.mode = mode;
+      const available = spec => !spec.modes || spec.modes.includes(mode);
+      const pitchCurves = def.params.filter(spec => spec.pitch);
+      for (const spec of def.params) {
+        const f = available(spec) ? fields[spec.legacyField || spec.flag || spec.native || spec.id] : null;
+        if (spec.type === 'curve') {
+          const curve = p.automation.parameters[spec.id];
+          const points = Array.isArray(f?.points) ? f.points : [];
+          Object.assign(curve, {value: f?.value ?? spec.init, curve: !!(points.length && f?.kind !== 'Fixed'),
+            points, axis: Array.isArray(f?.axis) && f.axis.every(Number.isFinite) ? f.axis : spec.view || null,
+            distribution: null});
+          delete curve.glissando; delete curve.bends; delete curve.handles; delete curve.pitchStep;
+          const roll = f?.kind === 'Monophonic roll';
+          if (spec === pitchCurves[0]) p.automation.pitchRoll = roll;
+          if (spec.pitch && spec !== pitchCurves[0]) p.automation.rolls[spec.id] = roll;
+        } else {
+          p.parameters[spec.id] = f ? (f.enabled === false && spec.blank !== undefined ? null : f.value) : spec.type === 'switch' ? !!spec.init : spec.init;
+        }
+      }
+      for (const spec of def.modules || []) {
+        if (spec.use === 'textFile') p[spec.key] = (available(spec) && fields[spec.legacyField || spec.native]?.value) || spec.init;
+      }
+      if (p.automation) Object.assign(p.automation, {
+        duration: fields.dur?.value || saved.timeline || def.timeline.init,
+        snap: !!saved.timeSnap, pitchSnap: !!saved.pitchSnap,
+        layout: ({Overlay: 'all', Separate: 'separate', Groups: 'musical'})[saved.layout] || p.automation.layout,
+        ...(saved.timeSnap && [.01, .05, .1, .25, .5, 1, 5].includes(saved.grid) ? {grid: saved.grid} : {})
+      });
+      return def.convertLegacy ? def.convertLegacy(p, saved) : p;
+    };
+  }
+  // Registers one SYNTH page and groups its lanes.
+  function process(name, program, argv0, def) {
+    const key = name.toLowerCase(), lanes = def.params.filter(p => p.type === 'curve'), groups = {};
+    for (const p of lanes) (groups[p.group || p.desc] ||= []).push(p.id);
+    CDP.process({key, program, argv0, title: name.toUpperCase(), manual: key, engine: [program], input: 'none',
+      processId: 'cdp.' + program + '.' + (argv0 || key),
+      paths: {cdp: 'Time domain › SYNTH › ' + name.toUpperCase(), command: [program, argv0].filter(Boolean).join(' ')},
+      groups: {musical: groups}, importPreset: importLegacy(def.legacyName || name, def), ...def});
+  }
+  return {number, integer, curve, option, toggle, duration, span, pitch, text, tableArg,
+    series, dataRows, rowsIn, numberData, requireSeries, process, cdpNumber};
+})();
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/synth-settings.js
+Used by 19 pages: Chirikov, Chord, Clicknew, Impulse, Multiosc, Multisynth, Newscales, Newsynth, Noise, PulserSynth, RTX Chord, RTX Synfilt, Silence, Spectra, Synfilt, Synspline, Tsconvert, TsOscil, TsTrace
+----------------------------------------------------------------------------------------------------
+// Field definitions shared by source-free synthesis pages.
+window.SYNTH_SETTINGS = {
+  rates: [16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000],
+  // The sample-rate choice.
+  rateField(native, rates = this.rates) {
+    return {id: 'sr', native, type: 'choice', desc: 'Sample rate', optionValues: rates,
+      options: rates.map(rate => rate.toLocaleString('en') + ' Hz'), rangeText: rates.join(', ') + ' Hz', init: 44100};
+  },
+  channels: {id: 'chans', native: 'chans', type: 'integer', desc: 'Output channels', range: [1, 16], init: 1, common: 'channels'},
+  format: {id: 'float', flag: '-f', type: 'switch', desc: 'Output format', states: ['16-bit PCM', '32-bit float']},
+  outputPath: (_mode, state) => state.float ? '-f/out.wav' : '/out.wav',
+  // Converts a preset of an earlier page with the given function.
+  legacy(process, convert) {
+    return (preset, _ctx, current) => {
+      if (preset?.process !== process || preset.version !== 1) return preset;
+      const old = preset.states?.[preset.mode];
+      if (!old?.fields) throw Error('Choose a ' + process + ' preset.');
+      return convert({...current(), name: preset.name}, old);
+    };
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texture-common.js
+Used by 9 pages: Texmchan, Decorated, Grouped, Motifs, Ornate, Simple, Tgrouped, Timed, Tmotifs
+----------------------------------------------------------------------------------------------------
+// TEXTURE · shared parts of the texture pages (cdp-lib/texture.js holds the Texture editor module).
+// Ranges: CDP8 cdp2k/tklib1.c set_param_ranges (TEXTURE cases); which parameters take breakpoint files: parstruct.c
+// (upper-case letters in the TEXTURE param strings). Flag order checked with cdp-wasm 0.7.0: -a -p -s -r, then the switches.
+window.TEXTURE_COMMON = (() => {
+  const MODES = ['On a given harmonic field', 'On changing harmonic fields', 'On a given harmonic set', 'On changing harmonic sets', 'None (no harmony)']
+    .map(label => ({label, input: 'bank'}));
+  const curve = (id, native, desc, range, init, more = {}) => ({id, native, type: 'curve', desc, range, init, ...more});
+  const P = {
+    sndfirst: curve('sndfirst', 'sndfirst', 'First sound to use', [1, 1000], 1, {integer: true, rangeText: '1 to the number of sounds', view: [1, 8]}),
+    sndlast: curve('sndlast', 'sndlast', 'Last sound to use', [1, 1000], 1, {integer: true, rangeText: '1 to the number of sounds', view: [1, 8]}),
+    mingain: curve('mingain', 'mingain', 'Lowest event level', [1, 127], 64, {unit: 'MIDI', rangeText: '1–127, default 64'}),
+    maxgain: curve('maxgain', 'maxgain', 'Highest event level', [1, 127], 64, {unit: 'MIDI', rangeText: '1–127, default 64'}),
+    mindur: curve('mindur', 'mindur', 'Shortest event', [.016, 32767], .2, {unit: 's', rangeText: '0.016 s (splices) and up', view: [.016, 2]}),
+    maxdur: curve('maxdur', 'maxdur', 'Longest event', [.016, 32767], .5, {unit: 's', rangeText: '0.016 s (splices) and up', view: [.016, 2]}),
+    atten: curve('atten', 'atten', 'Overall attenuation', [.0001, 1], 1, {flag: '-a', rangeText: 'above 0 to 1, 1 = none'}),
+    position: curve('position', 'position', 'Centre of the sound image', [0, 1], .5, {flag: '-p', rangeText: '0 left to 1 right, default 0.5'}),
+    spread: curve('spread', 'spread', 'Spatial spread of the events', [0, 1], 1, {flag: '-s', rangeText: '0–1, 1 = full spread'}),
+    seed: {id: 'seed', native: 'seed', flag: '-r', type: 'integer', desc: 'Random seed', range: [0, 32767], rangeText: '0–32767; 0 = different on every run', init: 1, common: 'seed'},
+    whole: {id: 'whole', flag: '-w', type: 'switch', desc: 'Always play the whole input sound (ignore mindur, maxdur)'},
+    // onsets
+    packing: curve('packing', 'packing', 'Average time between onsets', [1 / 48000, 60], .15, {unit: 's', rangeText: '1 sample to 60 s', view: [.005, 2]}),
+    scatter: curve('scatter', 'scatter', 'Onset scatter (each onset pulled earlier by up to scatter × packing)', [0, 10], .5, {rangeText: '0–10'}),
+    tgrid: curve('tgrid', 'tgrid', 'Time grid for onsets', [0, 10000], 0, {unit: 'ms', rangeText: '0–10000 ms, 0 = none', view: [0, 500]}),
+    skip: {id: 'skip', native: 'skiptime', type: 'number', desc: 'Gap after the last note before the next repeat', unit: 's', range: [.0001, 100], rangeText: 'above 0 to 100 s, fixed (manual)', init: 2},
+    minpich: curve('minpich', 'minpich', 'Lowest pitch', [1, 127], 48, {unit: 'MIDI', rangeText: '1–127', pitch: true}),
+    maxpich: curve('maxpich', 'maxpich', 'Highest pitch', [1, 127], 72, {unit: 'MIDI', rangeText: '1–127', pitch: true}),
+    // groups, motifs and ornaments
+    phgrid: (what) => curve('phgrid', 'phgrid', 'Time grid within the ' + what, [0, 1000], 0, {unit: 'ms', rangeText: '0–1000 ms, 0 = none', view: [0, 200]}),
+    gpspace: (what) => ({id: 'gpspace', native: 'gpspace', type: 'choice', label: 'Spatialisation of the ' + what + ' (gpspace, 0–5, default 1)', options: ['0 · still', '1 · scattered', '2 · towards the texture centre', '3 · away from the centre', '4 · follow the texture motion', '5 · contrary to the motion'], args: ['0', '1', '2', '3', '4', '5'], init: 1}),
+    gpsprange: (what) => curve('gpsprange', 'gpsprange', 'Spatial range of the ' + what, [0, 1], 1, {rangeText: '0–1, default 1'}),
+    amprise: (what) => curve('amprise', 'amprise', 'Level change within ' + what, [0, 127], 0, {unit: 'MIDI', rangeText: '0–127, default 0'}),
+    contour: (what, max) => ({id: 'contour', native: 'contour', type: 'choice', label: 'Level contour of the ' + what + ' (contour, 0–' + max + ', default 0)', options: ['0 · mixed', '1 · crescendo', '2 · flat', '3 · decrescendo', '4 · crescendo or flat', '5 · crescendo or decrescendo', '6 · decrescendo or flat', '7 · directed to the line note', '8 · directed or flat'].slice(0, max + 1), args: ['0', '1', '2', '3', '4', '5', '6', '7', '8'].slice(0, max + 1), init: 0}),
+    gpsizelo: curve('gpsizelo', 'gpsizelo', 'Fewest events in a group', [1, 32767], 2, {integer: true, rangeText: '1 and up', view: [1, 16]}),
+    gpsizehi: curve('gpsizehi', 'gpsizehi', 'Most events in a group', [1, 32767], 5, {integer: true, rangeText: '1 and up', view: [1, 16]}),
+    gppaklo: curve('gppaklo', 'gppaklo', 'Shortest time between onsets in a group', [1000 / 48000, 60000], 50, {unit: 'ms', rangeText: '1 sample to 60000 ms', view: [1, 500]}),
+    gppakhi: curve('gppakhi', 'gppakhi', 'Longest time between onsets in a group', [1000 / 48000, 60000], 100, {unit: 'ms', rangeText: '1 sample to 60000 ms', view: [1, 500]}),
+    gpranglo: curve('gpranglo', 'gpranglo', 'Narrowest group', [1, 127], 2, {rangeText: 'mode 5: semitones 1–127; modes 1–4: number of harmony notes 1–128 (rounded)', view: [1, 24]}),
+    gpranghi: curve('gpranghi', 'gpranghi', 'Widest group', [1, 127], 7, {rangeText: 'mode 5: semitones 1–127; modes 1–4: number of harmony notes 1–128 (rounded)', view: [1, 24]}),
+    multlo: (what) => curve('multlo', 'multlo', 'Shortest time stretch of a ' + what, [.01, 100], 1, {rangeText: '0.01–100 × the ' + what + '’s own times and lengths, default 1', view: [.1, 4]}),
+    multhi: (what) => curve('multhi', 'multhi', 'Longest time stretch of a ' + what, [.01, 100], 1, {rangeText: '0.01–100 × the ' + what + '’s own times and lengths, default 1', view: [.1, 4]})
+  };
+  const note = (id, text) => ({id, text});
+  const NOTES = {
+    notedata: note('Notedata file', 'Line 1 holds the assumed MIDI pitch of each input sound, in bank order. Each note list starts with #N and has N lines “time instr pitch amp dur”. CDP does not use the instrument number (the manual says to write 1); amp and dur are read only for motifs and ornaments, so this page writes 0 0. Pitches may be decimal: a quarter tone is .5 (verified: 60.5 renders differently from 60). A harmonic field repeats its pitches in every octave; a set uses only the listed pitches. For changing fields or sets every chord is written at its time in seconds.'),
+    position: note('TEXTURE-001', 'Documentation fault (verified by render with cdp-wasm 0.7.0). The usage text of DECORATED (and ORNATE) gives the position as −1 (left) to 1 (right), default 0. The engine range is 0 to 1 for every texture (tklib1.c: TEX_LEFT 0, TEX_RIGHT 1) and refuses −0.5. The page uses 0–1, default 0.5, as the manual does.'),
+    flags: note('Flags', 'Verified with cdp-wasm 0.7.0: CDP refuses the flags out of order (“option flag -p out of order”); the page writes -a, -p, -s, -r, then the switches.'),
+    skip: note('TEXTURE-004', 'Documentation difference (verified by render with cdp-wasm 0.7.0; texprepro.c extend_timeset). The manual calls skiptime the time between repeats of the line. In the engine it is the gap from the last note of the line to the first note of the next repeat: a line with notes at 0 s and 1 s and skiptime 2 plays at 0, 1, 3, 4, 6, 7 s. One repeat lasts (last − first) + skiptime. The diagram and the roll show the repeats this way. The parameter table accepts a breakpoint file for skiptime (it renders), but the manual says it cannot vary; the page keeps it fixed.'),
+    rhythm: note('Rhythm fields', 'Verified by render: CDP reads only the times of the rhythm notes. Changing their pitch or length gives a byte-identical output (the page writes pitch 60 and 0 0). Pitch, level and length of each event come from the parameter ranges and the harmony.'),
+    motif: note('Motif fields', 'Verified by render: in a motif or ornament CDP reads time, pitch, level (amp, MIDI 0–127) and length (dur, seconds) of every note; changing the level or the length changes the output. A length of 0 is refused (“Duration value [0] is too small”). Several notes at one time (a chord) are accepted. With several motifs or ornaments, CDP chooses one for each event by a random permutation (texture4.c setup_motif_or_ornament, doperm). multlo and multhi stretch the whole figure in time.'),
+    seed: note('Random seed', 'With the same seed CDP gives the same output (verified: identical renders). Seed 0 takes the clock.')
+  };
+  return {MODES, P, NOTES, curve};
+})();
+

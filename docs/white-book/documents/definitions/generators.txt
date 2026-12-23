@@ -1,0 +1,303 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · GENERATORS
+====================================================================================================
+3 pages: Chirikov, Extspeak, Logistic
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+GENERATORS · Chirikov
+====================================================================================================
+Page:        library/Chirikov.html
+Engines:     chirikov
+Also loads:  synth-settings.js (in 00-shared-definitions.txt), synth-fields.js (in
+             00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chirikov.js
+----------------------------------------------------------------------------------------------------
+// GENERATORS CHIRIKOV · CDP8 dev/science/chirikov.c
+// CDP: chirikov chirikov 1-2 outfile dur frq damping srate dovesplice
+//      chirikov chirikov 3-4 outfile dur frq damping pmin pmax timestep timerand
+// Modes 1-2 write a sound, modes 3-4 a time / MIDI-pitch text file. frq, damping (and pmin, pmax, timestep, timerand)
+// take breakpoint files. The text output is written without its extension (CHIRIKOV-003).
+(function () {
+  const {curve, number, duration, pitch} = SYNTH_FIELDS;
+  const sound = [1, 2], text = [3, 4];
+  const KMAX = 12.56637;   // 2 × TWOPI in chirikov.c, rounded down
+  CDP.process({
+    key: 'chirikov', program: 'chirikov', argv0: 'chirikov', title: 'CHIRIKOV', processId: 'cdp.chirikov.chirikov',
+    manual: 'chirikov', manualLabel: 'CDP usage text', engine: ['chirikov'], input: 'none', dataPanel: true,
+    paths: {cdp: 'Outside the CDP manuals › GENERATORS › CHIRIKOV', soundshaper: 'not in Soundshaper', command: 'chirikov chirikov'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => mode < 3
+      ? 'Read a sine table at the driving frequency and add a phase step that depends on the current phase (Chirikov standard map in mode 1, circle map in mode 2). With damping 0 the output is a sine wave; larger damping values give periodic, then chaotic waveforms.'
+      : 'Compute the same map as modes 1–2 and write one MIDI pitch per time step instead of a sound. Each value is one table step at 44.1 kHz: the driving frequency sets how far the phase moves between two output values.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Chirikov standard map · sound'}, {label: 'Circle map · sound'}, {label: 'Chirikov standard map · MIDI pitch data'}, {label: 'Circle map · MIDI pitch data'}],
+    timeline: {...duration([0, 32767], 2), label: mode => mode < 3 ? 'Output duration (dur, s)' : 'Data duration (dur, s)'},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      pitch('frq', 'Driving frequency', [.001, 10000], 220, 'Hz', {native: 'frq', group: 'Map'}),
+      curve('damping', 'Damping (coupling strength K)', [0, KMAX], 0, '', {native: 'damping', rangeText: '0–4π', group: 'Map', view: [0, KMAX]}),
+      {...SYNTH_SETTINGS.rateField('srate'), modes: sound},
+      number('splice', 'Start and end splice', [1, 50], 50, 'ms', {native: 'dovesplice', modes: sound, common: 'splice'}),
+      curve('pmin', 'Bottom of MIDI pitch range', [24, 96], 48, 'MIDI', {native: 'pmin', modes: text, group: 'Pitch range'}),
+      curve('pmax', 'Top of MIDI pitch range', [24, 96], 72, 'MIDI', {native: 'pmax', modes: text, group: 'Pitch range'}),
+      curve('timestep', 'Time step between values', [.02, 2], .1, 's', {native: 'timestep', modes: text, group: 'Timing'}),
+      curve('timerand', 'Time randomisation', [0, 1], 0, '', {native: 'timerand', modes: text, group: 'Timing', rangeText: '0–1, fraction of the step'}),
+      {...SYNTH_SETTINGS.format, modes: sound}
+    ],
+    modules: [{use: 'textResult', modes: text, label: 'Time and MIDI-pitch breakpoint file written by CDP', name: 'chirikov-pitch.txt',
+      summary: t => 'Rendered · ' + t.split(/\r?\n/).filter(l => l.trim()).length + ' time / pitch pairs'}],
+    textResult: mode => mode > 2,
+    outputPath: (mode, state) => mode > 2 ? '/out.txt' : state.float ? '-f/out.wav' : '/out.wav',
+    outPattern: mode => mode > 2 ? '^out$' : undefined,   // CHIRIKOV-003: CDP drops the extension of the text output
+    argv: mode => mode < 3 ? ['@duration', 'frq', 'damping', 'sr', 'splice'] : ['@duration', 'frq', 'damping', 'pmin', 'pmax', 'timestep', 'timerand'],
+    rollLookupRate: ({state, mode}) => mode < 3 ? state.sr : 44100,
+    //: check. Rules between parameters that a single range cannot express.
+    check(state, {duration, mode}) {
+      if (mode < 3) {
+        if (Math.round(state.splice * .001 * state.sr) * 2 >= Math.round(duration * state.sr)) return 'The output must be longer than two splices (CDP: “Duration too short for dovetailing splices”).';
+      } else if (!(duration > 0)) return 'Enter a positive data duration.';
+      return '';
+    },
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(state, ctx) {
+      if (ctx.mode < 3) return '';
+      const at = id => ctx.curves.atCursor(id);
+      const a = at('pmin'), b = at('pmax'), lowP = Math.min(a, b), highP = Math.max(a, b);
+      return 'At the cursor CDP writes pitches from ' + CDP.util.fmt(2 * lowP - highP, 4) + ' to ' + CDP.util.fmt(highP, 4) + ' MIDI (not ' + CDP.util.fmt(lowP, 4) + ' to ' + CDP.util.fmt(highP, 4) + '). For a range a–b, set pmin to (a+b)/2 and pmax to b.';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'CHIRIKOV-001', text: 'Pitch modes 3–4: the usage says the output is scaled between pmin and pmax, but chirikov.c multiplies the sine-table value (−1 to 1) by pmax − pmin and adds pmin. The output therefore runs from pmin − (pmax − pmin) to pmax, centred on pmin. Checked with cdp-wasm 0.7.0: pmin 48, pmax 72 gives values down to about 24. The readout shows the range CDP writes at the cursor.'},
+      {id: 'CHIRIKOV-002', text: 'Pitch modes 3–4: when pmin is above pmax CDP swaps the two values, but only for fixed values. With breakpoint files the values are used as written.'},
+      {id: 'CHIRIKOV-003', text: 'Pitch modes 3–4: CDP removes the extension from the output name and writes the text file without one (out.txt becomes out). The page reads that file; the download is named chirikov-pitch.txt.'},
+      {id: 'CHIRIKOV-004', text: 'Time randomisation (timerand) uses drand48 without a seed, so every render with the same settings gives the same times. The range is ±timerand/2 of the step, so times always rise.'},
+      {id: 'CHIRIKOV-005', text: 'Damping is the coupling strength K of the map (0 to 4π). CDP divides it by 2π and adds K/2π × sin(phase) × table size to every table step. Sample rate is limited to the standard rates (16 000 to 96 000 Hz). The splice (dovesplice, 1–50 ms) cannot vary over time. The CDP manual has no page for CHIRIKOV; the CDP help shows the program’s usage text.'}
+    ]
+  });
+})();
+
+====================================================================================================
+GENERATORS · Extspeak
+====================================================================================================
+Page:        library/Extspeak.html
+Engines:     extspeak
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/extspeak.js
+----------------------------------------------------------------------------------------------------
+// GENERATORS EXTSPEAK · CDP8 dev/standnew/extspeak.c (CDP8 does not build it: “waiting for code fix from TW”)
+// CDP: extspeak extspeak 1-18 infile0 infile1 [infile2 …] outfile params
+//   1, 2, 4, 5    wsize splice offset N gain seed      3, 6    pattern wsize splice offset N gain
+//   7, 8, 10, 11  cuts splice offset N gain seed       9, 12   cutspat splice offset N gain
+//   13, 14, 16, 17 cuts+targets splice gain seed       15, 18  cuts+tgts+pat splice gain
+// Flags by mode: 1, 7 -t -e -k -i -o -r · 2, 3, 8, 9 -t -e -k -i -o · 4, 10 -t -e -k -r · 5, 6, 11, 12 -t -e -k ·
+//   13 -t -e -o -r · 14, 15 -t -e -o · 16 -t -e -r · 17, 18 -t -e. N and gain may vary over time.
+// Syllables of infile0 use the ENVSPEAK segment editor (same detection: extspeak.c exttrofsget = envspeak.c).
+// Engine: extspeak.wasm, compiled for this page from the CDP8 source (see tools/build-engines.md).
+(function () {
+  const {fmt, parseWave} = CDP.util;
+  const range = (a, b) => Array.from({length: b - a + 1}, (_, i) => a + i);
+  const ENV = range(1, 6), CUTS = range(7, 18), TARGET = range(13, 18), WITH_OFFSET = range(1, 12);
+  const PATTERN = [3, 6, 9, 12, 15, 18], SEEDED = [1, 2, 4, 5, 7, 8, 10, 11, 13, 14, 16, 17];
+  const MIX = [4, 5, 6, 10, 11, 12, 16, 17, 18];
+  const FLAGS = {1: 'tekior', 7: 'tekior', 2: 'tekio', 3: 'tekio', 8: 'tekio', 9: 'tekio', 4: 'tekr', 10: 'tekr',
+    5: 'tek', 6: 'tek', 11: 'tek', 12: 'tek', 13: 'teor', 14: 'teo', 15: 'teo', 16: 'ter', 17: 'te', 18: 'te'};
+  const flagModes = letter => range(1, 18).filter(m => FLAGS[m].includes(letter));
+  const order = m => [1, 4, 7, 10, 13, 16].includes(m) ? 'each file in turn (or -r: at random)' : PATTERN.includes(m) ? 'the order in the pattern' : 'a random permutation, renewed when all are used';
+  const where = m => m <= 6 ? 'syllables found from the envelope' : m <= 12 ? 'syllables at your cuts' : 'the syllables you name, at your cuts';
+  const kinds = ['envelope', 'envelope', 'envelope', 'envelope', 'envelope', 'envelope', 'cuts', 'cuts', 'cuts', 'cuts', 'cuts', 'cuts', 'named syllables', 'named syllables', 'named syllables', 'named syllables', 'named syllables', 'named syllables'];
+  const picks = ['in turn or at random', 'permuted', 'pattern'];
+  const MODES = range(1, 18).map(m => ({label: (MIX.includes(m) ? 'Mix into' : 'Replace') + ' · ' + kinds[m - 1] + ' · ' + picks[(m - 1) % 3]}));
+  const nums = text => text.split(/\s+/).filter(Boolean);
+  let first = {key: '', wav: null};
+  // The syllables belong to bank slot 1 (infile0), whichever slot is shown.
+  function infile0(ctx) {
+    if (ctx.slot === 0 || !ctx.bank.length) return ctx.source;
+    const b = ctx.bank[0], key = b.name + ':' + b.bytes.length;
+    if (first.key !== key) { first = {key, wav: Object.assign(parseWave(b.bytes), {name: b.name})}; }
+    return first.wav;
+  }
+  // CUTSPAT / CUTS+TARGETS / CUTS+TGTS+PAT: the cut times, then “#” lines with the other data in the same file.
+  // With targets and a pattern, CDP reads the pattern first and the targets second (EXTSPEAK-008).
+  function cutsText(cuts, ctx) {
+    const lines = cuts.map(t => t.toFixed(6)), m = ctx.mode, text = key => nums(ctx.module(key).text()).join(' ');
+    if ([9, 12, 15, 18].includes(m)) lines.push('#', text('pattern'));
+    if (TARGET.includes(m)) lines.push('#', text('targets'));
+    return lines.join('\n') + '\n';
+  }
+  function check({n, T, seg, state, mode, ctx}) {
+    const files = ctx.bank.length;
+    if (files < 2) return 'EXTSPEAK needs at least two input files: infile0 (the syllables to change) and one or more files of new syllables. Load them together.';
+    // EXTSPEAK-009: the permuted modes loop forever with only one file of new syllables.
+    if ([2, 5, 8, 11, 14, 17].includes(mode) && files < 3) return 'The permuted modes (2, 5, 8, 11, 14, 17) need at least two files of new syllables (three input files in all). With one, CDP never finishes. Load another file, or use the “in turn” mode.';
+    if (ctx.slot !== 0 && ctx.source && infile0(ctx).rate !== ctx.source.rate) return 'All input files must share the sample rate.';
+    if (ENV.includes(mode) && n === 0) return 'No syllable boundaries found in infile0. Try a smaller window (wsize).';
+    if (CUTS.includes(mode) && !seg.trofs.length) return 'Place the cut times on infile0 (bank slot 1): click to add, Shift-click to remove.';
+    // check_extspeak_param_validity_and_consistency: every syllable must exceed two splices.
+    let last = 0;
+    for (let i = 0; i <= n; i++) {
+      if (T[i] - last < seg.minseg) return 'Syllable ' + (i + 1) + ' is too short for two splices (' + 2 * state.splice + ' ms). CDP stops with “syllab too short”. Move the cuts apart or shorten the splice.';
+      last = T[i] - seg.gp;
+    }
+    if (n <= 1) return 'CDP needs at least three syllables in infile0 (found ' + (n + 1) + ').';
+    if (WITH_OFFSET.includes(mode) && state.offset >= n - 2) return 'Offset (' + state.offset + ') must be smaller than the number of syllables minus 3 (' + (n - 2) + ').';
+    if ([1, 4, 7, 10].includes(mode) && state.rand && files < 3) return 'Random selection (-r) needs at least two files of new syllables.';
+    if (PATTERN.includes(mode)) {
+      const p = nums(ctx.module('pattern').text());
+      if (!p.length) return 'Enter a pattern: file numbers 1 to ' + (files - 1) + ', for example “1 2 1”.';
+      if (p.some(v => !/^\d+$/.test(v) || +v < 1 || +v > files - 1)) return 'Pattern values must be file numbers from 1 to ' + (files - 1) + ' (infile1 to infile' + (files - 1) + ').';
+    }
+    if (TARGET.includes(mode)) {
+      const t = nums(ctx.module('targets').text());
+      if (!t.length) return 'Enter the syllables to target: numbers from 1 to ' + (n + 1) + ', or -1 for the last one.';
+      if (t.some(v => !/^-?\d+$/.test(v) || !(+v === -1 || (+v >= 1 && +v <= n + 1)))) return 'Target syllables must be numbers from 1 to ' + (n + 1) + ', or -1 for the last syllable.';
+    }
+    return '';
+  }
+  // Text for each mode: its parameters and what the new syllables do.
+  const MODE_TEXT = m => {
+    const params = (TARGET.includes(m) ? '' : 'offset, N, ') + 'gain' + (SEEDED.includes(m) ? ', seed' : '') + (PATTERN.includes(m) ? ', pattern' : '') + (TARGET.includes(m) ? ', targets' : '');
+    const what = MIX.includes(m) ? 'New syllables are mixed into ' : 'New syllables replace ';
+    return [params, what + where(m) + ' of infile0, taken from the other files in ' + order(m) + '.'];
+  };
+
+  CDP.process({
+    key: 'extspeak', program: 'extspeak', argv0: 'extspeak', title: 'EXTSPEAK', processId: 'cdp.extspeak.extspeak',
+    manual: 'extspeak', manualLabel: 'CDP usage text', engine: ['extspeak'], output: '', input: 'bank', dataPanel: true,   // output: no -f (EXTSPEAK-007)
+    paths: {cdp: 'Outside the CDP manuals › GENERATORS › EXTSPEAK', soundshaper: 'not in Soundshaper', command: 'extspeak extspeak'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Replace, or mix into, syllables of infile0 (bank slot 1) with syllables taken whole from the other files (slots 2 onwards, one syllable per file). Modes 1–6 find the syllables of infile0 from its envelope, as ENVSPEAK does; modes 7–18 use cuts you place on infile0; modes 13–18 change only the syllables you name.',
+    modes: MODES,
+    timeline: {desc: 'Curve span', unit: 's', range: [.01, 32767], init: 4, snap: true, label: () => 'Curve span (s, infile0 time)'},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'wsize', native: 'wsize', type: 'integer', desc: 'Envelope window', unit: 'ms', range: [5, 1000], init: 50, modes: ENV},
+      {id: 'splice', native: 'splice', type: 'integer', desc: 'Splice', unit: 'ms', range: [2, 100], init: 15, common: 'splice'},
+      {id: 'offset', native: 'offset', type: 'integer', desc: 'Syllables left unchanged at the start', range: [0, 100], init: 0, modes: WITH_OFFSET},
+      {id: 'seed', native: 'seed', type: 'integer', desc: 'Random seed', range: [0, 64], note: '0 = different each run', init: 1, modes: SEEDED, common: 'seed'},
+      {id: 'transpose', flag: '-t', type: 'switch', desc: 'Resize by transposing (default: cut or pad with silence)'},
+      {id: 'env', flag: '-e', type: 'switch', desc: 'Follow the level of each original syllable'},
+      {id: 'keep', flag: '-k', type: 'switch', desc: 'N counts the original syllables kept, not the new ones', modes: flagModes('k')},
+      {id: 'inject', flag: '-i', type: 'switch', desc: 'Insert new syllables between the originals', modes: flagModes('i')},
+      {id: 'orig', flag: '-o', type: 'switch', desc: 'Keep the new syllables at their own length', modes: flagModes('o')},
+      {id: 'rand', flag: '-r', type: 'switch', desc: 'Choose each new syllable at random', modes: flagModes('r')},
+      {id: 'N', native: 'N', type: 'curve', desc: 'New syllables per original (with -k: originals per new one)', range: [0, 100], init: 1, integer: true, modes: WITH_OFFSET, view: [0, 8]},
+      {id: 'gain', native: 'gain', type: 'curve', desc: 'Gain of the new syllables', unit: 'dB', range: [-96, 0], init: 0, view: [-36, 0]}
+    ],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'syllables', kind: m => m <= 6 ? 'env' : 'cut', cutMode: m => m + 6, check, modeText: MODE_TEXT, cutsText, source: infile0,
+        offset: ctx => WITH_OFFSET.includes(ctx.mode) ? ctx.state.offset : 0,
+        readTime: (i, b, n) => i === 0 ? 0 : i === n - 1 ? b[n] : b[i + 1] + (b[i + 1] - b[i]) / 2},   // EXTSPEAK-002
+      {use: 'textFile', key: 'pattern', file: '/pattern.txt', modes: PATTERN, rows: 2, init: '1 2 1\n',
+        label: 'Pattern (pattern: the order of the new-syllable files, 1 = infile1 …, repeated). Modes 9, 12, 15 and 18 write it into the cut file after a “#” line.'},
+      {use: 'textFile', key: 'targets', file: '/targets.txt', modes: TARGET, rows: 2, init: '2 4\n',
+        label: 'Syllables to target (numbers counted from 1 in infile0, -1 = the last). Written into the cut file after a “#” line.'}
+    ],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: m => {
+      const flags = [...FLAGS[m]].map(c => ({t: 'transpose', e: 'env', k: 'keep', i: 'inject', o: 'orig', r: 'rand'})[c]);
+      if (m <= 6) return [...(PATTERN.includes(m) ? ['@module:pattern'] : []), 'wsize', 'splice', 'offset', 'N', 'gain', ...(SEEDED.includes(m) ? ['seed'] : []), ...flags];
+      if (m <= 12) return ['@module:syllables', 'splice', 'offset', 'N', 'gain', ...(SEEDED.includes(m) ? ['seed'] : []), ...flags];
+      return ['@module:syllables', 'splice', 'gain', ...(SEEDED.includes(m) ? ['seed'] : []), ...flags];
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'EXTSPEAK-001', text: 'Build. CDP8 has the source (dev/standnew/extspeak.c) but its build line is commented out (“waiting for code fix from TW”), and Release 8 does not install it. This page runs extspeak.wasm, compiled from that source against the cdp-wasm 0.7.0 core. A later fix by the author may change the results.'},
+      {id: 'EXTSPEAK-002', text: 'N and gain are read once per syllable, at the end of the syllable plus half its length (inside the next syllable): get_syllable_time adds half the length to the end time instead of the start. The first syllable is read at 0 and the last at the end of the file. The bars in each lane show the value each syllable receives.'},
+      {id: 'EXTSPEAK-003', text: 'The usage groups the modes as “1-3,6-9 replace, 4-6,10-12 mix, 12-15 replace specified, 16-18 mix specified”. The program works as listed on this page: 1–3 and 7–9 replace (or inject), 4–6 and 10–12 mix, 13–15 replace and 16–18 mix into the targeted syllables.'},
+      {id: 'EXTSPEAK-004', text: 'Seed 0 seeds the random generator from the clock, so each render differs. Any other seed repeats the same choices.'},
+      {id: 'EXTSPEAK-005', text: 'When new syllables are injected (-i) the program turns off -t and -e and sets -o, with a warning. -o with -t also warns that -t has no effect.'},
+      {id: 'EXTSPEAK-006', text: 'Syllables of infile0 are found as in ENVSPEAK (the same routine). Each file of new syllables is used whole as one syllable. All files must share the sample rate and channel count.'},
+      {id: 'EXTSPEAK-007', text: 'With three or more input files CDP does not accept the -f (32-bit float) prefix on the output name: it takes the last input file for the output and stops with “Cannot open output file”. The page writes 16-bit output.'},
+      {id: 'EXTSPEAK-008', text: 'Modes 15 and 18 (cuts, targets and pattern in one file): the usage text gives the order cut times, “#”, targets, “#”, pattern, but CDP reads the data after the first “#” as the pattern and after the second as the targets. The page writes the order CDP reads: cut times, “#”, pattern, “#”, targets.'},
+      {id: 'EXTSPEAK-009', text: 'Permuted modes (2, 5, 8, 11, 14, 17) with only one file of new syllables: after each permutation CDP draws new ones until the first syllable differs from the last one used. With one syllable they are always the same, so the program never ends (checked with cdp-wasm: mode 11 with two input files ran until stopped; with three it finished). The page asks for at least three input files in these modes.'}
+    ]
+  });
+})();
+
+====================================================================================================
+GENERATORS · Logistic
+====================================================================================================
+Page:        library/Logistic.html
+Engines:     logistic
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/logistic.js
+----------------------------------------------------------------------------------------------------
+// GENERATORS LOGISTIC · CDP8 dev/science/logistic.c (a plain C program; CDP8 does not build it)
+// CDP: logistic outname R timestep timerand taillen limit datacount seed pmin pmax [-c]
+// R and timestep are a number or a text file holding two numbers (bottom and top of a range).
+// Writes datacount text files outname1.txt, outname2.txt … of time / MIDI-pitch pairs.
+// Engine: logistic.wasm, compiled for this page from the CDP8 source (see tools/build-engines.md).
+(function () {
+  const {fmt} = CDP.util;
+  CDP.process({
+    key: 'logistic', program: 'logistic', argv0: null, title: 'LOGISTIC', processId: 'cdp.logistic.logistic',
+    manual: 'logistic', manualLabel: 'CDP usage text', engine: ['logistic'], input: 'none', dataPanel: true,
+    paths: {cdp: 'Outside the CDP manuals › GENERATORS › LOGISTIC', soundshaper: 'not in Soundshaper', command: 'logistic'},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Iterate the logistic equation x → R·x·(1 − x) from a random start and write the values as MIDI pitches at regular times, one text file per pass. Below R ≈ 3.57 the values settle into a cycle of 1, 2, 4 … values and the file ends a tail length after the cycle begins; above it the values are chaotic and the file runs to the limit.',
+    outputPath: () => '/out', outPattern: '^out\\d+\\.txt$', textResult: true,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'rMode', type: 'choice', label: 'Logistic constant form (R: one value or a range file)', options: ['One value', 'Range (file with bottom and top)'], args: ['', ''], init: 0},
+      {id: 'r', native: 'R', type: 'number', desc: 'Logistic constant', range: [.0001, 4], rangeText: 'above 0 to 4', init: 3.2, activeWhen: s => s.rMode === 0},
+      {id: 'rlo', native: 'R file, first value', type: 'number', desc: 'Bottom of R range', range: [0, 4], init: 2.8, activeWhen: s => s.rMode === 1},
+      {id: 'rhi', native: 'R file, second value', type: 'number', desc: 'Top of R range', range: [0, 4], init: 3.5, activeWhen: s => s.rMode === 1},
+      {id: 'tMode', type: 'choice', label: 'Time step form (timestep: one value or a range file)', options: ['One value', 'Range (file with bottom and top)'], args: ['', ''], init: 0},
+      {id: 'step', native: 'timestep', type: 'number', desc: 'Time step', unit: 's', range: [.020001, 1], rangeText: 'above 0.02 to 1 s', init: .1, activeWhen: s => s.tMode === 0},
+      {id: 'steplo', native: 'timestep file, first value', type: 'number', desc: 'Shortest time step', unit: 's', range: [.02, 1], init: .05, activeWhen: s => s.tMode === 1},
+      {id: 'stephi', native: 'timestep file, second value', type: 'number', desc: 'Longest time step', unit: 's', range: [.02, 1], init: .2, activeWhen: s => s.tMode === 1},
+      {id: 'timerand', native: 'timerand', type: 'number', desc: 'Time randomisation', range: [0, .999999], rangeText: '0 to below 1, fraction of the step', init: 0},
+      {id: 'taillen', native: 'taillen', type: 'number', desc: 'Tail after the cycle begins', unit: 's', range: [0, 60], init: 2},
+      {id: 'limit', native: 'limit', type: 'number', desc: 'Maximum duration (chaotic or non-cyclic data)', unit: 's', range: [.001, 32767], rangeText: 'above 0 s', init: 10},
+      {id: 'count', native: 'datacount', type: 'integer', desc: 'Number of output files', range: [1, 1000], init: 4},
+      {id: 'seed', native: 'seed', type: 'integer', desc: 'Random seed', range: [1, 32767], rangeText: '1 or more', init: 1, common: 'seed'},
+      {id: 'pmin', native: 'pmin', type: 'number', desc: 'Lowest MIDI pitch', unit: 'MIDI', range: [0, 127], init: 48},
+      {id: 'pmax', native: 'pmax', type: 'number', desc: 'Highest MIDI pitch', unit: 'MIDI', range: [0, 127], init: 72},
+      {id: 'cont', flag: '-c', type: 'switch', desc: 'Warn and continue on unexpected non-cyclic data'}
+    ],
+    // R and timestep: the number itself, or the range file written below.
+    argv: ['r', 'step', 'timerand', 'taillen', 'limit', 'count', 'seed', 'pmin', 'pmax', 'cont'],
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, ctx) {
+      // In range form the r and step fields are inactive, so the file names go in at argument 1 (R) and 2 (timestep).
+      const s = ctx.state, n = CDP.util.cdpNumber;
+      if (s.rMode === 1) { cmd.tables['/r.txt'] = n(s.rlo) + ' ' + n(s.rhi) + '\n'; cmd.argv.splice(1, 0, '/r.txt'); }
+      if (s.tMode === 1) { cmd.tables['/timestep.txt'] = n(s.steplo) + ' ' + n(s.stephi) + '\n'; cmd.argv.splice(2, 0, '/timestep.txt'); }
+      return cmd;
+    },
+    modules: [{use: 'textResult', label: 'Time and MIDI-pitch files written by CDP', name: 'out1.txt', set: true,
+      summary: (_t, files) => 'Rendered · ' + files.length + ' file' + (files.length === 1 ? '' : 's')}],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s) {
+      const lo = s.tMode ? Math.min(s.steplo, s.stephi) : s.step;
+      if (Math.abs(s.pmax - s.pmin) < 1) return 'The MIDI pitch range must be at least one semitone.';
+      if (s.taillen / lo > 32767) return 'This tail length and time step give too many values to store (CDP limit 32767).';
+      if (s.limit / lo > 32767) return 'This limit and time step give too many values to store (CDP limit 32767).';
+      return '';
+    },
+    //: readout. The line of calculated information under the fields, for example the predicted length.
+    readout(s) {
+      if (s.rMode === 0) return 'R ' + fmt(s.r, 5) + (s.r > 3.571 ? ' · chaotic range: each file runs to the limit (' + fmt(s.limit, 4) + ' s)' : ' · cyclic range: each file ends ' + fmt(s.taillen, 4) + ' s of steps after the cycle begins');
+      const a = Math.min(s.rlo, s.rhi), b = Math.max(s.rlo, s.rhi), d = (b - a) / s.count;
+      return 'R per file · ' + Array.from({length: Math.min(s.count, 8)}, (_, i) => fmt(a + i * d, 5)).join(' · ') + (s.count > 8 ? ' …' : '');
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'LOGISTIC-001', text: 'Build. CDP8 has the source (dev/science/logistic.c) but no build line for it, and Release 8 does not install it. This page runs logistic.wasm, compiled from that source against the cdp-wasm 0.7.0 core. The program draws its random numbers with drand48, which the CDP library defines as rand()/RAND_MAX, so the seed works. With seed 1 the first random number of this C library is 0: the first file starts at x = 0 and holds the lowest pitch throughout. A desktop build would use a different random generator and write different values.'},
+      {id: 'LOGISTIC-002', text: 'A single time step of exactly 0.02 s is rejected (“Timestep out of range (0.02 to 1)”), although the usage gives 0.02 as the minimum. A range file accepts 0.02.'},
+      {id: 'LOGISTIC-003', text: 'With an R range, file n uses R = bottom + (n − 1) × (top − bottom) / datacount, so the top of the range is never used. The readout lists the values.'},
+      {id: 'LOGISTIC-004', text: 'With an R range, the switch to chaotic output (a file of the full limit) happens only after a pass with R above 3.571. A range that starts above 3.571 treats the first pass as cyclic: CDP warns “Encountered non-cyclic data unexpectedly” and stops, unless -c is set.'},
+      {id: 'LOGISTIC-005', text: 'Between R ≈ 3.45 and 3.571 the cycles can be longer than 32 values, which CDP does not detect: it warns and stops at the limit, unless -c is set. With -c the first warning is printed and later passes continue silently.'},
+      {id: 'LOGISTIC-006', text: 'Tail length and limit are converted to a count of values with the shortest time step. With a time-step range, files with a longer step are longer in seconds. The files are named outname1.txt, outname2.txt … (the usage says myname1, myname2).'}
+    ]
+  });
+})();
+
+

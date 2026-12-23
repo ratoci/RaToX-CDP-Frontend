@@ -1,0 +1,322 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SYSUTILS
+====================================================================================================
+5 pages: Asciiget, Columns, Getcol, Putcol, Vectors
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF SYSUTILS
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sysutils-common.js
+Used by 5 pages: Asciiget, Columns, Getcol, Putcol, Vectors
+----------------------------------------------------------------------------------------------------
+// SYSUTILS pages · the text programs of the SYSUTILS chapter (COLUMNS, GETCOL, PUTCOL, VECTORS, ASCIIGET).
+// Every page takes its program and engine from SYSUTILS_CMD, so a corrected kernel can replace CDP's here.
+// These programs leave their output file open when main() returns. A native exit flushes it; in the browser the
+// engine stays alive, so the text never reaches the file (SYSUTILS-001). The page's own job (flushedText) closes the
+// engine's streams (FS.quit) before it reads the file, as the HOUSEKEEP pages do for SORT.
+window.SYSUTILS_KERNEL = {
+  name: 'CDP8 SYSUTILS text programs (cdp-wasm 0.7.0)',
+  engines: {columns: ['columns'], getcol: ['getcol'], putcol: ['putcol'], vectors: ['vectors'], asciiget: ['asciiget']}
+};
+window.SYSUTILS_CMD = program => ({program, argv0: '', engine: window.SYSUTILS_KERNEL.engines[program] || [program]});
+
+window.SYSUTILS = (() => {
+  const paths = (name, command) => ({cdp: 'Time domain › SYSUTILS › ' + name, command});
+  const note = (id, text) => ({id, text});
+  // Worker job: one CDP run, streams flushed, then the output file (data.out) or, with no output file, what CDP printed.
+  function workerCode(CUSTOM) {
+    // Worker: runs a program that never closes its output file, flushes it and returns the text (SYSUTILS-001).
+    CUSTOM.flushedText = async (data, _run, stdout) => {
+      if (!coreModule) coreModule = await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
+      const printed = [];
+      const engine = await createCDPCore({
+        noInitialRun: true,
+        instantiateWasm(imports, done) { done(new WebAssembly.Instance(coreModule, imports), coreModule); return {}; },
+        dynamicLibraries: Object.keys(data.side),
+        locateFile: name => 'data:application/wasm;base64,' + data.side[name.split('/').pop()],
+        print: line => { stdout.push(String(line)); printed.push(String(line)); },
+        printErr: line => { stdout.push(String(line)); printed.push(String(line)); }
+      });
+      for (const [name, bytes] of Object.entries(data.tables || {})) engine.FS.writeFile(name, bytes);
+      let code;
+      try { code = engine.callMain(data.argv.slice()) ?? 0; } catch (error) { if (typeof error?.status !== 'number') throw error; code = error.status; }
+      engine.FS.quit();
+      if (code !== (data.successCode ?? 0)) throw Error(printed.join('\n') || 'CDP exit ' + code);
+      if (data.out) {
+        let bytes;
+        try { bytes = engine.FS.readFile(data.out); } catch (e) { throw Error(printed.join('\n') || 'CDP wrote no output file.'); }
+        // An empty file with printed lines: the operation reports instead of writing (VECTORS -C).
+        if (!bytes.length && printed.length) bytes = new TextEncoder().encode(printed.join('\n') + '\n');
+        return {outs: [{name: data.name, bytes}]};
+      }
+      return {outs: [{name: data.name, bytes: new TextEncoder().encode(printed.join('\n') + '\n')}]};
+    };
+  }
+  // Module: replaces the plain run with the flushedText job. opts: {name (download name), out ('/out.txt', or null when
+  // the result is printed), successCode}.
+  CDP.modules.flushedText = (ctx, opts = {}) => ({
+    // The render job for the worker function above.
+    renderJob() {
+      const {argv, tables} = ctx.command();
+      return {message: {custom: 'flushedText', argv, tables, out: opts.out === undefined ? '/out.txt' : opts.out, name: opts.name || 'out.txt', successCode: opts.successCode},
+        commandText: ctx.program() + ' ' + argv.join(' '), tables};
+    }
+  });
+  // A text input file of the command (textFile module). Lines of numbers are checked when `numbers` is set.
+  function input(key, file, label, init, extra = {}) {
+    return {use: 'textFile', key, file, rows: 6, label, init, loadFromPanel: true,
+      check: extra.check || (t => t.trim() ? '' : key + ': enter some text.'), ...extra};
+  }
+  // Registers one SYSUTILS page.
+  function define(key, def) {
+    const program = def.program || key;
+    CDP.process({key, ...SYSUTILS_CMD(program), title: key.toUpperCase(), processId: 'cdp.sysutils.' + key, manual: key,
+      input: 'none', textResult: true, dataPanel: true, workerCode, paths: paths(key.toUpperCase(), program), ...def,
+      modules: [...def.modules, {use: 'flushedText', name: def.resultName || key + '.txt', out: def.printed ? null : '/out.txt', successCode: def.successCode},
+        {use: 'textResult', name: def.resultName || key + '.txt'}]});
+  }
+  const NOTES = [note('SYSUTILS-001', 'Engine. The program leaves its output file open when it ends. Natively the system closes it; in cdp-wasm 0.7.0 the file stays empty (a direct cdp-wasm run writes 0 bytes). The page closes the engine’s files before reading the result, so it shows what CDP wrote.')];
+  return {paths, note, input, define, NOTES, workerCode};
+})();
+
+====================================================================================================
+SYSUTILS · Asciiget
+====================================================================================================
+Page:        library/Asciiget.html
+Engines:     asciiget
+Also loads:  sysutils-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/asciiget.js
+----------------------------------------------------------------------------------------------------
+// ASCIIGET · definition for cdp-lib
+// CDP: asciiget filename        (standnew/asciiget.c; prints each character and its code, ends with exit code 1)
+(function () {
+  const S = window.SYSUTILS;
+  S.define('asciiget', {
+    intro: 'Lists the characters of a text file, each with its ASCII decimal code, to find tabs, line ends or stray characters in a data file.',
+    modules: [S.input('file', '/in.txt', 'filename: the text file to list', '0 1\n0.5\t0.25\n')],
+    printed: true, successCode: 1, outputPath: () => '', resultName: 'asciiget.txt',
+    params: [],
+    argv: ['@module:file', '@out'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      S.note('ASCIIGET-001', 'The usage text calls the program getascii. CDP prints the list on the error stream and ends with exit code 1 when it succeeds; the page expects 1.'),
+      S.note('ASCIIGET-002', 'Engine. The list ends with an unprintable character: the program prints the end-of-file value as a character before it tests for the end of the file. A line end shows as a line break followed by 10.')]
+  });
+})();
+
+====================================================================================================
+SYSUTILS · Columns
+====================================================================================================
+Page:        library/Columns.html
+Engines:     columns
+Also loads:  sysutils-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/columns.js
+----------------------------------------------------------------------------------------------------
+// COLUMNS · definition for cdp-lib
+// CDP: columns infile [outfile] -flag[@] [{threshold|}threshold] [--cCOLCNT]        (tabedit/columns*.c)
+// The operations are those listed by "columns -f" and described by "columns -g -l -m -M -R". Left out: the
+// operations that read or write several files (-C concatenate, -J join, -S separate, -N and -Nr partition).
+// The threshold ({ = less than, } = greater than) applies only to R, a, m, d, P and c.
+(function () {
+  const S = window.SYSUTILS;
+  // [flag, value: '@' required, '[@]' optional, '' none, description, group]
+  const OPS = [
+    ['a', '@', 'Add @', 'Arithmetic'], ['m', '@', 'Multiply by @', 'Arithmetic'], ['d', '@', 'Divide by @', 'Arithmetic'],
+    ['P', '@', 'Raise positive values to the power @', 'Arithmetic'], ['R', '[@]', 'Reciprocals 1/N (with @: @/N)', 'Arithmetic'],
+    ['A', '@', 'Approximate to multiples of @', 'Arithmetic'], ['fl', '@', 'Floor: values below @ become @', 'Arithmetic'],
+    ['li', '@', 'Limit: values above @ become @', 'Arithmetic'], ['bg', '@', 'Values above @ reduced to bound @', 'Arithmetic'],
+    ['bl', '@', 'Values below @ raised to bound @', 'Arithmetic'],
+    ['g', '', 'Find the greatest', 'Statistics'], ['l', '', 'Find the least', 'Statistics'], ['t', '', 'Find the total', 'Statistics'],
+    ['p', '', 'Find the product', 'Statistics'], ['M', '', 'Find the mean', 'Statistics'], ['c', '', 'Count values', 'Statistics'],
+    ['cl', '', 'Count lines', 'Statistics'], ['mg', '@', 'Mark values above @', 'Statistics'], ['ml', '@', 'Mark values below @', 'Statistics'],
+    ['i', '', 'Intervals between successive values', 'Intervals'], ['ra', '', 'Ratios between successive values', 'Intervals'],
+    ['im', '@', 'Multiply intervals by @', 'Intervals'], ['ia', '@', 'Add @ to intervals', 'Intervals'],
+    ['iL', '@', 'Limit intervals to below @', 'Intervals'], ['il', '@', 'Limit intervals to above @', 'Intervals'],
+    ['ir', '@', 'Repeat the intervals @ times, from the last entry', 'Intervals'], ['iv', '', 'Intermediate values', 'Intervals'],
+    ['sl', '@', 'Change the slope by factor @', 'Intervals'], ['sd', '[@]', 'Sum of absolute differences (@ = overlap)', 'Intervals'],
+    ['so', '@', 'Sum minus overlaps (@ = overlap)', 'Intervals'], ['sn', '@', 'Sum @ values at a time', 'Intervals'],
+    ['s', '[@]', 'Stack values from 0 (@ = overlap)', 'Intervals'],
+    ['o', '', 'Sort into ascending order', 'List'], ['rr', '', 'Reverse the list', 'List'], ['As', '', 'Alphabetic sort', 'List'],
+    ['e', '@', 'Eliminate the value @', 'List'], ['ed', '@', 'Eliminate duplicates within @', 'List'], ['ee', '', 'Eliminate even items', 'List'],
+    ['eg', '@', 'Eliminate values above @', 'List'], ['el', '@', 'Eliminate values below @', 'List'],
+    ['dl', '@', 'Duplicate the list @ times', 'List'], ['dv', '@', 'Duplicate each value @ times', 'List'],
+    ['sk', '@', 'Take 1 value, skip @', 'List'], ['sK', '@', 'Take @ values, skip 1', 'List'],
+    ['G', '@', 'Regroup: every @th item from the first, then from the second …', 'List'], ['F', '@', 'Format in @ columns', 'List'],
+    ['cc', '', 'Columnate', 'List'], ['I', '', 'Interleave: columns to one list', 'List'],
+    ['E', '[@]', 'Values end to end in 2 columns (@ = overshoot)', 'List'],
+    ['v', '[@]', 'Rank by number of occurrences (within ±@)', 'List'],
+    ['Mh', '', 'MIDI to Hz', 'Pitch'], ['hM', '', 'Hz to MIDI', 'Pitch'], ['Mt', '', 'MIDI to note names', 'Pitch'],
+    ['tM', '', 'Note names to MIDI', 'Pitch'], ['th', '', 'Note names to Hz', 'Pitch'], ['Ir', '', 'Intervals (semitones) to frequency ratios', 'Pitch'],
+    ['q', '@', 'Quantise over @', 'Pitch'], ['iM', '', 'Invert the motif (MIDI)', 'Pitch'], ['ih', '', 'Invert the motif (Hz)', 'Pitch'],
+    ['rm', '@', 'Rotate the motif by @', 'Pitch'], ['Mm', '@', 'Major to minor (MIDI), key @', 'Pitch'], ['mM', '@', 'Minor to major (MIDI), key @', 'Pitch'],
+    ['TM', '[@]', 'Temper MIDI data (@: notes per octave)', 'Pitch'], ['Th', '[@]', 'Temper Hz data (@: notes per octave)', 'Pitch'],
+    ['do', '@', 'Duplicate the values at @ octaves (MIDI)', 'Pitch'], ['dO', '@', 'Duplicate the values at @ octaves (Hz)', 'Pitch'],
+    ['Mr', '[@]', 'Avoid MIDI pitch-class repeats (within @ notes)', 'Pitch'], ['fr', '[@]', 'Avoid frequency pitch-class repeats (within @ notes)', 'Pitch'],
+    ['V', '@', 'Rank frequencies by occurrence (@ semitones = equal)', 'Pitch'], ['H', '@', 'Generate @ harmonics', 'Pitch'],
+    ['Hr', '@', 'Generate @ subharmonics', 'Pitch'], ['Hg', '[@]', 'Group frequencies as harmonics (@ = tolerance, semitones)', 'Pitch'],
+    ['B', '', 'Plain Bob: 8 bells', 'Pitch'],
+    ['DB', '', 'dB to gain', 'Level and time'], ['db', '', 'Gain to dB', 'Level and time'], ['st', '@', 'Sample count to time (@ = sample rate)', 'Level and time'],
+    ['Tc', '@', 'Times from crotchet counts, tempo @', 'Level and time'], ['Tl', '@', 'Times from crotchet lengths, tempo @', 'Level and time'],
+    ['td', '@', 'Start times for a density of @ sounds, from durations', 'Level and time'],
+    ['At', '@', 'Accelerating time sequence, total duration @ (from 2 or 3 values)', 'Generate'],
+    ['Ad', '@', 'Accelerating durations, total duration @ (from 2 values)', 'Generate'],
+    ['D', '@', '@ equal divisions between 2 values', 'Generate'], ['L', '@', '@ log-equal divisions between 2 values', 'Generate'],
+    ['Q', '@', '@ quadratic steps between 2 values (3rd = curvature)', 'Generate'], ['i=', '@', 'Equal intervals of @ between 2 values', 'Generate'],
+    ['ic', '@', 'Create @ intervals of the size in the file', 'Generate'],
+    ['Ro', '[@]', 'Randomise the order (again @ times)', 'Random'], ['Ra', '@', 'Add a random value within ±@', 'Random'],
+    ['RA', '@', 'Add a random value between 0 and @', 'Random'], ['Rm', '@', 'Multiply by a random value between 0 and @', 'Random'],
+    ['Rs', '@', 'Random scatter (@ = 0–1) of ascending values', 'Random'], ['Re', '@', 'Eliminate @ items at random', 'Random'],
+    ['Rc', '@', 'Chop @ into random chunks (min and max lengths in the file)', 'Random'],
+    ['Rg', '', 'Random 0s and 1s (count in the file)', 'Random'], ['Rv', '@', '@ random values (min and max in the file)', 'Random']];
+  const THRESHOLD = ['R', 'a', 'm', 'd', 'P', 'c'];
+  const op = s => OPS[s.op] || OPS[0];
+  const num = v => String(Math.round(v * 1e6) / 1e6);
+  S.define('columns', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Arithmetic, list editing, pitch conversion and generation on a column of numbers in a text file. Choose one operation; @ is its value. Random operations (R…) differ on each render.',
+    modules: [S.input('infile', '/in.txt', 'infile: numbers (one column, or several with --c)', '60\n62\n64\n65\n67\n')],
+    outputPath: () => '/out.txt',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'op', native: 'flag', type: 'choice', desc: 'Operation', options: OPS.map(([f, v, d, g]) => g + ' · ' + d + ' (-' + f + (v === '@' ? '@' : v) + ')'),
+        init: 0, value: s => '-' + op(s)[0] + (op(s)[1] === '@' || (op(s)[1] === '[@]' && s.useVal) ? num(s.val) : '')},
+      {id: 'useVal', native: '@', type: 'switch', desc: 'Give the optional value @', activeWhen: s => op(s)[1] === '[@]'},
+      {id: 'val', native: '@', type: 'number', desc: 'Value @ of the operation', range: [-1e9, 1e9], rangeText: 'any number; the operation sets its own limits', init: 1,
+        activeWhen: s => op(s)[1] === '@' || (op(s)[1] === '[@]' && s.useVal), omitWhen: () => true},
+      {id: 'thr', native: 'threshold', type: 'choice', desc: 'Apply only to values', options: ['All values', 'Below the threshold ({)', 'Above the threshold (})'], init: 0,
+        activeWhen: s => THRESHOLD.includes(op(s)[0]), value: s => (s.thr === 1 ? '{' : '}') + num(s.thv), omitWhen: s => !s.thr},
+      {id: 'thv', native: 'threshold', type: 'number', desc: 'Threshold', range: [-1e9, 1e9], rangeText: 'any number', init: 0,
+        activeWhen: s => THRESHOLD.includes(op(s)[0]) && s.thr > 0, omitWhen: () => true},
+      {id: 'col', native: 'COLCNT', flag: '--c', type: 'integer', desc: 'Column of multicolumn data to process', range: [0, 64], rangeText: '0 = flag left out', init: 0, omitWhen: s => !s.col}],
+    argv: ['@module:infile', '@out', 'op', 'useVal', 'val', 'thr', 'thv', 'col'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...S.NOTES,
+      S.note('COLUMNS-001', 'Documentation. The page leaves out the operations that read or write several files (-C, -J, -S, -N, -Nr). Not every operation accepts multicolumn data (--c).'),
+      S.note('COLUMNS-002', 'Single results (greatest, total, count …) are written to the output file as one line; without an output file CDP prints them.')]
+  });
+})();
+
+====================================================================================================
+SYSUTILS · Getcol
+====================================================================================================
+Page:        library/Getcol.html
+Engines:     getcol
+Also loads:  sysutils-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/getcol.js
+----------------------------------------------------------------------------------------------------
+// GETCOL · definition for cdp-lib
+// CDP: getcol infile outfile colno [skiplines] [-e]        (tabedit/getcol.c; -ec also skips comment lines only)
+(function () {
+  const S = window.SYSUTILS;
+  S.define('getcol', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Writes one column of a text file of columns (a breakpoint file, a score) to a new file, for example to edit it with COLUMNS and put it back with PUTCOL.',
+    modules: [S.input('infile', '/in.txt', 'infile: lines of columns separated by spaces or tabs', '0 1\n0.5 0.25\n1 0.8\n2 0\n')],
+    outputPath: () => '/out.txt',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'colno', native: 'colno', type: 'integer', desc: 'Column to extract (1 = first)', range: [1, 1000], rangeText: '1 or more', init: 2},
+      {id: 'skip', native: 'skiplines', type: 'integer', desc: 'Lines to skip at the start of the file', range: [0, 100000], rangeText: '0 or more; 0 = left out', init: 0, omitWhen: s => !s.skip},
+      {id: 'ign', flag: '-e', type: 'switch', desc: 'Ignore lines holding only “e” or “s” (Csound scores) and comment lines starting with “;”'}],
+    argv: ['@module:infile', '@out', 'colno', 'skip', 'ign'],
+    notes: [...S.NOTES,
+      S.note('GETCOL-001', 'Documentation. The manual leaves out -e. Skipped lines count blank lines too; with -e the ignored lines still count.')]
+  });
+})();
+
+====================================================================================================
+SYSUTILS · Putcol
+====================================================================================================
+Page:        library/Putcol.html
+Engines:     putcol
+Also loads:  sysutils-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/putcol.js
+----------------------------------------------------------------------------------------------------
+// PUTCOL · definition for cdp-lib
+// CDP: putcol columnfile intofile outfile colno -r|-i [[-]skiplines] [-e]        (tabedit/putcol.c)
+(function () {
+  const S = window.SYSUTILS;
+  S.define('putcol', {
+    intro: 'Puts a column of numbers into a text file of columns: it replaces column colno or is inserted at that position. The other columns are kept.',
+    modules: [S.input('column', '/column.txt', 'columnfile: the new column, one value per line', '7\n8\n9\n'),
+      S.input('into', '/into.txt', 'intofile: the file of columns that receives it', '0 1\n1 0.5\n2 0\n')],
+    outputPath: () => '/out.txt',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'colno', native: 'colno', type: 'integer', desc: 'Position of the column', range: [1, 1000], rangeText: '1 or more', init: 2},
+      {id: 'how', native: '-r|-i', type: 'choice', desc: 'The new column', options: ['Replaces the column (-r)', 'Is inserted at the position (-i)'], args: ['-r', '-i'], init: 0},
+      {id: 'skip', native: 'skiplines', type: 'integer', desc: 'Lines of intofile to pass over first', range: [0, 100000], rangeText: '0 or more; 0 = left out', init: 0, omitWhen: s => !s.skip,
+        value: s => (s.drop ? '-' : '') + s.skip},
+      {id: 'drop', native: '-skiplines', type: 'switch', desc: 'Throw the skipped lines away (-skiplines) instead of keeping them', activeWhen: s => s.skip > 0},
+      {id: 'ign', flag: '-e', type: 'switch', desc: 'Ignore lines holding only “e” or “s” and comment lines starting with “;”'}],
+    argv: ['@module:column', '@module:into', '@out', 'colno', 'how', 'skip', 'drop', 'ign'],
+    notes: [...S.NOTES,
+      S.note('PUTCOL-001', 'CDP writes a blank line after every line of the result; the page shows the file as CDP writes it.')]
+  });
+})();
+
+====================================================================================================
+SYSUTILS · Vectors
+====================================================================================================
+Page:        library/Vectors.html
+Engines:     vectors
+Also loads:  sysutils-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/vectors.js
+----------------------------------------------------------------------------------------------------
+// VECTORS · definition for cdp-lib
+// CDP: vectors column1 column2 [outfile] -flag [-eERROR]        (tabedit/vectors.c; flags from "vectors -h")
+// -IP x1 x2 x3 x4 (patterned interleave) is read only without an outfile (argc 8) and is left out.
+(function () {
+  const S = window.SYSUTILS;
+  // [flag, value: '@' required, '[@]' optional, '' none, description]
+  const OPS = [['a', '', 'Add the column2 value to the column1 value'], ['s', '', 'Subtract the column2 value from the column1 value'],
+    ['m', '', 'Multiply the column1 value by the column2 value'], ['d', '', 'Divide the column1 value by the column2 value'],
+    ['P', '', 'Raise column1 values (0 or more) to the powers in column2'],
+    ['q', '', 'Quantise column1 values onto the (ascending) values of column2'],
+    ['o', '@', 'Overwrite the first and every @th column1 value with the next column2 value'],
+    ['i', '@', 'Insert column2 values at the start and after every @th column1 value'],
+    ['I', '', 'Interleave column2 values with column1 values'],
+    ['S', '@', 'Substitute each value @ in column1 by the next column2 value'],
+    ['C', '[@]', 'Compare the two columns (@ = error range)'],
+    ['Ra', '', 'Add a random value within ± the column2 value'], ['Rm', '', 'Multiply by a random value between 0 and the column2 value'],
+    ['Rs', '', 'Random scatter of ascending column1 values, degree 0–1 in column2']];
+  const op = s => OPS[s.op] || OPS[0];
+  const num = v => String(Math.round(v * 1e6) / 1e6);
+  S.define('vectors', {
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Combines two columns of numbers value by value: arithmetic, quantising, insertion, interleaving, comparison or random variation. The result is column1, changed by column2. Random operations (R…) differ on each render.',
+    modules: [S.input('column1', '/column1.txt', 'column1: numbers, on one line or one per line', '1\n2\n3\n4\n5\n6\n'),
+      S.input('column2', '/column2.txt', 'column2: numbers, on one line or one per line', '0\n2.5\n5\n')],
+    outputPath: () => '/out.txt',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'op', native: 'flag', type: 'choice', desc: 'Operation', options: OPS.map(([f, v, d]) => d + ' (-' + f + (v === '@' ? '@' : v) + ')'), init: 5,
+        value: s => '-' + op(s)[0] + (op(s)[1] === '@' || (op(s)[1] === '[@]' && s.useVal) ? num(s.val) : '')},
+      {id: 'useVal', native: '@', type: 'switch', desc: 'Give the error range @', activeWhen: s => op(s)[1] === '[@]'},
+      {id: 'val', native: '@', type: 'number', desc: 'Value @ of the operation', range: [-1e9, 1e9], rangeText: 'any number; -o and -i take a count', init: 2,
+        activeWhen: s => op(s)[1] === '@' || (op(s)[1] === '[@]' && s.useVal), omitWhen: () => true},
+      {id: 'err', native: 'ERROR', flag: '-e', type: 'number', desc: 'Error accepted when numbers are tested for equality', range: [0, 1e9], rangeText: '0 or more; CDP default 0.000002', init: null, blank: .000002}],
+    argv: ['@module:column1', '@module:column2', '@out', 'op', 'useVal', 'val', 'err'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [...S.NOTES,
+      S.note('VECTORS-001', 'Documentation. The manual describes -s as column1 subtracted from column2 and gives power as -p; CDP subtracts column2 from column1 and reads power as -P (-p is refused). The manual gives -q a value N and -o none; CDP reads -q without a value and -o with one. The manual leaves out -C and -IP.'),
+      S.note('VECTORS-002', 'When column1 is longer than column2, CDP shortens column1 to the length of column2 for the operations that pair the values (it prints “truncating column1”). -C writes nothing to the file and prints its finding; the page shows the printed line.'),
+      S.note('VECTORS-003', 'CDP reads the patterned interleave -IP x1 x2 x3 x4 only when no output file is given; the page always writes a file and leaves -IP out.')]
+  });
+})();
+
+

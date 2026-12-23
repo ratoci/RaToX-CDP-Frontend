@@ -14,7 +14,9 @@
 | `docs/process-list/CDP-process-list.xlsx` | List of processes with completion date and hand check |
 | `docs/briefs/` | Instructions for single jobs |
 | `docs/proposals/` | Design notes of the special interfaces |
-| `docs/white-book/` | Source text and build scripts of this book |
+| `docs/white-book/` | This book, the commented library and the commented definitions in `documents/`, with their source text and build scripts |
+| `docs/bug-lists/` | The two bug lists, for cdp-wasm and for CDP8 |
+| `docs/student-guide/` | Student guides in English and Italian |
 | `library/tools/build-engines.md` | How the engine files are made |
 | `library/DOC-LINT.md` | Last automatic check of labels and notes |
 | `archive/roll-versions/` | The versions of the note roll |
@@ -63,5 +65,5 @@
 - **CDP8**: Trevor Wishart and the contributors of the Composers Desktop Project. Licence: LGPL 2.1 or later. The source used is commit 28bc42c.
 - **cdp-wasm**: Oliver Larkin. Licence: MIT. It contains the compiled CDP programs. The pages use version 0.7.0.
 - **CDP manual**: Composers Desktop Project. It is shown on the pages with a link to the original. No licence text was found, so it is not reproduced in this book.
-- **CDP Frontend**: concept, direction and testing by RaToX. Code and documentation were written with Claude and ChatGPT. The licence of the frontend itself had not been fixed when this book was written. Some definitions follow the C code of CDP closely, so LGPL 2.1 or later is the safe choice.
+- **CDP Frontend**: concept, direction and testing by RaToX. Code and documentation were written with Claude and ChatGPT. Licence: LGPL 2.1 or later, chosen by RaToX on 23 December 2026. Some definitions follow the C code of CDP closely, so the same licence as CDP8 is the safe choice.
 - **SYNFILT** in the Frontend uses the correction made in Oliver Larkin's fork of CDP.

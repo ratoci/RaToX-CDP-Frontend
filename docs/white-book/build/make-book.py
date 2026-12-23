@@ -120,7 +120,7 @@ def special(doc, text, shift):
         if name == 'TABLE': md(doc, re.search(r'(?:^\|.*\n?)+', src, re.M)[0], shift)
         else: md(doc, re.search(r'^## ' + re.escape(name) + r'\n(.*?)(?=^## |\Z)', src, re.M | re.S)[1], shift + 1)
     elif kind == 'bugs':
-        f, title = rest.split(':', 1); src = read(HERE / f); src = re.sub(r'^# .*\n+(?:Dec \d+, 2026.*\n+)?', '', src)      # title and byline of the original
+        f, title = rest.split(':', 1); src = read(ROOT / f); src = re.sub(r'^# .*\n+(?:Dec \d+, 2026.*\n+)?', '', src)      # title and byline of the original
         doc.add_heading(title, 2); md(doc, src, 1)
     else: raise SystemExit('unknown: ' + text)
 

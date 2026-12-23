@@ -1,0 +1,1048 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · HOUSEKEEP
+====================================================================================================
+18 pages: Bakup, Batchexpand, Bundle, Chanphase, Chans, Copy, Deglitch, Disk, Endclicks, Gate, Extract,
+HousekeepGate, Pairex, Remove, Repair, Respec, Sort, Tostereo
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF HOUSEKEEP
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/housekeep-common.js
+Used by 18 pages: Bakup, Batchexpand, Bundle, Chanphase, Chans, Copy, Deglitch, Disk, Endclicks, Gate, Extract, HousekeepGate, Pairex, Remove, Repair, Respec, Sort, Tostereo
+----------------------------------------------------------------------------------------------------
+// HOUSEKEEP definitions use the normal CDP shell, fields, waveform and output selectors.
+window.HOUSEKEEP = (() => {
+  const modes = (...labels) => labels.map(label => ({label}));
+  const field = (id, native, desc, range, init, extra = {}) => ({id, native, type: 'number', desc, range, init, ...extra});
+  const integer = (id, native, desc, range, init, extra) => ({...field(id, native, desc, range, init, extra), type: 'integer'});
+  const toggle = (id, flag, desc, extra) => ({id, flag, type: 'switch', desc, ...extra});
+  const text = (key, file, label, extra) => ({use: 'textFile', key, file, label, ...extra});
+  const wavSet = (label, modes) => [{use: modes ? 'housekeepNumberedWavs' : 'numberedWavs', key: 'numberedWavs', label, modes},
+    {use: 'housekeepOutputList', format: 'audio/wav', modes}];
+  const textSet = label => [{use: 'textResult', label, set: true}, {use: 'housekeepOutputList', format: 'text/plain'}];
+  const choice = (id, native, desc, values, init, rangeText, extra) => ({
+    id, native, type: 'choice', desc, options: values.map(String), optionValues: values, init, rangeText, ...extra
+  });
+  const wavPattern = '^out\\.wav$';
+  // Registers one HOUSEKEEP page with the shared path line and engine.
+  function define(key, settings) {
+    const {program = 'housekeep', process = key, ...def} = settings;
+    CDP.process({
+      key, program, argv0: process, title: process.toUpperCase(), processId: 'cdp.' + program + '.' + process,
+      manual: key, engine: [program], dataPanel: true, params: [], argv: [],
+      paths: {cdp: 'Time domain › HOUSEKEEP › ' + process.toUpperCase(), command: program + ' ' + process},
+      ...def
+    });
+  }
+
+  const {el, download} = CDP.util;
+  // MODULE: ordered input list. Shows the loaded files in the order CDP receives them.
+  CDP.modules.housekeepBankList = (ctx, opts) => {
+    let list;
+    return {
+      mountSource(holder) {
+        list = el('ol', {'aria-label': 'Ordered input files'});
+        if (opts.help) holder.append(el('p', {class: 'subtle', text: opts.help}));
+        holder.append(list);
+      },
+      update() {
+        list.replaceChildren(...ctx.bank.map((file, i) => {
+          const details = [file.name, '/in' + i + '.wav', file.channels + ' ch', file.rate + ' Hz', CDP.util.seconds(file.d)];
+          const role = opts.role?.(i, ctx);
+          if (role) details.push(role);
+          return el('li', {text: details.join(' · ')});
+        }));
+      }
+    };
+  };
+  // Add mode gating around the existing numbered-WAV player.
+  CDP.modules.housekeepNumberedWavs = (ctx, opts) => {
+    const player = CDP.modules.numberedWavs(ctx, opts);
+    let panel;
+    const active = () => opts.modes.includes(ctx.mode);
+    return {...player,
+      mountResult(holder) { panel = el('div', {hidden: !active()}); holder.append(panel); player.mountResult(panel); },
+      rendered(data) { if (active()) return player.rendered(data); },
+      update() { panel.hidden = !active(); }
+    };
+  };
+  // MODULE: output list. One download button for each file CDP wrote.
+  CDP.modules.housekeepOutputList = (ctx, opts) => {
+    let list, holder;
+    return {
+      mountResult(target) {
+        list = el('ul', {'aria-label': 'Output files'});
+        holder = el('div', {hidden: true}, list);
+        target.append(holder);
+      },
+      // Fills the list, in numeric order. Hidden when there is one file.
+      rendered({outs}) {
+        if (opts.modes && !opts.modes.includes(ctx.mode)) { holder.hidden = true; return; }
+        holder.hidden = outs.length < 2 && !opts.always;
+        const files = outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+        list.replaceChildren(...files.map(({name, bytes}) => el('li', {}, el('button', {
+          text: 'Download ' + name, onclick: () => download(name, bytes, opts.format)
+        }))));
+      },
+      update() { if (opts.modes && !opts.modes.includes(ctx.mode)) holder.hidden = true; }
+    };
+  };
+  return {define, modes, field, integer, toggle, text, choice, wavSet, textSet, wavPattern};
+})();
+
+// MODULE: split source. In the chosen modes the source is given to CDP as slice-x.wav instead of in.wav.
+CDP.modules.housekeepSplitSource = (ctx, opts) => ({
+  inputFiles() {
+    if (!ctx.source) return {};
+    const split = !opts.modes || opts.modes.includes(ctx.mode);
+    return {[split ? '/slice-x.wav' : '/in.wav']: ctx.source.bytes};
+  }
+});
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/housekeep-faults.js
+Used by 3 pages: Copy, Extract, Pairex
+----------------------------------------------------------------------------------------------------
+// HOUSEKEEP engine-fault layer. The faithful command builders are in the process definitions.
+window.HOUSEKEEP_FAULTS = {
+  retiredExtraction(mode) {
+    return mode === 5 ? 'CDP no longer implements mode 5.' : '';
+  },
+  pairexRight(state, source) {
+    // dev/standnew/pairex.c checks chan1 twice and can read a different frame for chan2.
+    return state.right > source.channels && state.right <= 8
+      ? 'The right source channel must be between 1 and ' + source.channels + '.' : '';
+  },
+  copyText(file) {
+    // The engine classifies headered CDP data separately from word lists.
+    const type = String.fromCharCode(...file.bytes.subarray(0, 4));
+    if (['RIFF', 'FORM', 'RF64'].includes(type)) return '';
+    const text = new TextDecoder().decode(file.bytes);
+    if (text.includes('\0')) return '';
+    const encoder = new TextEncoder();
+    return text.split(/\r?\n/).some(line => encoder.encode(line).length >= 199)
+      ? 'Keep each text line under 199 UTF-8 bytes. CDP can split a longer line in the middle of a word.' : '';
+  }
+};
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/housekeep-files.js
+Used by 6 pages: Batchexpand, Bundle, Copy, Disk, Remove, Sort
+----------------------------------------------------------------------------------------------------
+// HOUSEKEEP's utility commands stage named files in a private Worker filesystem.
+(() => {
+  const {el, $, download, parseWave} = CDP.util;
+  const reserved = new Set(['dev', 'home', 'proc', 'tmp']);
+  const safeName = name => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name) && !reserved.has(name);
+  const waveName = name => /\.wav$/i.test(name);
+  const escapePattern = name => name.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+
+  // MODULE: file assets. Files of any type for the processes that work on names and lists.
+  CDP.modules.housekeepAssets = (ctx, opts) => {
+    let entries = [], select, list, input, firstName, message, request = 0;
+    const taken = new Set(opts.reserved || []);
+    const valid = name => safeName(name) && !taken.has(name);
+    // A safe and unique file name for the engine.
+    function assignName(original, names) {
+      let name = original.replace(/[^A-Za-z0-9_.-]/g, '_');
+      if (!valid(name)) name = 'file_' + name;
+      const dot = name.lastIndexOf('.'), stem = dot < 1 ? name : name.slice(0, dot), suffix = dot < 1 ? '' : name.slice(dot);
+      for (let index = 2; names.has(name) || !valid(name); index++) name = stem + '_' + index + suffix;
+      return name;
+    }
+    function update() {
+      select.textContent = typeof opts.label === 'function' ? opts.label(ctx.mode) : opts.label;
+      list.replaceChildren(...entries.map((entry, i) => {
+        const earlier = el('button', {text: 'Earlier', disabled: i === 0, 'aria-label': 'Move ' + entry.name + ' earlier',
+          onclick: () => { [entries[i - 1], entries[i]] = [entries[i], entries[i - 1]]; changed(); }});
+        const later = el('button', {text: 'Later', disabled: i === entries.length - 1, 'aria-label': 'Move ' + entry.name + ' later',
+          onclick: () => { [entries[i + 1], entries[i]] = [entries[i], entries[i + 1]]; changed(); }});
+        const name = el('input', {type: 'text', value: entry.name, 'aria-label': 'CDP name for ' + entry.original});
+        // Renames a file, if the new name is valid and free.
+        name.onchange = () => {
+          const next = name.value.trim();
+          if (next === entry.name) return;
+          if (!valid(next) || entries.some(file => file.name === next)) {
+            name.value = entry.name;
+            message.textContent = 'Choose a unique filename using letters, digits, periods, hyphens or underscores.';
+            return;
+          }
+          entry.name = next; changed();
+        };
+        const role = opts.role?.(i, ctx.mode);
+        return el('li', {}, el('div', {class: 'controls'}, el('label', {}, 'CDP filename ', name), earlier, later,
+          el('button', {text: 'Remove', 'aria-label': 'Remove ' + entry.name, onclick: () => { entries.splice(i, 1); changed(); }})),
+          el('small', {text: entry.original + ' · ' + entry.bytes.length.toLocaleString() + ' bytes' + (role ? ' · ' + role : '')}));
+      }));
+    }
+    function changed() { message.textContent = ''; update(); ctx.markChanged(); ctx.update(); }
+    function mount(holder) {
+      select = el('span');
+      input = el('input', {type: 'file', id: 'housekeepInput', multiple: true, accept: opts.accept || '', 'aria-label': 'Load input files'});
+      message = el('p', {class: 'subtle', role: 'status'});
+      list = el('ol', {'aria-label': 'Ordered input files', id: 'housekeepInputList'});
+      holder.append(el('div', {class: 'controls'}, el('label', {class: 'button'}, select, input), el('button', {text: 'Clear files',
+        onclick: () => { request++; entries = []; changed(); }})), el('p', {class: 'subtle', text: opts.help || 'Files are staged in this order under the CDP filenames shown below.'}), message, list);
+      if (opts.target) {
+        firstName = el('input', {type: 'text', value: 'source.wav', id: 'housekeepTarget'});
+        holder.append(el('label', {}, opts.target + ' ', firstName));
+        firstName.oninput = () => { ctx.markChanged(); ctx.update(); };
+      }
+      // Loads files. A newer choice cancels an older one.
+      input.onchange = async () => {
+        const files = [...input.files]; input.value = '';
+        const ticket = ++request;
+        try {
+          const bytes = await Promise.all(files.map(async file => new Uint8Array(await file.arrayBuffer())));
+          if (request !== ticket) return;
+          const names = new Set(entries.map(entry => entry.name));
+          files.forEach((file, i) => {
+            const name = assignName(file.name, names); names.add(name);
+            entries.push({name, original: file.name, bytes: bytes[i]});
+          });
+          changed();
+        } catch (error) { if (request === ticket) message.textContent = error.message; }
+      };
+      update();
+    }
+    return {
+      mount, render: update,
+      entries: () => entries,
+      target: () => firstName?.value.trim() || '',
+      ...(opts.target ? {
+        save: () => ({target: firstName.value}),
+        //: restore. Puts the module's part of a preset back.
+        restore(doc) {
+          if (typeof doc.target !== 'string') throw Error('Expected a base filename.');
+          firstName.value = doc.target;
+        }
+      } : {})
+    };
+  };
+
+  // Native process exit closes buffered streams. callMain stays alive in a
+  // Worker, so SORT 1/2 need the same flush before the result files are read.
+  function fileWorker(CUSTOM) {
+    // Worker: runs a HOUSEKEEP command on a set of files and returns every file it leaves, not one fixed output.
+    CUSTOM.housekeepFiles = async (data, _run, stdout) => {
+      if (!coreModule) coreModule = await WebAssembly.compile(Uint8Array.from(atob(data.core), c => c.charCodeAt(0)));
+      const engine = await createCDPCore({
+        noInitialRun: true,
+        instantiateWasm(imports, done) { done(new WebAssembly.Instance(coreModule, imports), coreModule); return {}; },
+        dynamicLibraries: Object.keys(data.side),
+        locateFile: name => 'data:application/wasm;base64,' + data.side[name.split('/').pop()],
+        print: line => stdout.push(String(line)),
+        printErr: line => stdout.push(String(line))
+      });
+      for (const [name, bytes] of Object.entries({...data.inputs, ...data.tables})) engine.FS.writeFile(name, bytes);
+      const code = engine.callMain(data.argv.slice()) ?? 0;
+      engine.FS.quit();
+      if (code !== 0) throw Error(stdout.join('\n') || 'CDP exit ' + code);
+      const pattern = data.pattern && new RegExp(data.pattern);
+      const names = pattern ? engine.FS.readdir('/').filter(name => pattern.test(name) && !(name in data.inputs) && !(name in data.tables)) : [];
+      if (names.length) return {outs: names.map(name => ({name, bytes: engine.FS.readFile(name)}))};
+      if (!data.report) throw Error('CDP wrote no output file.');
+      const message = stdout.join('\n').trim() || data.empty;
+      return {outs: [{name: data.report, bytes: new TextEncoder().encode(message)}], logOnly: true};
+    };
+  }
+
+  // MODULE: file job. Sends all loaded files to the worker function above.
+  CDP.modules.housekeepFileJob = (ctx, opts) => ({
+    // The render job: arguments, files and the pattern of the outputs to return.
+    renderJob() {
+      const {argv, tables} = ctx.command();
+      const entries = ctx.module('housekeepAssets').entries();
+      const pattern = typeof opts.pattern === 'function' ? opts.pattern(ctx) : opts.pattern;
+      return {
+        argv, tables, commandText: 'housekeep ' + argv.join(' '),
+        message: {custom: 'housekeepFiles', argv, tables,
+          inputs: Object.fromEntries(entries.map(({name, bytes}) => [name, bytes])),
+          pattern, report: opts.report, empty: opts.empty || 'No output files were created.'}
+      };
+    }
+  });
+
+  // COPY can return a WAV, CDP binary data, or text. The ordinary result
+  // player handles WAVs and every output retains the engine's filename.
+  CDP.modules.housekeepCopies = ctx => {
+    let list, files = [];
+    // Plays a file if it is a readable WAV; otherwise the player stays hidden.
+    function playback(file) {
+      let wave = false;
+      if (waveName(file.name)) {
+        try { parseWave(file.bytes); wave = true; } catch { /* Preserve the original file for download. */ }
+      }
+      $('result').hidden = $('resultend').parentElement.hidden = $('download').hidden = !wave;
+      $('outAudio').pause(); $('outAudio').hidden = !wave;
+      if (wave) ctx.showResult(file.bytes, {filename: file.name});
+    }
+    return {
+      mountResult(holder) {
+        $('resultTitle').textContent = 'Result files';
+        list = el('ol', {'aria-label': 'Output files', id: 'housekeepCopyResults'});
+        holder.append(list);
+      },
+      // Lists the returned files with audition and download buttons.
+      rendered(data) {
+        files = data.logOnly ? [] : data.outs.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+        list.replaceChildren(...files.map(file => el('li', {}, el('span', {text: file.name + ' · '}),
+          waveName(file.name) ? el('button', {text: 'Audition', 'aria-label': 'Audition ' + file.name, onclick: () => playback(file)}) : null,
+          el('button', {text: 'Download ' + file.name, onclick: () => download(file.name, file.bytes, waveName(file.name) ? 'audio/wav' : 'application/octet-stream')}))));
+        if (files.length) playback(files[0]);
+        else {
+          $('result').hidden = $('resultend').parentElement.hidden = $('download').hidden = $('outAudio').hidden = true;
+          $('outAudio').pause();
+          list.append(el('li', {text: 'No new copies were written.'}));
+        }
+        return 'Rendered · ' + files.length + ' ' + (files.length === 1 ? 'file' : 'files');
+      },
+      files: () => files, hasData: () => files.length > 0
+    };
+  };
+  Object.assign(HOUSEKEEP, {
+    fileWorker, safeName, escapePattern,
+    assets: opts => ({use: 'housekeepAssets', ...opts}),
+    job: opts => ({use: 'housekeepFileJob', ...opts}),
+    entries: ctx => ctx.module('housekeepAssets').entries()
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Bakup
+====================================================================================================
+Page:        library/Bakup.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bakup.js
+----------------------------------------------------------------------------------------------------
+HOUSEKEEP.define('bakup', {
+  input: 'bank',
+  intro: 'Concatenate the selected WAVs in order, with about one second of silence after each source. CDP rounds the silence and file boundaries to its soundfile sectors.',
+  modules: [{use: 'housekeepBankList', help: 'Add and order WAVs with matching sample rate and channel count.'}]
+});
+
+====================================================================================================
+HOUSEKEEP · Batchexpand
+====================================================================================================
+Page:        library/Batchexpand.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-files.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/batchexpand.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, text, integer, assets, job, entries} = HOUSEKEEP;
+  const batchFile = 'template.bat', valuesFile = 'values.txt', output = 'expanded.bat';
+  const example = 'modify loudness 1 input.wav example.wav 1\n';
+  const column = (id, native, desc, init) => integer(id, native, desc, [1, 40], init);
+  function check(ctx, tables) {
+    const s = ctx.state, files = entries(ctx);
+    const lines = tables[batchFile].trim().split(/\r?\n/).filter(line => line.trim() && !line.trimStart().startsWith(';'));
+    const rows = lines.map(line => line.trim().split(/\s+/));
+    const values = tables[valuesFile].trim().split(/\s+/).filter(Boolean);
+    if (!files.length) return 'Load at least one source soundfile.';
+    if (!(s.inputColumn < s.outputColumn && s.outputColumn < s.valueColumn)) {
+      return 'Input, output and parameter columns must increase in that order.';
+    }
+    if (!rows.length || rows.some(row => row.length < Math.max(5, s.valueColumn) || row.length !== rows[0].length)) {
+      return 'Use a batch with equally many columns on every command line and at least five columns.';
+    }
+    if (values.length !== files.length) return 'Enter exactly one replacement value per loaded soundfile.';
+    if (ctx.mode === 1 && rows.some(row => row[s.inputColumn - 1] !== rows[0][s.inputColumn - 1] || row[s.valueColumn - 1] !== rows[0][s.valueColumn - 1])) {
+      return 'Mode 1 requires the same input filename and parameter value on every line of the template.';
+    }
+    const encoder = new TextEncoder();
+    // True when the expanded command line stays under 200 bytes. File name, output name and value replace three
+    // columns.
+    const fits = (row, rowIndex, file, fileIndex) => {
+      const expanded = [...row];
+      const dot = file.name.lastIndexOf('.');
+      const stem = dot < 0 ? file.name : file.name.slice(0, dot);
+      const ext = dot < 0 ? '' : file.name.slice(dot);
+      for (const [column, value] of [
+        [s.inputColumn, file.name], [s.outputColumn, stem + '_b' + (ctx.mode === 1 ? rowIndex : '') + ext], [s.valueColumn, values[fileIndex]]
+      ]) {
+        if (column !== 1) expanded[column - 1] = value;
+      }
+      return encoder.encode(expanded.join(' ') + '\n').length < 200;
+    };
+    if (rows.some((row, i) => ctx.mode === 1
+      ? files.some((file, j) => !fits(row, i, file, j))
+      : i < files.length && !fits(row, i, files[i], i))) {
+      return 'Keep generated command lines under 200 UTF-8 bytes.';
+    }
+    if (encoder.encode(rows[0][s.valueColumn - 1]).length >= 200 || encoder.encode(rows[0][s.inputColumn - 1]).length >= 200 ||
+        values.some(word => encoder.encode(word).length >= 199)) return 'Shorten the template or replacement value.';
+    return '';
+  }
+  define('batchexpand', {
+    input: 'none', textResult: true, workerCode: HOUSEKEEP.fileWorker,
+    modes: modes('Repeat the template for each input', 'Replace one template line per input'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Write a new CDP batch file. Column numbers count individual whitespace-separated words, starting at 1. In mode 2 CDP stops when either the template lines or the selected sources run out.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      assets({label: 'Add source soundfiles', reserved: [batchFile, valuesFile, output]}),
+      text('template', batchFile, 'Batch template (batchfile, one CDP command per line)', {init: example}),
+      text('values', valuesFile, 'Replacement parameters (datafile, one value per soundfile)', {init: '1\n'}),
+      job({pattern: '^expanded\\.bat$'}),
+      ...HOUSEKEEP.textSet('Expanded batch file')
+    ],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      column('inputColumn', 'ic', 'Input filename column', 4),
+      column('outputColumn', 'oc', 'Output filename column', 5),
+      column('valueColumn', 'pc', 'Parameter column', 6)
+    ],
+    argv: ['@module:template', '@out', '@module:values', 'inputColumn', 'outputColumn', 'valueColumn'],
+    outputPath: () => output,
+    transformCommand: (cmd, ctx) => ({...cmd, argv: [...cmd.argv.slice(0, 3), ...entries(ctx).map(file => file.name), ...cmd.argv.slice(3)]}),
+    check: (_s, ctx) => check(ctx, ctx.command().tables),
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'HOUSEKEEP-BATCHEXPAND-001', text: 'The CLI usage omits the required new batch filename. It goes after the soundfiles and before the replacement parameter datafile.'},
+      {id: 'HOUSEKEEP-BATCHEXPAND-002', text: 'The engine assembles each output line in a fixed 200-byte buffer. The editor checks the actual expanded lines, including replacements.'}
+    ]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Bundle
+====================================================================================================
+Page:        library/Bundle.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-files.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/bundle.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, assets, job, entries, textSet} = HOUSEKEEP;
+  define('bundle', {
+    input: 'none', textResult: true, workerCode: HOUSEKEEP.fileWorker,
+    modes: modes('All files', 'Non-text CDP files', 'Match file type', 'Match type and properties', 'Match type, properties and channels'),
+    intro: 'List the staged files in order. Modes 3–5 compare each file with the first non-text file using the CDP file classifier.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      assets({label: 'Add files to list', reserved: ['bundle.txt']}),
+      job({pattern: '^bundle\\.txt$'}),
+      ...textSet('File list')
+    ],
+    outputPath: () => 'bundle.txt',
+    transformCommand: (cmd, ctx) => ({...cmd, argv: [...cmd.argv.slice(0, 2), ...entries(ctx).map(file => file.name), cmd.argv.at(-1)]}),
+    check: (_s, ctx) => entries(ctx).length ? '' : 'Load at least one file.',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'HOUSEKEEP-BUNDLE-001', text: 'Mode 4 already compares channel count for soundfiles, so mode 5 includes the same soundfiles as mode 4.'},
+      {id: 'HOUSEKEEP-BUNDLE-002', text: 'Mode 1 allows arbitrary files after the first. CDP must be able to classify the first entry as sound, CDP binary data, or text.'}
+    ]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Chanphase
+====================================================================================================
+Page:        library/Chanphase.html
+Engines:     chanphase
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chanphase.js
+----------------------------------------------------------------------------------------------------
+HOUSEKEEP.define('chanphase', {
+  program: 'chanphase',
+  intro: 'Invert the polarity of a single channel while retaining every other channel.',
+  params: [HOUSEKEEP.integer('channel', 'channel', 'Channel to invert', [1, (_d, _r, channels) => Math.min(16, channels)], 1,
+    {rangeText: '1 to source channel count, up to 16'})],
+  argv: ['channel']
+});
+
+====================================================================================================
+HOUSEKEEP · Chans
+====================================================================================================
+Page:        library/Chans.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/chans.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, integer, toggle, wavSet} = HOUSEKEEP;
+  define('chans', {
+    modes: modes('Extract one channel', 'Extract all channels', 'Silence one channel', 'Mix down to mono', 'Duplicate mono to stereo'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => [
+      'Extract one channel to a mono file named by its channel number.',
+      'Write a mono file for every input channel. Select a result to audition it.',
+      'Silence the chosen channel. A mono input goes to the opposite side of a stereo result.',
+      'Mix the input to mono. The optional polarity inversion applies only to stereo.',
+      'Write the mono signal to both channels of a stereo file.'
+    ][mode - 1],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('channel', 'channo', 'Channel', [1, (_d, _r, channels) => channels], 1, {modes: [1, 3], rangeText: '1 to source channel count'}),
+      toggle('invert', '-p', 'Invert channel 2 before summing', {modes: [4], note: 'stereo only'})
+    ],
+    argv: mode => mode === 1 ? ['channel', '@out'] : mode === 2 ? ['@out'] : ['channel', 'invert'],
+    outputPath: mode => mode <= 2 ? '' : '/out.wav',
+    outPattern: '^(?:in_c[0-9]+|out)\\.wav$',
+    modules: wavSet('Audition output channel'),
+    //: sourceCheck. Conditions the source must meet (channels, length, sample rate).
+    sourceCheck: (_s, {source, mode}) => {
+      if (mode === 4 && source.channels < 2) return 'This mode needs a multichannel source.';
+      if (mode === 5 && source.channels !== 1) return 'This mode needs a mono source.';
+      return '';
+    }
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Copy
+====================================================================================================
+Page:        library/Copy.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-files.js (above), housekeep-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/copy.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, integer, toggle, assets, job, entries, escapePattern} = HOUSEKEEP;
+  const baseName = name => name.replace(/\.[^.]+$/, '');
+  const extension = name => name.slice(baseName(name).length);
+  const output = name => (baseName(name) ? baseName(name) : 'source') + '_copy' + (extension(name) || '.txt');
+  // Output file pattern: one copy with the same name in mode 1, numbered copies in the other mode.
+  function parameters(mode, files) {
+    if (!files.length) return '';
+    return mode === 1 ? '^' + escapePattern(output(files[0].name)) + '$' :
+      '^' + escapePattern(baseName(files[0].name)) + '_[0-9]{3}' + escapePattern(extension(files[0].name)) + '$';
+  }
+  define('copy', {
+    input: 'none', textResult: true, workerCode: HOUSEKEEP.fileWorker,
+    modes: modes('Copy once', 'Make numbered copies'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => mode === 1
+      ? 'Copy one CDP sound, analysis or text file to a new file. CDP copies the contents and can rewrite file headers or text spacing.'
+      : 'Make numbered copies of the first soundfile. Load any existing copies after it to give CDP the same collision checks in the private render filesystem.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      assets({label: mode => mode === 1 ? 'Add the file to copy' : 'Add source and any existing copies',
+        role: (i, mode) => i === 0 ? 'source' : mode === 2 ? 'existing copy' : 'unused in mode 1'}),
+      job({pattern: ctx => parameters(ctx.mode, entries(ctx)), report: 'copy-report.txt'}),
+      {use: 'housekeepCopies', key: 'textResult'}
+    ],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('count', 'count', 'Number of duplicates', [1, 999], 1, {modes: [2]}),
+      toggle('ignore', '-i', 'Skip already existing numbers', {modes: [2]})
+    ],
+    argv: ['@out', 'count', 'ignore'],
+    outputPath: () => '',
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, ctx) {
+      const first = entries(ctx)[0]?.name || 'source.wav';
+      const argv = [...cmd.argv.slice(0, 2), first, ...(ctx.mode === 1 ? [output(first)] : cmd.argv.slice(2))];
+      return {...cmd, argv};
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check(_s, ctx) {
+      const files = entries(ctx);
+      if (!files.length) return 'Load the source file.';
+      if (ctx.mode === 1 && files.slice(1).some(file => file.name === output(files[0].name))) return 'Rename or remove the staged file with the same name as the copy.';
+      if (ctx.mode === 2 && !extension(files[0].name)) return 'Give the source soundfile its filename extension.';
+      return ctx.mode === 1 ? HOUSEKEEP_FAULTS.copyText(files[0]) : '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'HOUSEKEEP-COPY-001', text: 'The word-list reader uses a fixed text buffer. Long lines can be split mid-word. The editor checks the line length for text copies.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Deglitch
+====================================================================================================
+Page:        library/Deglitch.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/deglitch.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, field, toggle} = HOUSEKEEP;
+  const oneSample = (_d, rate, channels) => 1000 * channels / rate;
+  define('deglitch', {
+    intro: 'Silence short glitches surrounded by low-level signal. The search measures the average absolute level over the selected window.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      field('glitch', 'glitch', 'Maximum glitch duration', [oneSample, 1000], 10, {unit: 'ms', rangeText: '1000 × input channels / sample rate to 1000 ms'}),
+      field('silence', 'sil', 'Minimum silence each side', [.3, 1000], 30, {unit: 'ms'}),
+      field('threshold', 'thresh', 'Maximum silence level', [0, 1], .005, {unit: 'linear'}),
+      field('splice', 'splice', 'Splice length', [0, 50], 2, {unit: 'ms', common: 'splice', note: 'at most half the minimum silence'}),
+      field('window', 'window', 'Detection window', [oneSample, 4], 1, {unit: 'ms', rangeText: '1000 × input channels / sample rate to 4 ms'}),
+      toggle('details', '-s', 'List detected glitches in the render log')
+    ],
+    argv: ['glitch', 'silence', 'threshold', 'splice', 'window', 'details'],
+    check: (s, {rate}) => 2 * Math.max(1, Math.round(s.splice * rate / 1000)) > Math.max(1, Math.round(s.silence * rate / 1000))
+      ? 'The rounded splice must be at most half the rounded minimum silence.' : '',
+    notes: [{id: 'HOUSEKEEP-DEGLITCH-001', text: 'The help suggests a zero-length splice for a zero threshold. The engine rounds a splice of 0 ms to one sample.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Disk
+====================================================================================================
+Page:        library/Disk.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-files.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/disk.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, assets, job, entries, textSet} = HOUSEKEEP;
+  define('disk', {
+    input: 'none', textResult: true, workerCode: HOUSEKEEP.fileWorker,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Ask CDP for available disk space and estimated recording time. A soundfile supplies its sample rate. Other inputs use 44100 Hz. This build stops with the engine fault shown below.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      assets({label: 'Add a reference file', role: i => i === 0 ? 'reference' : 'unused'}),
+      job({report: 'disk-report.txt'}),
+      ...textSet('Disk report')
+    ],
+    argv: ['@out'],
+    outputPath: () => '',
+    transformCommand: (cmd, ctx) => ({...cmd, argv: [...cmd.argv, entries(ctx)[0]?.name || 'reference.wav']}),
+    check: (_s, ctx) => entries(ctx).length ? '' : 'Load one reference file.',
+    errorHint: () => ' · This CDP build cannot run the command; see Engine notes.',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'HOUSEKEEP-DISK-001', text: 'Desktop CDP and CDP WASM try to create an output file for this terminal-only command and fail with Invalid process_type 14. The browser cannot measure native disk space.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Endclicks
+====================================================================================================
+Page:        library/Endclicks.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/endclicks.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, field, toggle} = HOUSEKEEP;
+  define('endclicks', {
+    intro: 'Trim and splice the start, the end, or both, using the gate level to find usable signal.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      field('gate', 'gate', 'Gate level', [0, 1], .02, {unit: 'linear'}),
+      field('splice', 'splicelen', 'Splice length', [0, 200], 2, {unit: 'ms', common: 'splice'}),
+      toggle('start', '-b', 'Trim the start', {init: true}),
+      toggle('end', '-e', 'Trim the end', {init: true})
+    ],
+    argv: ['gate', 'splice', 'start', 'end'],
+    check: s => !s.start && !s.end ? 'Enable trim at the start, the end, or both.' : ''
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Gate
+====================================================================================================
+Page:        library/Gate.html
+Engines:     gate
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/gate.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, field} = HOUSEKEEP;
+  define('gate', {
+    program: 'gate', mono: true,
+    modes: modes('Replace low-level sound with silence', 'Edit low-level sound out'),
+    intro: 'Gate a mono WAV at the chosen level. Mode 1 retains the original duration. Mode 2 removes the low-level sections and shortens the file.',
+    params: [field('gate', 'gatelevel', 'Gate level', [-96, 0], -26, {unit: 'dB', note: 'linear amplitude must exceed 1 / sample rate'})],
+    argv: ['gate'],
+    check: (s, {rate}) => 10 ** (s.gate / 20) <= 1 / rate
+      ? 'Choose a gate above ' + CDP.util.fmt(-20 * Math.log10(rate), 5) + ' dB for this sample rate.' : '',
+    notes: [{id: 'GATE-001', text: 'Mode 1 can print a truncation warning in the WASM log even when it returns a complete WAV with the original frame count.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Extract
+====================================================================================================
+Page:        library/HousekeepExtract.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/housekeepextract.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, field, integer, toggle, wavSet, text} = HOUSEKEEP;
+  const cuts = [1, 6];
+  const gate = (id, label, flag, extra = {}) => field(id, id, label, [0, 1], 0, {flag, unit: 'linear', ...extra});
+  const switchFlag = (id, flag, label) => toggle(id, flag, label, {modes: [3]});
+  const args = ['gate', 'endgate', 'threshold', 'backtrack', 'initial', 'minsize', 'gatewindow'];
+  define('housekeepextract', {
+    process: 'extract', title: 'HOUSEKEEP EXTRACT',
+    modes: modes('Extract significant events', 'Preview the analysis envelope', 'Top and tail', 'Shift DC offset', 'Modify by hand (retired)', 'Write onset times'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => [
+      'Gate the sector envelope and write a separate WAV for every accepted event.',
+      'Read the sector peak envelope as a short soundfile. Use its values to choose a gate for modes 1 and 6.',
+      'Trim low-level signal at the beginning and end. Either boundary can be kept.',
+      'Offset each sample by the chosen amount. CDP reduces the level if necessary to avoid clipping.',
+      'The native executable retains this mode number and rejects the sample-value file before processing.',
+      'Detect significant events and write their onset times in seconds.'
+    ][mode - 1],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'housekeepSplitSource', modes: [1]},
+      ...wavSet('Audition extracted event', [1]),
+      text('sampleValues', '/values.txt', 'Sample values (valsfile, sample-number and sample-value pairs, retired mode)', {modes: [5]}),
+      {use: 'textResult', modes: [6], name: 'onsets.txt', label: 'Onset times (seconds)'}
+    ],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      gate('gate', 'Opening gate', mode => mode === 6 ? '' : '-g', {modes: [1, 3, 6], init: .025}),
+      {id: 'splice', type: 'number', native: 'splice', flag: '-s', desc: 'Splice length', unit: 'ms', range: [0, 200],
+        rangeText: '2–200 ms in mode 1, 0–200 ms in mode 3', init: 15, modes: [1, 3], common: 'splice'},
+      gate('endgate', 'End gate', mode => mode === 6 ? '' : '-e', {modes: cuts, note: '0 = opening gate'}),
+      gate('threshold', 'Minimum event peak', mode => mode === 6 ? '' : '-t', {modes: cuts, native: 'threshold'}),
+      integer('hold', 'hold', 'Hold until this many sectors before the next start', [0, 64], 0, {flag: '-h', modes: [1], unit: 'sectors'}),
+      integer('backtrack', 'baktrak', 'Look back before gate opens', [0, 64], 0, {flag: mode => mode === 6 ? '' : '-b', modes: cuts, unit: 'sectors'}),
+      gate('initial', 'Backtrack level', mode => mode === 6 ? '' : '-i', {native: 'initlevel', modes: cuts, note: 'used with backtracking'}),
+      field('minsize', 'minsize', 'Minimum event length', [0, duration => duration], duration => Math.min(.03, duration), {
+        modes: cuts, flag: mode => mode === 6 ? '' : '-l', rangeText: '0 to source duration in seconds'}),
+      integer('gatewindow', 'gatewin', 'Closing-gate window', [0, 64], 0, {
+        modes: cuts, flag: mode => mode === 6 ? '' : '-w', unit: 'sectors', note: '0 or 1 uses the current sector only'}),
+      toggle('stop', '-n', 'Stop when a numbered output already exists', {modes: [1]}),
+      switchFlag('keepStart', '-b', 'Keep the start'),
+      switchFlag('keepEnd', '-e', 'Keep the end'),
+      field('shift', 'shift', 'DC offset to add', [-1, 1], 0, {modes: [4], unit: 'linear'})
+    ],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: mode => [
+      ['@out', 'gate', 'splice', 'endgate', 'threshold', 'hold', 'backtrack', 'initial', 'minsize', 'gatewindow', 'stop'],
+      [], ['gate', 'splice', 'keepStart', 'keepEnd'], ['shift'], ['@module:sampleValues'], args
+    ][mode - 1],
+    outputPath: mode => mode === 1 ? '' : mode === 6 ? '/onsets.txt' : '/out.wav',
+    outPattern: mode => mode === 1 ? '^slice-[0-9]+\\.wav$' : mode === 6 ? '^onsets\\.txt$' : HOUSEKEEP.wavPattern,
+    textResult: mode => mode === 6,
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, {mode}) {
+      if (mode === 1 && (!Number.isInteger(s.splice) || s.splice < 2)) return 'Mode 1 requires an integer splice length of 2–200 ms.';
+      if (mode === 3 && s.keepStart && s.keepEnd) return 'Leave at least one boundary available to trim.';
+      return HOUSEKEEP_FAULTS.retiredExtraction(mode);
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'HOUSEKEEP-EXTRACT-001', text: 'Mode 5 is a reserved command address. The CLI rejects it as “THIS PROCESS IS NO LONGER AVAILABLE”.'},
+      {id: 'HOUSEKEEP-EXTRACT-002', text: 'Mode 6 requires an output text filename between the source and the seven numeric parameters. The one-line executable usage omits that filename.'},
+      {id: 'HOUSEKEEP-EXTRACT-003', text: 'At end of file, mode 6 calls the two-array cut recorder even though onset mode reserves only one array. The two-onset regression with a sounding final segment currently succeeds.'}
+    ]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · HousekeepGate
+====================================================================================================
+Page:        library/HousekeepGate.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/housekeepgate.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, integer, wavSet} = HOUSEKEEP;
+  define('housekeepgate', {
+    process: 'gate', title: 'HOUSEKEEP GATE',
+    modes: modes('Split at zeros', 'Split at zeros (alias)', 'Split at zeros (alias)', 'Split at zeros (alias)', 'Split at zeros (alias)'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Split the source into separate numbered soundfiles at runs of zeros in the first channel. The required output argument controls the float flag; CDP derives the numbered names from the source instead.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('zeros', 'zerocnt', 'Consecutive zero samples per channel', [1, 33], 4, {flag: '-z'}),
+      HOUSEKEEP.toggle('float', '-f', 'Output sample format', {states: ['source format', '32-bit float']})
+    ],
+    argv: ['zeros'],
+    outputPath: (_mode, state) => (state.float ? '-f' : '') + '/out.wav',
+    modules: [{use: 'housekeepSplitSource'}, ...wavSet('Audition segment')],
+    outPattern: '^slice-[0-9]+\\.wav$',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'HOUSEKEEP-GATE-001', text: 'The Release 8 parser requires a mode (1–5) although its help omits it. The process ignores the mode and runs the same splitter for each accepted value.'},
+      {id: 'HOUSEKEEP-GATE-002', text: 'The filename supplied as the output is ignored for naming. The engine replaces the last character of the input stem with a segment number.'},
+      {id: 'HOUSEKEEP-GATE-003', text: 'For multichannel input the engine tests only channel 1 for silence. A gap on channel 1 can cut sounding material in the other channels.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Pairex
+====================================================================================================
+Page:        library/Pairex.html
+Engines:     pairex
+Also loads:  housekeep-common.js (above), housekeep-faults.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/pairex.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, integer} = HOUSEKEEP;
+  const range = [1, (_d, _r, channels) => Math.min(8, channels)];
+  const rangeText = '1 to source channel count, up to 8';
+  define('pairex', {
+    program: 'pairex',
+    intro: 'Extract two different channels as an ordered stereo pair. The command joins their channel numbers into one value (for example 42).',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('left', 'pair first digit', 'Left source channel', range, 1, {rangeText, value: s => 10 * s.left + s.right}),
+      integer('right', 'pair second digit', 'Right source channel', range, 2, {rangeText})
+    ],
+    argv: ['left'],
+    sourceCheck: (s, {source}) => source.channels <= 2
+      ? 'Load a WAV with more than two channels.' : HOUSEKEEP_FAULTS.pairexRight(s, source),
+    check: s => s.left === s.right ? 'Choose two different source channels.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'PAIREX-001', text: 'The engine checks the first channel against the input twice. The editor requires both digits to name channels present in the input.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Remove
+====================================================================================================
+Page:        library/Remove.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-files.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/remove.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, toggle, assets, job, textSet, safeName} = HOUSEKEEP;
+  define('remove', {
+    input: 'none', textResult: true, workerCode: HOUSEKEEP.fileWorker,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Ask CDP to remove numbered copies of the named file from the private render filesystem. The browser’s input files on disk remain untouched. This build stops with the engine fault shown below.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      assets({label: 'Add numbered copies', target: 'Base filename (filename, e.g. source.wav)',
+        help: 'Stage files such as source_001.wav and source_002.wav. The base file itself is optional.'}),
+      job({report: 'remove-report.txt'}),
+      ...textSet('Removal report')
+    ],
+    params: [toggle('all', '-a', 'Search every numbered slot', {states: ['stop after 10 misses', 'search all 999 slots']})],
+    argv: ['@out', 'all'],
+    outputPath: () => '',
+    transformCommand: (cmd, ctx) => ({...cmd, argv: [cmd.argv[0], ctx.module('housekeepAssets').target(), ...cmd.argv.slice(1)]}),
+    check: (_s, ctx) => safeName(ctx.module('housekeepAssets').target()) ? '' : 'Enter a base filename without a path or spaces.',
+    errorHint: () => ' · This CDP build cannot run the command; see Engine notes.',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'HOUSEKEEP-REMOVE-001', text: 'Desktop CDP and CDP WASM fail with Invalid process_type 20 before the deletion routine runs. No staged file is deleted by this build.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Repair
+====================================================================================================
+Page:        library/Repair.html
+Engines:     repair
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/repair.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, integer, wavSet} = HOUSEKEEP;
+  define('repair', {
+    program: 'repair', input: 'bank', mono: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Join groups of mono WAVs into numbered multichannel results. Enter all files for output channel 1 in result order, then all files for channel 2, and so on.',
+    params: [integer('channels', 'channels', 'Output channel count', [2, 16], 2, {common: 'channels'})],
+    argv: ['channels'],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'housekeepBankList', help: 'Use matching sample rates. The sources for the same output file must have equal frame counts.',
+      // Shows for each input file which channel of which output it becomes.
+      role: (i, ctx) => {
+        const count = ctx.bank.length / ctx.state.channels;
+        if (Number.isInteger(count) && count > 0) return 'channel ' + (Math.floor(i / count) + 1) + ' → output ' + (i % count + 1);
+        return '';
+      }}, ...wavSet('Audition assembled file')],
+    outPattern: '^out_[0-9]+\\.wav$',
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, {bank}) => {
+      const count = bank.length / s.channels;
+      if (!Number.isInteger(count) || count < 1) return 'Load a positive multiple of ' + s.channels + ' mono WAVs.';
+      for (let i = 0; i < bank.length; i++) {
+        const first = bank[i % count], file = bank[i];
+        if (Math.round(file.d * file.rate) !== Math.round(first.d * first.rate)) {
+          return 'Match the number of frames in ' + first.name + ' and ' + file.name + ' for output ' + (i % count + 1) + '.';
+        }
+      }
+      return '';
+    },
+    readout: (s, {bank}) => bank.length / s.channels + ' output files · ' + s.channels + ' channels per file'
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Respec
+====================================================================================================
+Page:        library/Respec.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/respec.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, integer, choice} = HOUSEKEEP;
+  const legalRates = [0, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000];
+  const channelCounts = [0, 1, 2, 4, 6, 8, 16];
+  const settings = {modes: [3]};
+  const optional = values => ['Keep source', ...values.slice(1).map(String)];
+  define('respec', {
+    modes: modes('Resample', 'Convert sample format', 'Reinterpret sample rate or channel count'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: mode => [
+      'Resample the waveform with CDP’s cubic-spline interpolation and write it at the new rate.',
+      'Convert 16-bit PCM to 32-bit float or 32-bit float to 16-bit PCM according to the source format.',
+      'Set new header properties without resampling or remixing. Changing the sample rate changes pitch and duration. Changing the channel count regroups samples. The WASM engine writes float input as 16-bit in this mode.'
+    ][mode - 1],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      integer('rate', 'new_samplerate', 'Resample to', [16000, 96000], 48000, {unit: 'Hz', modes: [1]}),
+      choice('headerRate', 'srate', 'Set header sample rate', legalRates, 0, 'unchanged or 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000 Hz',
+        {...settings, options: optional(legalRates), flag: '-s', omitWhen: s => !s.headerRate}),
+      choice('channels', 'channels', 'Set header channel count', channelCounts, 0, 'unchanged or 1, 2, 4, 6, 8, 16',
+        {...settings, options: optional(channelCounts), flag: '-c', common: 'channels', omitWhen: s => !s.channels})
+    ],
+    argv: ['rate', 'headerRate', 'channels'],
+    sourceCheck: (_s, {mode, source}) => mode >= 2 && !(source.bits === 16 || source.type === 3 && source.bits === 32)
+      ? 'This mode requires 16-bit PCM or 32-bit float.' : '',
+    notes: [{id: 'HOUSEKEEP-RESPEC-001', text: 'Mode 1 accepts any integer sample rate from 16000 to 96000 Hz. Mode 3 rejects unlisted rates, including 64000 Hz, and accepts only the displayed channel counts.'},
+      {id: 'HOUSEKEEP-RESPEC-002', text: 'With 32-bit float input in mode 3, the WASM engine writes 16-bit PCM. The installed desktop build failed parameter initialisation on its own mode 2 float output. Mode 2 explicitly converts between the two formats.'}]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Sort
+====================================================================================================
+Page:        library/Sort.html
+Engines:     housekeep
+Also loads:  housekeep-common.js (above), housekeep-files.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sort.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, modes, field, toggle, assets, job, entries, textSet, text} = HOUSEKEEP;
+  const list = 'sort-list.txt';
+  const durationModes = {modes: [3, 4], unit: 's'};
+  define('sort', {
+    input: 'none', textResult: true, workerCode: HOUSEKEEP.fileWorker,
+    modes: modes('File type', 'Sample rate', 'Duration bands', 'Logarithmic duration bands', 'Ascending duration', 'Check for rogues'),
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Sort the named files in the worker filesystem. Leave the list empty to use all staged files in order. For an imported list, match each entry to its CDP filename below.',
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      assets({label: 'Add files to inspect', reserved: [list, 'sort-report.txt']}),
+      text('list', list, 'File list (listfile, one CDP filename per line or blank to use the loaded files)'),
+      job({pattern: '^sort-list\\.(?:mot|stt|qdt|ant|pct|trt|fot|ett|ott|48|44|32|24|22|16|len)$',
+        report: 'sort-report.txt', empty: 'CDP reported no anomalies.'}),
+      ...textSet('Sorted lists and diagnostic report')
+    ],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      field('small', 'small', 'Upper edge of shortest duration band', [.005, 120], 1, durationModes),
+      field('large', 'large', 'Lower edge of longest duration band', [.005, 120], 16, durationModes),
+      field('step', 'step', 'Duration band increment', [.005, 60], 1, {modes: [3], unit: 's'}),
+      field('ratio', 'step', 'Duration band ratio', [1.414, 8], 2, {modes: [4], unit: '×'}),
+      toggle('omitDuration', '-l', 'Omit durations from output', {modes: [3, 4, 5]})
+    ],
+    argv: ['@module:list', '@out', 'small', 'large', 'step', 'ratio', 'omitDuration'],
+    outputPath: () => '',
+    //: transformCommand. Changes the finished command just before it runs.
+    transformCommand(cmd, ctx) {
+      if (!cmd.tables[list].trim()) cmd.tables[list] = entries(ctx).map(file => file.name).join('\n') + '\n';
+      return cmd;
+    },
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, ctx) {
+      if (!ctx.command().tables[list].trim()) return 'Load files or enter a list to inspect.';
+      if (ctx.mode === 3 || ctx.mode === 4) {
+        if (Math.abs(s.large - s.small) < .000002) return 'Set different short and long duration boundaries.';
+        let low = Math.min(s.small, s.large), high = Math.max(s.small, s.large);
+        for (let i = 1; i < 512; i++) {
+          low = ctx.mode === 3 ? low + s.step : low * s.ratio;
+          if (low >= high) return '';
+        }
+        return 'Use fewer than 512 duration bands.';
+      }
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [
+      {id: 'HOUSEKEEP-SORT-001', text: 'The engine takes small, large and step in modes 3 and 4, not mode 2. Mode 5 accepts -l. Type lists for quad and envelope data use .qdt and .ett.'},
+      {id: 'HOUSEKEEP-SORT-002', text: 'Modes 1 and 2 rely on process exit to flush their list files. The HOUSEKEEP worker closes buffered streams before handing the file contents to the page.'}
+    ]
+  });
+})();
+
+====================================================================================================
+HOUSEKEEP · Tostereo
+====================================================================================================
+Page:        library/Tostereo.html
+Engines:     tostereo
+Also loads:  housekeep-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/tostereo.js
+----------------------------------------------------------------------------------------------------
+(() => {
+  const {define, field, integer} = HOUSEKEEP;
+  const time = {unit: 's', rangeText: '0 to source duration in seconds'};
+  const span = [0, duration => duration];
+  define('tostereo', {
+    program: 'tostereo', refreshInitials: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Move a stereo WAV from a mono mix to stereo between two source positions. Reverse their order to converge from stereo to mono. With more than two output channels, a centre channel can fork to its two neighbours.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      field('start', 'start', 'Start of divergence', span, 0, time),
+      field('end', 'end', 'End of divergence', span, duration => duration, time),
+      integer('channels', 'ochans', 'Output channels', [2, 16], 2, {flag: '-o', common: 'channels', omitWhen: s => s.channels === 2}),
+      integer('left', 'leftchan', 'Left or centre output', [0, 16], 0, {flag: '-l', rangeText: 'unset (0) or 1–16, within output count', omitWhen: s => !s.left}),
+      integer('right', 'rightchan', 'Right output', [0, 16], 0, {flag: '-r', rangeText: 'unset (0) or 1–16, within output count', omitWhen: s => !s.right}),
+      field('mix', 'mixlev', 'Level of each channel in mono', [0, 1], 0, {flag: '-m', unit: 'linear', rangeText: '0 for automatic, or 0.5–1', omitWhen: s => !s.mix})
+    ],
+    argv: ['start', 'end', 'channels', 'left', 'right', 'mix'],
+    markers: ['start', 'end'].map(id => ({id, get: s => s[id], set: (s, t) => { s[id] = t; }, scale: (s, k) => { s[id] *= k; }})),
+    sourceCheck: (_s, {source}) => source.channels !== 2 ? 'Load a stereo WAV.' : '',
+    //: check. Rules between parameters that a single range cannot express.
+    check: s => {
+      if (Math.abs(s.start - s.end) < .000002) return 'Choose distinct start and end times.';
+      if (s.mix > 0 && s.mix < .5) return 'Set the mono mix level to 0 for automatic, or 0.5–1.';
+      if (s.channels === 2 && !s.left && !s.right) return '';
+      if (!s.left || (s.channels === 2 && !s.right)) return 'Set both output channels for stereo, or a centre channel for multichannel fork.';
+      if (s.left > s.channels || s.right > s.channels) return 'Choose routing channels within the output channel count.';
+      return s.left === s.right ? 'Choose different left and right output channels.' : '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [{id: 'TOSTEREO-001', text: 'The right output selector’s unset state omits -r. This triggers the documented fork when a centre channel is set and the output has more than two channels. CDP rejects an explicit -r0.'}]
+  });
+})();
+
+

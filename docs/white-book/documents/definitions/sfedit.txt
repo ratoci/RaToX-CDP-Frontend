@@ -1,0 +1,1294 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · SFEDIT
+====================================================================================================
+33 pages: Cantor, Constrict, Envcut, Isolate, Manysil, Packet, Partition, PrefixSilence, Rejoin, Retime,
+Cut, Cutend, Cutmany, Excise, Excises, Insert, Insil, Join, Joindyn, Joinseq, Masks, Noisecut,
+Randchunks, Randcuts, Replace, Sphinx, Syllables, Twixt, Zcut, Zcuts, Silend, Subtract,
+Waveform
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+FILES SHARED BY SEVERAL PAGES OF SFEDIT
+====================================================================================================
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfedit-common.js
+Used by 33 pages: Cantor, Constrict, Envcut, Isolate, Manysil, Packet, Partition, PrefixSilence, Rejoin, Retime, Cut, Cutend, Cutmany, Excise, Excises, Insert, Insil, Join, Joindyn, Joinseq, Masks, Noisecut, Randchunks, Randcuts, Replace, Sphinx, Syllables, Twixt, Zcut, Zcuts, Silend, Subtract, Waveform
+----------------------------------------------------------------------------------------------------
+// SFEDIT pages · which engine runs each program of the SFEDIT chapter, and settings the SFEDIT pages share.
+// Every SFEDIT page takes its program, argv0 and engine from SFEDIT_CMD, so a corrected kernel can replace CDP's in this
+// one place (as defs/modify-common.js does for MODIFY). A replacement must accept the same command lines.
+window.SFEDIT_KERNEL = {
+  name: 'CDP8 SFEDIT chapter programs (cdp-wasm 0.7.0)',
+  // program → engine side modules (all in npm cdp-wasm 0.7.0).
+  engines: {sfedit: ['sfedit'], cantor: ['cantor'], constrict: ['constrict'], envcut: ['envcut'], isolate: ['isolate'], manysil: ['manysil'],
+    packet: ['packet'], partition: ['partition'], prefix: ['prefix'], rejoin: ['rejoin'], retime: ['retime'], silend: ['silend'],
+    subtract: ['subtract'], waveform: ['waveform']}
+};
+window.SFEDIT_CMD = (program, argv0) => ({program, argv0, engine: window.SFEDIT_KERNEL.engines[program] || [program]});
+
+window.SFEDIT_COMMON = (() => {
+  const note = (id, text) => ({id, text});
+  const paths = (name, command) => ({cdp: 'Time domain › SFEDIT › ' + name, command});
+  // The three time units of most `sfedit` programs (EDIT_SECS, EDIT_SAMPS, EDIT_STSAMPS).
+  const UNIT_MODES = [{label: 'Time in seconds'}, {label: 'Time as sample count'}, {label: 'Time as grouped-sample count'}];
+  const unit = m => m === 2 ? 'samples' : m === 3 ? 'frames' : 's';
+  const samples = (d, r, ch) => Math.round(d * r) * (ch || 1), frames = (d, r) => Math.round(d * r);
+  // A time parameter in the three units: id (mode 1, seconds), id + 'N' (mode 2, samples), id + 'G' (mode 3, grouped
+  // samples). hi(d) gives the upper limit in seconds (default: the source duration). CDP: "dd" in mode 1, "ii" in 2 and 3.
+  function time(id, native, desc, init, o = {}) {
+    const hi = o.hi || (d => d), modes = o.modes || [1, 2, 3];
+    const rt = o.rangeText || '0 to source duration';
+    const list = [{id, native, type: 'number', desc, unit: 's', range: [0, hi], rangeText: rt, init, modes: modes.filter(m => m === 1)}];
+    if (modes.includes(2)) list.push({id: id + 'N', native, type: 'integer', desc, unit: 'samples', range: [0, (d, r, ch) => samples(hi(d), r, ch)],
+      rangeText: rt.replace('source duration', 'sample count of the source') + '; rounded to whole frames', init: Math.round(init * 44100), modes: [2]});
+    if (modes.includes(3)) list.push({id: id + 'G', native, type: 'integer', desc, unit: 'grouped samples', range: [0, (d, r) => frames(hi(d), r)],
+      rangeText: rt.replace('source duration', 'frame count of the source') + ' (1 = one sample in every channel)', init: Math.round(init * 44100), modes: [3]});
+    return list.map(p => ({...p, ...(o.extra || {})}));
+  }
+  const tid = (id, m) => m === 2 ? id + 'N' : m === 3 ? id + 'G' : id;
+  // The value of a time parameter in seconds, whichever unit the mode uses.
+  function secondsOf(s, c, id) {
+    const src = c.source, m = c.mode; if (m === 1 || !src) return s[id];
+    return m === 2 ? s[id + 'N'] / src.channels / src.rate : s[id + 'G'] / src.rate;
+  }
+  // Stores a time in the unit of the current mode: seconds, samples or frames.
+  function setSeconds(s, c, id, t) {
+    const src = c.source, m = c.mode, f = Math.round(Math.max(0, Math.min(t, src.d)) * src.rate);
+    if (m === 2) s[id + 'N'] = f * src.channels; else if (m === 3) s[id + 'G'] = f; else s[id] = f / src.rate;
+  }
+  // A marker on the source for a time parameter in any unit (unit modes) or in seconds (o.secondsOnly).
+  const marker = (id, label, o = {}) => ({id, label,
+    get: (s, c) => o.secondsOnly ? s[id] : secondsOf(s, c, id),
+    set: (s, t, c) => { if (o.secondsOnly) s[id] = Math.round(Math.max(0, Math.min(t, c.source.d)) * c.source.rate) / c.source.rate; else setSeconds(s, c, id, t); },
+    scale: (s, k) => { s[id] *= k; if (!o.secondsOnly) { s[id + 'N'] = Math.round(s[id + 'N'] * k); s[id + 'G'] = Math.round(s[id + 'G'] * k); } }});
+  // -w splice window, 0–5000 ms (EDIT_SPLICEMAX), default 15 ms (EDIT_SPLICELEN).
+  const splice = (extra = {}) => ({id: 'splice', common: 'splice', native: 'splice', flag: '-w', type: 'number', desc: 'Splice window', unit: 'ms', range: [0, 5000], rangeText: '0–5000 ms', init: 15, ...extra});
+  const mono = (_s, c) => c.source && c.source.channels !== 1 ? 'This process works only on mono files.' : '';
+  return {note, paths, UNIT_MODES, unit, time, tid, secondsOf, marker, splice, mono};
+})();
+
+====================================================================================================
+SFEDIT · Cantor
+====================================================================================================
+Page:        library/Cantor.html
+Engines:     cantor
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/cantor.js
+----------------------------------------------------------------------------------------------------
+// CANTOR SET · definition for cdp-lib
+// CDP: cantor set 1-2 infile outfile holesize holedig depth-trig splicelen maxdur [-e]
+//      cantor set 3   infile outfile holelev holedig layercnt layerdec maxdur
+// The mode comes before infile (the usage text CDP prints puts it after outfile: CANTOR-001).
+// Ranges (new/cantor.c): mode 1 holesize 0–99 % (0.333); mode 2 holesize 0–source duration/3; holedig 0.001–1 (0.1);
+// depth-trig 0.001–1 (0.5); splicelen 3–50 ms (5). Mode 3 ("diidd"): holelev 0–0.99 (0); holedig 2–256 (8); layercnt 1–100 (4);
+// layerdec 0.01–1 (0.5). maxdur 2 × source duration to 32767 s (60). Mono input. Outputs <outfile>0, <outfile>1 …
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'cantor', ...SFEDIT_CMD('cantor', 'set'), title: 'CANTOR SET', processId: 'cdp.cantor.set',
+    paths: S.paths('CANTOR', 'cantor set'), manual: 'cantor',
+    outputPath: () => '/out.wav', outPattern: '^out\\d+\\.wav$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts a hole in the middle third of a mono sound, gradually, then holes in the middle thirds of the remaining parts, and so on. Each stage is written as its own file until maxdur is reached. Mode 3 uses layered vibrato envelopes instead of cuts.',
+    modes: [{label: 'Hole size as a percentage'}, {label: 'Hole size as a duration'}, {label: 'Layered vibrato envelopes'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'holepc', native: 'holesize', type: 'number', desc: 'Hole size, share of the current segment', unit: '%', range: [0, 99], rangeText: '0–99 %', init: 33, modes: [1]},
+      {id: 'holedur', native: 'holesize', type: 'number', desc: 'Hole size', unit: 's', range: [0, d => d / 3], rangeText: '0 to a third of the source duration', init: d => Math.round(d / 9 * 1000) / 1000, modes: [2]},
+      {id: 'holedig', native: 'holedig', type: 'number', desc: 'Depth of each cut', range: [.001, 1], rangeText: '0.001–1', init: .1, modes: [1, 2]},
+      {id: 'trig', native: 'depth-trig', type: 'number', desc: 'Hole depth that starts the next holes', range: [.001, 1], rangeText: '0.001–1', init: .5, modes: [1, 2]},
+      {id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [3, 50], rangeText: '3–50 ms', init: 5, modes: [1, 2]},
+      {id: 'holelev', native: 'holelev', type: 'number', desc: 'Level at the bottom of the holes', range: [0, .99], rangeText: '0–0.99', init: 0, modes: [3]},
+      {id: 'repets', native: 'holedig', type: 'integer', desc: 'Repetitions before full depth', range: [2, 256], rangeText: '2–256', init: 8, modes: [3]},
+      {id: 'layercnt', native: 'layercnt', type: 'integer', desc: 'Number of vibrato layers', range: [1, 100], rangeText: '1–100', init: 4, modes: [3]},
+      {id: 'layerdec', native: 'layerdec', type: 'number', desc: 'Depth of each layer against the one before', range: [.01, 1], rangeText: '0.01–1', init: .5, modes: [3]},
+      {id: 'maxdur', native: 'maxdur', type: 'number', desc: 'Total length of all outputs', unit: 's', range: [d => 2 * d, 32767], rangeText: '2 × source duration to 32767 s; CDP default 60', init: d => Math.ceil(4 * d)},
+      {id: 'extend', flag: '-e', type: 'switch', desc: 'Extend the sound beyond the splice limits (-e)', modes: [1, 2]}],
+    modules: [{use: 'numberedWavs', label: 'Stage'}],
+    argv: m => m === 3 ? ['holelev', 'repets', 'layercnt', 'layerdec', 'maxdur'] : [m === 1 ? 'holepc' : 'holedur', 'holedig', 'trig', 'splice', 'maxdur', 'extend'],
+    sourceCheck: S.mono,
+    notes: [S.note('CANTOR-001', 'Documentation. The usage text CDP prints puts the mode after outfile; CDP reads it before infile, as the manual says.'),
+      S.note('CANTOR-002', 'Outputs. Each stage is a file the length of the source, numbered from 0 (out0.wav …); maxdur ÷ source duration gives the number of files.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Constrict
+====================================================================================================
+Page:        library/Constrict.html
+Engines:     constrict
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/constrict.js
+----------------------------------------------------------------------------------------------------
+// CONSTRICT · definition for cdp-lib
+// CDP: constrict constrict infile outfile constriction
+// Range (standalone/constrict.c): constriction 0–200 % (50), "D": may vary over time.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'constrict', ...SFEDIT_CMD('constrict', 'constrict'), title: 'CONSTRICT', processId: 'cdp.constrict.constrict',
+    paths: S.paths('CONSTRICT', 'constrict constrict'), manual: 'constrict', dataPanel: true, timeline: {sourceClock: true},
+    intro: 'Shortens the zero-level (silent) parts of a sound by a percentage, without changing the sounding parts. Above 100 % the sounding parts overlap.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'constriction', native: 'constriction', type: 'curve', desc: 'Silence removed', unit: '%', range: [0, 200], rangeText: '0–200 %; 100 removes the silences, above 100 the sounds overlap', init: 50}],
+    argv: ['constriction'],
+    notes: [S.note('CONSTRICT-001', 'Only samples of exactly zero count as silence. A sound with low noise between its events is not shortened.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Envcut
+====================================================================================================
+Page:        library/Envcut.html
+Engines:     envcut
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/envcut.js
+----------------------------------------------------------------------------------------------------
+// ENVCUT · definition for cdp-lib
+// CDP: envcut envcut 1 infile generic_outfilename envlen attack exp [-climit]
+//      envcut envcut 2 infile generic_outfilename envlen step attack exp [-climit]
+// Ranges (standnew/envcut.c, "D0DD" / "DDDD"): envlen and step 0.001 s–source duration (duration/4); attack 0.5 ms–half the
+// source duration (1); exp 0.02–50 (1); -c 0–96 (40). Mono input. Outputs <name>0, <name>1 …
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'envcut', ...SFEDIT_CMD('envcut', 'envcut'), title: 'ENVCUT', processId: 'cdp.envcut.envcut',
+    paths: S.paths('ENVCUT', 'envcut envcut'), manual: 'envcut', dataPanel: true, timeline: {sourceClock: true},
+    outputPath: () => '/out', outPattern: '^out\\d+\\.wav$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts a sound into segments of length envlen, each with a short attack and a falling envelope, and writes each segment as its own file. In mode 2 a new segment starts every step seconds.',
+    modes: [{label: 'Adjacent segments'}, {label: 'Segments every step seconds'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'envlen', native: 'envlen', type: 'curve', desc: 'Segment length', unit: 's', range: [.001, d => d], rangeText: '0.001 s to source duration', init: d => Math.round(d / 4 * 1000) / 1000},
+      {id: 'step', native: 'step', type: 'curve', desc: 'Time from one segment start to the next', unit: 's', range: [.001, d => d], rangeText: '0.001 s to source duration', init: d => Math.round(d / 4 * 1000) / 1000, modes: [2]},
+      {id: 'attack', native: 'attack', type: 'curve', desc: 'Attack', unit: 'ms', range: [.5, d => d / 2 * 1000], rangeText: '0.5 ms to half the source duration; less than half the segment', init: 20},
+      {id: 'exp', native: 'exp', type: 'curve', desc: 'Decay shape', range: [.02, 50], rangeText: '0.02–50, 1 = linear, > 1 faster decay', init: 1, view: [.02, 4]},
+      {id: 'limit', native: 'limit', flag: '-c', type: 'number', desc: 'Quietest segment kept', unit: 'dB below full scale', range: [0, 96], rangeText: '0–96 (70 = −70 dB)', note: 'CDP default 40', init: 40, omitWhen: s => s.limit === 40}],
+    modules: [{use: 'numberedWavs', label: 'Segment'}],
+    sourceCheck: S.mono,
+    argv: m => m === 1 ? ['envlen', 'attack', 'exp', 'limit'] : ['envlen', 'step', 'attack', 'exp', 'limit'],
+    notes: [S.note('ENVCUT-001', 'Documentation. The usage text CDP prints gives the order attack envlen exp; CDP reads envlen first, as the manual says. The page uses the order CDP reads.'),
+      S.note('ENVCUT-002', 'Outputs. CDP numbers the files from 0 (out0.wav, out1.wav …). Segments quieter than the limit are not written.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Isolate
+====================================================================================================
+Page:        library/Isolate.html
+Engines:     isolate
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/isolate.js
+----------------------------------------------------------------------------------------------------
+// ISOLATE · definition for cdp-lib
+// CDP: isolate isolate 1-2 inf outnam cutsfile [-ssplice] [-x] [-r]
+//      isolate isolate 3   inf outnam dBon dBoff [-ssplice] [-mmin] [-llen] [-x] [-r]
+//      isolate isolate 4   inf outnam slicefile [-ssplice] [-x] [-r]
+//      isolate isolate 5   inf outnam slicefile [-ssplice] [-ddovetail] [-x] [-r]
+// Ranges (new/isolate.c): splice 0–500 ms (15); dovetail 0–20 ms (5); dBon −60 to 0 (0); dBoff −96 to 0 (−96), both "D";
+// min 20–500 ms (50); len 0–500 ms (0). Outputs: <outnam>0, <outnam>1 …; modes 1–3 add a remnant file (the last).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'isolate', ...SFEDIT_CMD('isolate', 'isolate'), title: 'ISOLATE', processId: 'cdp.isolate.isolate',
+    paths: S.paths('ISOLATE', 'isolate isolate'), manual: 'isolate', output: '-f', dataPanel: true, timeline: {sourceClock: true},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts parts of the source into separate files, each keeping its place in time (silence around it), so that the files can be processed and mixed back with REJOIN. Modes 1–3 also write the remnant.',
+    modes: [{label: 'One segment per file (cutsfile)'}, {label: 'Several segments per file (cutsfile)'}, {label: 'Segments found by level (dBon, dBoff)'},
+      {label: 'Cut the whole sound (slicefile)'}, {label: 'Cut the whole sound, overlapped (slicefile)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'dbon', native: 'dBon', type: 'curve', desc: 'Level at which a segment starts', unit: 'dB', range: [-60, 0], rangeText: '−60 to 0 dB', init: -20, modes: [3]},
+      {id: 'dboff', native: 'dBoff', type: 'curve', desc: 'Level at which a segment ends (below dBon)', unit: 'dB', range: [-96, 0], rangeText: '−96 to 0 dB', init: -40, modes: [3]},
+      {id: 'splice', common: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 500], rangeText: '0–500 ms', init: 15},
+      {id: 'min', native: 'min', flag: '-m', type: 'number', desc: 'Shortest segment accepted', unit: 'ms', range: [20, 500], rangeText: '20–500 ms, more than 2 × splice', init: 50, modes: [3]},
+      {id: 'len', native: 'len', flag: '-l', type: 'number', desc: 'Keep only this much of each segment', unit: 'ms', range: [0, 500], rangeText: '0–500 ms; 0 = whole segments', init: 0, modes: [3], omitWhen: s => s.len === 0},
+      {id: 'dovetail', native: 'dovetail', flag: '-d', type: 'number', desc: 'Overlap of the cut segments', unit: 'ms', range: [0, 20], rangeText: '0–20 ms', init: 5, modes: [5]},
+      {id: 'pad', flag: '-x', type: 'switch', desc: 'Pad the segment files with silence to the length of the source (-x)'},
+      {id: 'reverse', flag: '-r', type: 'switch', desc: 'Reverse the segment files, not the remnant (-r)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'sourceRegions', modes: [1, 2], format: m => m === 2 ? 'groups' : 'pairs', file: '/cuts.txt', label: 'Segments (cutsfile)', init: '0.1 0.3\n0.5 0.9',
+        hint: 'drag across the waveform to add a region; in mode 2 each line is one output file, and “Join to previous line” moves the selected region onto the line before'},
+      {use: 'sourceCuts', modes: [4, 5], file: '/slices.txt', label: 'Cut times (slicefile)', gap: .01, init: '0.5 1 1.5'},
+      {use: 'numberedWavs', label: 'Output file'}],
+    outputPath: () => '-f/out', outPattern: '^out\\d+\\.wav$',
+    argv: m => ({1: ['@module:sourceRegions'], 2: ['@module:sourceRegions'], 3: ['dbon', 'dboff', 'splice', 'min', 'len'], 4: ['@module:sourceCuts'], 5: ['@module:sourceCuts', 'splice', 'dovetail']}[m]
+      .concat(m === 3 || m === 5 ? [] : ['splice']).concat(['pad', 'reverse'])),
+    check: (s, c) => c.mode === 3 && s.min <= 2 * s.splice ? 'min (-m) must be more than twice the splice (-s).' : '',
+    notes: [S.note('ISOLATE-001', 'The outputs are numbered from 0 (out0.wav …). In modes 1–3 the last file holds the remnant: everything that was not cut.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Manysil
+====================================================================================================
+Page:        library/Manysil.html
+Engines:     manysil
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/manysil.js
+----------------------------------------------------------------------------------------------------
+// MANYSIL · definition for cdp-lib
+// CDP: manysil manysil infile outfile silencedata splicelen
+// silencedata: "time duration" pairs, times ascending, durations above 0 up to 3600 s (standalone/manysil.c, MANYSIL_DATA).
+// splicelen 0–1000 ms (15). Inserts must be more than 2 × splicelen apart.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'manysil', ...SFEDIT_CMD('manysil', 'manysil'), title: 'MANYSIL', processId: 'cdp.manysil.manysil',
+    paths: S.paths('MANYSIL', 'manysil manysil'), manual: 'manysil', dataPanel: true,
+    intro: 'Inserts several silences into a sound. Each silence has an insertion time in the source and a duration; the sound after it is pushed later.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 1000], rangeText: '0–1000 ms', init: 15}],
+    modules: [{use: 'sourceRegions', format: 'timedur', file: '/sil.txt', label: 'Silences (silencedata)', init: '0.5 0.3\n1.2 0.5',
+      hint: 'drag across the waveform to add a silence: the start is the insertion time, the width the duration; edit the text for silences longer than the rest of the source'}],
+    argv: ['@module:sourceRegions', 'splice'],
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, c) => {
+      const r = CDP.page.module('sourceRegions').regions();
+      for (let i = 1; i < r.length; i++) if (r[i].a - r[i - 1].a <= 2 * s.splice / 1000) return 'Silences ' + i + ' and ' + (i + 1) + ' are too close for the splice length (more than 2 × splicelen apart).';
+      return r.some(x => x.dur > 3600) ? 'A silence may last at most 3600 s.' : '';
+    }
+  });
+})();
+
+====================================================================================================
+SFEDIT · Packet
+====================================================================================================
+Page:        library/Packet.html
+Engines:     packet
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/packet.js
+----------------------------------------------------------------------------------------------------
+// PACKET · definition for cdp-lib
+// CDP: packet packet 1 infile outfile times mindur narrowing centring [-n|-f] [-s]
+//      packet packet 2 infile outfile times dur    narrowing centring [-n|-f] [-s]
+// times: one time or a text file of times. Ranges (new/packet.c): (min)dur 2 ms–half the source duration (50);
+// narrowing 0–1000 (1); centring −1 to 1 (0). CDP writes <outfile>0, <outfile>1 … (one per time).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'packet', ...SFEDIT_CMD('packet', 'packet'), title: 'PACKET', processId: 'cdp.packet.packet',
+    paths: S.paths('PACKET', 'packet packet'), manual: 'packet', dataPanel: true,
+    outputPath: () => '/out.wav', outPattern: '^out\\d+\\.wav$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts a short wave packet at each given time and gives it a smooth envelope. Mode 1 looks for signal minima around the time to find the packet edges; mode 2 cuts a packet of the given length.',
+    modes: [{label: 'Found packet (mindur)'}, {label: 'Forced packet (dur)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'dur', native: 'mindur / dur', type: 'number', desc: 'Packet length (mode 1: shortest)', unit: 'ms', range: [2, d => d / 2 * 1000], rangeText: '2 ms to half the source duration', init: 50},
+      {id: 'narrowing', native: 'narrowing', type: 'number', desc: 'Narrowing of the envelope', range: [0, 1000], rangeText: '0–1000; below 1 broadens; near 0 clicks', init: 1},
+      {id: 'centring', native: 'centring', type: 'number', desc: 'Position of the envelope peak', range: [-1, 1], rangeText: '−1 start, 0 centre, 1 end', init: 0},
+      {id: 'norm', flag: '-n', type: 'switch', desc: 'Normalise the packet (-n)'},
+      {id: 'force', flag: '-f', type: 'switch', desc: 'Force the wave peaks to the envelope (-f; -n is then ignored)'},
+      {id: 'shave', flag: '-s', type: 'switch', desc: 'Shave off leading and trailing silence (-s)'}],
+    modules: [{use: 'sourceCuts', file: '/times.txt', label: 'Packet times (times)', min: 1, gap: .001, init: '0.5'},
+      {use: 'numberedWavs', label: 'Packet'}],
+    argv: ['@module:sourceCuts', 'dur', 'narrowing', 'centring', 'norm', 'force', 'shave'],
+    check: s => s.norm && s.force ? 'Choose -n or -f, not both.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('PACKET-001', 'CDP adds a number to the output name, one file per time, from 0 (out0.wav, out1.wav …). The page always writes the times as a text file; CDP also accepts a single number.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Partition
+====================================================================================================
+Page:        library/Partition.html
+Engines:     partition
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/partition.js
+----------------------------------------------------------------------------------------------------
+// PARTITION · definition for cdp-lib
+// CDP: partition partition 1 infile outnam outcnt groupcnt
+//      partition partition 2 infile outnam outcnt dur [-rrand] [-ssplice]
+// Ranges (standnew/partition.c, "ii" / "id"): outcnt 2–256 (8); groupcnt 1–1024 (1); dur 0.01 s–source duration (0.1);
+// -r 0–1 (0); -s 0–50 ms (3). Mono input. Outputs <outnam>0, <outnam>1 …
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'partition', ...SFEDIT_CMD('partition', 'partition'), title: 'PARTITION', processId: 'cdp.partition.partition',
+    paths: S.paths('PARTITION', 'partition partition'), manual: 'partition',
+    outputPath: () => '/out', outPattern: '^out\\d+\\.wav$',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts the whole of a mono sound into successive blocks and deals them in turn to outcnt output files. Each block keeps its original time; the gaps are silent, so the outputs mixed together give back the source.',
+    modes: [{label: 'Blocks of groupcnt wavesets'}, {label: 'Blocks of dur seconds'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'outcnt', native: 'outcnt', type: 'integer', desc: 'Number of output files', range: [2, 256], rangeText: '2–256', init: 3},
+      {id: 'groupcnt', native: 'groupcnt', type: 'integer', desc: 'Wavesets per block', range: [1, 1024], rangeText: '1–1024', init: 4, modes: [1]},
+      {id: 'dur', native: 'dur', type: 'number', desc: 'Block length', unit: 's', range: [.01, d => d], rangeText: '0.01 s to source duration; CDP shortens it so that every file gets a block', init: .1, modes: [2]},
+      {id: 'rand', native: 'rand', flag: '-r', type: 'number', desc: 'Randomisation of the block lengths', range: [0, 1], rangeText: '0–1', init: 0, modes: [2], omitWhen: s => s.rand === 0},
+      {id: 'splice', common: 'splice', native: 'splice', flag: '-s', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', note: 'CDP default 3', init: 3, modes: [2], omitWhen: s => s.splice === 3}],
+    modules: [{use: 'numberedWavs', label: 'Output file'}],
+    argv: m => m === 1 ? ['outcnt', 'groupcnt'] : ['outcnt', 'dur', 'rand', 'splice'],
+    sourceCheck: S.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('PARTITION-001', 'Documentation. The manual names the mode 2 parameter groupcnt and writes the option as “rd rand”; CDP reads dur and -r. The outputs are numbered from 0 (out0.wav …).')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · PrefixSilence
+====================================================================================================
+Page:        library/PrefixSilence.html
+Engines:     prefix
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/prefix.js
+----------------------------------------------------------------------------------------------------
+// PREFIX SILENCE · definition for cdp-lib
+// CDP: prefix silence infile outfile dur
+// Range (standalone/prefix.c): dur 0–23767 s (sic; default 0).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'prefix', ...SFEDIT_CMD('prefix', 'silence'), title: 'PREFIX SILENCE', processId: 'cdp.prefix.silence',
+    paths: S.paths('PREFIX SILENCE', 'prefix silence'), manual: 'prefix',
+    intro: 'Adds silence to the beginning of a sound.',
+    params: [{id: 'dur', native: 'dur', type: 'number', desc: 'Silence to add', unit: 's', range: [0, 23767], rangeText: '0–23767 s', init: 1}],
+    argv: ['dur'],
+    notes: [S.note('PREFIX-001', 'Source range. CDP accepts up to 23767 s (probably meant as 32767, the limit of the other silence programs).')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Rejoin
+====================================================================================================
+Page:        library/Rejoin.html
+Engines:     rejoin
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/rejoin.js
+----------------------------------------------------------------------------------------------------
+// REJOIN · definition for cdp-lib
+// CDP: rejoin rejoin 1-2 infile infile2 [infile3 ...] outfile [-ggain] [-r]
+// Mode 1 remixes segment files only; mode 2 also the remnant file, which must be the last input. gain 0–1 (new/rejoin.c).
+// The usage text leaves out the outfile; CDP needs it (REJOIN-001).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'rejoin', ...SFEDIT_CMD('rejoin', 'rejoin'), title: 'REJOIN', processId: 'cdp.rejoin.rejoin',
+    paths: S.paths('REJOIN', 'rejoin rejoin'), manual: 'rejoin', output: '' /* SFEDIT-007 */, dataPanel: true,
+    intro: 'Mixes back together the files that ISOLATE cut from one sound, possibly after they have been processed. Mode 2 includes the remnant file.',
+    modes: [{label: 'Segment files only'}, {label: 'Segment files and remnant file'}],
+    params: [{id: 'gain', common: 'gain', native: 'gain', flag: '-g', type: 'number', desc: 'Output level', range: [0, 1], rangeText: '0–1; 0 = off (CDP lowers the level by itself if the mix clips)', init: 0, omitWhen: s => s.gain === 0},
+      {id: 'reverse', flag: '-r', type: 'switch', desc: 'Reverse the segment files before mixing (-r)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Segment file 1 (infile)', 'Segment file 2 (infile2)'], more: n => 'Segment file ' + n + ' (infile' + n + ')', min: 2, title: 'Files from ISOLATE',
+      byMode: {2: {roles: ['Segment file 1 (infile)', 'Remnant file, or more segment files (the remnant last)'], more: n => 'File ' + n + ' (the remnant file last)', min: 2, title: 'Files from ISOLATE (remnant file last)'}},
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Every file must have the same channel count.' : ''}],
+    argv: ['gain', 'reverse'],
+    notes: [S.note('REJOIN-001', 'Documentation. The usage text shows no output file; CDP needs one after the inputs, as the manual says.'),
+      S.note('SFEDIT-007', 'Engine. CDP does not recognise the -f prefix with a list of input files; the page leaves it out.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Retime
+====================================================================================================
+Page:        library/Retime.html
+Engines:     retime
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/retime.js
+----------------------------------------------------------------------------------------------------
+// RETIME · definition for cdp-lib
+// CDP: retime retime 1  infile outfile refpoints tempo
+//      retime retime 2  infile outfile resyncdata tempo peakwidth splicelen
+//      retime retime 3  infile outfile minsil inevwidth outevwidth splicelen
+//      retime retime 4  infile outfile tempo minsil pregain
+//      retime retime 5  infile outfile factor minsil [-sstart] [-eend] [-async]
+//      retime retime 6  infile outfile retempodata tempo offset minsil pregain
+//      retime retime 7  infile outfile retempodata offset minsil pregain
+//      retime retime 8  infile outfile tempo eventtime count repeats minsil
+//      retime retime 9  infile outfile maskdata minsil
+//      retime retime 10 infile outfile minsil equalise [-mmeter] [-ppregain]
+//      retime retime 11 infile minsil                       (prints the shortest and longest event)
+//      retime retime 12 infile outfile.txt                  (writes the time of the first non-zero sample)
+//      retime retime 13 infile outfile goalpeaktime
+//      retime retime 14 infile outfile goalpeaktime peaktime
+// Ranges (standalone/retime.c): tempo modes 1–2 0–400 (60), mode 4 0–6000 (60), modes 6 and 8 0.01–1000 (60); a tempo
+// of 20 or more is MM, 1 or less a beat duration in seconds (modes 1, 2, 4, 8). peakwidth 1–1000 ms (20, "D"); splicelen
+// 1–1000 ms (mode 2: 10, mode 3: 20); minsil 2000/srate–10000 ms (2000/srate); inevwidth 1–1000 (40); outevwidth 1–1000
+// (10); pregain 0–1 (1); factor 0.01–100 (1, "D"); -s, -e, -a 0–source duration (0, duration, 0); offset 0–1000 s (0);
+// eventtime 0–duration; count 1–24 (1); repeats 1–1000 (1); equalise 0–1 (0.5); -m 0–32767 (0); goal/peak 0–3600 s.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  const minsilModes = [3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const tempoText = '20 or more = MM (beats per minute); 1 or less = beat duration in seconds';
+  const tempoProblem = t => t >= 20 || (t > 0.000002 && t <= 1) ? '' : 'Tempo: 20 or more (MM) or above 0 and up to 1 (beat duration in seconds).';
+  CDP.process({
+    key: 'retime', ...SFEDIT_CMD('retime', 'retime'), title: 'RETIME', processId: 'cdp.retime.retime',
+    paths: S.paths('RETIME', 'retime retime'), manual: 'retime', dataPanel: true, timeline: {sourceClock: true},
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Moves events in a sound to new times by editing (inserting or cutting short silences), not by time-stretching. Most modes find events separated by silence (minsil); modes 1–2 use peak times you give.',
+    //: modes. The CDP modes in CDP's own numbering, with the text shown in the mode menu.
+    modes: [{label: 'Pulsed peaks: given peaks on a regular beat'}, {label: 'Synchronise peaks to new times (resyncdata)'},
+      {label: 'Shorten silence-separated events'}, {label: 'Pulsed: events on a regular beat'}, {label: 'Speed: change the event rate'},
+      {label: 'Reposition events at beats'}, {label: 'Reposition events at times'}, {label: 'Repeat event(s) at a tempo'},
+      {label: 'Mask events in a pattern'}, {label: 'Accents: equalise or accent event levels'}, {label: 'Find shortest and longest event (printed)'},
+      {label: 'Find the start of the sound (text file)'}, {label: 'Move the found peak to a time'}, {label: 'Move a given peak to a time'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'tempo', native: 'tempo', type: 'number', desc: 'Output tempo', range: [0, 400], rangeText: '0–400; ' + tempoText, init: 120, modes: [1, 2]},
+      {id: 'tempo4', native: 'tempo', type: 'number', desc: 'Output tempo', range: [0, 6000], rangeText: '0–6000; ' + tempoText, init: 120, modes: [4]},
+      {id: 'mm6', native: 'tempo', type: 'number', desc: 'Output tempo (MM only)', unit: 'MM', range: [.01, 1000], rangeText: '0.01–1000 beats per minute', init: 120, modes: [6]},
+      {id: 'tempo8', native: 'tempo', type: 'number', desc: 'Repetition tempo', range: [.01, 1000], rangeText: '0.01–1000; ' + tempoText, init: 120, modes: [8]},
+      {id: 'peakwidth', native: 'peakwidth', type: 'curve', desc: 'Length of the events in the output', unit: 'ms', range: [1, 1000], rangeText: '1–1000 ms', init: 20, modes: [2]},
+      {id: 'splice2', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [1, 1000], rangeText: '1–1000 ms', init: 10, modes: [2]},
+      {id: 'minsil', native: 'minsil', type: 'number', desc: 'Shortest silence between events', unit: 'ms', range: [(_d, r) => 2000 / r, 10000], rangeText: '2000 ÷ sample rate to 10000 ms', note: 'CDP default 2000 ÷ sample rate (0.045 ms at 44.1 kHz)', init: 50, modes: minsilModes},
+      {id: 'inev', native: 'inevwidth', type: 'number', desc: 'Shortest event in the input', unit: 'ms', range: [1, 1000], rangeText: '1–1000 ms', init: 40, modes: [3]},
+      {id: 'outev', native: 'outevwidth', type: 'number', desc: 'Length of the events in the output', unit: 'ms', range: [1, 1000], rangeText: '1–1000 ms', init: 10, modes: [3]},
+      {id: 'splice3', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [1, 1000], rangeText: '1–1000 ms', init: 20, modes: [3]},
+      {id: 'factor', native: 'factor', type: 'curve', desc: 'Speed factor', range: [.01, 100], rangeText: '0.01–100; a fixed 1 is refused', init: 2, view: [.25, 4], modes: [5]},
+      {id: 'start', native: 'start', flag: '-s', type: 'number', desc: 'Time where the change starts', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 0, modes: [5], omitWhen: s => s.start === 0},
+      {id: 'end', native: 'end', flag: '-e', type: 'number', desc: 'Time where the change ends', unit: 's', range: [0, d => d], rangeText: '0 to source duration; 0 = flag left out (to the end)', init: 0, modes: [5], omitWhen: s => s.end === 0},
+      {id: 'sync', native: 'sync', flag: '-a', type: 'number', desc: 'Event that stays in sync with the input', unit: 's', range: [0, d => d], rangeText: '0 to source duration; 0 = flag left out', init: 0, modes: [5], omitWhen: s => s.sync === 0},
+      {id: 'offset', native: 'offset', type: 'number', desc: 'Time of the first event in the output', unit: 's', range: [0, 1000], rangeText: '0–1000 s', init: 0, modes: [6, 7]},
+      {id: 'pregain', native: 'pregain', type: 'number', desc: 'Input gain', range: [0, 1], rangeText: 'above 0 up to 1; lower it if events overlap', init: 1, modes: [4, 6, 7]},
+      {id: 'eventtime', native: 'eventtime', type: 'number', desc: 'A time inside the (first) event to repeat', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: .2, modes: [8]},
+      {id: 'count', native: 'count', type: 'integer', desc: 'Number of events to repeat as a group', range: [1, 24], rangeText: '1–24', init: 1, modes: [8]},
+      {id: 'repeats', native: 'repeats', type: 'integer', desc: 'Number of repetitions', range: [1, 1000], rangeText: '1–1000', init: 4, modes: [8]},
+      {id: 'equalise', native: 'equalise', type: 'number', desc: 'Level balance of the events', range: [0, 1], rangeText: '0–1; meter 0: 1 = all equal; meter > 0: level of unaccented events', init: .5, modes: [10]},
+      {id: 'meter', native: 'meter', flag: '-m', type: 'integer', desc: 'Accent every Nth event', range: [0, 32767], rangeText: '0–32767; 0 = no accents (flag left out)', init: 0, modes: [10], omitWhen: s => s.meter === 0},
+      {id: 'pregainP', native: 'pregain', flag: '-p', type: 'number', desc: 'Input gain', range: [0, 1], rangeText: '0–1', note: 'CDP default 1', init: 1, modes: [10], omitWhen: s => s.pregainP === 1},
+      {id: 'goal', native: 'goalpeaktime', type: 'number', desc: 'Time the peak moves to', unit: 's', range: [0, 3600], rangeText: '0–3600 s', init: 1, modes: [13, 14]},
+      {id: 'peaktime', native: 'peaktime', type: 'number', desc: 'Time of the peak in the source', unit: 's', range: [0, 3600], rangeText: '0–3600 s', init: .5, modes: [14]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [
+      {use: 'sourceCuts', modes: [1], file: '/refpoints.txt', label: 'Peaks to put on the beat (refpoints)', min: 1, gap: .001, init: '0.1 0.6 1.2'},
+      {use: 'textFile', key: 'resync', modes: [2], file: '/resync.txt', label: 'resyncdata: line 1 the tempo of the source (MM); line 2 the time of the first accented event (one of the new times); then “source time  new time” per event, both increasing',
+        init: '100\n0.1\n0.1 0.1\n0.6 0.7\n1.2 1.3\n'},
+      {use: 'textFile', key: 'beats', modes: [6], file: '/beats.txt', label: 'retempodata: the output position of each event in beats, from 0, one per event found', init: '0\n1\n3\n4\n5\n'},
+      {use: 'textFile', key: 'times', modes: [7], file: '/times.txt', label: 'retempodata: the output time of each event in seconds, from 0, one per event found', init: '0\n0.3\n1\n1.2\n1.6\n'},
+      {use: 'textFile', key: 'mask', modes: [9], file: '/mask.txt', label: 'maskdata: 0 silences an event, 1 keeps it; the pattern repeats', init: '1 0 1\n',
+        check: t => /^[\s01]*$/.test(t) && /[01]/.test(t) ? '' : 'The mask may hold only 0 and 1.'},
+      {use: 'printedResult', modes: [11], name: 'retime-events.txt'},
+      {use: 'textResult', modes: [11, 12], label: 'Text from CDP (mode 11: printed; mode 12: outfile.txt with the start time)', name: 'retime.txt'}],
+    textResult: m => m === 11 || m === 12,
+    outputPath: m => m === 11 ? '' : m === 12 ? '/out.txt' : '/out.wav',
+    outPattern: m => m === 12 ? '^out\\.txt$' : undefined,
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: m => ({1: ['@module:sourceCuts', 'tempo'], 2: ['@module:resync', 'tempo', 'peakwidth', 'splice2'], 3: ['minsil', 'inev', 'outev', 'splice3'],
+      4: ['tempo4', 'minsil', 'pregain'], 5: ['factor', 'minsil', 'start', 'end', 'sync'], 6: ['@module:beats', 'mm6', 'offset', 'minsil', 'pregain'],
+      7: ['@module:times', 'offset', 'minsil', 'pregain'], 8: ['tempo8', 'eventtime', 'count', 'repeats', 'minsil'], 9: ['@module:mask', 'minsil'],
+      10: ['minsil', 'equalise', 'meter', 'pregainP'], 11: ['@out', 'minsil'], 12: [], 13: ['goal'], 14: ['goal', 'peaktime']}[m]),
+    //: check. Rules between parameters that a single range cannot express.
+    check: (s, c) => {
+      const m = c.mode;
+      if ([1, 2].includes(m)) return tempoProblem(s.tempo);
+      if (m === 4) return tempoProblem(s.tempo4) || (s.pregain === 0 ? 'A pregain of 0 gives a silent output.' : '');
+      if (m === 8) return tempoProblem(s.tempo8);
+      if ((m === 6 || m === 7) && s.pregain === 0) return 'A pregain of 0 gives a silent output.';
+      if (m === 5 && s.end && s.end <= s.start) return 'The end time must be after the start time.';
+      return '';
+    },
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('RETIME-001', 'Modes 6 and 7 need one line in retempodata for each event CDP finds; with fewer lines CDP stops without a message. Mode 11 shows how many events there are and how long.'),
+      S.note('RETIME-002', 'Documentation. The manual says the mode 6 tempo may also be a beat duration (below 1); CDP reads it only as MM (beats per minute).'),
+      S.note('RETIME-003', 'Mode 10: the usage text CDP prints shows the pregain option as -m; CDP reads -m as meter and -p as pregain.'),
+      S.note('RETIME-004', 'Mode 12 appends to an existing text file in CDP. The page always starts a new file.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Cut
+====================================================================================================
+Page:        library/SfeditCut.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditcut.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT CUT · definition for cdp-lib
+// CDP: sfedit cut mode infile outfile start end [-wsplice]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count. Ranges (cdp2k/tklib1.c, EDIT_CUT): start and end 0 to the source
+// length in the mode's unit; splice 0–5000 ms (EDIT_SPLICEMAX), default 15. Types "dd" in mode 1, "ii" in modes 2–3.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditcut', ...SFEDIT_CMD('sfedit', 'cut'), title: 'SFEDIT CUT', processId: 'cdp.sfedit.cut',
+    paths: S.paths('CUT', 'sfedit cut'), manual: 'sfeditcut', output: '-f', dataPanel: true,
+    intro: 'Keeps the part of the source between start and end. The splice window shapes both ends of the cut.',
+    modes: S.UNIT_MODES,
+    params: [...S.time('start', 'start', 'Start of the segment to keep', .2), ...S.time('end', 'end', 'End of the segment to keep', 1), S.splice()],
+    markers: [S.marker('start', 'Start'), S.marker('end', 'End')],
+    argv: m => [S.tid('start', m), S.tid('end', m), 'splice'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      const a = S.secondsOf(s, c, 'start'), b = S.secondsOf(s, c, 'end');
+      if (b <= a) return 'The end must be after the start.';
+      if (s.splice / 1000 * 2 > b - a + 1e-9) return 'The splice window is applied at both ends: it must be at most half the segment (' + +((b - a) * 500).toFixed(1) + ' ms).';
+      return '';
+    },
+    notes: [S.note('SFEDIT-001', 'Modes 2 and 3: sample counts are rounded to whole frames (multiples of the channel count in mode 2).')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Cutend
+====================================================================================================
+Page:        library/SfeditCutend.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditcutend.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT CUTEND · definition for cdp-lib
+// CDP: sfedit cutend mode infile outfile length [-wsplice]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count. length 0 to the source length in the mode's unit
+// (cdp2k/tklib1.c, EDIT_CUTEND); splice 0–5000 ms, default 15.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditcutend', ...SFEDIT_CMD('sfedit', 'cutend'), title: 'SFEDIT CUTEND', processId: 'cdp.sfedit.cutend',
+    paths: S.paths('CUTEND', 'sfedit cutend'), manual: 'sfeditcutend', output: '-f', dataPanel: true,
+    intro: 'Keeps the last part of the source, of the given length.',
+    modes: S.UNIT_MODES,
+    params: [...S.time('length', 'length', 'Length to keep, ending at the end of the source', .5), S.splice()],
+    // The marker shows where the kept part begins (source end minus length).
+    markers: [{id: 'length', label: 'Kept from here', get: (s, c) => c.source.d - S.secondsOf(s, c, 'length'),
+      set: (s, t, c) => S.marker('length').set(s, c.source.d - t, c), scale: (s, k) => S.marker('length').scale(s, k)}],
+    argv: m => [S.tid('length', m), 'splice'],
+    //: check. Rules between parameters that a single range cannot express.
+    check(s, c) {
+      const len = S.secondsOf(s, c, 'length');
+      if (!(len > 0)) return 'The length must be above 0.';
+      if (s.splice / 1000 * 2 > len + 1e-9) return 'The splice window must be at most half the length kept (' + +(len * 500).toFixed(1) + ' ms).';
+      return '';
+    }
+  });
+})();
+
+====================================================================================================
+SFEDIT · Cutmany
+====================================================================================================
+Page:        library/SfeditCutmany.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditcutmany.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT CUTMANY · definition for cdp-lib
+// CDP: sfedit cutmany mode infile outfile cuttimes splicelen
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count (the times in cuttimes). cuttimes: one start–end pair per
+// segment (MANYCUTS). splicelen 0–5000 ms, required (cdp2k/tklib1.c, EDIT_CUTMANY). Outputs: <outfile>1, <outfile>2 …
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditcutmany', ...SFEDIT_CMD('sfedit', 'cutmany'), title: 'SFEDIT CUTMANY', processId: 'cdp.sfedit.cutmany',
+    paths: S.paths('CUTMANY', 'sfedit cutmany'), manual: 'sfeditcutmany', output: '-f', dataPanel: true,
+    intro: 'Cuts several segments from the source in one pass, each into its own file.',
+    modes: S.UNIT_MODES,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice window', unit: 'ms', range: [0, 5000], rangeText: '0–5000 ms', init: 15}],
+    modules: [{use: 'sourceRegions', file: '/cuts.txt', label: 'Segments to keep (cuttimes)', unit: S.unit, init: '0.1 0.4\n0.8 1.3'},
+      {use: 'numberedWavs', label: 'Segment'}],
+    outputPath: () => '-f/out', outPattern: '^out\\d+\\.wav$',
+    argv: ['@module:sourceRegions', 'splice'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SFEDIT-004', 'The outputs are numbered from 1 (out1.wav, out2.wav …). The page keeps the segment times in seconds and writes the cuttimes file in the unit of the mode.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Excise
+====================================================================================================
+Page:        library/SfeditExcise.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditexcise.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT EXCISE · definition for cdp-lib
+// CDP: sfedit excise mode infile outfile start end [-wsplice]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count (the usage text lists only 1 and 2; CDP accepts 3, EDIT_EXCISE
+// maxmode 3 in cdp2k/tklib1.c). start and end 0 to the source length; splice 0–5000 ms, default 15.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditexcise', ...SFEDIT_CMD('sfedit', 'excise'), title: 'SFEDIT EXCISE', processId: 'cdp.sfedit.excise',
+    paths: S.paths('EXCISE', 'sfedit excise'), manual: 'sfeditexcise', output: '-f', dataPanel: true,
+    intro: 'Removes the part of the source between start and end and joins the remaining parts with a splice.',
+    modes: S.UNIT_MODES,
+    params: [...S.time('start', 'start', 'Start of the part to remove', .5), ...S.time('end', 'end', 'End of the part to remove', 1), S.splice()],
+    markers: [S.marker('start', 'Start'), S.marker('end', 'End')],
+    argv: m => [S.tid('start', m), S.tid('end', m), 'splice'],
+    check: (s, c) => S.secondsOf(s, c, 'end') <= S.secondsOf(s, c, 'start') ? 'The end must be after the start.' : '',
+    notes: [S.note('SFEDIT-002', 'Documentation. The usage text lists modes 1 and 2 only; CDP8 also accepts mode 3 (grouped-sample count), as the manual says.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Excises
+====================================================================================================
+Page:        library/SfeditExcises.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditexcises.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT EXCISES · definition for cdp-lib
+// CDP: sfedit excises mode infile outfile excisefile [-wsplice]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count. excisefile: start–end pairs in increasing time order
+// (EXCISE_TIMES). splice 0–5000 ms, default 15.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditexcises', ...SFEDIT_CMD('sfedit', 'excises'), title: 'SFEDIT EXCISES', processId: 'cdp.sfedit.excises',
+    paths: S.paths('EXCISES', 'sfedit excises'), manual: 'sfeditexcises', output: '-f', dataPanel: true,
+    intro: 'Removes several parts of the source and joins what remains with splices.',
+    modes: S.UNIT_MODES,
+    params: [S.splice()],
+    modules: [{use: 'sourceRegions', file: '/excise.txt', label: 'Parts to remove (excisefile)', unit: S.unit, init: '0.3 0.5\n1 1.2'}],
+    argv: ['@module:sourceRegions', 'splice']
+  });
+})();
+
+====================================================================================================
+SFEDIT · Insert
+====================================================================================================
+Page:        library/SfeditInsert.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditinsert.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT INSERT · definition for cdp-lib
+// CDP: sfedit insert mode infile insert outfile time [-wsplice] [-llevel] [-o]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count. time 0 to the length of infile in the mode's unit; splice
+// 0–5000 ms (15); level FLTERR–128 (EDIT_MAXGAIN), default 1 (cdp2k/tklib1.c, EDIT_INSERT).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditinsert', ...SFEDIT_CMD('sfedit', 'insert'), title: 'SFEDIT INSERT', processId: 'cdp.sfedit.insert',
+    paths: S.paths('INSERT', 'sfedit insert'), manual: 'sfeditinsert', output: '-f', dataPanel: true,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Inserts a second sound into the first at a given time: either pushing the rest of the first sound later, or (-o) overwriting it for the length of the insert.',
+    modes: S.UNIT_MODES,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [...S.time('time', 'time', 'Time in infile at which the insert starts', .5), S.splice(),
+      {id: 'level', native: 'level', flag: '-l', type: 'number', desc: 'Gain of the inserted sound', range: [2e-6, 128], rangeText: '0.000002–128', init: 1},
+      {id: 'over', flag: '-o', type: 'switch', desc: 'Overwrite the first sound (-o; default: push it apart)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['First sound (infile)', 'Sound to insert (insert)'], swap: true, title: 'Input sounds',
+      check: (list, c) => list[1] && list[1].channels !== list[0].channels ? 'Both sounds must have the same channel count.'
+        // SFEDIT-009: with -o the insert must end before the end of the first sound.
+        : list[1] && c.state.over && S.secondsOf(c.state, c, 'time') + list[1].d >= list[0].d ? 'With -o the insert must end before the end of the first sound (CDP: “Insertion will cut off whole end of first file”).' : ''}],
+    markers: [S.marker('time', 'Insert')],
+    argv: m => [S.tid('time', m), 'splice', 'level', 'over'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SFEDIT-009', 'With -o (overwrite) CDP refuses an insert that reaches the end of the first sound: “Insertion will cut off whole end of first file: use cut and splice.” The page checks this before rendering.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Insil
+====================================================================================================
+Page:        library/SfeditInsil.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditinsil.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT INSIL · definition for cdp-lib
+// CDP: sfedit insil mode infile outfile time duration [-wsplice] [-o] [-s]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count; time and duration 0 to the source length in the mode's unit
+// (cdp2k/tklib1.c, EDIT_INSERTSIL); splice 0–5000 ms, default 15.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditinsil', ...SFEDIT_CMD('sfedit', 'insil'), title: 'SFEDIT INSIL', processId: 'cdp.sfedit.insil',
+    paths: S.paths('INSIL', 'sfedit insil'), manual: 'sfeditinsil', output: '-f', dataPanel: true,
+    intro: 'Inserts silence at a time in the source: either pushing the rest of the sound later, or (-o) replacing the sound for the length of the silence.',
+    modes: S.UNIT_MODES,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [...S.time('time', 'time', 'Time at which the silence starts', .5), ...S.time('dur', 'duration', 'Length of the silence', .3, {rangeText: '0 to source duration'}), S.splice(),
+      {id: 'over', flag: '-o', type: 'switch', desc: 'Overwrite the sound with the silence (-o; default: push it apart)'},
+      {id: 'keep', flag: '-s', type: 'switch', desc: 'Keep silence written past the end of the sound (-s)'}],
+    markers: [S.marker('time', 'Silence')],
+    argv: m => [S.tid('time', m), S.tid('dur', m), 'splice', 'over', 'keep'],
+    check: (s, c) => S.secondsOf(s, c, 'dur') > 0 ? '' : 'The duration must be above 0.'
+  });
+})();
+
+====================================================================================================
+SFEDIT · Join
+====================================================================================================
+Page:        library/SfeditJoin.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditjoin.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT JOIN · definition for cdp-lib
+// CDP: sfedit join infile1 infile2 [infile3 ...] outfile [-wsplice] [-b] [-e]
+// splice 0–5000 ms, default 15 (EDIT_JOIN, cdp2k/tklib1.c). At least two input files.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditjoin', ...SFEDIT_CMD('sfedit', 'join'), title: 'SFEDIT JOIN', processId: 'cdp.sfedit.join',
+    paths: S.paths('JOIN', 'sfedit join'), manual: 'sfeditjoin', output: '' /* SFEDIT-007 */, dataPanel: true,
+    intro: 'Joins sounds end to end, in the order listed, with a splice at each join.',
+    params: [S.splice(), {id: 'begin', flag: '-b', type: 'switch', desc: 'Splice the start of the first sound (-b)'},
+      {id: 'end', flag: '-e', type: 'switch', desc: 'Splice the end of the last sound (-e)'}],
+    modules: [{use: 'labelledSources', roles: ['Sound 1 (infile1)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds to join, in order',
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Every sound must have the same channel count (sound 1: ' + list[0].channels + ').' : ''}],
+    argv: ['splice', 'begin', 'end'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SFEDIT-007', 'Engine. With a list of input files CDP does not recognise the -f (float output) prefix on the output name; the page leaves it out. JOIN, JOINSEQ and JOINDYN need at least two input files (the manual shows the second as optional): CDP stops with “Insufficient input files”. The same sound may be given twice.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Joindyn
+====================================================================================================
+Page:        library/SfeditJoindyn.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditjoindyn.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT JOINDYN · definition for cdp-lib
+// CDP: sfedit joindyn infile [infile2 ...] outfile pattern [-wsplice] [-b] [-e]
+// pattern: lines of "sound-number level" (level 0–1) (JOINSEQDYN). splice 0–5000 ms (15). At least two input files.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditjoindyn', ...SFEDIT_CMD('sfedit', 'joindyn'), title: 'SFEDIT JOINDYN', processId: 'cdp.sfedit.joindyn',
+    paths: S.paths('JOINDYN', 'sfedit joindyn'), manual: 'sfeditjoindyn', output: '' /* SFEDIT-007 */, dataPanel: true,
+    intro: 'Joins the sounds end to end in the order given by a pattern, each item with its own level.',
+    params: [S.splice(), {id: 'begin', flag: '-b', type: 'switch', desc: 'Splice the start of the first sound (-b)'},
+      {id: 'end', flag: '-e', type: 'switch', desc: 'Splice the end of the last sound (-e)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Sound 1 (infile)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds (numbered from 1)',
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Every sound must have the same channel count (sound 1: ' + list[0].channels + ').' : ''},
+      {use: 'textFile', file: '/pattern.txt', label: 'Pattern (pattern): one “sound-number level” pair per line, level 0–1', init: '1 0.5\n2 0.75\n2 1\n1 0.6\n1 0.3', rows: 6, loadFromPanel: true,
+        check(text, c) {
+          const n = Object.keys(c.inputFiles()).length, rows = text.split(/\n/).map(l => l.trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number));
+          if (!rows.length) return 'Enter the pattern: one sound number and level per line.';
+          for (const [i, r] of rows.entries()) {
+            if (r.length !== 2 || !Number.isInteger(r[0]) || r[0] < 1 || r[0] > n) return 'Pattern line ' + (i + 1) + ': a sound number 1–' + n + ' and a level.';
+            if (!(r[1] >= 0 && r[1] <= 1)) return 'Pattern line ' + (i + 1) + ': the level must be 0–1.';
+          }
+          return '';
+        }}],
+    argv: ['@module:textFile', 'splice', 'begin', 'end'],
+    notes: [S.note('SFEDIT-007', 'Engine. CDP does not recognise the -f prefix with a list of input files; the page leaves it out. At least two input files are needed.'),
+      S.note('SFEDIT-008', 'The parameter table gives the -w splice of JOINDYN as a whole number, but CDP reads a decimal value and uses it.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Joinseq
+====================================================================================================
+Page:        library/SfeditJoinseq.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditjoinseq.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT JOINSEQ · definition for cdp-lib
+// CDP: sfedit joinseq infile [infile2 ...] outfile pattern [-wsplice] [-mmaxlen] [-b] [-e]
+// pattern: the numbers of the input files (1 = first) in the order to join (JOINSEQ). splice 0–5000 ms (15); maxlen
+// 1–32767 (MAX_LEN, cdp2k/tklib1.c). At least two input files.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditjoinseq', ...SFEDIT_CMD('sfedit', 'joinseq'), title: 'SFEDIT JOINSEQ', processId: 'cdp.sfedit.joinseq',
+    paths: S.paths('JOINSEQ', 'sfedit joinseq'), manual: 'sfeditjoinseq', output: '' /* SFEDIT-007 */, dataPanel: true,
+    intro: 'Joins the sounds end to end in the order given by a pattern of sound numbers. A sound may appear any number of times.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [S.splice(),
+      {id: 'maxlen', native: 'maxlen', flag: '-m', type: 'integer', desc: 'Number of pattern items to use', range: [0, 32767], rangeText: '1–32767; 0 = off (all)', init: 0, omitWhen: s => s.maxlen === 0},
+      {id: 'begin', flag: '-b', type: 'switch', desc: 'Splice the start of the first sound (-b)'},
+      {id: 'end', flag: '-e', type: 'switch', desc: 'Splice the end of the last sound (-e)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Sound 1 (infile)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds (numbered from 1)',
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Every sound must have the same channel count (sound 1: ' + list[0].channels + ').' : ''},
+      {use: 'textFile', file: '/pattern.txt', label: 'Pattern (pattern): sound numbers, separated by spaces or new lines', init: '1 2 1 1 2', rows: 3, loadFromPanel: true,
+        check(text, c) {
+          const n = Object.keys(c.inputFiles()).length, v = text.trim().split(/\s+/).filter(Boolean).map(Number);
+          if (!v.length) return 'Enter the pattern: the numbers of the sounds, in order.';
+          const bad = v.find(x => !Number.isInteger(x) || x < 1 || x > n); return bad !== undefined ? 'Pattern value ' + bad + ' is not a sound number (1–' + n + ').' : '';
+        }}],
+    argv: ['@module:textFile', 'splice', 'maxlen', 'begin', 'end'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SFEDIT-007', 'Engine. CDP does not recognise the -f prefix with a list of input files; the page leaves it out. At least two input files are needed.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Masks
+====================================================================================================
+Page:        library/SfeditMasks.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditmasks.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT MASKS · definition for cdp-lib
+// CDP: sfedit masks mode infile outfile excisefile [-wsplice]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count. excisefile: start–end pairs in increasing time order
+// (INSERTSIL_MANY, EXCISE_TIMES). splice 0–5000 ms, default 15.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditmasks', ...SFEDIT_CMD('sfedit', 'masks'), title: 'SFEDIT MASKS', processId: 'cdp.sfedit.masks',
+    paths: S.paths('MASKS', 'sfedit masks'), manual: 'sfeditmasks', output: '-f', dataPanel: true,
+    intro: 'Replaces several parts of the source with silence. The output has the length of the source.',
+    modes: S.UNIT_MODES,
+    params: [S.splice()],
+    modules: [{use: 'sourceRegions', file: '/masks.txt', label: 'Parts to silence (excisefile)', unit: S.unit, init: '0.3 0.5\n1 1.2'}],
+    argv: ['@module:sourceRegions', 'splice']
+  });
+})();
+
+====================================================================================================
+SFEDIT · Noisecut
+====================================================================================================
+Page:        library/SfeditNoisecut.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditnoisecut.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT NOISECUT · definition for cdp-lib
+// CDP: sfedit noisecut infile outfile splicelen noisfrq maxnoise mintone [-n]
+// Ranges (cdp2k/tklib1.c, NOISE_SUPRESS): splicelen 0–50 ms (2); noisfrq 1000 Hz–Nyquist (6000); maxnoise 0–50 ms (0);
+// mintone 0–1000 ms (15). The manual gives other ranges (NOISECUT-001). Mono input.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditnoisecut', ...SFEDIT_CMD('sfedit', 'noisecut'), title: 'SFEDIT NOISECUT', processId: 'cdp.sfedit.noisecut',
+    paths: S.paths('NOISECUT', 'sfedit noisecut'), manual: 'sfeditnoisecut',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Finds the noisy parts of a mono sound (such as the sibilants of speech) and replaces them with silence, in place. With -n it keeps the noise and silences the rest.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', init: 2},
+      {id: 'noisfrq', native: 'noisfrq', type: 'number', desc: 'Frequency above which the signal counts as noise', unit: 'Hz', range: [1000, (_d, r) => r / 2], rangeText: '1000 Hz to half the sample rate', init: 6000},
+      {id: 'maxnoise', native: 'maxnoise', type: 'number', desc: 'Longest noise segment left in place', unit: 'ms', range: [0, 50], rangeText: '0–50 ms', init: 0},
+      {id: 'mintone', native: 'mintone', type: 'number', desc: 'Shortest tone segment kept', unit: 'ms', range: [0, 1000], rangeText: '0–1000 ms', init: 15},
+      {id: 'noise', flag: '-n', type: 'switch', desc: 'Keep the noise instead of the tone (-n)'}],
+    argv: ['splice', 'noisfrq', 'maxnoise', 'mintone', 'noise'],
+    sourceCheck: S.mono,
+    notes: [S.note('NOISECUT-001', 'Documentation. The manual gives maxnoise 1000–22050 ms and mintone 0–50 ms; CDP accepts maxnoise 0–50 ms and mintone 0–1000 ms. The page uses CDP’s ranges.'),
+      S.note('NOISECUT-002', 'CDP stops with “Sound has no noise” when it finds no noise above noisfrq, and with “cannot achieve task” when nothing would be left.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Randchunks
+====================================================================================================
+Page:        library/SfeditRandchunks.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditrandchunks.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT RANDCHUNKS · definition for cdp-lib
+// CDP: sfedit randchunks infile chunkcnt minchunk [-mmaxchunk] [-l] [-s]
+// No output name: the outputs are named after the input, shortened by one letter, with 0, 1, 2 … added (in.wav → i0.wav …).
+// chunkcnt 2–999, minchunk and maxchunk 0.05 (MINOUTDUR) to the duration (cdp2k/tklib1.c, RANDCHUNKS). Random (clock seed).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditrandchunks', ...SFEDIT_CMD('sfedit', 'randchunks'), title: 'SFEDIT RANDCHUNKS', processId: 'cdp.sfedit.randchunks',
+    paths: S.paths('RANDCHUNKS', 'sfedit randchunks'), manual: 'sfeditrandchunks', output: '', dataPanel: true,
+    intro: 'Cuts chunks of random length from random places in the source, each into its own file.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'count', native: 'chunkcnt', type: 'integer', desc: 'Number of chunks', range: [2, 999], rangeText: '2–999', init: 4},
+      {id: 'minchunk', native: 'minchunk', type: 'number', desc: 'Shortest chunk', unit: 's', range: [.05, d => d], rangeText: '0.05 s to source duration', init: .2},
+      {id: 'maxchunk', native: 'maxchunk', flag: '-m', type: 'number', desc: 'Longest chunk', unit: 's', range: [0, d => d], rangeText: '0.05 s to source duration; 0 = off', init: 0, omitWhen: s => s.maxchunk === 0},
+      {id: 'linear', flag: '-l', type: 'switch', desc: 'Spread the chunks evenly over the source (-l; default random)'},
+      {id: 'start', flag: '-s', type: 'switch', desc: 'Every chunk starts at the beginning of the source (-s)'}],
+    modules: [{use: 'numberedWavs', label: 'Chunk'}],
+    outputPath: () => '', outPattern: '^i\\d+\\.wav$',
+    argv: ['@out', 'count', 'minchunk', 'maxchunk', 'linear', 'start'],
+    //: check. Rules between parameters that a single range cannot express.
+    check: s => s.maxchunk > 0 && s.maxchunk < .05 ? 'maxchunk (-m) must be at least 0.05 s.' : s.maxchunk > 0 && s.maxchunk < s.minchunk ? 'maxchunk (-m) must not be shorter than minchunk.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('RANDCHUNKS-001', 'CDP takes no output name: it names the chunks after the input file, shortened by one letter (the page’s /in.wav gives i0.wav, i1.wav …). Each render differs (clock seed).')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Randcuts
+====================================================================================================
+Page:        library/SfeditRandcuts.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditrandcuts.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT RANDCUTS · definition for cdp-lib
+// CDP: sfedit randcuts infile average-chunklen scattering
+// No output name: the outputs are named after the input with _0, _1 … added (in.wav → in_0.wav …). chunklen from
+// 3 × 256 × channels samples to half the duration; scattering 0–8 (cdp2k/tklib1.c, RANDCUTS). Random (clock seed).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditrandcuts', ...SFEDIT_CMD('sfedit', 'randcuts'), title: 'SFEDIT RANDCUTS', processId: 'cdp.sfedit.randcuts',
+    paths: S.paths('RANDCUTS', 'sfedit randcuts'), manual: 'sfeditrandcuts', output: '', dataPanel: true,
+    intro: 'Cuts the whole source into pieces at random times, each piece into its own file.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'chunklen', native: 'average-chunklen', type: 'number', desc: 'Average length of the pieces', unit: 's',
+      range: [(_d, r, ch) => 256 * 3 * (ch || 1) / r, d => d / 2 - 2e-6], rangeText: '768 × channels ÷ sample rate to half the source duration', init: .3},
+      {id: 'scatter', native: 'scattering', type: 'number', desc: 'Variation of the lengths', range: [0, 8], rangeText: '0–8', init: 1}],
+    modules: [{use: 'numberedWavs', label: 'Piece'}],
+    outputPath: () => '', outPattern: '^in_\\d+\\.wav$',
+    argv: ['@out', 'chunklen', 'scatter'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('RANDCUTS-001', 'CDP takes no output name: it names the pieces after the input file with _0, _1 … (in_0.wav …), as the manual says; the usage text still says the name is shortened by one letter. Each render differs (clock seed).')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Replace
+====================================================================================================
+Page:        library/SfeditReplace.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditreplace.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT REPLACE · definition for cdp-lib
+// CDP: sfedit replace mode infile insert outfile time endtime [-wsplice] [-llevel]
+// Modes 1–3 (EDIT_INSERT2 maxmode 3). In modes 2–3 CDP reads time and endtime as sample counts, but checks them against
+// the range 0 to the duration in seconds ("dd", cdp2k/parstruct.c and tklib1.c): SFEDIT-006. splice 0–5000 ms (15);
+// level FLTERR–128, default 1.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditreplace', ...SFEDIT_CMD('sfedit', 'replace'), title: 'SFEDIT REPLACE', processId: 'cdp.sfedit.replace',
+    paths: S.paths('REPLACE', 'sfedit replace'), manual: 'sfeditreplace', output: '-f', dataPanel: true,
+    intro: 'Replaces the part of the first sound between time and endtime with the second sound. The second sound must be at least as long as the part replaced.',
+    modes: S.UNIT_MODES,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'time', native: 'time', type: 'number', desc: 'Start of the part replaced', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: .5, modes: [1]},
+      {id: 'endtime', native: 'endtime', type: 'number', desc: 'End of the part replaced', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: 1, modes: [1]},
+      // SFEDIT-006: sample counts, limited by CDP to the duration in seconds.
+      {id: 'timeN', native: 'time', type: 'number', desc: 'Start of the part replaced', unit: 'samples', range: [0, d => d], rangeText: 'CDP limits it to 0 to the duration in seconds', init: 1, modes: [2, 3]},
+      {id: 'endtimeN', native: 'endtime', type: 'number', desc: 'End of the part replaced', unit: 'samples', range: [0, d => d], rangeText: 'CDP limits it to 0 to the duration in seconds', init: 2, modes: [2, 3]}, S.splice(),
+      {id: 'level', native: 'level', flag: '-l', type: 'number', desc: 'Gain of the inserted sound', range: [2e-6, 128], rangeText: '0.000002–128', init: 1}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['First sound (infile)', 'Sound to insert (insert)'], swap: true, title: 'Input sounds',
+      check: (list, c) => list[1] && list[1].channels !== list[0].channels ? 'Both sounds must have the same channel count.'
+        : c.mode === 1 && list[1] && list[1].d < c.state.endtime - c.state.time - 1e-9 ? 'The sound to insert (' + list[1].d.toFixed(3) + ' s) is shorter than the part replaced.' : ''}],
+    markers: [S.marker('time', 'Time', {secondsOnly: true}), S.marker('endtime', 'Endtime', {secondsOnly: true})],
+    argv: m => m === 1 ? ['time', 'endtime', 'splice', 'level'] : ['timeN', 'endtimeN', 'splice', 'level'],
+    check: (s, c) => (c.mode === 1 ? s.endtime <= s.time : s.endtimeN <= s.timeN) ? 'endtime must be after time.' : '',
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SFEDIT-006', 'Engine. In modes 2 and 3 CDP reads time and endtime as sample counts but checks them against the duration in seconds, so only values up to the duration (2 for a 2-second sound) pass the check, and CDP then stops (“Insert time too close to start of file” or “Overwrite endtime is beyond end of infile”). Modes 2 and 3 cannot be used; the page offers them as CDP does.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Sphinx
+====================================================================================================
+Page:        library/SfeditSphinx.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditsphinx.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT SPHINX · definition for cdp-lib
+// CDP: sfedit sphinx 1 infile1 infile2 ... outfile switch-times splicelen [-wweight] [-r]
+//      sfedit sphinx 2-3 infile1 infile2 ... outfile switch-times splicelen segcnt [-wweight] [-r]
+// switch-times: one column of ascending times per input file, the same number of rows in every column
+// (MANY_SWITCH_TIMES). splicelen 2–15 ms, segcnt 1–10000, weight 1–10 (cdp2k/tklib1.c, SPHINX).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  function check(text, c) {
+    const n = Object.keys(c.inputFiles()).length, rows = text.split(/\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/\s+/).map(Number));
+    if (rows.length < 2) return 'Enter at least two rows of switch times.';
+    for (const [i, r] of rows.entries()) {
+      if (r.length !== n || r.some(v => !Number.isFinite(v) || v < 0)) return 'Switch times, row ' + (i + 1) + ': one time per sound (' + n + ' columns).';
+      if (i && r.some((v, k) => v <= rows[i - 1][k])) return 'Switch times, row ' + (i + 1) + ': the times in each column must increase.';
+    }
+    return '';
+  }
+  CDP.process({
+    key: 'sfeditsphinx', ...SFEDIT_CMD('sfedit', 'sphinx'), title: 'SFEDIT SPHINX', processId: 'cdp.sfedit.sphinx',
+    paths: S.paths('SPHINX', 'sfedit sphinx'), manual: 'sfeditsphinx', output: '' /* SFEDIT-007 */, dataPanel: true,
+    intro: 'Switches between several sounds, each with its own switch times: the Nth switch time of one sound corresponds to the Nth of the others.',
+    modes: [{label: 'In sequence'}, {label: 'Permuted'}, {label: 'Random choice'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [2, 15], rangeText: '2–15 ms', init: 10},
+      {id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Number of segments in the output', range: [1, 10000], rangeText: '1–10000', init: 8, modes: [2, 3]},
+      {id: 'weight', native: 'weight', flag: '-w', type: 'integer', desc: 'infile1 occurs this many times more often', range: [0, 10], rangeText: '1–10; 0 = off', init: 0, omitWhen: s => s.weight === 0},
+      {id: 'rand', flag: '-r', type: 'switch', desc: 'Permute the order of the files at random (-r)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Sound 1 (infile1)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds (one column of switch times each)',
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Every sound must have the same channel count.' : ''},
+      {use: 'textFile', file: '/switch.txt', label: 'Switch times (switch-times): one row per switch, one column per sound, seconds', init: '0 0\n0.4 0.2\n0.8 0.5\n1.2 0.9\n1.4 1.3', rows: 8, loadFromPanel: true, check}],
+    argv: ['@module:textFile', 'splice', 'segcnt', 'weight', 'rand'],
+    notes: [S.note('SFEDIT-007', 'Engine. CDP does not recognise the -f prefix with a list of input files; the page leaves it out.'),
+      S.note('TWIXT-002', 'Modes 2 and 3, and -r, choose at random with a clock seed: each render differs.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Syllables
+====================================================================================================
+Page:        library/SfeditSyllables.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditsyllables.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT SYLLABLES · definition for cdp-lib
+// CDP: sfedit syllables mode infile outfile cuttimes dovetail splice [-p]
+// Modes: 1 seconds, 2 sample count, 3 grouped-sample count. cuttimes: the start of each syllable and the end of the last
+// one (SYLLTIMES); the manual describes start–end pairs, CDP reads a list (SYLLABLES-001). dovetail 0–20 ms, splice
+// 1–20 ms (cdp2k/tklib1.c, SYLLABS). Outputs: <outfile>1, <outfile>2 …
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditsyllables', ...SFEDIT_CMD('sfedit', 'syllables'), title: 'SFEDIT SYLLABLES', processId: 'cdp.sfedit.syllables',
+    paths: S.paths('SYLLABLES', 'sfedit syllables'), manual: 'sfeditsyllables', output: '-f', dataPanel: true,
+    intro: 'Cuts a sound into its successive syllables, each into its own file, with a small overlap (dovetail) at each cut so that the syllable edges are kept.',
+    modes: S.UNIT_MODES,
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'dovetail', native: 'dovetail', type: 'number', desc: 'Overlap allowed at each cut', unit: 'ms', range: [0, 20], rangeText: '0–20 ms', init: 5},
+      {id: 'splice', common: 'splice', native: 'splice', type: 'number', desc: 'Splice window', unit: 'ms', range: [1, 20], rangeText: '1–20 ms', init: 10},
+      {id: 'pairs', flag: '-p', type: 'switch', desc: 'Cut pairs of syllables (-p)'}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'sourceCuts', modes: [1, 2, 3], file: '/cuts.txt', label: 'Syllable boundaries (cuttimes: each syllable start, then the end of the last)', ends: true, min: 2, gap: .02, init: '0.1 0.5 0.9 1.3', unit: S.unit,
+      message: 'Place at least two times: the start of each syllable and the end of the last one, at least 20 ms apart.'},
+      {use: 'numberedWavs', label: 'Syllable'}],
+    outputPath: () => '-f/out', outPattern: '^out\\d+\\.wav$',
+    argv: ['@module:sourceCuts', 'dovetail', 'splice', 'pairs'],
+    notes: [S.note('SYLLABLES-001', 'Documentation. The manual describes cuttimes as start–end pairs; CDP reads a list of times: the start of each syllable and the end of the last one (its usage text says so). N times give N − 1 syllables (with -p, pairs of syllables).'),
+      S.note('SFEDIT-004', 'The outputs are numbered from 1. The page keeps the times in seconds and writes the file in the unit of the mode.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Twixt
+====================================================================================================
+Page:        library/SfeditTwixt.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfedittwixt.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT TWIXT · definition for cdp-lib
+// CDP: sfedit twixt 1 infile1 infile2 ... outfile switch-times splicelen [-wweight] [-r]
+//      sfedit twixt 2-3 infile1 infile2 ... outfile switch-times splicelen segcnt [-wweight] [-r]
+//      sfedit twixt 4 infile1 infile2 ... outfile switch-times splicelen
+// switch-times: ascending times that divide every file into segments (SWITCH_TIMES). splicelen 2–15 ms, segcnt 1–10000,
+// weight 1–10 (integer) (cdp2k/tklib1.c, TWIXT). Modes 2–3 choose at random (clock seed). Mode 4 cuts infile1 only and
+// writes one file per segment.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfedittwixt', ...SFEDIT_CMD('sfedit', 'twixt'), title: 'SFEDIT TWIXT', processId: 'cdp.sfedit.twixt',
+    paths: S.paths('TWIXT', 'sfedit twixt'), manual: 'sfedittwixt', output: '' /* SFEDIT-007 */, dataPanel: true,
+    intro: 'Switches between several sounds at the same switch times in all of them, as if they played in parallel on a multitrack.',
+    modes: [{label: 'In sequence'}, {label: 'Permuted'}, {label: 'Random choice'}, {label: 'Edit only (cut infile1 into files)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'splice', common: 'splice', native: 'splicelen', type: 'number', desc: 'Splice length', unit: 'ms', range: [2, 15], rangeText: '2–15 ms', init: 10},
+      {id: 'segcnt', native: 'segcnt', type: 'integer', desc: 'Number of segments in the output', range: [1, 10000], rangeText: '1–10000', init: 8, modes: [2, 3]},
+      {id: 'weight', native: 'weight', flag: '-w', type: 'integer', desc: 'infile1 occurs this many times more often', range: [0, 10], rangeText: '1–10; 0 = off', init: 0, omitWhen: s => s.weight === 0, modes: [1, 2, 3]},
+      {id: 'rand', flag: '-r', type: 'switch', desc: 'Permute the order of the files at random (-r)', modes: [1, 2, 3]}],
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'labelledSources', roles: ['Sound 1 (infile1)', 'Sound 2 (infile2)'], more: n => 'Sound ' + n + ' (infile' + n + ')', min: 2, title: 'Sounds',
+      check: list => list.some(f => f.channels !== list[0].channels) ? 'Every sound must have the same channel count.' : ''},
+      {use: 'sourceCuts', modes: [1, 2, 3, 4], file: '/switch.txt', label: 'Switch times (switch-times, ascending; 0 and the end may be included)', ends: true, min: 2, gap: 0, init: '0 0.5 1 1.4',
+        message: 'Place at least two switch times, in ascending order, within the first sound.'},
+      {use: 'numberedWavs', modes: [4], label: 'Segment'}],
+    outPattern: m => m === 4 ? '^(out|ou\\d+)\\.wav$' : undefined,
+    argv: ['@module:sourceCuts', 'splice', 'segcnt', 'weight', 'rand'],
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('SFEDIT-007', 'Engine. CDP does not recognise the -f prefix with a list of input files; the page leaves it out.'),
+      S.note('TWIXT-001', 'Mode 4 names its outputs from the output name: the first segment is out.wav, the others ou1.wav, ou2.wav … (the name shortened by one letter). The usage text and manual list the modes as 1–3 and “2 Edit only”; Edit only is mode 4.'),
+      S.note('TWIXT-002', 'Modes 2 and 3, and -r, choose at random with a clock seed: each render differs.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Zcut
+====================================================================================================
+Page:        library/SfeditZcut.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditzcut.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT ZCUT · definition for cdp-lib
+// CDP: sfedit zcut mode infile outfile start end   (mono only; cuts at the nearest zero crossings, no splices)
+// Modes: 1 seconds, 2 sample count. The manual lists a mode 3; CDP8 has two modes (EDIT_ZCUT maxmode 2, cdp2k/tklib1.c).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditzcut', ...SFEDIT_CMD('sfedit', 'zcut'), title: 'SFEDIT ZCUT', processId: 'cdp.sfedit.zcut',
+    paths: S.paths('ZCUT', 'sfedit zcut'), manual: 'sfeditzcut', output: '-f', dataPanel: true,
+    intro: 'Keeps the part of a mono source between start and end, cutting at the nearest zero crossings instead of splicing.',
+    modes: S.UNIT_MODES.slice(0, 2),
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [...S.time('start', 'start', 'Start of the segment to keep (approximate)', .2, {modes: [1, 2]}), ...S.time('end', 'end', 'End of the segment to keep (approximate)', 1, {modes: [1, 2]})],
+    markers: [S.marker('start', 'Start'), S.marker('end', 'End')],
+    argv: m => [S.tid('start', m), S.tid('end', m)],
+    sourceCheck: S.mono,
+    check: (s, c) => S.secondsOf(s, c, 'end') <= S.secondsOf(s, c, 'start') ? 'The end must be after the start.' : '',
+    notes: [S.note('SFEDIT-003', 'Documentation. The manual lists three modes for ZCUT; CDP8 has two (seconds and sample count), as its usage text says.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Zcuts
+====================================================================================================
+Page:        library/SfeditZcuts.html
+Engines:     sfedit
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/sfeditzcuts.js
+----------------------------------------------------------------------------------------------------
+// SFEDIT ZCUTS · definition for cdp-lib
+// CDP: sfedit zcuts mode infile outfile cuttimes   (mono only; cuts at zero crossings, no splices)
+// Modes: 1 seconds, 2 sample count (MANY_ZCUTS maxmode 2). cuttimes: start–end pairs. Outputs: <outfile>1, <outfile>2 …
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'sfeditzcuts', ...SFEDIT_CMD('sfedit', 'zcuts'), title: 'SFEDIT ZCUTS', processId: 'cdp.sfedit.zcuts',
+    paths: S.paths('ZCUTS', 'sfedit zcuts'), manual: 'sfeditzcuts', output: '-f', dataPanel: true,
+    intro: 'Cuts several segments from a mono source, each into its own file, cutting at the nearest zero crossings.',
+    modes: S.UNIT_MODES.slice(0, 2),
+    params: [],
+    modules: [{use: 'sourceRegions', file: '/cuts.txt', label: 'Segments to keep (cuttimes)', unit: S.unit, init: '0.1 0.4\n0.8 1.3'},
+      {use: 'numberedWavs', label: 'Segment'}],
+    outputPath: () => '-f/out', outPattern: '^out\\d+\\.wav$',
+    argv: ['@module:sourceRegions'],
+    sourceCheck: S.mono
+  });
+})();
+
+====================================================================================================
+SFEDIT · Silend
+====================================================================================================
+Page:        library/Silend.html
+Engines:     silend
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/silend.js
+----------------------------------------------------------------------------------------------------
+// SILEND · definition for cdp-lib
+// CDP: silend silend 1 infile outfile sildur | silend silend 2 infile outfile outdur
+// Ranges (new/silend.c): sildur FLTERR–32767 s (1); outdur source duration + FLTERR to source duration + 32767 s (duration + 1).
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'silend', ...SFEDIT_CMD('silend', 'silend'), title: 'SILEND', processId: 'cdp.silend.silend',
+    paths: S.paths('SILEND', 'silend silend'), manual: 'silend',
+    intro: 'Adds silence to the end of a sound: a given length of silence (mode 1) or as much as makes the output a given length (mode 2).',
+    modes: [{label: 'Length of the silence (sildur)'}, {label: 'Length of the output (outdur)'}],
+    params: [{id: 'sildur', native: 'sildur', type: 'number', desc: 'Silence to add', unit: 's', range: [.000002, 32767], rangeText: '0.000002–32767 s', init: 1, modes: [1]},
+      {id: 'outdur', native: 'outdur', type: 'number', desc: 'Length of the output', unit: 's', range: [d => d + .000002, d => d + 32767], rangeText: 'more than the source duration, up to source + 32767 s', init: d => Math.round((d + 1) * 1000) / 1000, modes: [2]}],
+    argv: m => [m === 1 ? 'sildur' : 'outdur']
+  });
+})();
+
+====================================================================================================
+SFEDIT · Subtract
+====================================================================================================
+Page:        library/Subtract.html
+Engines:     subtract
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/subtract.js
+----------------------------------------------------------------------------------------------------
+// SUBTRACT · definition for cdp-lib
+// CDP: subtract subtract infile1 infile2 outfile [-cchan]
+// infile2 must be mono. chan 0–16 (new/subtract.c): the channel of infile1 to subtract from.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'subtract', ...SFEDIT_CMD('subtract', 'subtract'), title: 'SUBTRACT', processId: 'cdp.subtract.subtract',
+    paths: S.paths('SUBTRACT', 'subtract subtract'), manual: 'subtract', output: '-f', dataPanel: true,
+    intro: 'Subtracts a mono sound from one channel of another sound.',
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'chan', native: 'chan', flag: '-c', type: 'integer', desc: 'Channel of infile1 to subtract from', range: [0, 16], rangeText: '0–16; 0 = flag left out', init: 0, omitWhen: s => s.chan === 0}],
+    modules: [{use: 'labelledSources', roles: ['Sound to subtract from (infile1)', 'Mono sound to subtract (infile2)'], title: 'Input sounds',
+      check: list => list[1] && list[1].channels !== 1 ? 'The sound to subtract (infile2) must be mono.' : ''}],
+    argv: ['chan'],
+    check: (s, c) => c.source && s.chan > c.source.channels ? 'infile1 has ' + c.source.channels + ' channel' + (c.source.channels > 1 ? 's' : '') + '.' : '',
+    notes: [S.note('SUBTRACT-001', 'Documentation. The manual says -c1 is needed with a mono infile1; CDP8 also runs without the flag.')]
+  });
+})();
+
+====================================================================================================
+SFEDIT · Waveform
+====================================================================================================
+Page:        library/Waveform.html
+Engines:     waveform
+Also loads:  sfedit-common.js (above)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/waveform.js
+----------------------------------------------------------------------------------------------------
+// WAVEFORM MAKE · definition for cdp-lib
+// CDP: waveform make 1 infile outfile time cnt | 2 infile outfile time dur | 3 infile outfile time dur balance
+// Ranges (science/waveform.c): time 0–source duration (0); cnt 1–256 (1); dur 1–10000 ms (20); balance 0.001–1 (0.3). Mono input.
+(function () {
+  const S = window.SFEDIT_COMMON;
+  CDP.process({
+    key: 'waveform', ...SFEDIT_CMD('waveform', 'make'), title: 'WAVEFORM MAKE', processId: 'cdp.waveform.make',
+    paths: S.paths('WAVEFORM', 'waveform make'), manual: 'waveform',
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Cuts a short piece from a mono sound and joins it to its inversion, giving one symmetrical wave cycle (a wavetable). Mode 3 adds the cut to a sine wave of twice its length.',
+    modes: [{label: 'Half-wavesets at a time (cnt)'}, {label: 'Duration at a time (dur)'}, {label: 'Duration imposed on a sine (dur, balance)'}],
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [{id: 'time', native: 'time', type: 'number', desc: 'Time in the source where the piece is cut', unit: 's', range: [0, d => d], rangeText: '0 to source duration', init: .5},
+      {id: 'cnt', native: 'cnt', type: 'integer', desc: 'Number of half-wavesets', range: [1, 256], rangeText: '1–256', init: 8, modes: [1]},
+      {id: 'dur', native: 'dur', type: 'number', desc: 'Length of the piece', unit: 'ms', range: [1, 10000], rangeText: '1–10000 ms', init: 20, modes: [2, 3]},
+      {id: 'balance', native: 'balance', type: 'number', desc: 'Level of the piece against the sine', range: [.001, 1], rangeText: '0.001–1', init: .3, modes: [3]}],
+    markers: [S.marker('time', 'Cut', {secondsOnly: true})],
+    argv: m => ({1: ['time', 'cnt'], 2: ['time', 'dur'], 3: ['time', 'dur', 'balance']}[m]),
+    sourceCheck: S.mono,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [S.note('WAVEFORM-001', 'The output is a single wave cycle, a few milliseconds long. It is meant as input for FRACTAL WAVE mode 2 or another wavetable process.')]
+  });
+})();
+
+

@@ -1,0 +1,415 @@
+====================================================================================================
+CDP FRONTEND · PROCESS DEFINITIONS · TEXTURE
+====================================================================================================
+8 pages: Decorated, Grouped, Motifs, Ornate, Simple, Tgrouped, Timed, Tmotifs
+
+The reading key and the page file are explained in READ-ME-FIRST.txt.
+
+====================================================================================================
+TEXTURE · Decorated
+====================================================================================================
+Page:        library/TextureDecorated.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturedecorated.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE DECORATED | PREDECOR | POSTDECOR · definition for cdp-lib (Texture editor: cdp-lib/texture.js)
+// CDP: texture decorated|predecor|postdecor mode infile [infile2..] outfile notedata outdur skiptime sndfirst sndlast
+//      mingain maxgain mindur maxdur phgrid gpspace gpsprange amprise contour gpsizelo gpsizehi gppaklo gppakhi
+//      gpranglo gpranghi centring [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-d] [-i] [-h] [-e] [-k]
+// parstruct.c DECORATED "dD00IIDDDD00DiDDiIIDDDD00i": gpspace, contour and centring are fixed integers.
+// texture4.c get_dec_or_orn_pos: decorated = before or after (random permutation), predecor = before, postdecor = after.
+(() => {
+  const {MODES, P, NOTES, curve} = TEXTURE_COMMON;
+  const PROG = ['decorated', 'predecor', 'postdecor'];
+  CDP.process({
+    key: 'texturedecorated', processId: 'cdp.texture.decorated', title: 'TEXTURE DECORATED', program: 'texture', argv0: s => PROG[s.variant] || 'decorated', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › DECORATED', command: 'texture decorated | predecor | postdecor'}, manual: 'texturedecorated', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A written line, repeated every skiptime, with a decoration on each note: a small group of events whose number, spacing and pitches are chosen at random within ranges, before or after the note, on a harmonic field or set if the mode uses one.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'variant', type: 'choice', label: 'Where the decorations go (program: decorated, predecor, postdecor)', options: ['Before or after each note, at random (decorated)', 'Before each note, ending on it (predecor)', 'After each note, starting on it (postdecor)'], args: ['', '', ''], init: 0},
+      P.skip,
+      P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur,
+      curve('phgrid', 'phgrid', 'Time grid within the decorations', [0, 1000], 0, {unit: 'ms', rangeText: '0–1000 ms, 0 = none', view: [0, 200]}),
+      {id: 'gpspace', native: 'gpspace', type: 'choice', label: 'Spatialisation of the decorations (gpspace, 0–5, default 1)', options: ['0 · still', '1 · scattered', '2 · towards the texture centre', '3 · away from the centre', '4 · follow the texture motion', '5 · contrary to the motion'], args: ['0', '1', '2', '3', '4', '5'], init: 1},
+      curve('gpsprange', 'gpsprange', 'Spatial range of the decorations', [0, 1], 1, {rangeText: '0–1, default 1'}),
+      curve('amprise', 'amprise', 'Level change within a decoration', [0, 127], 0, {unit: 'MIDI', rangeText: '0–127, default 0'}),
+      {id: 'contour', native: 'contour', type: 'choice', label: 'Level contour of the decorations (contour, 0–8, default 0)', options: ['0 · mixed', '1 · crescendo', '2 · flat', '3 · decrescendo', '4 · crescendo or flat', '5 · crescendo or decrescendo', '6 · decrescendo or flat', '7 · directed to the line note', '8 · directed or flat'], args: ['0', '1', '2', '3', '4', '5', '6', '7', '8'], init: 0},
+      curve('gpsizelo', 'gpsizelo', 'Fewest events in a decoration', [1, 32767], 2, {integer: true, rangeText: '1 and up', view: [1, 16]}),
+      curve('gpsizehi', 'gpsizehi', 'Most events in a decoration', [1, 32767], 5, {integer: true, rangeText: '1 and up', view: [1, 16]}),
+      curve('gppaklo', 'gppaklo', 'Shortest time between onsets in a decoration', [1000 / 48000, 60000], 50, {unit: 'ms', rangeText: '1 sample to 60000 ms', view: [1, 500]}),
+      curve('gppakhi', 'gppakhi', 'Longest time between onsets in a decoration', [1000 / 48000, 60000], 100, {unit: 'ms', rangeText: '1 sample to 60000 ms', view: [1, 500]}),
+      curve('gpranglo', 'gpranglo', 'Narrowest decoration', [1, 127], 2, {rangeText: 'mode 5: semitones 1–127; modes 1–4: number of harmony notes 1–128 (rounded)', view: [1, 24]}),
+      curve('gpranghi', 'gpranghi', 'Widest decoration', [1, 127], 7, {rangeText: 'mode 5: semitones 1–127; modes 1–4: number of harmony notes 1–128 (rounded)', view: [1, 24]}),
+      {id: 'centring', native: 'centring', type: 'choice', label: 'Decoration pitches around the line note (centring, 0–6, default 0)', options: ['0 · centred', '1 · above', '2 · below', '3 · centred or above', '4 · centred or below', '5 · above or below', '6 · centred, above or below'], args: ['0', '1', '2', '3', '4', '5', '6'], init: 0},
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'Fixed time step between decoration notes'},
+      {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within a decoration (default: one sound per decoration)'},
+      {id: 'topNote', flag: '-h', type: 'switch', desc: 'Decorate the top note of a chord (default: the first listed, the lowest here)'},
+      {id: 'everyNote', flag: '-e', type: 'switch', desc: 'Decorate every note of a chord'},
+      {id: 'discard', flag: '-k', type: 'switch', desc: 'Leave out the line itself, keep only the decorations'}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Decoration size': ['gpsizelo', 'gpsizehi'], 'Decoration spacing': ['gppaklo', 'gppakhi', 'phgrid'], 'Decoration range': ['gpranglo', 'gpranghi'], 'Decoration level and space': ['amprise', 'gpsprange'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture', line: true}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'skip', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'mindur', 'maxdur', 'phgrid', 'gpspace', 'gpsprange', 'amprise', 'contour', 'gpsizelo', 'gpsizehi', 'gppaklo', 'gppakhi', 'gpranglo', 'gpranghi', 'centring', 'atten', 'position', 'spread', 'seed', 'whole', 'fixedStep', 'vary', 'topNote', 'everyNote', 'discard'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata,
+      {id: 'TEXTURE-002', text: 'Documentation difference (from the source, texture4.c get_dec_or_orn_pos and set_group_params). The manual says DECORATED centres each decoration on its line note. In the engine, plain decorated places each decoration either before the note (ending on it) or after it (starting on it), chosen by a random permutation of the two; predecor is always before and postdecor always after. Before a note the steps are limited to two thirds of the time left. The geometry diagram shows both possible boxes for decorated.'},
+      {id: 'Line fields', text: 'Verified by render: CDP reads only the time and pitch of each line note. Changing the sound number, level or duration of the line notes gives a byte-identical output; level, length and sound come from the parameter ranges. Chords (several notes at one time) are accepted; -h and -e choose which chord note is decorated.'},
+      {id: 'TEXTURE-003', text: 'Documentation fault (verified by render). The manual lists centring 0–7; the engine accepts 0–6 (DEC_C_A_B) and refuses 7. The page offers 0–6.'},
+      NOTES.skip,
+      {id: 'Decoration range', text: 'gpranglo and gpranghi count semitones in mode 5 and harmony notes in modes 1–4 (texprepro.c adjust_some_input_params rounds them to whole notes). The diagram converts the count into a pitch span around the first note.'},
+      NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Grouped
+====================================================================================================
+Page:        library/TextureGrouped.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturegrouped.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE GROUPED · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design docs/proposals/texture-design.md)
+// CDP: texture grouped mode infile [infile2..] outfile notedata outdur packing scatter tgrid sndfirst sndlast mingain
+//      maxgain mindur maxdur minpitch maxpitch phgrid gpspace gpsprange amprise contour gpsizelo gpsizehi gppaklo
+//      gppakhi gpranglo gpranghi [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-d] [-i]
+// parstruct.c GROUPS "dDDDIIDDDDDDDiDDiIIDDDD": gpspace and contour are fixed integers. Contour 0–6 (tklib1.c).
+(() => {
+  const {MODES, P, NOTES} = TEXTURE_COMMON;
+  CDP.process({
+    key: 'texturegrouped', processId: 'cdp.texture.grouped', title: 'TEXTURE GROUPED', program: 'texture', argv0: 'grouped', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › GROUPED', command: 'texture grouped'}, manual: 'texturegrouped', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A texture of small groups of events. Group onsets come from packing and scatter; each group has a random number of events, a random spacing and a random pitch range, on a harmonic field or set if the mode uses one.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {...P.packing, desc: 'Average time between group onsets', init: .5}, P.scatter, P.tgrid,
+      P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur, P.minpich, P.maxpich,
+      P.phgrid('groups'), P.gpspace('groups'), P.gpsprange('groups'), P.amprise('a group'), P.contour('groups', 6),
+      P.gpsizelo, P.gpsizehi, P.gppaklo, P.gppakhi, P.gpranglo, P.gpranghi,
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'Fixed time step between the notes of a group'},
+      {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within a group (default: one sound per group)'}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Onsets': ['packing', 'scatter', 'tgrid'], 'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Group size': ['gpsizelo', 'gpsizehi'], 'Group spacing': ['gppaklo', 'gppakhi', 'phgrid'], 'Group range': ['gpranglo', 'gpranghi'], 'Group level and space': ['amprise', 'gpsprange'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture', groups: true}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'packing', 'scatter', 'tgrid', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'mindur', 'maxdur', 'minpich', 'maxpich', 'phgrid', 'gpspace', 'gpsprange', 'amprise', 'contour', 'gpsizelo', 'gpsizehi', 'gppaklo', 'gppakhi', 'gpranglo', 'gpranghi', 'atten', 'position', 'spread', 'seed', 'whole', 'fixedStep', 'vary'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata,
+      {id: 'Group range', text: 'gpranglo and gpranghi count semitones in mode 5 and harmony notes in modes 1–4 (texprepro.c adjust_some_input_params rounds them to whole notes). Contour 0–6 (the engine refuses 7, verified).'},
+      NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Motifs
+====================================================================================================
+Page:        library/TextureMotifs.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturemotifs.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE MOTIFS | MOTIFSIN · definition for cdp-lib (Texture editor: cdp-lib/texture.js)
+// CDP: texture motifs|motifsin mode infile [infile2..] outfile notedata outdur packing scatter tgrid sndfirst sndlast
+//      mingain maxgain minpich maxpich phgrid gpspace gpsprange amprise contour multlo multhi
+//      [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-d] [-i]
+// parstruct.c MOTIFS "dDDDIIDD00DDDiDDi000000DD": no mindur/maxdur (the motif notes carry their lengths). MOTIFSIN has
+// modes 1–4 only (verified: “Program mode value [5] is out of range [1 - 4]”).
+(() => {
+  const {MODES, P, NOTES} = TEXTURE_COMMON;
+  const PROG = ['motifs', 'motifsin'];
+  CDP.process({
+    key: 'texturemotifs', processId: 'cdp.texture.motifs', title: 'TEXTURE MOTIFS', program: 'texture', argv0: s => PROG[s.variant] || 'motifs', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › MOTIFS', command: 'texture motifs | motifsin'}, manual: 'texturemotifs', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A texture of written motifs. Motif onsets come from packing and scatter; each motif starts on a random pitch from the band or the harmony. MOTIFS keeps the motif’s intervals; MOTIFSIN forces every note onto the harmony.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'variant', type: 'choice', label: 'How the motif meets the harmony (program: motifs, motifsin)', options: ['First note on the band or harmony, the rest keeps the motif’s intervals (motifs)', 'Every note forced onto the harmony; modes 1–4 only (motifsin)'], args: ['', ''], init: 0},
+      {...P.packing, desc: 'Average time between motif onsets', init: 1}, P.scatter, P.tgrid,
+      P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.minpich, P.maxpich,
+      P.phgrid('motifs'), P.gpspace('motifs'), P.gpsprange('motifs'), P.amprise('a motif'), P.contour('motifs', 6),
+      P.multlo('motif'), P.multhi('motif'),
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'All notes of a motif have the same length'},
+      {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within a motif (default: one sound per motif)'}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Onsets': ['packing', 'scatter', 'tgrid'], 'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Sounds': ['sndfirst', 'sndlast'], 'Motif time': ['multlo', 'multhi', 'phgrid'], 'Motif level and space': ['amprise', 'gpsprange'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture', motifs: true, noMode5: s => s.variant === 1 ? 'MOTIFSIN has no mode 5: choose mode 1–4 or the motifs program.' : ''}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'packing', 'scatter', 'tgrid', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'minpich', 'maxpich', 'phgrid', 'gpspace', 'gpsprange', 'amprise', 'contour', 'multlo', 'multhi', 'atten', 'position', 'spread', 'seed', 'whole', 'fixedStep', 'vary'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata, NOTES.motif,
+      {id: 'Chords in motifs', text: 'The manual says a motif may not start with a chord (“all 0’s for chords are not allowed”). The engine accepts a motif whose notes all have time 0 (verified: it renders).'},
+      NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Ornate
+====================================================================================================
+Page:        library/TextureOrnate.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/textureornate.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE ORNATE | PREORNATE | POSTORNATE · definition for cdp-lib (Texture editor: cdp-lib/texture.js)
+// CDP: texture ornate|preornate|postornate mode infile [infile2...] outfile notedata outdur skiptime sndfirst sndlast
+//      mingain maxgain mindur maxdur phgrid gpspace gpsprange amprise contour multlo multhi
+//      [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-d] [-i] [-h] [-e]
+// parstruct.c ORNATE "dD00IIDDDD00DiDDi000000DD". texture4.c: ornate = before or after at random (doperm), preornate
+// = ending on the note, postornate = starting on it. Contour 0–8.
+(() => {
+  const {MODES, P, NOTES} = TEXTURE_COMMON;
+  const PROG = ['ornate', 'preornate', 'postornate'];
+  CDP.process({
+    key: 'textureornate', processId: 'cdp.texture.ornate', title: 'TEXTURE ORNATE', program: 'texture', argv0: s => PROG[s.variant] || 'ornate', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › ORNATE', command: 'texture ornate | preornate | postornate'}, manual: 'textureornate', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A written line, repeated, with a written ornament on each note: the ornament is transposed to the note and placed after it, before it, or either at random, and stretched in time between multlo and multhi.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'variant', type: 'choice', label: 'Where the ornaments go (program: ornate, preornate, postornate)', options: ['Before or after each note, at random (ornate)', 'Before each note, ending on it (preornate)', 'After each note, starting on it (postornate)'], args: ['', '', ''], init: 2},
+      P.skip, P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur,
+      P.phgrid('ornaments'), P.gpspace('ornaments'), P.gpsprange('ornaments'), P.amprise('an ornament'), P.contour('ornaments', 8),
+      P.multlo('ornament'), P.multhi('ornament'),
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'Ornament notes take the length of the ornamented note'},
+      {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within an ornament (default: the sound of the ornamented note)'},
+      {id: 'topNote', flag: '-h', type: 'switch', desc: 'Ornament the top note of a chord (default: the first listed, the lowest here)'},
+      {id: 'everyNote', flag: '-e', type: 'switch', desc: 'Ornament every note of a chord'}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Ornament time': ['multlo', 'multhi', 'phgrid'], 'Ornament level and space': ['amprise', 'gpsprange'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture', line: true, motifs: 'ornaments'}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'skip', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'mindur', 'maxdur', 'phgrid', 'gpspace', 'gpsprange', 'amprise', 'contour', 'multlo', 'multhi', 'atten', 'position', 'spread', 'seed', 'whole', 'fixedStep', 'vary', 'topNote', 'everyNote'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata, NOTES.motif,
+      {id: 'Line fields', text: 'Verified by render: CDP reads only the time and pitch of each line note (level and length give byte-identical output, also with -d). With -d the ornament notes take the line note’s random length (mindur–maxdur).'},
+      {id: 'Placement', text: 'From the source (texture4.c setup_ornament, get_dec_or_orn_pos): postornate starts the ornament on the line note, preornate ends it on the note, plain ornate chooses one of the two at random for each note. In modes 1–4 the ornament pitches are moved onto the harmony; a line note far from the harmony may lose its ornament (texture3.c: “note out of bounds, ornament omitted”).'},
+      NOTES.skip, NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Simple
+====================================================================================================
+Page:        library/TextureSimple.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturesimple.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE SIMPLE · definition for cdp-lib (Texture editor: cdp-lib/texture.js; design docs/proposals/texture-design.md)
+// CDP: texture simple mode infile [infile2...] outfile notedata outdur packing scatter tgrid sndfirst sndlast
+//      mingain maxgain mindur maxdur minpich maxpich omit [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-c] [-p]
+// parstruct.c SIMPLE_TEX "dDDDIIDDDDDDI": every parameter after outdur may be a breakpoint file.
+(() => {
+  const {MODES, P, NOTES, curve} = TEXTURE_COMMON;
+  CDP.process({
+    key: 'texturesimple', processId: 'cdp.texture.simple', title: 'TEXTURE SIMPLE', program: 'texture', argv0: 'simple', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › SIMPLE', command: 'texture simple'}, manual: 'texturesimple', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'A texture of single events. Their onsets come from an average gap (packing) and a random pull (scatter); pitch, level, length and sound are chosen at random within ranges, on a harmonic field or set if the mode uses one.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      curve('packing', 'packing', 'Average time between event onsets', [1 / 48000, 60], .15, {unit: 's', rangeText: '1 sample to 60 s', view: [.005, 1]}),
+      curve('scatter', 'scatter', 'Onset scatter (each onset pulled earlier by up to scatter × packing)', [0, 10], .5, {rangeText: '0–10'}),
+      curve('tgrid', 'tgrid', 'Time grid for onsets', [0, 10000], 0, {unit: 'ms', rangeText: '0–10000 ms, 0 = none', view: [0, 500]}),
+      P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur,
+      curve('minpich', 'minpich', 'Lowest pitch', [1, 127], 48, {unit: 'MIDI', rangeText: '1–127', pitch: true}),
+      curve('maxpich', 'maxpich', 'Highest pitch', [1, 127], 72, {unit: 'MIDI', rangeText: '1–127', pitch: true}),
+      curve('omit', 'omit', 'One in omit events is silent', [0, 64], 0, {integer: true, rangeText: '0–64; 0 and 64 = none silent; fewer silent as it rises', view: [0, 64]}),
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'cyclic', flag: '-c', type: 'switch', desc: 'Choose the sounds in bank order, cyclically (ignores sndfirst and sndlast)'},
+      {id: 'permute', flag: '-p', type: 'switch', desc: 'Random order within each cycle (with -c only)', activeWhen: s => !!s.cyclic}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Onsets': ['packing', 'scatter', 'tgrid'], 'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Silent events': ['omit'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture'}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'packing', 'scatter', 'tgrid', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'mindur', 'maxdur', 'minpich', 'maxpich', 'omit', 'atten', 'position', 'spread', 'seed', 'whole', 'cyclic', 'permute'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata,
+      {id: 'Harmony and range', text: 'In modes 1–4 each event takes a pitch of the field or set that lies between minpich and maxpich at its time; events with no such pitch are dropped. If no event is left, CDP stops with “The harmonic set specified does not tally with the range”: the page checks for this before rendering.'},
+      {id: 'Omit', text: 'New in CDP8 (2023). One event in every omit is silent; 0 and 64 give no silent events.'},
+      NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Tgrouped
+====================================================================================================
+Page:        library/TextureTgrouped.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturetgrouped.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE TGROUPED · definition for cdp-lib (Texture editor: cdp-lib/texture.js)
+// CDP: texture tgrouped mode infile [infile2..] outfile notedata outdur skip sndfirst sndlast mingain maxgain mindur
+//      maxdur minpitch maxpitch phgrid gpspace gpsprange amprise contour gpsizelo gpsizehi gppacklo gppackhi gpranglo
+//      gpranghi [-aatten] [-pposition] [-sspread] [-rseed] [-w] [-d] [-i]
+// parstruct.c TGROUPS "dD00IIDDDDDDDiDDiIIDDDD".
+(() => {
+  const {MODES, P, NOTES} = TEXTURE_COMMON;
+  CDP.process({
+    key: 'texturetgrouped', processId: 'cdp.texture.tgrouped', title: 'TEXTURE TGROUPED', program: 'texture', argv0: 'tgrouped', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › TGROUPED', command: 'texture tgrouped'}, manual: 'texturetgrouped', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Groups of events whose onsets follow a written rhythm, repeated through the output. Each group has a random number of events, spacing and pitch range, on a harmonic field or set if the mode uses one.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      P.skip, P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur, P.minpich, P.maxpich,
+      P.phgrid('groups'), P.gpspace('groups'), P.gpsprange('groups'), P.amprise('a group'), P.contour('groups', 6),
+      P.gpsizelo, P.gpsizehi, P.gppaklo, P.gppakhi, P.gpranglo, P.gpranghi,
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'Fixed time step between the notes of a group'},
+      {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within a group (default: one sound per group)'}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Group size': ['gpsizelo', 'gpsizehi'], 'Group spacing': ['gppaklo', 'gppakhi', 'phgrid'], 'Group range': ['gpranglo', 'gpranghi'], 'Group level and space': ['amprise', 'gpsprange'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture', line: 'rhythm', groups: true}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'skip', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'mindur', 'maxdur', 'minpich', 'maxpich', 'phgrid', 'gpspace', 'gpsprange', 'amprise', 'contour', 'gpsizelo', 'gpsizehi', 'gppaklo', 'gppakhi', 'gpranglo', 'gpranghi', 'atten', 'position', 'spread', 'seed', 'whole', 'fixedStep', 'vary'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata, NOTES.rhythm, NOTES.skip,
+      {id: 'Group range', text: 'gpranglo and gpranghi count semitones in mode 5 and harmony notes in modes 1–4 (rounded to whole notes). Contour 0–6.'},
+      NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Timed
+====================================================================================================
+Page:        library/TextureTimed.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturetimed.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE TIMED · definition for cdp-lib (Texture editor: cdp-lib/texture.js)
+// CDP: texture timed mode infile [infile2...] outfile notedata outdur skiptime sndfirst sndlast mingain maxgain mindur
+//      maxdur minpitch maxpitch [-aatten] [-pposition] [-sspread] [-rseed] [-w]
+// parstruct.c TIMED "dD00IIDDDDDD"; set_vflgs "rwcp": -c and -p are accepted too (verified: they change nothing here).
+(() => {
+  const {MODES, P, NOTES} = TEXTURE_COMMON;
+  CDP.process({
+    key: 'texturetimed', processId: 'cdp.texture.timed', title: 'TEXTURE TIMED', program: 'texture', argv0: 'timed', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › TIMED', command: 'texture timed'}, manual: 'texturetimed', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Single events on a written rhythm, repeated through the output. Pitch, level, length and sound are chosen at random within ranges, on a harmonic field or set if the mode uses one.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      P.skip, P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.mindur, P.maxdur, P.minpich, P.maxpich,
+      P.atten, P.position, P.spread, P.seed, P.whole
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Event length': ['mindur', 'maxdur'], 'Sounds': ['sndfirst', 'sndlast'], 'Space': ['atten', 'position', 'spread']}},
+    modules: [{use: 'texture', line: 'rhythm'}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'skip', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'mindur', 'maxdur', 'minpich', 'maxpich', 'atten', 'position', 'spread', 'seed', 'whole'],
+    dataPanel: true,
+    notes: [NOTES.notedata, NOTES.rhythm, NOTES.skip, NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+====================================================================================================
+TEXTURE · Tmotifs
+====================================================================================================
+Page:        library/TextureTmotifs.html
+Engines:     texture
+Editor file: cdp-lib/texture.js
+Also loads:  texture-common.js (in 00-shared-definitions.txt)
+
+----------------------------------------------------------------------------------------------------
+FILE library/defs/texturetmotifs.js
+----------------------------------------------------------------------------------------------------
+// TEXTURE TMOTIFS | TMOTIFSIN · definition for cdp-lib (Texture editor: cdp-lib/texture.js)
+// CDP: texture tmotifs|tmotifsin mode infile [infile2...] outfile notedata outdur skip sndfirst sndlast mingain maxgain
+//      minpitch maxpitch phgrid gpspace gpsprange amprise contour multlo multhi [-aatten] [-pposition] [-sspread]
+//      [-rseed] [-w] [-d] [-i]
+// parstruct.c TMOTIFS "dD00IIDD00DDDiDDi000000DD". TMOTIFSIN: modes 1–4 only.
+(() => {
+  const {MODES, P, NOTES} = TEXTURE_COMMON;
+  const PROG = ['tmotifs', 'tmotifsin'];
+  CDP.process({
+    key: 'texturetmotifs', processId: 'cdp.texture.tmotifs', title: 'TEXTURE TMOTIFS', program: 'texture', argv0: s => PROG[s.variant] || 'tmotifs', engine: ['texture'],
+    paths: {cdp: 'Time domain › TEXTURE › TMOTIFS', command: 'texture tmotifs | tmotifsin'}, manual: 'texturetmotifs', mono: true, input: 'bank', firstMode: 1,
+    //: intro. The one or two sentences under the heading: what the process does.
+    intro: 'Written motifs whose onsets follow a written rhythm, repeated through the output. Each motif starts on a random pitch from the band or the harmony. TMOTIFS keeps the motif’s intervals; TMOTIFSIN forces every note onto the harmony.',
+    modes: MODES,
+    timeline: {native: 'outdur', desc: 'Minimum output duration', unit: 's', range: [.01, 32767], rangeText: '0.01–32767 s', init: 10},
+    //: params. The parameters, each with its CDP name, type, text shown, unit, CDP limits and starting value.
+    params: [
+      {id: 'variant', type: 'choice', label: 'How the motif meets the harmony (program: tmotifs, tmotifsin)', options: ['First note on the band or harmony, the rest keeps the motif’s intervals (tmotifs)', 'Every note forced onto the harmony; modes 1–4 only (tmotifsin)'], args: ['', ''], init: 0},
+      P.skip, P.sndfirst, P.sndlast, P.mingain, P.maxgain, P.minpich, P.maxpich,
+      P.phgrid('motifs'), P.gpspace('motifs'), P.gpsprange('motifs'), P.amprise('a motif'), P.contour('motifs', 6),
+      P.multlo('motif'), P.multhi('motif'),
+      P.atten, P.position, P.spread, P.seed, P.whole,
+      {id: 'fixedStep', flag: '-d', type: 'switch', desc: 'All notes of a motif have the same length'},
+      {id: 'vary', flag: '-i', type: 'switch', desc: 'Sounds may vary within a motif (default: one sound per motif)'}
+    ],
+    //: groups. Which curves are drawn together when the graphs are shown in musical groups.
+    groups: {musical: {'Pitch': ['minpich', 'maxpich'], 'Level': ['mingain', 'maxgain'], 'Sounds': ['sndfirst', 'sndlast'], 'Motif time': ['multlo', 'multhi', 'phgrid'], 'Motif level and space': ['amprise', 'gpsprange'], 'Space': ['atten', 'position', 'spread']}},
+    //: modules. The interface modules mounted on the page, by name, with their options.
+    modules: [{use: 'texture', line: 'rhythm', motifs: true, noMode5: s => s.variant === 1 ? 'TMOTIFSIN has no mode 5: choose mode 1–4 or the tmotifs program.' : ''}],
+    //: argv. The command line after the files: the order in which parameter values, data files (`@module:…`), the output (`@out`) and the duration (`@duration`) are written.
+    argv: ['@module:texture', '@duration', 'skip', 'sndfirst', 'sndlast', 'mingain', 'maxgain', 'minpich', 'maxpich', 'phgrid', 'gpspace', 'gpsprange', 'amprise', 'contour', 'multlo', 'multhi', 'atten', 'position', 'spread', 'seed', 'whole', 'fixedStep', 'vary'],
+    dataPanel: true,
+    //: notes. The Engine notes: differences between this engine and the CDP manual that the user should know.
+    notes: [NOTES.notedata, NOTES.rhythm, NOTES.motif, NOTES.skip,
+      {id: '-d', text: 'The usage says -d gives each motif note the length of its timing note. The rhythm’s lengths are not read (verified: lengths 0 and 0.4 in the rhythm give identical renders with -d), so the timing note’s length is the random event length.'},
+      NOTES.position, NOTES.flags, NOTES.seed]
+  });
+})();
+
+
