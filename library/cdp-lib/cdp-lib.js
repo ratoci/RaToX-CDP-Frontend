@@ -14,6 +14,8 @@
 'use strict';
 
 // ---------------------------------------------------------------- MODULE: utilities
+// Short helpers used by every module: element lookup, limiting to a range, number and time formatting, and el(),
+// which builds a DOM element from a tag, attributes and children (text/html/on… are special attribute names).
 const $ = id => document.getElementById(id);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const fmt = (x, places = 4) => Number(x.toFixed(places)).toString();
@@ -49,11 +51,17 @@ function rangeText(lo, hi, unit) {
 }
 
 // ---------------------------------------------------------------- MODULE: WAV reader
+// Reads a WAV into the object every page works with: the original bytes, channel 1 as float samples, the waveform
+// overview (low/high per column), rate, channels, format and duration d. rendered = true relaxes the checks for a CDP
+// result; keepChannels = true also decodes every channel (pcm), for the multichannel monitor. This function is also
+// copied as text into the render worker.
 function parseWave(bytes, rendered = false, keepChannels = false) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = i => String.fromCharCode(...bytes.subarray(i, i + 4));
   if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw Error('Choose a little-endian PCM or float WAV.');
   let type, channels, rate, stride, bits, data, length;
+  // Walk the RIFF chunks; only "fmt " and "data" matter. Chunks are padded to an even length. Format 65534 is
+  // WAVE_FORMAT_EXTENSIBLE, whose real type is in the sub-format field.
   for (let p = 12; p + 8 <= bytes.length;) {
     const size = v.getUint32(p + 4, true), b = p + 8;
     if (b + size > bytes.length) throw Error('The WAV ends inside a chunk.');
@@ -70,6 +78,8 @@ function parseWave(bytes, rendered = false, keepChannels = false) {
   // A rendered result may end with an incomplete frame (FILTER ITERATED stereo, ITERATED-007): it is left out.
   const frames = Math.floor(length / stride), samples = new Float32Array(frames), columns = Math.min(1800, frames);
   const pcm = keepChannels ? Array.from({length: channels}, (_, c) => c ? new Float32Array(frames) : samples) : null;
+  // One pass over the samples: decode each format to −1…1, keep channel 1, and collect the lowest and highest value
+  // of all channels for each of at most 1800 overview columns.
   const low = new Float32Array(columns), high = new Float32Array(columns);
   for (let i = 0; i < frames; i++) {
     const bin = Math.floor(i * columns / frames);
@@ -88,6 +98,7 @@ function parseWave(bytes, rendered = false, keepChannels = false) {
   }
   return {bytes, samples, pcm, low, high, rate, channels, data, stride, bits, type, d: frames / rate};
 }
+// Browser downloads: a Blob gets a temporary URL, which is released after the click.
 function blobURL(parts, type) { return URL.createObjectURL(new Blob(parts, {type})); }
 function download(name, content, type) {
   const link = document.createElement('a'); link.href = blobURL([content], type); link.download = name; link.click();
@@ -96,7 +107,10 @@ function download(name, content, type) {
 // An uncompressed ZIP of {name: bytes} (stored entries, CRC-32), for "Download all" of a set of outputs.
 function zipFiles(files) {
   const parts = [], directory = []; let offset = 0;
+  // header(n) makes an n-byte record with little-endian writers; the numbers below are the field offsets of the ZIP
+  // format.
   const header = n => { const b = new Uint8Array(n), v = new DataView(b.buffer); return {b, u16: (i, x) => v.setUint16(i, x, true), u32: (i, x) => v.setUint32(i, x, true)}; };
+  // For each file: compute its CRC-32, then write the local header and prepare the matching central-directory record.
   for (const [name, data] of Object.entries(files)) {
     const filename = new TextEncoder().encode(name); let crc = -1;
     for (const byte of data) { crc ^= byte; for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
@@ -105,6 +119,7 @@ function zipFiles(files) {
     const d = header(46); d.u32(0, 0x02014b50); d.u16(4, 20); d.u16(6, 20); d.u32(16, crc); d.u32(20, data.length); d.u32(24, data.length); d.u16(28, filename.length); d.u32(42, offset); directory.push(d.b, filename);
     offset += 30 + filename.length + data.length;
   }
+  // The end record states how many files there are and where the directory starts.
   const end = header(22), count = Object.keys(files).length;
   end.u32(0, 0x06054b50); end.u16(8, count); end.u16(10, count); end.u32(12, directory.reduce((n, b) => n + b.length, 0)); end.u32(16, offset);
   return new Blob([...parts, ...directory, end.b], {type: 'application/zip'});
@@ -114,6 +129,8 @@ function zipName(ctx, key) { return ((ctx.source?.name || 'cdp').replace(/\.wav$
 function downloadAll(name, list) { download(name, zipFiles(Object.fromEntries(list.map(f => [f.name, f.bytes]))), 'application/zip'); }
 
 // ---------------------------------------------------------------- MODULE: canvas drawing
+// Prepares a canvas for drawing: matches its pixel size to its size on the page (up to 2× for sharp screens), clears
+// it and returns the context with width and height in page units. Returns null while the canvas is hidden.
 function surface(id) {
   const canvas = typeof id === 'string' ? $(id) : id, w = canvas.clientWidth, h = canvas.clientHeight;
   const scale = Math.min(devicePixelRatio || 1, 2);
@@ -122,9 +139,11 @@ function surface(id) {
   const ctx = canvas.getContext('2d'); ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.clearRect(0, 0, w, h);
   return {ctx, w, h};
 }
+// One straight line.
 function line(ctx, x, y, xx, yy, ink, width = 1) {
   ctx.strokeStyle = ink; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(xx, yy); ctx.stroke();
 }
+// The waveform overview: one vertical stroke per screen column, from the lowest to the highest sample in that column.
 function waveform(s, a) {
   const {ctx, w, h} = s; ctx.beginPath(); ctx.strokeStyle = s.ctx.canvas.id === 'result' ? '#a4d2d1' : '#c1d4b5'; ctx.lineWidth = 1;
   for (let x = 0; x < w; x++) {
@@ -136,16 +155,19 @@ function waveform(s, a) {
 }
 // Source overview: one Hann-windowed FFT per horizontal column, logarithmic frequency bins.
 function spectralImage(a) {
+  // The image is computed once per source and kept in a.spectral. w and h are its size, N the FFT length.
   if (a.spectral) return a.spectral;
   const canvas = document.createElement('canvas'), w = 512, h = 128, N = 1024; canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d'), im = ctx.createImageData(w, h), re = new Float64Array(N), imPart = new Float64Array(N);
   const win = Float64Array.from({length: N}, (_, i) => .5 - .5 * Math.cos(i * 2 * Math.PI / (N - 1)));
+  // For each column: window the samples around that time and store them in bit-reversed order, ready for the FFT.
   for (let x = 0; x < w; x++) {
     const first = Math.round(x / (w - 1) * (a.samples.length - 1)) - N / 2;
     for (let i = 0, j = 0; i < N; i++) {
       re[j] = (a.samples[first + i] || 0) * win[i]; imPart[j] = 0;
       let bit = N >> 1; while (bit && (j & bit)) { j ^= bit; bit >>= 1; } j ^= bit;
     }
+    // In-place radix-2 FFT: combine pairs, then groups of 4, 8 … N, turning by the twiddle factor (wr, wi).
     for (let len = 2; len <= N; len *= 2) {
       const theta = -2 * Math.PI / len, stepR = Math.cos(theta), stepI = Math.sin(theta);
       for (let start = 0; start < N; start += len) {
@@ -157,6 +179,7 @@ function spectralImage(a) {
         }
       }
     }
+    // Each row is a frequency bin on a logarithmic axis. The level runs from −80 dB (dark) to 0 dB (light).
     for (let y = 0; y < h; y++) {
       const k = Math.round((N / 2) ** (1 - y / (h - 1))), amp = Math.hypot(re[k], imPart[k]) * 4 / N;
       const v = clamp((20 * Math.log10(amp + 1e-10) + 80) / 80, 0, 1), i = 4 * (x + y * w);
@@ -172,6 +195,8 @@ function spectralImage(a) {
 // messages), or a named custom job (custom) that a definition adds with def.workerCode. A custom job
 // receives run(argv, inputs, tables), which returns the output files of one CDP run.
 function workerSource(extra, plain = false, standalone) {
+  // extra is the source text of def.workerCode, a function that adds jobs to CUSTOM. standalone names an engine that
+  // has its own glue instead of being a side module of the CDP core.
   // plain: an RTX page that runs no CDP program (RTX Ceracu). The worker holds only the custom job;
   // the job may post {progress, total} while it runs.
   if (plain) return `const CUSTOM={};(${extra})(CUSTOM);
@@ -187,6 +212,9 @@ self.onmessage = async ({data}) => {
   // (ITERATED sets CDP_MEMORY_BBSIZE, as the CDP manual advises).
   const glue = standaloneGlue || CDP_ENGINE.glue.replace('var ENV={};', 'var ENV=Module.ENV||{};');
   const factory = standalone ? 'createCDPModule' : 'createCDPCore';
+  // The text below becomes the worker script: the engine glue, a copy of parseWave, cdpRun (one CDP run in a fresh
+  // virtual file system), the built-in jobs and the message handler. Each run starts a new engine instance, because a
+  // CDP program keeps its state in global variables; only the compiled core is kept.
   return glue + `
 let coreModule=null;
 ${parseWave.toString()}
@@ -243,6 +271,7 @@ self.onmessage = async ({data}) => {
 // Returns {done: Promise<outs>, cancel()}; onProgress(k) after each run.
 function runBatch(engines, batch, inputs, onProgress, extra = {}) {   // extra: more fields for the worker message (trapAfter)
   const worker = new Worker(blobURL([workerSource()], 'text/javascript'), {type: 'module'});
+  // settle keeps the reject function, so that cancel() can end the promise from outside.
   let settle;
   const done = new Promise((resolve, reject) => {
     settle = reject;
@@ -253,6 +282,7 @@ function runBatch(engines, batch, inputs, onProgress, extra = {}) {   // extra: 
     };
     worker.onerror = e => { worker.terminate(); reject(Error(e.message)); };
   });
+  // The worker receives the compiled engines as base64 text, with the commands and the input files.
   worker.postMessage({...extra, batch, inputs, tables: {}, core: CDP_ENGINE['cdp-core.wasm'], side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
   return {done, cancel() { worker.terminate(); settle(Object.assign(Error('cancelled'), {cancelled: true})); }};
 };
@@ -265,6 +295,8 @@ function runBatch(engines, batch, inputs, onProgress, extra = {}) {   // extra: 
 const REGISTER_ID = /-\d{3}(\/\d{3})?$/;
 function buildShell(def, needs) {
   document.title = def.title + ' · CDP Toolbox';
+  // Page skeleton, top to bottom. def supplies the texts; needs says which parts this page has (bank, generator,
+  // curves, own layout).
   if (def.css) document.head.append(el('style', {text: def.css}));   // a page's own rules (canvas heights, list widths)
   const main = el('main');
   const paths = def.paths || {};
@@ -279,6 +311,8 @@ function buildShell(def, needs) {
       '<label class="button">Load preset<input type="file" id="loadPreset" accept=".json" aria-label="Load preset"></label>' +
       '<button id="openManual">' + (def.manualLabel || 'CDP manual') + '</button> <span id="presetmsg" role="status" class="subtle"></span>'}),
     el('dialog', {id: 'manual', class: 'help', html: '<button id="closeManual">Close' + (def.manualHTML ? '' : ' manual') + '</button>' + (def.manualHTML || window.CDP_MANUAL?.[def.manual] || '<p>Manual entry missing.</p>')}));   // manualHTML: an RTX page's own process notes
+  // Source section. def.sourceFile (analysis, pitch and text sources) changes the button and hides the waveform;
+  // needs.bank adds the slot controls; needs.generator hides the section.
   const sourceFile = def.sourceFile;
   const source = el('section', {class: 'section', hidden: needs.generator, html:
     '<div class="head"><h2>Source</h2><select id="sourceView"' + (sourceFile ? ' hidden' : '') + ' aria-label="Source display"><option value="wave">Waveform</option><option value="spectrum">Spectrogram</option></select>' +
@@ -298,6 +332,8 @@ function buildShell(def, needs) {
   const besideTimeline = !!def.plotsBesideTimeline;
   const commonHTML = '<h3>Common settings</h3><div class="controls" id="commonFields"></div>';
   const commonBlock = '<div id="commonBlock" hidden>' + commonHTML + '</div>';
+  // Parameter section: mode menu, introduction, module area, fields, Common settings and readout. The order depends
+  // on besideTimeline.
   const params = el('section', {class: 'section', html:
     '<div class="head"><h2>' + def.title + ' parameters</h2>' + (def.modes ? '<label>' + (def.modeLabel || 'Mode') + ' <select id="mode"></select></label>' : '') + '</div>' +
     (besideTimeline ? '<p id="intro" class="process-intro"></p><div class="controls" id="fields"></div><div class="subtle" id="readout"></div>' +
@@ -321,6 +357,7 @@ function buildShell(def, needs) {
     (def.dataPanel === 'editor' ? '<p class="subtle">Paste a native file and choose “Load into the editor” to apply it.</p>'
       : '<p class="subtle">Each file the command writes, as CDP will read it. Paste a file (for example an example from the CDP manual), then choose “Load into the editor” to edit it here, or “Use for the render” to send it to CDP exactly as pasted.</p>') +
     '<div id="dataFiles"></div></details>'}));
+  // Validation line, render section with the result player, render log, engine notes and licence footer.
   main.append(...(layout ? [] : [el('div', {class: 'msg', role: 'alert', id: 'validation'})]),
     el('section', {class: 'section bottom', html:
       '<div class="head"><h2 id="resultTitle">' + (def.resultTitle || (def.textResult === true ? 'Text result' : 'Render &amp; audition')) + '</h2><div class="controls"><button id="render" class="primary" disabled>' + (def.renderLabel || 'Render ' + def.title) + '</button><button id="cancel" hidden>Cancel</button><button id="download" disabled>Download WAV</button></div></div>' +
@@ -351,6 +388,8 @@ function timelineSection(def, P = '', o = {}) {
     '<label><input type="checkbox" id="' + P + 'snap"> Snap</label><label title="Generate nonlinear breakpoint values at grid divisions or subdivide by interpolation error">Ramp sampling <select id="' + P + 'sampling"><option value="grid">Grid divisions</option><option value="adaptive">Adaptive</option></select></label></div>' +
     '<canvas class="ruler canvas" id="' + P + 'ruler" aria-label="Output time ruler"></canvas><div id="' + P + 'mainlanes"></div>'});
 }
+// Two dialogs of the timeline: what to do with the curves when the duration changes, and how to fit an imported
+// curve.
 function timelineDialogs(P = '') {
   const dialogs = [
     el('dialog', {id: P + 'timeDialog', html: '<h2>Change output duration</h2><p id="' + P + 'timeSummary"></p><p>Rescale moves all breakpoint times proportionally, including points in inactive curves. Keep times preserves their positions in seconds.</p><div class="controls"><button id="' + P + 'stretchTime" class="primary">Rescale all curves</button><button id="' + P + 'keepTime">Keep times</button><button id="' + P + 'cancelTime">Cancel</button></div>'}),
@@ -363,6 +402,8 @@ function timelineDialogs(P = '') {
 // Each parameter: {id, native, flag, type, desc, unit, range:[lo,hi], rangeText, init, modes, integer,
 //                  common, options, label (override)}. Types: number, integer, switch, choice, curve.
 function labelFor(p, mode = 1) {
+  // Builds the printed label of a parameter: description, then flag or native name, range, unit and note in
+  // parentheses.
   if (p.label) return p.label;
   const flag = typeof p.flag === 'function' ? p.flag(mode) : p.flag;
   const name = [flag, p.native].filter(Boolean).join(' ');
@@ -374,6 +415,7 @@ function labelFor(p, mode = 1) {
 }
 
 // ---------------------------------------------------------------- the editor
+// The public object. Interface modules register in CDP.modules; util holds the helpers that definitions may use.
 const CDP = window.CDP = {modules: {}, batch: runBatch, util: {$, clamp, fmt, seconds, cdpNumber, parseWave, surface, line, waveform, el, rangeText, download, zipFiles}, timelineSection, timelineDialogs};
 // A page that fails while it starts shows the error in place of a blank page.
 window.addEventListener('error', e => {
@@ -383,7 +425,10 @@ window.addEventListener('error', e => {
       'Empty the cache (Safari: Develop › Empty Caches, Option-Command-E) and reload, or serve the pages with library/tools/serve.py, which turns caching off.'}));
 });
 
+// CDP.process builds and runs one editor page from its definition. Everything below lives in one closure: the state
+// of the page, its modules, the source, the presets and the render.
 CDP.process = function (def) {
+  // Stop early, with a clear message, when the definition names a module this library does not have.
   for (const m of def.modules || []) if (!CDP.modules[m.use]) throw Error('cdp-lib.js has no interface module “' + m.use + '”, which ' + def.key + ' needs.');
   const key = def.key, program = def.program, title = def.title;
   const processId = def.processId || 'cdp.' + program + '.' + key;
@@ -397,15 +442,20 @@ CDP.process = function (def) {
   };
   needs.sourceHTML = (def.modules || []).map(m => CDP.modules[m.use].sourceHTML?.(m)).find(Boolean);
   buildShell(def, needs);
+  // Split the parameters: fields (numbers, switches, choices) are edited here; curves go to the Type 1 curve editor.
   const fieldDefs = def.params.filter(p => p.type !== 'curve').map(p => ({...p,
     label: labelFor(p, def.firstMode || 1), lo: p.range?.[0], hi: p.range?.[1], initial: p.init,
     integer: p.type === 'integer' || p.integer, boolean: p.type === 'switch'}));
   const curveDefs = def.params.filter(p => p.type === 'curve');
   const audio = $('sourceAudio');
+  // Page state. source is the loaded sound, reference the length and rate the settings were made for, result the last
+  // render. The request counters discard answers that arrive after a newer request.
   let source = null, reference = null, result = null, sourceURL = '', resultURL = '', job = null, sourceRequest = 0, presetRequest = 0, background = null;
   let mode = def.firstMode || 1, curves = null, handle = null;
   const state = {};
   let bank = [], slot = 0;
+  // ctx is what modules and definition hooks see: live values through getters, and the actions they may trigger. They
+  // never touch the closure directly.
   const ctx = {
     get source() { return source; }, get mode() { return mode; }, get bank() { return bank; }, state,
     get duration() { return curves?.duration; }, get d() { return source?.d ?? reference?.seconds ?? 1; },
@@ -418,13 +468,18 @@ CDP.process = function (def) {
     markChanged: () => markChanged(), update: () => update(), redrawSource: () => drawSource(), sync: () => syncFields(),
     showResult: (bytes, o) => showResult(bytes, o), rebase: () => { if (source && !fitPending()) reference = {seconds: source.d, rate: source.rate, name: source.name}; }, fitPending: () => fitPending(), touch: id => touched.add(id), module: id => modules.find(m => m.id === id)
   };
+  // A limit in a definition is a number or a function of duration, rate, channels and source. active(p) says whether
+  // a parameter exists in the current mode and settings.
   function evalLimit(value) { return typeof value === 'function' ? value(source?.d ?? reference?.seconds ?? 1, source?.rate ?? reference?.rate ?? 48000, source?.channels || 1, source) : value; }
   function active(p) { return (!p.modes || p.modes.includes(mode)) && (!p.activeWhen || p.activeWhen(state, ctx)); }
+  // Create the modules in the order of the definition. A page with a multichannel monitor plays results through it.
   const modules = (def.modules || []).map(m => Object.assign(CDP.modules[m.use](ctx, m), {id: m.key || m.use}));   // keeps a module's getters live (rows, text, hz)
   const monitor = modules.find(m => m.monitorAudio);
   const modeAvailable = m => Number.isInteger(m) && m > 0 && m <= modeCount && (!def.onlyModes || def.onlyModes.includes(m));
 
   // ------------------------------------------------------------ MODULE: source player
+  // Playback of the source: Space toggles it (unless the focus is in a control), the slider and the line follow the
+  // audio, and source and result never play together.
   function play() { if (!source || def.sourceFile || $('manual').open) return; if (audio.paused) { $('outAudio').pause(); audio.play().catch(err => $('status').textContent = err.message); } else audio.pause(); }
   if (!needs.generator) document.addEventListener('keydown', e => { if (e.code === 'Space' && !e.repeat && (e.target === $('sourceSeek') || !e.target.closest('input,textarea,select,button,audio,summary,a,[contenteditable]'))) { e.preventDefault(); play(); } });
   let anim = 0;
@@ -440,6 +495,7 @@ CDP.process = function (def) {
   // A marker with `modes` shows and moves only in those modes (GRAIN R_EXTEND: stt and end in modes 1 and 3).
   const markers = def.markers || [];
   const shownMarkers = () => markers.filter(m => !m.modes || m.modes.includes(mode));
+  // Marker drawing: two markers shade the region between them; every marker has a line and a name tag.
   function markerTime(m) { return m.get(state, ctx); }
   function drawMarkers(c, w, h) {
     const markers = shownMarkers();
@@ -453,6 +509,7 @@ CDP.process = function (def) {
       c.fillStyle = '#172e31'; c.fillRect(left, 0, width, 18); c.fillStyle = '#ffb178'; c.fillText(label, left + 4, 13);
     }
   }
+  // Move the marker that is being dragged and refresh the page.
   function placeMarker(t) { handle.set(state, t, ctx); markChanged(); syncFields(); }
 
   // ------------------------------------------------------------ validation
@@ -464,6 +521,9 @@ CDP.process = function (def) {
   function fitPending() { return !!((markers.length || SOURCE_CLOCK || SOURCE_LOCATION || (typeof def.sourceBound === 'function' ? def.sourceBound(ctx) : def.sourceBound)) && source && reference && Math.abs(reference.seconds - source.d) > 1e-10); }
   // def.sourceless(mode): a mode that renders from its own sources, not the main one (SHIFTER mode 2).
   const haveSource = () => needs.generator || !!source || !!def.sourceless?.(mode);
+  // The first thing that stops a render, as a sentence for the user, or '' when the settings are valid. Order:
+  // missing source, source checks, bank, module data, unresolved source length, field ranges, the definition's own
+  // check, late module checks, curves.
   function problem() {
     if (!haveSource()) { for (const m of modules) { const issue = m.noSourceProblem?.(); if (issue) return issue; } return ''; }
     { const issue = def.sourceCheck?.(state, ctx); if (issue) return issue; }   // checked before everything else (e.g. MCHITER mono)
@@ -483,6 +543,8 @@ CDP.process = function (def) {
   }
 
   // ------------------------------------------------------------ drawing
+  // Source display: the waveform or spectrogram is drawn once into a background canvas; markers, cursor and module
+  // overlays are drawn over it each time.
   function drawSource() {
     if (def.sourceFile) return;
     const box = surface('source'); if (!box || !source) return;
@@ -498,17 +560,23 @@ CDP.process = function (def) {
     if (SOURCE_CLOCK && curves) { const x = curves.cursor / source.d * w; line(c, x, 0, x, h, '#ffb178', 2); }
     for (const m of modules) m.drawSource?.(box);
   }
+  // Redraw everything: source, result waveform and curve lanes.
   function draw() { drawSource(); const b = surface('result'); if (b) { if (result) waveform(b, result); else line(b.ctx, 0, b.h / 2, b.w, b.h / 2, '#3f5555'); } curves?.redraw(); }
 
   // ------------------------------------------------------------ MODULE: Fixed number, Integer, Boolean, Choice
   // Process controls appear in CDP argument order; controls marked `common` go to the Common settings block
   // in the fixed order below, the same on every page.
   const COMMON_ORDER = ['duration', 'channels', 'gain', 'splice', 'seed'];
+  // Controls follow the order of the arguments over all modes; anything not in argv comes after, Common settings
+  // last.
   const argvOrder = mm => (typeof def.argv === 'function' ? def.argv(mm) : def.argv);
   const order = [];
   for (let m = 1; m <= modeCount; m++) for (const id of argvOrder(m)) if (!order.includes(id)) order.push(id);
   const rank = f => f.common ? 1000 + COMMON_ORDER.indexOf(f.common) : (order.indexOf(f.id) < 0 ? 999 : order.indexOf(f.id));
+  // touched holds the fields the user has changed: a new source does not reset their defaults.
   const touched = new Set();
+  // Builds one field: a menu for options, a checkbox for a switch, a number box otherwise. An empty box means null
+  // (CDP default) when the field is optional, and an invalid value otherwise.
   function fieldControl(f) {
     const label = el('label'), holder = f.common ? $('commonFields') : $('fields');
     label.dataset.field = f.id;
@@ -530,11 +598,15 @@ CDP.process = function (def) {
     holder.append(label); state[f.id] = f.boolean ? !!evalLimit(f.initial) : evalLimit(f.initial);
     if (f.common) $('commonBlock').hidden = false;
   }
+  // After a field changes: stop a running render, show or hide dependent fields, refresh curves, checks and drawing.
   function changedField(f) {
     markChanged(); if (f.regroup) curves?.regroup();
     for (const x of fieldDefs) if (x.activeWhen) $('f-' + x.id).parentNode.hidden = !active(x);   // a field shown only for some settings (WRAPPAGE centre)
     curves?.sync(); update(); drawSource();
   }
+  // Writes the whole state back into the page: field values, limits, visibility, labels that depend on the mode,
+  // module views, titles and the question about a new source length. Called after a mode change, a preset or a new
+  // source.
   function syncFields() {
     for (const f of fieldDefs) {
       const e = $('f-' + f.id);
@@ -558,6 +630,8 @@ CDP.process = function (def) {
     $('fitdesc').textContent = fitPending() ? def.fitDesc ? def.fitDesc(reference.seconds) : (SOURCE_CLOCK || SOURCE_LOCATION ? 'Curves were authored for ' : 'Positions were authored for ') + seconds(reference.seconds) + '.' : '';
     $('sourceChoice').hidden = !fitPending(); curves?.refreshAxes(); curves?.sync(); update(); draw();
   }
+  // Light refresh after any edit: module updates, disabled fields, validation, buttons, readout and the data-file
+  // panel.
   function update() {
     for (const m of modules) m.update?.();
     for (const f of fieldDefs) if (f.disabledWhen) $('f-' + f.id).disabled = !!f.disabledWhen(state);
@@ -566,6 +640,7 @@ CDP.process = function (def) {
     $('readout').textContent = haveSource() && !issue && def.readout ? def.readout(state, ctx) || '' : '';
     if (def.dataPanel) refreshDataPanel();
   }
+  // Ends a running render by stopping its worker.
   function stopJob() { job?.terminate(); job = null; $('cancel').hidden = true; }
   const textModule = () => modules.find(m => m.id === 'textResult');
   // def.textResult: true, or a function (mode, state) for a process whose modes write either a sound or a text file (CHIRIKOV).
@@ -577,6 +652,7 @@ CDP.process = function (def) {
     $('result').hidden = $('download').hidden = $('resultend').parentElement.hidden = text;
     if (text) $('outAudio').hidden = true; else if (result) $('outAudio').hidden = false;
   }
+  // Any edit cancels the running render and tells the user that the result shown is from earlier settings.
   function markChanged() {
     stopJob(); const own = modules.map(m => m.idleStatus?.()).find(Boolean);   // a module may name what is still missing
     $('status').textContent = result ? 'Settings changed · player and download contain the previous render.' : hasTextResult() ? 'Settings changed · preview and download contain the previous result.' : own || (haveSource() ? 'Ready to render.' : 'Load a source to render.');
@@ -594,6 +670,8 @@ CDP.process = function (def) {
   // ------------------------------------------------------------ MODULE: Source player / Ordered source bank
   // def.refreshInitials: a new source resets the source-dependent defaults the user has not changed (SHRINK).
   function setSource(bytes, name) {
+    // Installs a source: check it, reset defaults that depend on its length, replace the player URL, then show its
+    // name, format and duration. The first source also sets the reference and the default curves.
     const next = def.sourceFile ? def.sourceFile.parse(bytes) : parseWave(bytes);
     if (def.mono && next.channels !== 1) throw Error(title + ' requires a mono source.');
     if (source && def.refreshInitials) for (const f of fieldDefs) if (typeof f.initial === 'function' && !touched.has(f.id)) state[f.id] = f.initial(next.d, next.rate, next.channels, next);
@@ -635,16 +713,20 @@ CDP.process = function (def) {
     try { await loadSource(o.bytes, o.name); if (!pending && fitPending()) bindSource(false); }
     catch (err) { $('filemsg').textContent = err.message; }
   };
+  // Removes the source, for example when a module has emptied its slot.
   function clearSource(text) {
     audio.pause(); audio.removeAttribute('src'); source = null; background = null; $('filename').textContent = text; $('srcinfo').textContent = ''; markChanged(); update();
     const c = $('source'); c.getContext('2d').clearRect(0, 0, c.width, c.height);
   }
+  // Shows the selected bank slot in the source display, or an empty display when the slot has no sound.
   function showSlot() {
     for (const m of modules) m.slotChange?.(bank, slot, source);
     const select = $('bank'); select.replaceChildren(...bank.map((f, i) => new Option((i + 1) + ' · ' + f.name, i))); select.value = slot;
     if (bank[slot]) setSource(bank[slot].bytes, bank[slot].name);
     else { audio.pause(); audio.removeAttribute('src'); source = null; background = null; $('filename').textContent = 'Load a WAV'; $('source').getContext('2d').clearRect(0, 0, $('source').width, $('source').height); markChanged(); update(); }
   }
+  // Bank of sources: loading several files at once, checking that rate and channels match, and changing the order.
+  // Modules are told about each move, so that their references to slots stay right.
   if (needs.bank) {
     $('file').onchange = async e => {
       try {
@@ -665,12 +747,16 @@ CDP.process = function (def) {
     for (const [id, step] of [['up', -1], ['down', 1]]) $(id).onclick = () => { const j = slot + step; if (j < 0 || j >= bank.length) return; for (const m of modules) m.bankMove?.(slot, j); [bank[j], bank[slot]] = [bank[slot], bank[j]]; slot = j; showSlot(); };
     $('drop').onclick = () => { for (const m of modules) m.bankDrop?.(slot); bank.splice(slot, 1); slot = Math.max(0, Math.min(slot, bank.length - 1)); showSlot(); };
   }
+  // The input files of the command: a module's own files, nothing for a generator, one source, or the bank as
+  // in0.wav, in1.wav ….
   function inputFiles() {
     const own = modules.find(m => m.inputFiles); if (own) return own.inputFiles();
     if (needs.generator) return {};
     if (modeInput(mode) !== 'bank') return {[def.sourceFile?.path(source) || '/in.wav']: source.bytes};
     return bank.length ? Object.fromEntries(bank.map((f, i) => ['/in' + i + '.wav', f.bytes])) : {'/in.wav': source.bytes};
   }
+  // Answers the question about a new source length: fit = true scales marker times and curves to the new length,
+  // false keeps them in seconds.
   function bindSource(fit) {
     if (!fitPending()) return;
     if (fit) { const scale = source.d / reference.seconds; for (const m of markers) m.scale?.(state, scale); }
@@ -683,6 +769,8 @@ CDP.process = function (def) {
   $('sourceView').onchange = () => { background = null; drawSource(); };
   function pointerTime(e) { const b = $('source').getBoundingClientRect(); return clamp((e.clientX - b.left) / b.width, 0, 1) * source.d; }
   // Modules that edit on the source (cuts, syllables) get the pointer first. On the source clock a click moves the cursor.
+  // Pointer on the source display, in this order: modules that edit there, a lane of source positions, the source
+  // clock, then the nearest marker.
   let clockHandle = null;
   $('source').onpointerdown = e => {
     for (const m of modules) if (m.pointerDown?.(e)) return;
@@ -703,6 +791,7 @@ CDP.process = function (def) {
 
   // ------------------------------------------------------------ MODULE: Process preset
   // Version 1 format, unchanged from the single-file editors, so their presets load here.
+  // The current settings as a JSON object. Modules and curves add their own parts.
   function preset() {
     const p = {version: 1, process: processId, name: $('presetName').value.trim() || title, mode, reference, parameters: {...state}};
     if (needs.bank) { p.sourceSlot = slot; p.bank = bank.map(f => f.name); }
@@ -710,6 +799,8 @@ CDP.process = function (def) {
     p.automation = curves?.snapshot() ?? null;
     return p;
   }
+  // Loads a preset. Everything is checked before anything is changed: version, process, mode, reference, field types
+  // and curves. def.importPreset converts older formats first.
   function restore(p) {
     p = def.importPreset ? def.importPreset(p, ctx, preset) : p;
     if (p?.version !== 1 || p.process !== processId || !Number.isInteger(p.mode) || p.mode < 1 || p.mode > modeCount || typeof p.name !== 'string' ||
@@ -733,6 +824,7 @@ CDP.process = function (def) {
   // ------------------------------------------------------------ MODULE: Render record (command, worker, result player)
   // argv tokens: parameter id, @duration, @module:<id>, or @out to place the output at that position.
   // A field or curve prints its value, prefixed by its flag; a switch prints its flag when on.
+  // Turns one token of def.argv into command-line text (null = leave it out).
   function argumentFor(token, tables) {
     if (token === '@out') return outputPath();
     if (token === '@duration') return curves.duration;
@@ -756,6 +848,8 @@ CDP.process = function (def) {
   const outputPath = () => def.outputPath ? def.outputPath(mode, state) : (def.output || '') + '/out.wav';
   // ---- Data files panel (def.dataPanel): pasted[name] replaces that file in the command until discarded.
   const pasted = {}, dataUI = {};
+  // Keeps one text box per data file of the command, in step with the editors unless the user is typing or has pasted
+  // a text.
   function refreshDataPanel() {
     const box = $('dataFiles'); if (!box) return;
     let tables = {}; try { const own = modules.find(m => m.command); if (!own) tables = command(def.dataPanel === 'editor').tables; } catch (e) { return; }
@@ -763,6 +857,7 @@ CDP.process = function (def) {
     for (const n of Object.keys(dataUI)) if (!names.includes(n)) { dataUI[n].wrap.remove(); delete dataUI[n]; delete pasted[n]; }
     for (const n of names) {
       let u = dataUI[n];
+      // First appearance of a file: create its text box and buttons.
       if (!u) {
         const loader = modules.find(m => m.loadText);
         u = dataUI[n] = {wrap: el('div', {class: 'datafile'}), area: el('textarea', {rows: 8, spellcheck: 'false', 'aria-label': 'Text of ' + n}), dirty: false};
@@ -789,6 +884,8 @@ CDP.process = function (def) {
     if (!names.length) box.textContent = 'This command writes no data files.';
     else if (box.firstChild?.nodeType === 3) box.firstChild.remove();
   }
+  // Builds the full command as {argv, tables}: program argument, mode, input files, output file, then the parameters.
+  // tables are the text files the command needs. def.transformCommand may adjust the result (fault layers use it).
   function command(preview = false) {
     const own = modules.find(m => m.command); if (own) return own.command();   // an RTX page with no CDP command (RTX Ceracu)
     const tables = {};
@@ -807,7 +904,10 @@ CDP.process = function (def) {
   // A module may replace the single CDP run with its own job (RTX pages): renderJob() returns
   // {message, commandText, tables}; message names a custom job from def.workerCode.
   const renderJob = () => modules.find(m => m.renderJob)?.renderJob() || null;
+  // Cancel keeps the previous render.
   $('cancel').onclick = () => { stopJob(); update(); $('status').textContent = 'Render cancelled.' + (result || hasTextResult() ? ' Previous render retained.' : ''); };
+  // Render: build the command, show it in the log, start a worker, and on success install the result in the player. A
+  // failure leaves the previous result in place.
   $('render').onclick = () => {
     if (!haveSource() || job || problem()) return;
     const fail = msg => { $('status').textContent = 'Render failed · ' + msg + (result || hasTextResult() ? ' · Previous render retained.' : ''); };
@@ -818,6 +918,8 @@ CDP.process = function (def) {
       $('stdout').textContent = $('stderr').textContent = ''; $('status').textContent = 'Rendering…';
       // A page with its own engine (noCDP) uses a classic worker, as its original did; it also starts from file://.
       const worker = new Worker(workerURL, def.noCDP ? {} : {type: 'module'}); job = worker; $('cancel').hidden = false; update();
+      // Messages from the worker: progress, an error, or the finished files. Messages of a cancelled worker are
+      // ignored.
       worker.onmessage = ({data}) => {
         if (job !== worker) return;
         if (data.progress !== undefined) { $('status').textContent = 'Rendering ' + data.progress + (data.total ? ' / ' + data.total : '') + '…'; return; }
@@ -828,6 +930,8 @@ CDP.process = function (def) {
             let status = 'Rendered'; for (const m of modules) { const s = m.rendered?.(data, source); if (typeof s === 'string') status = s; }
             $('status').textContent = status; return;
           }
+          // A sound result: read it, put it in the player and name the download after the source. A module may
+          // replace the status line.
           const next = parseWave(data.out, true, !!monitor), url = blobURL([data.out], 'audio/wav');
           if (resultURL) URL.revokeObjectURL(resultURL); result = next; resultURL = url;
           if (monitor) monitor.monitorAudio(next); else $('outAudio').src = url;
@@ -839,16 +943,20 @@ CDP.process = function (def) {
         } catch (err) { fail(err.message); }
       };
       worker.onerror = e => { if (job === worker) { stopJob(); update(); $('stderr').textContent = e.message; fail(e.message); } };
+      // Send the job: the command or the module's custom job, the input files, and the engines this mode needs.
       const engines = typeof def.engine === 'function' ? def.engine(state, mode) : def.engine;
       worker.postMessage(def.noCDP ? custom.message : {...(custom ? custom.message : {argv, tables, env, inputs: inputFiles(), outPattern: typeof def.outPattern === 'function' ? def.outPattern(mode, state) : def.outPattern, successCode: def.successCode, trapAfter: typeof def.trapAfter === 'function' ? def.trapAfter(mode, state) : def.trapAfter}), core: def.standaloneEngine ? undefined : CDP_ENGINE['cdp-core.wasm'],
         side: Object.fromEntries(engines.map(n => [n + '.wasm', CDP_ENGINE[n + '.wasm']]))});
     } catch (err) { stopJob(); update(); fail(err.message); }
   };
+  // Download the result; a click on the result waveform moves its playback position.
   $('download').onclick = () => { if (resultURL) { const a = el('a', {href: resultURL, download: $('download').dataset.filename}); a.click(); } };
   $('result').onclick = e => { if (result) { const b = $('result').getBoundingClientRect(); $('outAudio').currentTime = clamp((e.clientX - b.left) / b.width, 0, 1) * result.d; } };
   if ($('notices')) $('notices').href = blobURL([window.CDP_LEGAL || ''], 'text/plain');
 
   // ------------------------------------------------------------ start
+  // Build the page from its parts: fields in order, then modules in their three places, then the mode menu and the
+  // curve editor.
   if (def.textResult === true) { $('result').hidden = $('download').hidden = $('resultend').parentElement.hidden = true; }
   $('presetName').value = title;
   $('intro').textContent = typeof def.intro === 'function' ? def.intro(mode) : def.intro || '';
@@ -872,6 +980,8 @@ CDP.process = function (def) {
       mode = next; curves?.regroup(); markChanged(); syncFields();
     };
   }
+  // The curve editor receives the hooks through which modules can add a time grid, draw over lanes or follow a time
+  // stretch.
   if (needs.curves) curves = CDP.curveEditor(def, curveDefs, ctx, {evalLimit, active, markChanged, update, drawSource, fitPending: () => fitPending(), title,
     timeGrid: modules.find(m => m.timeGrid)?.timeGrid, laneOverlay: (...a) => { for (const m of modules) m.laneOverlay?.(...a); },
     timeBound: () => modules.some(m => m.timeBound?.()), timeStretch: ratio => { for (const m of modules) m.timeStretch?.(ratio); }});
@@ -885,6 +995,7 @@ CDP.process = function (def) {
     say('Receiving files from the other page…');
     let p; try { p = await CDP.package.take(id); } catch (e) { say('Could not receive the files: ' + e.message + '.'); return; }
     if (!p) { say('The files are no longer stored in the browser. Use the “Open in …” button on the first page again.'); return; }
+    // Report each file on its own: one that does not fit does not stop the others.
     say('');
     const own = modules.find(m => m.receivePackage); if (own) return own.receivePackage(p);
     const file = i => p.files.find(f => f.id === i.file), arrived = [], failed = [];
@@ -904,6 +1015,8 @@ CDP.process = function (def) {
     say([arrived.length ? 'From ' + p.from.title + ': ' + arrived.join(', ') + '.' : '', ...failed,
       p.missing?.length ? p.from.title + ' did not have: ' + p.missing.join(', ') + '.' : '', haveSource() ? '' : 'Load a source to render.'].filter(Boolean).join(' '));
   }
+  // Shared settings from the other page: fixed values go into the fields, curves into the curve document. The
+  // document is checked as a whole before it is used.
   function applySettings(settings) {
     const doc = curves?.snapshot(); let curved = false;
     for (const [id, value] of Object.entries(settings)) {
@@ -930,6 +1043,8 @@ CDP.process = function (def) {
 // def.timeline {init, range}, def.curveCheck(params, helpers).
 CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of a second timeline (timelineSection)
   const {evalLimit, markChanged, update, drawSource, fitPending, title} = host;
+  // Pitch lanes. A pitch lane stores CDP's own unit (Hz, MIDI, semitones or a speed ratio); pitchNumber and
+  // pitchValue convert to semitones and back, so that drawing, snapping and slides are the same for all of them.
   // Pitch lanes offer a Monophonic roll. ROTOR has two (minp, maxp); the first keeps the ids 'pitchSnap' and 'rollHint'.
   const PITCHES = defs.filter(p => p.pitch).map(p => p.id), PITCH = PITCHES[0], rolls = {};
   const isPitch = id => PITCHES.includes(id), rollOn = id => isPitch(id) && !!rolls[id];
@@ -939,11 +1054,13 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   const pitchValue = (id, note) => params[id].def.pitch === 'hz' ? 440 * 2 ** ((note - 69) / 12) : params[id].def.pitch === 'ratio' ? 2 ** (note / 12) : note;
   const snapBox = id => $(id === PITCH ? 'pitchSnap' : id + 'PitchSnap'), hintId = id => id === PITCH ? 'rollHint' : id + 'RollHint';
   const pitchStep = id => params[id].def.glissando ? Number(snapBox(id).value) : Number(snapBox(id).checked);
+  // Rounds a value to the chosen pitch step (semitone or quarter tone) when snapping is on.
   function snapPitch(id, value) {
     const step = pitchStep(id);
     return step ? pitchValue(id, Math.round(pitchNumber(id, value) / step) * step) : value;
   }
   const noteNames = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  // The value of a pitch lane in words: note name with cents and MIDI number, or semitones for intervals.
   function pitchReadout(id, value) {
     const midi = pitchNumber(id, value);
     if (!Number.isFinite(midi)) return '';
@@ -954,21 +1071,28 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     return name + (cents ? ' ' + (cents > 0 ? '+' : '−') + Math.abs(cents) + '¢' : '') + ' · MIDI ' + fmt(midi, 3);
   }
   const laneActive = id => host.active(defs.find(p => p.id === id));
+  // One record per lane: title, unit, colour, legal limits, fixed value and, added below, its points. The legal
+  // limits may depend on the source.
   const palette = ['#315e91', '#ad502a', '#55711c', '#8c4085', '#317576', '#ba434b', '#855d1b', '#4e4b86', '#2f804e', '#8a5c4c', '#5b6d89', '#99486a', '#306953'];
   const params = Object.fromEntries(defs.map((d, i) => [d.id, {id: d.id, title: labelFor(d), unit: d.unit || '', color: palette[(d.colorIndex ?? i) % palette.length],
     initial: d.init, lo: d.range[0], hi: d.range[1], value: evalLimit(d.init), def: d}]));
   const ids = Object.keys(params);
+  // Lane layouts: all lanes in one graph, one graph per lane, and the groups that the definition declares.
   const layouts = {all: [ids], separate: ids.map(k => [k])};
   const groupNames = {};
   for (const [layout, groups] of Object.entries(def.groups || {})) {
     layouts[layout] = Object.values(groups);
     groupNames[layout] = Object.fromEntries(Object.entries(groups).map(([label, group]) => [group.join(), label]));
   }
+  // State of the timeline: duration in seconds, cursor, tempo and unit, the selected point or segment, and the
+  // current drag.
   const timeline = def.timeline || {};
   const durMin = timeline.range?.[0] ?? 0, durMax = timeline.range?.[1] ?? 32767;
   let duration = 3, cursor = 0, bpm = 60, unit = 's', selected = null, selectedSegment = null, drag = null, frame = 0;
   const bounds = id => [evalLimit(params[id].lo), evalLimit(params[id].hi)];
   function changed() { markChanged(); sync(); }
+  // Writes the lane data into the controls: cursor time, value at the cursor or of the selected point, scale, mode,
+  // and the pitch tools of pitch lanes.
   function sync() {
     $(P + 'cursorlabel').textContent = 'Cursor ' + timeText(cursor);
     for (const [id, p] of Object.entries(params)) {
@@ -993,7 +1117,10 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     redraw(); update(); drawSource();
   }
+  // Drawing is delayed to the next animation frame, so that many changes in a row cause one redraw.
   function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; paint(); }); }
+  // Maps a value to the graph's scale (exponential or logarithmic, k = strength of the curve) or, with inverse, back.
+  // Outside the scale's range it continues along the tangent.
   function distribution(s, value, inverse = false) {
     if (!s) return value;
     const u = (value - s.lo) / (s.hi - s.lo), k = s.k, log = Math.log1p(k);
@@ -1010,6 +1137,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function validDistribution(s) {
     return s == null || (['exp', 'log'].includes(s.kind) && Number.isFinite(s.lo) && Number.isFinite(s.hi) && s.hi > s.lo && Number.isFinite(s.k) && s.k > 0 && s.k <= 1e8);
   }
+  // The value a fraction w of the way from a to b, straight on the selected scale.
   function between(s, a, b, w) {
     if (a === b || w === 0) return a; if (w === 1) return b;
     if (!s) return a + (b - a) * w;
@@ -1021,10 +1149,13 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // spline handles store a time fraction and semitone offset from the straight pitch line.
   function glissOn(p) { return p.curve && p.glissando; }
   const lerp = (a, b, t) => a + (b - a) * t;
+  // Cubic Bézier with four control values.
   function bezier(a, b, c, d, t) {
     const w = 1 - t;
     return w ** 3 * a + 3 * w * w * t * b + 3 * w * t * t * c + t ** 3 * d;
   }
+  // The four control points of a curved pitch segment as [time fraction, semitones]. A segment with only a bend gets
+  // the matching handle positions.
   function splineFor(id, a, b) {
     const start = pitchNumber(id, a.v), end = pitchNumber(id, b.v);
     const [lo, hi] = bounds(id).map(v => pitchNumber(id, v)), bend = (end - start) * (a.bend ?? 0) / 3;
@@ -1034,6 +1165,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function splineCoord(spline, axis, t) {
     return bezier(spline[0][axis], spline[1][axis], spline[2][axis], spline[3][axis], t);
   }
+  // Finds the curve parameter at which the segment reaches time fraction x, by bisection. Time always increases along
+  // the curve.
   function splineTime(spline, x) {
     if (x <= 0 || x >= 1 || (spline[1][0] === 1 / 3 && spline[2][0] === 2 / 3)) return x;
     let lo = 0, hi = 1;
@@ -1043,6 +1176,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return (lo + hi) / 2;
   }
+  // Pitch of a curved segment at fraction w: straight or bent line in semitones, or the spline with handles.
   function glissValue(id, a, b, w, spline) {
     if (w === 0) return a.v;
     if (w === 1) return b.v;
@@ -1054,12 +1188,14 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const s = spline ?? splineFor(id, a, b);
     return clamp(pitchValue(id, splineCoord(s, 1, splineTime(s, w))), ...bounds(id));
   }
+  // Cuts a spline at t into two (de Casteljau); needed when a curve is cut by the end of the timeline or by a limit.
   function splitSpline(s, t) {
     const mix = (a, b) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
     const ab = mix(s[0], s[1]), bc = mix(s[1], s[2]), cd = mix(s[2], s[3]);
     const abc = mix(ab, bc), bcd = mix(bc, cd), pivot = mix(abc, bcd);
     return [[s[0], ab, abc, pivot], [pivot, bcd, cd, s[3]]];
   }
+  // Turns control points back into stored handles: time fraction and offset from the straight line.
   function splineHandles(s) {
     const [x0, y0] = s[0], [x1, y1] = s[3];
     return [s[1], s[2]].map(([x, y]) => {
@@ -1071,6 +1207,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function partialBend(bend, from, to) {
     return clamp(bend * (to - from) / (1 + bend * (1 - from - to)), -1, 1);
   }
+  // The points of a curved lane up to the end of the timeline. A segment that crosses the end is cut there with its
+  // shape kept.
   function glissPoints(p) {
     const points = p.points.filter(n => n.t < duration);
     const last = points.at(-1), next = p.points[points.length];
@@ -1083,6 +1221,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return [...points, {t: duration, v: at(p, duration)}];
   }
+  // Samples a curved lane into straight pieces for drawing and for CDP: at grid divisions (step > 0), or adaptively
+  // until the error is below 0.01 semitone.
   function sampleGliss(p, points, step = 0) {
     const {id} = p, rows = [points[0]];
     for (let i = 1; i < points.length; i++) {
@@ -1116,6 +1256,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     return rows;
   }
   // Breakpoint export: nonlinear segments are sampled at grid divisions or adaptively.
+  // The points CDP receives. CDP draws straight lines between breakpoints, so a segment on a curved scale is replaced
+  // by several straight ones.
   function enginePoints(p) {
     if (glissOn(p)) return sampleGliss(p, glissPoints(p), $(P + 'sampling').value === 'grid' ? gridSeconds() : 0);
     const points = activePoints(p);
@@ -1137,6 +1279,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       }
       return sampled;
     }
+    // Adaptive sampling: halve each segment until the straight line is close enough to the scale.
     const dense = [points[0]];
     function add(a, b, depth) {
       const mid = {t: (a.t + b.t) / 2, v: between(p.distribution, a.v, b.v, .5)};
@@ -1152,6 +1295,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const f = v => lo + (v - from) / (to - from) * (hi - lo);
     return {...s, lo: f(s.lo), hi: f(s.hi)};
   }
+  // Value of a lane at time t: fixed value, stepped value, or interpolation between the two points around t (binary
+  // search).
   function at(p, t) {
     if (!p.curve || !p.points.length) return p.value;
     const points = p.points;
@@ -1167,6 +1312,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const pts = p.points.filter(n => n.t < duration);
     return [...pts, {t: duration, v: at(p, duration)}];
   }
+  // Time display in seconds or quarter-note beats. Times are always stored in seconds.
   const factor = () => unit === 's' ? 1 : bpm / 60;
   const timeText = t => fmt(t * factor(), 3) + (unit === 's' ? ' s' : ' beats');
   // host.timeGrid: an extra grid choice from a module (ENVSPEAK syllables) with its own snap times and lines.
@@ -1181,6 +1327,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     $(P + 'grid').replaceChildren(...(TG ? [new Option(TG.label, TG.value)] : []), ...options.map(([v, s]) => new Option(s, v)));
     $(P + 'grid').value = TG ? TG.value : unit === 's' ? .5 : 1;
   }
+  // Sets the value at a time: changes the fixed value, an existing point at that time, or adds a point. A first point
+  // after 0 also creates one at 0.
   function setPoint(id, t, v) {
     const p = params[id]; v = clamp(v, ...bounds(id)); if (p.def.integer) v = Math.round(v);
     if (!p.curve) { p.value = v; selected = null; return null; }
@@ -1189,6 +1337,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (!node) { node = {t, v}; p.points.push(node); p.points.sort((a, b) => a.t - b.t); }
     node.v = v; selected = {id, node}; return node;
   }
+  // Vertical position (0–1) of a value in the visible range, and back. Hz and ratio lanes use a logarithmic axis in
+  // the pitch editors.
   function yScale(id, v) {
     const p = params[id], [lo, hi] = axisRange(id);
     if (p.curve && (rollOn(id) || glissOn(p)) && hertzPitch(id)) return Math.log(v / lo) / Math.log(hi / lo);
@@ -1202,6 +1352,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   const pad = 10;
   function laneY(id, v, h) { return h - pad - yScale(id, v) * (h - 2 * pad); }
+  // Time grid. The step is widened until lines are at least 7 pixels apart; ruler = true also writes the times.
   function grid(c, w, h, ruler) {
     if (!ruler && tgOn()) { const b = TG.lines(); if (b) { for (const t of b) line(c, t / duration * w, 0, t / duration * w, h, '#c4cbbb'); return; } }
     let step = gridSeconds(); step *= Math.max(1, Math.ceil(duration / (step * Math.max(1, w / 7))));
@@ -1212,6 +1363,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     if (ruler) { c.textAlign = 'right'; c.fillText(fmt(duration * factor()), w - 1, h - 10); c.textAlign = 'left'; }
   }
+  // Draws the ruler and every visible lane: background, source waveform when the lane runs on the source clock, grid,
+  // the other lanes of the group in pale, the active lane, module overlays and the cursor.
   function paint() {
     const r = surface(P + 'ruler'); if (r) { grid(r.ctx, r.w, r.h, true); line(r.ctx, cursor / duration * r.w, 0, cursor / duration * r.w, r.h, '#af4f2f'); }
     for (const [id, p] of Object.entries(params)) {
@@ -1231,12 +1384,15 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       c.fillStyle = '#50625b'; c.font = '10px ui-monospace,monospace'; c.fillText(fmt(axisRange(id)[1], 4) + ' ' + p.unit, 6, 10); c.fillText(fmt(yValue(id, .5), 4) + ' ' + p.unit, 6, h / 2 - 3); c.fillText(fmt(axisRange(id)[0], 4) + ' ' + p.unit, 6, h - 2);
     }
   }
+  // Pointer position as fractions of the lane, 0 at the left and bottom.
   function position(e) { const rect = e.currentTarget.getBoundingClientRect(); return {x: clamp((e.clientX - rect.left) / rect.width, 0, 1), y: clamp(1 - (e.clientY - rect.top - pad) / (rect.height - 2 * pad), 0, 1)}; }
+  // Shared pointer handling: onStart at the press, onMove while the pointer is held.
   function interactive(canvas, onStart, onMove) {
     canvas.onpointerdown = e => { if (e.button !== 0 || (!ctx.source && !ctx.generator) || fitPending()) return; drag = null; canvas.setPointerCapture(e.pointerId); onStart(e); };
     canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) onMove(e); };
     canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = () => { drag = null; };
   }
+  // The visible range: the user's choice, limited to what CDP accepts.
   function axisRange(id) {
     const [lo, hi] = bounds(id);
     const pref = params[id].axis;
@@ -1244,6 +1400,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const a = Math.max(lo, pref[0]), b = Math.min(hi, pref[1]);
     return a < b ? [a, b] : [lo, hi];
   }
+  // Writes the visible and the legal range next to each lane.
   function refreshAxes() {
     for (const id of Object.keys(params)) {
       const [lo, hi] = bounds(id), [a, b] = axisRange(id);
@@ -1253,6 +1410,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
   }
   // MODULE: Monophonic roll. A roll point starts a pitch that lasts until the next point.
+  // Pointer editing in the roll. A drag draws a held note; existing notes are moved by their markers. Lanes with
+  // rollTransitions test their handles first, in this order: Option-click, slide handles, note head, note end.
   function editRoll(e, start, PITCH) {
     const p = params[PITCH], canvas = $(PITCH), {x, y} = position(e), t = snapTime(x * duration);
     if (start && p.def.rollTransitions) {
@@ -1297,6 +1456,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       if (drag.kind === 'head') node.v = clamp(snapPitch(PITCH, yValue(PITCH, y)), ...bounds(PITCH));
       cursor = node.t; changed(); return;
     }
+    // Press on a note's start marker moves its start; anywhere else begins a new note at that pitch.
     if (start) {
       const hit = p.points.find(n => Math.abs(n.t / duration - x) * canvas.clientWidth <= 5 && Math.abs(yScale(PITCH, n.v) - y) * (canvas.clientHeight - 2 * pad) <= 7);
       if (hit) { selected = {id: PITCH, node: hit}; drag = {kind: 'edge', node: hit}; cursor = hit.t; sync(); return; }
@@ -1308,6 +1468,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const i = p.points.indexOf(drag.node);
       if (i > 0) { const left = p.points[i - 1].t, right = p.points[i + 1]?.t ?? Infinity; if (t > left && t < right) drag.node.t = t; }
       cursor = drag.node.t;
+    // Drawing a note replaces the notes under it. The pitch that was sounding at its end continues after it.
     } else {
       const a = Math.min(t, drag.start), b = Math.max(t, drag.start), base = drag.base;
       const prior = b > a ? at({...p, points: base}, b) : null;
@@ -1324,6 +1485,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     changed();
   }
+  // Keyboard background: dark rows for black keys, a labelled line at every C (or at every octave for intervals).
   function paintRollGrid(c, w, h, PITCH) {
     const [lo, hi] = axisRange(PITCH).map(value => pitchNumber(PITCH, value)), midi = ['hz', 'midi'].includes(params[PITCH].def.pitch);
     c.save();
@@ -1334,6 +1496,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     c.restore();
   }
+  // Draws the held notes as bars with a start marker.
   function paintRollNotes(c, w, h, p) {
     const points = p.points.length ? p.points : [{t: 0, v: p.value}];
     if (p.def.rollTransitions) { paintTransitionNotes(c, w, h, p, transitionNotes(p)); return; }
@@ -1369,6 +1532,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return best;
   }
+  // Draws the notes with their transitions, then the handles on top.
   function paintTransitionNotes(c, w, h, p, notes) {
     c.save();
     for (let i = 0; i < notes.length; i++) {
@@ -1396,6 +1560,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // Roll style 'frame-step' (ITERLINE pages): each change is a two-point step a quarter frame either side of
   // the frame boundary. The default style spreads the change over equal cubic pieces inside one frame.
   const FRAME_STEP = def.rollStyle === 'frame-step';
+  // Writes the roll as breakpoints that change between two sample frames, so that a program reading the table once
+  // per frame sees a clean step.
   function frameStepRows(p, rate) {
     const rows = [{t: 0, v: p.points[0].v}], frames = new Map();
     for (const n of p.points) if (n.t < duration) frames.set(Math.ceil(n.t * rate - 4 * Number.EPSILON * Math.max(1, n.t * rate)), n.v);
@@ -1407,6 +1573,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     rows.push({t: duration, v: rows[rows.length - 1].v}); return rows;
   }
+  // Roll to breakpoints for CDP: each change of note falls between two sample frames, so that no frame gets a value
+  // in between. Times are multiples of a power of two, which text numbers represent exactly.
   function rollRows(p) {
     if (def.rollLookupRate) return frameStepRows(p, def.rollLookupRate(ctx));
     if (FRAME_STEP) return frameStepRows(p, ctx.source.rate);
@@ -1439,6 +1607,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   const rollGap = () => 2 / (ctx.source?.rate ?? def.rollRate?.(ctx) ?? 48000);
   const SLIDE_SHAPES = ['step', 'linear', 'curved'];
   const slideShape = n => SLIDE_SHAPES.includes(n.slideShape) ? n.slideShape : 'step';
+  // Length of a transition: two sample frames for a step, otherwise the chosen length limited to the room between the
+  // notes.
   function slideLength(a, b) {
     const gap = rollGap(), room = b.t - a.t - gap;
     return slideShape(a) === 'step' ? gap : clamp(a.slide ?? .02, gap, Math.max(gap, room));
@@ -1456,10 +1626,13 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     for (let i = 1; i < k; i++) { const w = i / k; rows.push({t: t0 + span * w, v: slideValue(id, a, b, t0, w)}); }
     return [...rows, to];
   }
+  // The notes inside the timeline, or one note at the fixed value when there is none.
   function transitionNotes(p) {
     const notes = p.points.filter(n => n.t < duration);
     return notes.length ? notes : [{t: 0, v: p.value}];
   }
+  // Breakpoints of a roll with transitions. push() drops points that would share a sample frame with the previous
+  // one.
   function transitionRows(p) {
     const gap = rollGap(), notes = transitionNotes(p), rows = [{t: 0, v: notes[0].v}];
     const push = n => { if (n.t - rows.at(-1).t >= gap - 1e-12) rows.push(n); };
@@ -1505,6 +1678,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   }
   // MODULE: lane groups and overlays.
   const tracks = {}, editFocus = {};
+  // Builds the graphs for the chosen layout. Lanes hidden by the mode are left out; each group remembers which of its
+  // lanes was being edited.
   function regroup() {
     const root = $(P + 'mainlanes'), sections = [];
     for (const g of layouts[$(P + 'layout').value]) {
@@ -1525,6 +1700,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     root.replaceChildren(...sections); redraw();
   }
+  // Draws one lane as a line with its points. The active lane also shows the selected point and the handles of the
+  // selected segment.
   function paintTrace(c, w, h, id, isActive) {
     const p = params[id]; c.save(); c.globalAlpha = isActive ? 1 : .55; c.lineWidth = isActive ? 2.4 : 1.6;
     c.strokeStyle = p.color; c.beginPath();
@@ -1554,11 +1731,13 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   function handlePositions(id, [a, b], width, height) {
     return splineFor(id, a, b).slice(1, 3).map(([u, v]) => [pointX(lerp(a.t, b.t, u), width), laneY(id, pitchValue(id, v), height)]);
   }
+  // The selected curved segment as [start, end], or null.
   function currentSegment(p) {
     if (!glissOn(p) || selectedSegment?.id !== p.id) return null;
     const index = p.points.indexOf(selectedSegment.node), node = p.points[index], next = p.points[index + 1];
     return node && node.t < duration && next ? [node, next] : null;
   }
+  // The item closest to the pointer within a radius.
   function nearest(items, distance, radius) {
     let match = null;
     for (const item of items) {
@@ -1570,6 +1749,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   // MODULE: curve files (cdp.breakpoint-curve v1).
   const bendsOf = points => points.map(n => n.bend ?? 0);
   const handlesOf = points => points.some(n => n.handles) ? {handles: points.map(n => n.handles?.map(handle => handle.slice()) ?? null)} : {};
+  // Checks on curve data from a file or preset.
   function validBends(bends, points) {
     return bends === undefined || (Array.isArray(bends) && bends.length === points.length &&
       bends.every(v => Number.isFinite(v) && v >= -1 && v <= 1));
@@ -1580,6 +1760,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) &&
         pair[0][0] >= 0 && pair[0][0] <= pair[1][0] && pair[1][0] <= 1)));
   }
+  // One lane as a curve file: points with times in seconds, the value range and, for pitch lanes, the kind of
+  // interpolation.
   function curveDocument(id) {
     const p = params[id], glide = glissOn(p), points = glide ? glissPoints(p) : activePoints({...p, curve: true});
     if (!p.points.length) points.unshift({t: 0, v: p.value});
@@ -1587,6 +1769,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const interpolation = glide ? {interpolation: 'glissando', pitch: p.def.pitch, bends: bendsOf(points), ...handlesOf(points)} : rollOn(id) ? {interpolation: 'hold'} : {};
     return {format: 'cdp.breakpoint-curve', version: 1, parameter: id, ...interpolation, distribution: glide ? null : p.distribution ?? null, durationSeconds: duration, range: [lo, hi], points: points.map(n => [n.t, n.v])};
   }
+  // A curve file must start at 0, end at its stated duration, have increasing times and stay inside its range.
   function validCurve(s) {
     const finite = Number.isFinite;
     if (!validDistribution(s?.distribution) || s?.format !== 'cdp.breakpoint-curve' || s.version !== 1 || !finite(s.durationSeconds) || s.durationSeconds <= 0 ||
@@ -1598,6 +1781,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return s.points[0][0] === 0 && prev === s.durationSeconds;
   }
+  // Times at which a curved segment crosses given pitches. The segment is first split at its turning points, so that
+  // each part rises or falls only.
   function pitchCrossings(spline, targets) {
     const d0 = spline[1][1] - spline[0][1], d1 = spline[2][1] - spline[1][1], d2 = spline[3][1] - spline[2][1];
     const a = d0 - 2 * d1 + d2, b = 2 * (d1 - d0), discriminant = b * b - 4 * a * d0;
@@ -1618,6 +1803,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return crossings.sort((a, b) => a - b);
   }
+  // Cuts a curved segment at the limits of the target range; the parts outside become flat.
   function clipSpline(id, a, b, lo, hi) {
     const s = splineFor(id, a, b), bottom = pitchNumber(id, lo), top = pitchNumber(id, hi);
     const cuts = pitchCrossings(s, [bottom, top]), edges = [0, ...cuts, 1];
@@ -1630,6 +1816,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       return midpoint >= bottom && midpoint <= top ? {t, v, handles: splineHandles(piece)} : {t, v};
     });
   }
+  // Fits an imported pitch curve to this lane: times and values are either scaled or kept and cut, with the curvature
+  // preserved.
   function remapGlissCurve(s, id, xMode, yMode) {
     const [lo, hi] = axisRange(id), [from, to] = s.range.map(v => pitchNumber(id, v));
     const bottom = pitchNumber(id, lo), top = pitchNumber(id, hi);
@@ -1664,6 +1852,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return [...clipped, {t: duration, v: clamp(within.at(-1).v, lo, hi)}];
   }
+  // The same for an ordinary curve. When values are cut at a limit, a point is added exactly where the line crosses
+  // it.
   function remapCurve(s, id, xMode, yMode) {
     const [lo, hi] = axisRange(id), [from, to] = s.range;
     const points = s.points.map(([t, v]) => ({t: xMode === 'scale' ? t / s.durationSeconds * duration : t, v: yMode === 'scale' ? lo + (v - from) / (to - from) * (hi - lo) : v}));
@@ -1683,6 +1873,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     return out;
   }
   let importCurve = null;
+  // Save and Load buttons of a lane. Loading opens the dialog that asks how to fit times and values.
   function curveControls(id, row) {
     const save = el('button', {text: 'Save curve'}), load = el('label', {class: 'button', text: 'Load curve'}), file = el('input', {type: 'file', accept: '.json'});
     load.append(file); row.append(save, load);
@@ -1734,6 +1925,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     return g;
   }
   // MODULE: Y view and scale. Graph-space scale and physical values have distinct contracts.
+  // Y-axis controls of one lane: scale, visible range (with or without rescaling the values) and pitch snap.
   function setupAxis(id, track) {
     const row = el('div', {class: 'axes', html:
       '<label title="Straight segments follow the selected scale. On an ascending ramp, exponential rises slowly first and logarithmic rises quickly first.">Scale <select id="' + id + 'dist"><option value="linear">Linear</option><option value="exp">Exponential</option><option value="log">Logarithmic</option></select></label> <span id="' + id + 'allowed"></span> <label>Y min <input id="' + id + 'lo" type="text" inputmode="decimal" size="8"></label> <label>Y max <input id="' + id + 'hi" type="text" inputmode="decimal" size="8"></label> <button id="' + id + 'apply" title="Change the displayed range and preserve every value">Set (no rescaling)</button> <button id="' + id + 'scale" title="Map the lowest and highest breakpoints to the new Y limits">Rescale</button> <button id="' + id + 'full">Full range</button> <span id="' + id + 'outside"></span><span role="status" class="subtle" id="' + id + 'rangeError"></span>'});
@@ -1752,6 +1944,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       const k = params[id].def.scaleK ? clamp(params[id].def.scaleK(lo, hi), 1e-6, 1e8) : 99;
       params[id].distribution = kind === 'linear' ? null : {kind, lo, hi, k}; changed();
     };
+    // Applies the entered range. Decimal commas are accepted. "Rescale" maps the lowest and highest points to the new
+    // limits; "Set" changes the view only.
     function applyRange(rescale) {
       const read = suffix => { const raw = String($(id + suffix).value).trim().replace(',', '.'); return raw === '' ? NaN : Number(raw); };
       const enteredLo = read('lo'), enteredHi = read('hi'), msg = $(id + 'rangeError');
@@ -1783,6 +1977,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     for (const suffix of ['lo', 'hi']) $(id + suffix).oninput = () => { $(id + 'rangeError').textContent = ''; };
     $(id + 'full').onclick = () => { params[id].axis = bounds(id); refreshAxes(); sync(); };
   }
+  // Build each lane: controls, canvas, axis row, file buttons, and for pitch lanes the choice between roll, linear
+  // and curved editing.
   for (const [id, p] of Object.entries(params)) {
     p.curve = false; p.points = [];
     const track = el('div', {class: 'track', html:
@@ -1812,6 +2008,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
           el('span', {class: 'subtle', text: 'Alt/Option-click a segment and drag either handle. Shift-drag gives a handle priority over an overlapping pitch point.'})), $(id));
       }
     }
+    // Changing the pitch editor converts the data: notes to breakpoints and back, when the lane has transitions.
     $(id + 'mode').onchange = e => {
       const wasRoll = p.curve && rollOn(id), toRoll = e.target.value === 'roll';
       if (p.def.rollTransitions && p.points.length) {
@@ -1830,6 +2027,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     };
     $(id + 'clear').onclick = () => { p.value = at(p, cursor); p.points = []; if (selected?.id === id) selected = null; if (selectedSegment?.id === id) selectedSegment = null; changed(); };
     $(id + 'del').onclick = () => { if (selected?.id === id && selected.node.t > 0) p.points = p.points.filter(n => n !== selected.node); selected = null; changed(); };
+    // Pointer editing of a breakpoint lane. A press selects a point, takes a spline handle or adds a point; a drag
+    // moves it between its neighbours.
     const edit = (e, start) => {
       if (p.curve && rollOn(id)) { editRoll(e, start, id); return; }
       const {x, y} = position(e), t = snapTime(x * duration, id), raw = yValue(id, y), canvas = $(id);
@@ -1890,15 +2089,18 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     };
     interactive($(id), e => edit(e, true), e => edit(e, false));
   }
+  // The ruler moves the cursor.
   const scrub = e => { cursor = snapTime(position(e).x * duration); selected = null; sync(); };
   interactive($(P + 'ruler'), scrub, scrub);
   // MODULE: Output timeline duration, units and tempo.
   let proposedTime = null;
+  // Installs a new duration and tempo, scaling all points when asked.
   function commitDuration(secs, tempo, rescale) {
     if (rescale) { const ratio = secs / duration; for (const p of Object.values(params)) for (const n of p.points) n.t *= ratio; cursor *= ratio; host.timeStretch?.(ratio); }   // timeStretch: timed module data (Spectrum editor timepoints)
     duration = secs; bpm = tempo; cursor = Math.min(cursor, secs); selected = null;
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'bpm').value = bpm; changed();
   }
+  // Reads the duration and tempo fields. When curves already exist, a dialog asks whether to rescale them.
   function timing() {
     const val = $(P + 'dur').valueAsNumber, tempo = $(P + 'bpm').valueAsNumber, secs = val / (unit === 'b' ? tempo / 60 : 1);
     if (!Number.isFinite(secs) || !(durMin ? secs >= durMin : secs > 0) || secs > durMax || !Number.isFinite(tempo) || tempo <= 0) {
@@ -1921,6 +2123,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
   $(P + 'dur').onchange = timing; $(P + 'bpm').onchange = timing;
   $(P + 'unit').onchange = e => { unit = e.target.value; $(P + 'dur').value = fmt(duration * factor(), 9); setGrid(); changed(); };
   $(P + 'sampling').onchange = changed; $(P + 'grid').onchange = () => { $(P + 'sampling').value === 'grid' ? changed() : redraw(); };
+  // Lanes that do not interpolate: the roll holds each value until the next point; "nearest" lanes switch half-way
+  // between two points, as some CDP programs do.
   function stepKind(p) {
     if (rollOn(p.id)) return 'hold';
     if (p.def?.nearestModes?.includes(ctx.mode)) return 'nearest';
@@ -1937,6 +2141,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     for (let i = 1; i < p.points.length; i++) { const a = p.points[i - 1], b = p.points[i], t = transition(p, a, b); if (t > duration) break; trace.push({t, v: a.v}, {t, v: b.v}); }
     trace.push({t: duration, v: trace[trace.length - 1].v}); return trace;
   }
+  // Default state for a new source or a generator page.
   function fresh(d) {
     duration = timeline.sourceClock ? d : evalLimit(timeline.init ?? 8);
     for (const p of Object.values(params)) {
@@ -1948,10 +2153,13 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     $(P + 'dur').value = fmt(duration * factor(), 9); refreshAxes(); sync();
   }
+  // Clear all curves: every lane becomes a fixed value, the one at the cursor.
   $(P + 'clearCurves').onclick = () => {
     for (const p of Object.values(params)) { p.value = at(p, cursor); if (p.def.clearRounds) p.value = Math.round(p.value); p.curve = false; p.points = []; }
     selected = null; selectedSegment = null; drag = null; changed();
   };
+  // The timeline as saved in a preset. Newer fields are written only when they are used, so older presets and test
+  // reports keep the same form.
   function snapshot() {
     const more = PITCHES.slice(1), extra = more.length ? {rolls: Object.fromEntries(more.map(id => [id, !!rolls[id]])), pitchSnaps: Object.fromEntries(more.map(id => [id, !!pitchStep(id)]))} : {};
     return {duration, bpm, unit, pitchRoll: !!rolls[PITCH], pitchSnap: PITCH ? !!pitchStep(PITCH) : true, ...extra, grid: tgOn() ? TG.value : Number($(P + 'grid').value), snap: $(P + 'snap').checked, sampling: $(P + 'sampling').value, layout: $(P + 'layout').value, ...(graphHeight !== null ? {graphHeight} : {}),
@@ -1967,6 +2175,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
         return [id, data];
       }))};
   }
+  // Checks a saved timeline completely before it is loaded.
   function valid(doc) {
     if (!doc || !Number.isFinite(doc.duration) || doc.duration <= 0 || (!timeline.sourceClock && doc.duration > 32767) || !Number.isFinite(doc.bpm) || doc.bpm <= 0 ||
       !['s', 'b'].includes(doc.unit) || !(doc.unit === 's' ? [.01, .05, .1, .25, .5, 1, 5] : [.125, 1 / 6, .25, 1 / 3, .5, 1, 4]).includes(doc.grid) && !(TG && doc.grid === TG.value) ||
@@ -1981,6 +2190,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
           p.slides.every(x => x === null || (Array.isArray(x) && SLIDE_SHAPES.includes(x[0]) && Number.isFinite(x[1]) && x[1] >= 0 && (x[2] === undefined || (Number.isFinite(x[2]) && Math.abs(x[2]) <= 1))))));
     });
   }
+  // Loads a saved timeline that has passed valid().
   function restore(doc) {
     for (const id of PITCHES) {
       const first = id === PITCH, snap = (first ? doc.pitchSnap : doc.pitchSnaps?.[id]) ?? true;
@@ -2000,6 +2210,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     $(P + 'dur').value = fmt(duration * factor(), 9); $(P + 'unit').value = unit; $(P + 'bpm').value = bpm; setGrid(); $(P + 'grid').value = String(doc.grid);
     $(P + 'sampling').value = doc.sampling; $(P + 'snap').checked = doc.snap; $(P + 'layout').value = doc.layout; setGraphHeight(Number.isFinite(doc.graphHeight) ? doc.graphHeight : null); regroup(); refreshAxes(); sync();
   }
+  // First problem in the visible lanes: the definition's own check, then values outside the CDP limits.
   function problem() {
     const values = id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p).map(n => n.v) : [p.value]; };
     const extra = def.curveCheck?.({values, highest: id => values(id).reduce((a, b) => Math.max(a, b)), lowest: id => values(id).reduce((a, b) => Math.min(a, b)), duration, ctx});
@@ -2012,6 +2223,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     }
     return '';
   }
+  // The argument of one lane: a number when the lane is fixed, otherwise the path of a breakpoint file that is added
+  // to tables. The rows depend on the editor: held steps, notes with transitions, or sampled curve.
   function argument(id, tables) {
     const p = params[id];
     if (p.def.omitWhen?.(p)) return null;
@@ -2064,6 +2277,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const p = params[id]; p.value = fn(p.value); for (const node of p.points) node.v = fn(node.v);
     p.distribution = null; p.axis = axis || null; selected = null; refreshAxes();
   }
+  // Adds points where the program interpolates in another domain (periods instead of Hz), so that the result follows
+  // the straight line shown in the editor.
   function densify(rows, {toPeriod, fromPeriod, tolerance}) {
     if (rows.length < 2) return rows;
     const out = [rows[0]];
@@ -2075,12 +2290,17 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     for (let i = 1; i < rows.length; i++) add(rows[i - 1], rows[i], 0);
     return out;
   }
+  // What the page, the modules and the definitions may use.
   return {setMeta, mapValues, transfer, fromSource, setAtCursor, scaleValues, valueAt: (id, t) => at(params[id], t), lane: id => params[id], rows: id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p) : [{t: 0, v: p.value}]; }, regroup, fresh, atCursor: id => at(params[id], cursor), highest: id => { const p = params[id]; return p.curve && p.points.length ? activePoints(p).reduce((m, n) => Math.max(m, n.v), 0) : p.value; }, get cursor() { return cursor; }, snapshot, restore, valid, problem, argument, get duration() { return duration; }, sync, redraw, refreshAxes};
 };
 
 // ---------------------------------------------------------------- MODULE: Speaker sets (spacedata)
 // PULSER and PULSER MULTI mode 3: 0 (mono/stereo by width), one fixed set of speakers 1–8, or timed sets.
+// An interface module is a function (ctx, opts) that returns the hooks the page calls. The usual ones: mount (build
+// the controls), render and update (refresh them), problem (validation text), argument (its command-line text and
+// files), save and restore (its part of the preset).
 CDP.modules.speakerSets = function (ctx, opts) {
+  // space is the kind of set; route holds the sets as {t: time, ch: speaker numbers}.
   let space = '0', route = [{t: 0, ch: [1]}];
   const choices = ['0', 'fixed', 'timed'];
   let panel;
@@ -2091,6 +2311,7 @@ CDP.modules.speakerSets = function (ctx, opts) {
     if (space === 'timed' && rows.some((r, i) => !Number.isFinite(r.t) || r.t < 0 || (i === 0 ? r.t !== 0 : r.t <= rows[i - 1].t))) return 'Speaker-set times must start at zero and increase.';
     return '';
   }
+  // The spacedata argument: 0, a string of speaker digits, or a file with one timed set per line.
   function argument(tables) {
     if (space === '0') return '0';
     if (space === 'fixed') return route[0].ch.join('');
@@ -2098,6 +2319,7 @@ CDP.modules.speakerSets = function (ctx, opts) {
     return '/space.txt';
   }
   function changed() { ctx.markChanged(); ctx.update(); }
+  // Rebuilds the rows of check boxes: one row for a fixed set, one per time for timed sets.
   function render() {
     const box = $('speakerRows'); box.replaceChildren(); panel.hidden = !opts.modes.includes(ctx.mode);
     $('space').value = space; $('spaceAdd').hidden = space !== 'timed';
@@ -2126,6 +2348,7 @@ CDP.modules.speakerSets = function (ctx, opts) {
     $('spaceAdd').onclick = () => { route.push({t: (route.at(-1)?.t ?? -1) + 1, ch: [...(route.at(-1)?.ch ?? [1])]}); render(); changed(); };
   }
   function save() { return {space, route: route.map(r => ({t: r.t, ch: r.ch.slice()}))}; }
+  // Checks the saved sets before using them: known kind, finite times, speakers 1 to 8 without repeats.
   function restore(p) {
     if (!choices.includes(p.space) || !Array.isArray(p.route) || p.route.some(r => !Number.isFinite(r.t) || !Array.isArray(r.ch) || new Set(r.ch).size !== r.ch.length || r.ch.some(c => !Number.isInteger(c) || c < 1 || c > 8))) throw Error('Invalid speaker sets.');
     space = p.space; route = p.route.map(r => ({t: r.t, ch: r.ch.slice()}));
@@ -2146,11 +2369,14 @@ CDP.modules.sourceCuts = function (ctx, opts) {
   const spacing = (inc ? 'at least ' : 'more than ') + fmt(gap * 1000, 3) + ' ms';
   const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   let panel = null;
+  // The text field is the model: every view reads the cut times from it.
   const numbers = () => ($('list')?.value || '').trim().split(/\s+/).filter(Boolean).map(Number);
   const cutPlayer = document.createElement('audio');
   let chosenCut = -1, focusTime = 0, movingCut = null, lastSide = 1, sliceURL = '', shownSource = null, detailCache = null;
   function changed() { ctx.markChanged(); ctx.update(); ctx.redrawSource(); }
   function stopSlice() { cutPlayer.pause(); if (sliceURL) URL.revokeObjectURL(sliceURL); sliceURL = ''; }
+  // Plays part of the source by building a small WAV from the original bytes, so that it sounds exactly as CDP will
+  // read it.
   function audition(start, end) {
     const source = ctx.source; stopSlice(); $('sourceAudio').pause(); $('outAudio').pause();
     const first = Math.round(start * source.rate), last = Math.round(end * source.rate); if (first >= last) return;
@@ -2164,12 +2390,14 @@ CDP.modules.sourceCuts = function (ctx, opts) {
     sliceURL = blobURL([buffer, bytes.subarray(data + first * stride, data + last * stride), new Uint8Array(length % 2)], 'audio/wav');
     cutPlayer.src = sliceURL; cutPlayer.play().catch(e => { if (e.name !== 'AbortError') $('cutInfo').textContent = e.message; });
   }
+  // Hears the material just before or just after the selected cut, as far as the next cut.
   function hearSide(side) {
     const cuts = numbers(), t = cuts[chosenCut], span = Number($('cutWindow').value);
     if (!ctx.source || !Number.isFinite(t)) return;
     lastSide = side;
     if (side < 0) audition(Math.max(cuts[chosenCut - 1] ?? 0, t - span), t); else audition(t, Math.min(cuts[chosenCut + 1] ?? ctx.source.d, t + span));
   }
+  // The part of the source shown in a view: all of it, or a window around the point of interest.
   function cutView(id) {
     const d = ctx.source.d, width = id === 'source' ? d : Math.min(d, Number($('cutZoom').value) || d);
     return [clamp(focusTime - width / 2, 0, d - width), width];
@@ -2181,6 +2409,8 @@ CDP.modules.sourceCuts = function (ctx, opts) {
       line(box.ctx, x, 0, x, box.h, i === chosenCut ? '#ffdf77' : '#ffae80', i === chosenCut ? 3 : 2);
     }
   }
+  // Draws the cuts on the source and, when the detail view is on, a magnified waveform around the selected cut. The
+  // detail overview is cached until the view changes.
   function drawSource(box) {
     if (!on()) return;
     const source = ctx.source;
@@ -2205,7 +2435,10 @@ CDP.modules.sourceCuts = function (ctx, opts) {
     }
     b.ctx.fillStyle = '#203436'; b.ctx.fillRect(0, 0, b.w, b.h); waveform(b, detailCache); paintCuts('cutDetail', b, cuts);
   }
+  // Writes the cut times back into the text field after a graphic edit.
   function writeCuts(cuts) { $('list').value = cuts.map(v => fmt(v, 10)).join(' '); changed(); }
+  // Pointer editing, the same on the source display and in the detail view: press and drag a cut, click an element to
+  // hear it, double-click to add a cut. ignoreClick suppresses the click that follows a drag.
   function bindCutView(id) {
     const canvas = $(id); let ignoreClick = false;
     const position = e => { const r = canvas.getBoundingClientRect(), [start, width] = cutView(id); return start + width * clamp((e.clientX - r.left) / r.width, 0, 1); };
@@ -2222,6 +2455,7 @@ CDP.modules.sourceCuts = function (ctx, opts) {
     });
     canvas.addEventListener('pointermove', e => {
       if (!movingCut || movingCut.id !== id || movingCut.pointer !== e.pointerId) return;
+      // A dragged cut stays on a sample frame and keeps the required distance to its neighbours and to the ends.
       const source = ctx.source, cuts = numbers(), i = chosenCut;
       const lo = inc ? Math.ceil(((cuts[i - 1] ?? 0) + gap) * source.rate - 1e-7) : Math.floor(((cuts[i - 1] ?? 0) + gap) * source.rate + 1e-8) + 1;
       const hi = inc ? Math.floor(((cuts[i + 1] ?? source.d) - gap) * source.rate + 1e-7) : Math.ceil(((cuts[i + 1] ?? source.d) - gap) * source.rate - 1e-8) - 1;
@@ -2250,6 +2484,7 @@ CDP.modules.sourceCuts = function (ctx, opts) {
       stopSlice(); cuts.push(t); cuts.sort((a, b) => a - b); chosenCut = cuts.indexOf(t); focusTime = t; writeCuts(cuts);
     });
   }
+  // The controls below the source: list of cuts, detail view, audition buttons.
   function mountSource(holder) {
     panel = el('div', {id: 'slices', hidden: true, html:
       '<label>' + opts.label + ' <input id="list"></label><button id="clearList">Clear cuts</button><p>Click an element to listen. Double-click to split. Drag a cut to move it.</p>' +
@@ -2268,6 +2503,7 @@ CDP.modules.sourceCuts = function (ctx, opts) {
     $('cutDelete').onclick = () => { const cuts = numbers(); if (chosenCut < 0) return; stopSlice(); cuts.splice(chosenCut, 1); chosenCut = -1; writeCuts(cuts); };
   }
   function render() { if (panel) panel.hidden = !on(); }
+  // Checks that there are enough cuts and that all of them keep the required distance.
   function problem() {
     if (!on() || !ctx.source) return '';
     const d = ctx.source.d, cuts = numbers();
@@ -2309,8 +2545,10 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
   const fmtOf = () => typeof opts.format === 'function' ? opts.format(ctx.mode) : opts.format || 'pairs';
   const on = () => !opts.modes || opts.modes.includes(ctx.mode);
   const unit = () => opts.unit ? opts.unit(ctx.mode) : 's';
+  // The text is the model, one line per region or per group of regions; comments after ; are ignored when reading.
   let panel = null, text = opts.init || '', selected = -1, gesture = null;
   const lines = () => text.split(/\n/).map(l => l.replace(/;.*/, '').trim()).filter(Boolean).map(l => l.split(/[\s,]+/).map(Number));
+  // Regions with their line number; bad marks a line with the wrong number of values.
   function regions() {
     const out = [];
     lines().forEach((v, line) => {
@@ -2319,12 +2557,14 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     });
     return out;
   }
+  // Writes a changed list back as text and refreshes the page.
   function writeText(list) {
     const byLine = [];
     for (const r of list) (byLine[r.line] ||= []).push(fmtOf() === 'timedur' ? fmt(r.a, 6) + ' ' + fmt(r.b - r.a, 6) : fmt(r.a, 6) + ' ' + fmt(r.b, 6));
     text = byLine.filter(Boolean).map(l => l.join('  ')).join('\n'); if ($('regionText')) $('regionText').value = text;
     ctx.markChanged(); ctx.update(); ctx.redrawSource(); show();
   }
+  // Checks each region (complete, inside the source, in order) with a message that names the region.
   function problem() {
     if (!on()) return '';
     const list = regions(), d = ctx.source?.d;
@@ -2347,6 +2587,7 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     const frames = Math.round(t * s.rate);
     return String(u === 'samples' ? frames * s.channels : frames);
   }
+  // The file for CDP, in the unit CDP reads.
   function argument(tables) {
     if (!on()) return null;   // a mode without the file (FOFEX EXTRACT 2)
     if (opts.zero && !regions().length) return '0';   // opts.zero: no regions is written as the word 0 (TWEET, FOFEX exclude)
@@ -2365,6 +2606,7 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     ctx.redrawSource(); show();
     return rows.length + ' lines';
   }
+  // Refreshes the panel: number of regions, the selected region, labels and buttons.
   function show() {
     if (!panel) return;
     panel.hidden = !on();
@@ -2375,6 +2617,8 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     $('regionLabel').textContent = opts.label + ' (seconds' + (fmtOf() === 'timedur' ? ': time and duration' : ': start and end') + (fmtOf() === 'groups' ? ' pairs; one line per output file)' : ', one per line)');
     $('regionJoin').hidden = fmtOf() !== 'groups'; $('regionJoin').disabled = !r || !selected || list[selected - 1]?.line === r.line;
   }
+  // Panel with the text field and buttons. The pointerup handler ends a drag on the waveform: a short movement
+  // selects, a longer one adds or trims a region.
   function mountSource(holder) {
     panel = el('div', {id: 'regionPanel', class: 'data-text', hidden: true});
     panel.append(el('p', {html: '<b>' + (opts.title || 'Source regions') + '</b> <span class="subtle">· ' + (opts.hint || 'drag across the waveform to add a region; drag an edge of the selected region to trim it; click a region to select it') + '</span>'}),
@@ -2403,6 +2647,7 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     });
   }
   const time = e => { const rect = $('source').getBoundingClientRect(); return clamp((e.clientX - rect.left) / rect.width, 0, 1) * ctx.source.d; };
+  // Region edges lie on sample frames.
   const snap = t => Math.round(t * ctx.source.rate) / ctx.source.rate;
   function bounds(g, t) {
     t = snap(t);
@@ -2410,6 +2655,8 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
     if (g.edge === 'b') return [g.a, Math.max(t, g.a)];
     return [Math.min(t, snap(g.t)), Math.max(t, snap(g.t))];
   }
+  // Press on the waveform: near an edge of the selected region it trims, elsewhere it starts a new region. Returning
+  // true tells the page that this module has taken the pointer.
   function pointerDown(e) {
     if (!on() || !ctx.source || e.button !== 0) return false;
     const t = time(e), radius = 6 * ctx.source.d / $('source').getBoundingClientRect().width, r = regions()[selected];
@@ -2419,6 +2666,7 @@ CDP.modules.sourceRegions = function (ctx, opts = {}) {
   }
   function pointerMove(e) { if (!gesture || gesture.id !== e.pointerId) return false; gesture.preview = bounds(gesture, time(e)); ctx.redrawSource(); return true; }
   function pointerLost(e) { if (!gesture || gesture.id !== e.pointerId) return false; return true; }
+  // Draws the regions as bands with their numbers; during a drag also the region being made.
   function drawSource(box) {
     if (!on()) return;
     const d = ctx.source.d, c = box.ctx, x = t => clamp(t / d, 0, 1) * box.w;
@@ -2442,6 +2690,8 @@ function textFileControls(loadId, saveId) {
     '<button id="' + saveId + '">Save TXT</button>';
 }
 
+// Reads a chosen text file. ticket discards a file that arrives after a newer choice; the returned function cancels a
+// load that is still running.
 function wireTextLoad(input, accept, onError) {
   let ticket = 0;
   input.onchange = async e => {
@@ -2454,6 +2704,7 @@ function wireTextLoad(input, accept, onError) {
   return () => { ticket++; };
 }
 
+// Load and Save buttons of a text field.
 function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
   $(saveId).onclick = () => {
     try { download(filename, exportText(), 'text/plain'); }
@@ -2462,6 +2713,7 @@ function wireTextFile(loadId, saveId, accept, exportText, filename, onError) {
   return wireTextLoad($(loadId), accept, onError);
 }
 
+// A text area for a data file that has no graphic editor. The text goes to CDP unchanged.
 CDP.modules.textFile = function (ctx, opts) {
   const {file, label, init = '', rows = 6, key, modes, flag = '', inline, activeWhen, loadFromPanel} = opts;
   const stateKey = key || 'dataText';
@@ -2491,6 +2743,7 @@ CDP.modules.textFile = function (ctx, opts) {
       value => { input.value = value; changed(); }, text, fileName,
       error => { message.textContent = error; });
   }
+  // A file path, or the value itself when opts.inline recognises a single number.
   function argument(tables) {
     if (!active()) return null;
     const raw = text(), literal = inline?.(raw);
@@ -2540,6 +2793,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   let tps = [], tail = [], textError = '', sel = 0, slot = 0, drag = null, view = null, copied = null, frozenRange = 0, panel, input, message, invalidateLoad, frame = 0;
   const n = () => tps[0]?.pairs.length || 0;
   const out = v => { const s = cdpNumber(Number(v.toFixed(5))); return s.replace(/^(-?)0\./, '$1.').replace(/^-0$/, '0'); };
+  // Reads the text into timepoints. Errors name the line and say what CDP expects there.
   function parse(src) {
     const list = [], comments = [];
     src.split(/\r?\n/).forEach((raw, i) => {
@@ -2568,6 +2822,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     if (bad) throw Error('Line ' + bad.line + ' has ' + bad.pairs.length + ' partials; the first timepoint has ' + count + '. CDP needs the same number on every line.');
     return {tps: list, tail: comments};
   }
+  // Writes the model back as text, with the user's comment lines in place.
   function format() {
     if (!timed) {
       const t = tps[0];
@@ -2575,6 +2830,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     }
     return tps.map(t => [...t.pre, [t.t, ...t.pairs.flat()].map(out).join(' ') + (t.note ? ' ' + t.note : '')].join('\n')).join('\n') + (tail.length ? '\n' + tail.join('\n') : '') + '\n';
   }
+  // Typed text: take it over when it can be read, otherwise keep the last readable graphic and remember the error.
   function readText(src) {
     try { const r = parse(src); tps = r.tps; tail = r.tail; textError = ''; sel = Math.min(sel, tps.length - 1); slot = Math.min(slot, n() - 1); $(P + 'same') && ($(P + 'same').checked = sameNumbers()); }
     catch (e) { textError = e.message; }
@@ -2620,6 +2876,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     return a.pairs.map(([p, l], k) => [p + (b.pairs[k][0] - p) * f, l + (b.pairs[k][1] - l) * f]);
   }
   const sameNumbers = () => tps.every(t => t.pairs.every(([p], k) => p === tps[0].pairs[k][0]));
+  // Ranges of the displays: highest level, time span, and the level at the top of the bars.
   const peakLevel = () => Math.max(0, ...tps.flatMap(t => t.pairs.map(([, l]) => Math.abs(l))));
   const span = () => Math.max(ctx.duration || 0, tps.at(-1)?.t || 0, .001);
   const levelSpan = () => opts.levelRange ? Math.max(Math.abs(opts.levelRange[0]), Math.abs(opts.levelRange[1])) : Math.max(1, Math.ceil(peakLevel() * 4 - 1e-9) / 4);
@@ -2649,6 +2906,7 @@ CDP.modules.spectrum = function (ctx, opts) {
   }
   // ---- geometry
   const PAD = {l: 38, r: 12, t: 8, b: 18};
+  // Position of the bars. frozenRange keeps the vertical scale still during a drag.
   function barGeom(w, h) { const iw = w - PAD.l - PAD.r, ih = h - PAD.t - PAD.b, sw = iw / Math.max(1, n()); return {iw, ih, sw, x: k => PAD.l + (k + .5) * sw, y: l => uni ? PAD.t + ih - l / (frozenRange || levelSpan()) * ih : PAD.t + ih / 2 - l / (frozenRange || levelSpan()) * ih / 2}; }
   const point = (canvas, e) => { const b = canvas.getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; };
   // ---- drawing
@@ -2658,6 +2916,8 @@ CDP.modules.spectrum = function (ctx, opts) {
     drawBars(); if (timed) { drawStrip(); drawHeat(); }
     refreshControls();
   }
+  // Bars: one per partial at the selected timepoint, or at the viewed time between two timepoints. Red marks partials
+  // at or above the Nyquist frequency or out of order.
   function drawBars() {
     const box = surface(P + 'bars'); if (!box || !tps.length) return; const {ctx: c, w, h} = box, g = barGeom(w, h), R = frozenRange || levelSpan();
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -2679,6 +2939,8 @@ CDP.modules.spectrum = function (ctx, opts) {
     if (opts.help) caption += ' ' + opts.help;
     $(P + 'barInfo').textContent = caption;
   }
+  // Timepoint strip: a diamond per timepoint, the timeline cursor, and the viewed time. The part after the output
+  // duration is shaded.
   function drawStrip() {
     const box = surface(P + 'strip'); if (!box) return; const {ctx: c, w, h} = box, S = span(), x = t => PAD.l + t / S * (w - PAD.l - PAD.r);
     c.fillStyle = '#e9ece2'; c.fillRect(0, 0, w, h); line(c, PAD.l, h / 2, w - PAD.r, h / 2, '#9ea99d');
@@ -2692,6 +2954,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     }
     if (view !== null) { const xv = x(view); line(c, xv, 0, xv, h, '#356981', 2); c.fillStyle = '#356981'; c.fillText(fmt(view, 3) + ' s', xv + 4, 10); }
   }
+  // Heat map: level of every partial over time. The image is computed at one pixel per screen point and then placed.
   function drawHeat() {
     const box = surface(P + 'heat'); if (!box) return; const {ctx: c, w, h} = box, S = span(), iw = Math.max(1, Math.round(w - PAD.l - PAD.r)), ih = Math.max(1, Math.round(h - PAD.t - PAD.b)), rows = n(), peak = peakLevel() || 1;
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h);
@@ -2720,6 +2983,8 @@ CDP.modules.spectrum = function (ctx, opts) {
   // ---- experimental: the selected partial's number over time, drawn over the heat map with its own vertical scale.
   // Faint lines: the partials below and above it, which bound it at every timepoint. A dot per timepoint, draggable.
   const curveOn = () => timed && $(P + 'curve')?.checked;
+  // Vertical range of the ratio curve: the selected partial and its neighbours, with a margin. It stays fixed during
+  // a drag.
   function curveRange() {
     if (drag?.range) return drag.range;
     const k = slot, vals = tps.flatMap(t => [t.pairs[k][0], t.pairs[k - 1]?.[0] ?? partialMin, t.pairs[k + 1]?.[0] ?? t.pairs[k][0] + 1]);
@@ -2734,12 +2999,14 @@ CDP.modules.spectrum = function (ctx, opts) {
     c.fillStyle = '#ffd27a'; c.font = '10px ui-monospace,monospace'; c.textAlign = 'right';
     c.fillText('partial ' + (k + 1) + ' ratio · ' + fmt(hi, 3), x(span()) - 3, PAD.t + 10); c.fillText(fmt(lo, 3), x(span()) - 3, PAD.t + ih - 3); c.textAlign = 'left'; c.restore();
   }
+  // The timepoint whose dot is under the pointer, or −1.
   function curveHit(pt) {
     const iw = pt.w - PAD.l - PAD.r, ih = pt.h - PAD.t - PAD.b, S = span(), [lo, hi] = curveRange();
     let best = -1, dist = 9;
     for (const [i, t] of tps.entries()) { const d = Math.hypot(PAD.l + t.t / S * iw - pt.x, PAD.t + (1 - (t.pairs[slot][0] - lo) / (hi - lo)) * ih - pt.y); if (d < dist) { dist = d; best = i; } }
     return best;
   }
+  // Refreshes the fields beside the graphics. A field that has the focus is left alone while the user types.
   function refreshControls() {
     const viewing = view !== null, t = viewing ? {t: view, pairs: pairsAt(view)} : tps[sel], pair = t?.pairs[slot]; if (!pair) return;
     for (const id of ['p', 'l', 'add', 'remove', 'apply', 'copyAll', 'dropTp']) if ($(P + id)) $(P + id).disabled = viewing;
@@ -2785,6 +3052,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     const moved = order.indexOf(k); if (moved !== k) { slot = moved; return 'moved'; }
     return '';
   }
+  // Add or remove a partial on every timepoint, because CDP needs the same number of partials on each line.
   function addPartial() {
     const k = slot;
     for (const [i, t] of tps.entries()) {
@@ -2800,6 +3068,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     if (!timed) tps[0].notes = tps[0].pres = null;
     slot = Math.min(slot, n() - 1); written('Partial removed.');
   }
+  // A new timepoint takes the spectrum interpolated at its time, so adding it does not change the sound.
   function addTimepoint(t) {
     t = r4(clamp(t, 0, span()));
     if (tps.some(x => Math.abs(x.t - t) < 1e-4)) { sel = tps.findIndex(x => Math.abs(x.t - t) < 1e-4); view = null; schedule(); return; }
@@ -2813,6 +3082,8 @@ CDP.modules.spectrum = function (ctx, opts) {
     tps[i].t = r4(clamp(t, lo, hi));
   }
   // ---- mount
+  // Builds the panel: timepoint controls and strip, bars, partial fields, presets, heat map, text; then connects the
+  // pointer and key handlers.
   function mount(holder) {
     const loadId = P + 'load', saveId = P + 'save';
     const presetOptions = '<option value="">Preset…</option><optgroup label="This timepoint"><option value="saw">Saw: every partial, level 1/n</option><option value="odd">Square: odd partials, level 1/n</option>' +
@@ -2856,6 +3127,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     invalidateLoad = wireTextFile(loadId, saveId, value => { input.value = value; readText(value); say(textError ? '' : 'Loaded.'); schedule(); ctx.markChanged(); ctx.update(); },
       () => input.value, fileName, error => { say(error, true); });
     // multislider
+    // Bars: a press or drag sets levels; Option/Alt-drag changes a ratio; the arrow keys select and adjust.
     const bars = $(P + 'bars');
     const slotAt = pt => clamp(Math.floor((pt.x - PAD.l) / barGeom(pt.w, pt.h).sw), 0, n() - 1);
     const levelAt = pt => { const g = barGeom(pt.w, pt.h); return uni ? (PAD.t + g.ih - pt.y) / g.ih * (frozenRange || levelSpan()) : (PAD.t + g.ih / 2 - pt.y) / (g.ih / 2) * (frozenRange || levelSpan()); };
@@ -2889,6 +3161,7 @@ CDP.modules.spectrum = function (ctx, opts) {
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { slot = clamp(slot + (e.key === 'ArrowLeft' ? -1 : 1), 0, n() - 1); schedule(); e.preventDefault(); }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && view === null) { setLevel(slot, tps[sel].pairs[slot][1] + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? .1 : .01)); written(); e.preventDefault(); }
     };
+    // Fields and buttons for the selected partial, and the presets.
     $(P + 'p').onchange = () => {
       const from = slot, r = setPartial(slot, $(P + 'p').valueAsNumber);
       if (r && r !== 'moved') { say(r, true); $(P + 'p').value = r4(tps[sel].pairs[slot][0]); return; }
@@ -2993,6 +3266,7 @@ CDP.modules.spectrum = function (ctx, opts) {
     $(P + 'same').checked = sameNumbers();
     for (const c of panel.querySelectorAll('canvas')) new ResizeObserver(schedule).observe(c);
   }
+  // The datafile is the text exactly as shown.
   function argument(tables) { if (!active()) return null; tables[file] = input.value; return file; }
   // loadText(name, text): the Data files panel loads a pasted datafile into the editor; returns a status line.
   function loadText(name, src) {
@@ -3021,6 +3295,8 @@ CDP.modules.spectrum = function (ctx, opts) {
 // CDP .ana uses float32 WAVE with sfif properties. PVOC-EX uses the PVOC GUID and an 80-byte fmt chunk.
 // sourceFile: CDP.analysisSource adds a single analysis-file input through the ordinary source shell.
 const PVOCEX_GUID = [0xc2, 0xb9, 0x12, 0x83, 0x6e, 0x2e, 0xd4, 0x11, 0xa8, 0x24, 0xde, 0x5b, 0x96, 0xc3, 0xab, 0x21];
+// Reads the header of an analysis file: channels, FFT size, window, hop, frame count and rate. The frames themselves
+// are not converted.
 function parseAnalysis(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = at => view.getUint16(at, true), u32 = at => view.getUint32(at, true);
@@ -3029,6 +3305,8 @@ function parseAnalysis(bytes) {
   if (bytes.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw incompatible();
   let fmtAt, fmtSize, dataAt, dataBytes;
   const properties = new Map(), decode = new TextDecoder();
+  // Walk the chunks. CDP keeps its analysis properties in a note inside a LIST chunk, as name and value lines; each
+  // value is eight hexadecimal digits, least significant byte first.
   for (let at = 12; at + 8 <= bytes.length;) {
     const size = u32(at + 4), start = at + 8, end = start + size;
     if (end > bytes.length) throw Error('The analysis file ends inside a RIFF chunk.');
@@ -3056,6 +3334,8 @@ function parseAnalysis(bytes) {
   const pc = Array.from(bytes.subarray(fmtAt + 24, fmtAt + 40));
   const pvx = fmtSize >= 80 && u16(fmtAt) === 65534 &&
     pc.every((v, i) => v === PVOCEX_GUID[i]);
+  // PVOC-EX has its data in the format chunk; a CDP .ana has it in the properties. A CDP file with a "blocksize"
+  // holds single values instead of amplitude and frequency pairs.
   let rate, channels, bins, width, hop, window, originalSampleType, paired = true;
   if (pvx) {
     rate = u32(fmtAt + 4); channels = u16(fmtAt + 2);
@@ -3083,6 +3363,7 @@ function parseAnalysis(bytes) {
   const sampleCode = !pvx ? originalSampleType : originalSampleType === 3 ? 1 : ({8: 2, 24: 4, 32: 3})[u16(fmtAt + 14)] ?? 0;
   return {bytes, dataAt, dataBytes, sampleCode, ext: pvx ? 'pvx' : 'ana', paired, rate, channels, bins, points: 2 * (bins - 1), window, hop, originalSampleType, frames, frameRate, d: frames / frameRate};
 }
+// One line that describes an analysis file to the user.
 function analysisSummary(a) {
   return (a.ext === 'pvx' ? 'PVOC-EX' : a.paired ? 'CDP analysis' : 'CDP value data') + ' · ' +
     a.points + ' FFT points · ' + a.bins + ' analysis channels · ' + a.frames + ' frames · ' + seconds(a.d) + ' · ' +
@@ -3095,8 +3376,10 @@ function convertAnalysis(a, ext) {
   if (!a.paired || a.channels !== 1) throw Error('Only mono amplitude/frequency analysis can be converted.');
   if (ext === 'ana' && a.points > 8192) throw Error('A CDP .ana file holds at most 8192 FFT points.');
   const frames = a.bytes.subarray(a.dataAt, a.dataAt + a.dataBytes), chunks = [], ascii = t => new TextEncoder().encode(t);
+  // block writes one fixed-size part; chunk adds a RIFF chunk with its length.
   const block = (size, fill) => { const b = new Uint8Array(size); fill(new DataView(b.buffer)); return b; };
   const chunk = (id, body) => chunks.push(ascii(id), block(4, v => v.setUint32(0, body.length, true)), body);
+  // Header of a .pvx.
   if (ext === 'pvx') {
     const bits = ({1: 32, 2: 8, 3: 32, 4: 24})[a.sampleCode] ?? 16;
     chunk('fmt ', block(80, v => {
@@ -3109,6 +3392,7 @@ function convertAnalysis(a, ext) {
       [a.bins, a.window, a.hop, a.bins * 8].forEach((x, i) => v.setUint32(56 + i * 4, x, true));
       v.setFloat32(72, a.frameRate, true);
     }));
+  // Header of a .ana, with the property note CDP looks for.
   } else {
     const rate = Math.trunc(a.frameRate), width = a.bins * 8;
     const hex = (set, x) => Array.from(block(4, v => v[set](0, x, true)), b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -3123,6 +3407,7 @@ function convertAnalysis(a, ext) {
       const b = new Uint8Array(v.buffer); b.fill(10); b.set(ascii('adtlnote')); v.setUint32(8, 2004, true); b.set(ascii('sfif' + note), 12);
     }));
   }
+  // The frames are copied unchanged, then the RIFF header is put in front.
   chunk('data', frames);
   const size = chunks.reduce((n, c) => n + c.length, 12), out = new Uint8Array(size);
   out.set(ascii('RIFF')); new DataView(out.buffer).setUint32(4, size - 8, true); out.set(ascii('WAVE'), 8);
@@ -3130,6 +3415,7 @@ function convertAnalysis(a, ext) {
   return out;
 }
 CDP.convertAnalysis = convertAnalysis;
+// sourceFile record for an ordinary analysis input: button texts, reader, summary and the path used in the command.
 CDP.analysisSource = {
   label: 'Load analysis file', prompt: 'Load a .ana or .pvx file', accept: '.ana,.pvx',
   parse(bytes) {
@@ -3158,6 +3444,8 @@ const WAV_KINDS = {
 WAV_KINDS.oneform = {ext: 'for', steps: [...WAV_KINDS.formants.steps,
   ['oneform', a => ['get', '/in.for', '/out.for', cdpNumber(a.d / 2)], 'oneform get (middle of the sound)']]};
 const wavOrigins = new WeakMap();   // file made on the page → {name, bytes, kind, points, overlap, text} of its WAV
+// available: are the engines for this kind loaded? origin: the WAV a file was made from. isSound: is this a sound and
+// not a native spectral file?
 CDP.wavAnalysis = {
   points: 1024, overlap: 3,
   available: kind => ['pvoc', ...WAV_KINDS[kind].steps.map(s => s[0])].every(n => window.CDP_ENGINE?.[n + '.wasm']),
@@ -3181,6 +3469,8 @@ CDP.wavAnalysis = {
     if (!(points >= 2) || ![1, 2, 3, 4].includes(overlap)) throw Error('The source has analysis settings that pvoc anal cannot repeat for a WAV. Load a native file.');
     return {points, overlap, ext: source.ext};
   },
+  // Makes the native file: runs pvoc anal, then the further programs of the kind, each in its own run, and remembers
+  // the WAV and settings.
   async make(kind, wave, name, settings = CDP.wavAnalysis) {
     if (!CDP.wavAnalysis.available(kind)) throw Error('This page cannot analyse a WAV. Load a native file.');
     if (parseWave(wave).channels !== 1) throw Error('Load a mono WAV: pvoc anal analyses one channel.');
@@ -3224,6 +3514,8 @@ CDP.wavAnalysis = {
   // A second input with its own Load button. parse(bytes) reads the native file; use(info, name) stores it; say(text) shows
   // its state. auto: when the source itself was made from a WAV, this input is made from the same WAV without a second load.
   slot(ctx, {kind, parse, use, say, auto = false}) {
+    // current is the file in use, mainWav the WAV behind the page's source, pending a text that blocks the render
+    // while an analysis runs.
     let request = 0, pending = '', current = null, mainWav = null;
     async function take(job, busy, note = '') {
       const n = ++request; if (busy) { pending = busy; say(busy); ctx.update(); }
@@ -3242,6 +3534,8 @@ CDP.wavAnalysis = {
         say(busy(file.name));
         return CDP.wavAnalysis.make(kind, bytes, file.name, settings());
       }),
+      // After a new source: remake this input from the same WAV when auto is set, clear it when it came from the
+      // former WAV, or analyse it again when the settings no longer match.
       sourceLoaded() {
         const o = wavOrigins.get(ctx.source.bytes), wav = o?.bytes || null, fresh = wav !== mainWav; mainWav = wav;
         if (auto && fresh && wav) return take(() => CDP.wavAnalysis.make(kind, wav, o.name, settings()), busy(o.name), made);
@@ -3255,6 +3549,7 @@ CDP.wavAnalysis = {
     };
   }
 };
+// Turns a sourceFile into one that also takes a WAV. convert runs before parse in the page's loadSource.
 CDP.wavInput = (source, kind, label = source.label.replace(/^Load (native |binary )?/, 'Load WAV or ')) => !CDP.wavAnalysis.available(kind) ? source : {
   ...source, label, wavKind: kind,
   prompt: 'Load a mono WAV (' + ['pvoc anal 1', ...WAV_KINDS[kind].steps.map(s => s[2])].join(', then ') + '), or ' + source.prompt.replace(/^Load /, ''),
@@ -3268,6 +3563,8 @@ CDP.analysisSource.wav = CDP.wavInput(CDP.analysisSource, 'analysis');
 // opts: {assetPath}. The loaded pitch bytes are staged as a second input alongside the analysis.
 // A source made from a WAV gets its pitch data from the same WAV.
 CDP.modules.specBarePitch = (ctx, opts) => {
+  // slot does the loading and, for a WAV source, the analysis; this module only stores the parsed pitch data and adds
+  // it to the input files.
   let pitch, status;
   const slot = CDP.wavAnalysis.slot(ctx, {kind: 'pitch', auto: true, say: text => { status.textContent = text; }, use: info => { pitch = info; },
     parse(bytes) {
@@ -3310,6 +3607,7 @@ CDP.modules.analysisResult = (ctx, opts) => {
   const canListen = () => opts.listen !== false && !!window.CDP_ENGINE?.['pvoc.wasm'];
   const otherExt = () => asset.analysis.ext === 'ana' ? 'pvx' : 'ana', stem = () => asset.name.replace(/\.[^.]+$/, '');
   const soundLength = bytes => { try { return parseWave(bytes, true).d; } catch { return 0; } };
+  // Drops the listening copy of the previous result.
   function forget() {
     synth?.cancel(); synth = null; wav = null;
     if (player) { player.pause(); player.removeAttribute('src'); player.load(); player.hidden = true; }
@@ -3336,6 +3634,7 @@ CDP.modules.analysisResult = (ctx, opts) => {
     } finally { if (asset === a) { synth = null; listen.disabled = wavSave.disabled = false; } }
   }
   return {
+    // Panel: file information, the two download buttons and, when the PVOC engine is loaded, the player.
     mountResult(holder) {
       label = el('h3', {text: opts.label(ctx.mode)});
       info = el('p', {class: 'subtle', text: 'Analyse a source to see its frame information.'});
@@ -3357,6 +3656,7 @@ CDP.modules.analysisResult = (ctx, opts) => {
       }
       holder.append(box);
     },
+    // After a render: read the header of the new file, name it after the source and offer it in both formats.
     rendered(data) {
       forget();
       const analysis = parseAnalysis(data.out), source = ctx.source.name.replace(/\.[^.]+$/, '');
@@ -3400,6 +3700,7 @@ CDP.modules.formantReference = (ctx, opts) => {
     },
     sourceLoaded: slot.sourceLoaded,
     // The sample type of a file made from a WAV is set to match (CDP.wavAnalysis.sameType), so it is not compared.
+    // The envelope must match the source (opts.check): same window size, same number of bands and so on.
     earlyProblem: () => slot.pending || (envelope ? opts.check(ctx.source && madeHere() ? {...envelope, originalSampleType: ctx.source.originalSampleType} : envelope, ctx.source) : opts.missing),
     inputFiles() {
       if (!ctx.source) return {};
@@ -3416,6 +3717,7 @@ CDP.modules.formantReference = (ctx, opts) => {
 // source analysis duration and show CDP's INFO lines when SEE prints the band centres.
 CDP.modules.formantDisplay = (ctx, opts) => {
   let result, plot, caption, messages, save;
+  // The file is drawn as a waveform, because that is how CDP writes formant data for viewing.
   function draw() {
     const box = surface(plot);
     if (!box) return;
@@ -3476,6 +3778,8 @@ CDP.package = {
   pageTitle: () => document.title.replace(/\s*·\s*CDP Toolbox\s*$/, ''),
   // The sound behind a source: the source itself, or the WAV a spectral page analysed; null when only an analysis was loaded.
   soundOf: source => !source ? null : source.samples ? {name: source.name, bytes: source.bytes} : CDP.wavAnalysis.origin(source.bytes),
+  // Builds and checks a package: every file has a unique id, a name, bytes and a known type, and every reference
+  // points to a file in the package.
   make({from = {}, to, files, inputs, settings = {}, missing = []}) {
     const ids = new Set(files.map(f => f.id));
     if (ids.size !== files.length) throw Error('Two files in the package share an id.');
@@ -3497,6 +3801,7 @@ CDP.package = {
     const tab = window.open(pkg.to.page + '?package=' + pkg.id, '_blank');
     if (!tab) return 'The browser blocked the new tab. Allow pop-ups for this page, then try again.';
     try {
+      // Store the package; packages that are too old, or beyond the number kept, are deleted in the same transaction.
       await packageStore('readwrite', store => {
         const keys = store.getAllKeys();
         keys.onsuccess = () => {
@@ -3536,6 +3841,7 @@ CDP.package = {
 // the file in the form the target reads. The package holds the sound and settings of the render, not later changes.
 CDP.modules.textResult = function (ctx, opts) {
   let text = null, preview, save, box, openMsg, made = null;
+  // Panel with the text, the save buttons, a menu when there are several files, and the "Open in …" buttons.
   function mountResult(holder) {
     preview = el('pre', {id: 'textOut', class: 'textresult', text: 'Render to see the file CDP writes.'});
     save = el('button', {id: 'textSave', text: 'Save text file', disabled: true,
@@ -3558,6 +3864,7 @@ CDP.modules.textResult = function (ctx, opts) {
     if (opts.openIn) box.append(openMsg = el('div', {class: 'subtle openMsg', role: 'status'}));
     holder.append(box);
   }
+  // The package for one "Open in …" button, made from the state at the time of the render.
   function packageFor(o, name) {
     const {source, preset} = made, sound = o.sound === false ? null : CDP.package.soundOf(source), needsSound = o.sound !== false && source && !sound;
     const out = o.convert ? o.convert(text, source) : {name, text};
@@ -3573,6 +3880,7 @@ CDP.modules.textResult = function (ctx, opts) {
   // opts.set: the process writes several text files (all outputs matching outPattern); a menu picks the one shown.
   let files = [], menu = null;
   function show(i) { const f = files[i]; text = new TextDecoder().decode(f.bytes); preview.textContent = text || '(empty file)'; if (opts.set) save.textContent = 'Save ' + f.name; }
+  // Takes the files of the render, shows the first one and enables the buttons.
   function rendered(data, source) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) return;   // a sound mode: the Result player shows the render
     if (opts.openIn) made = {source, preset: CDP.page.preset()};
@@ -3591,6 +3899,7 @@ CDP.modules.textResult = function (ctx, opts) {
 // opts: {label}. List all WAVs in numeric filename order, audition and download the selected result.
 CDP.modules.numberedWavs = function (ctx, opts) {
   let results = [], menu, panel;
+  // A menu of the numbered WAVs; the chosen one goes to the page's result player.
   function mountResult(holder) {
     menu = el('select', {id: 'resultFile', onchange: choose});
     panel = el('div', {class: 'controls', hidden: true}, el('label', {}, (opts.label || 'Result file') + ' ', menu),
@@ -3601,6 +3910,7 @@ CDP.modules.numberedWavs = function (ctx, opts) {
     const file = results[Number(menu.value)];
     ctx.showResult(file.bytes, {filename: file.name});
   }
+  // Sorts the files by number and shows the first one.
   function rendered({outs}) {
     if (opts.modes && !opts.modes.includes(ctx.mode)) { panel.hidden = true; return; }   // opts.modes: the modes that write a numbered set (MODIFY LOUDNESS 8)
     const stem = name => name.replace(/\.wav$/i, '');   // out.wav before out_001.wav (PSOW CHOP)
@@ -3620,6 +3930,7 @@ CDP.modules.sourceSequence = function (ctx, opts) {
   const numbers = () => ($('list')?.value || '').trim().split(/\s+/).filter(Boolean).map(Number);
   let orderIndex = -1, previous = '';
   function changed() { ctx.markChanged(); ctx.update(); ctx.redrawSource(); }
+  // The sequence is a list of slot numbers in a text field; the step buttons edit the same list.
   function mount(holder) {
     holder.append(el('div', {id: 'orderPanel', hidden: true, html:
       '<label>' + opts.label + ' <input id="list" value="' + (opts.init || '') + '"></label>' +
@@ -3634,6 +3945,7 @@ CDP.modules.sourceSequence = function (ctx, opts) {
     }
     for (const [id, action] of [['addStep', 'add'], ['earlierStep', -1], ['laterStep', 1], ['removeStep', 'remove']]) $(id).onclick = () => changeSteps(action);
   }
+  // Redraws the steps when the list, the bank or the selection has changed.
   function update() {
     const panel = $('orderPanel'); panel.hidden = !on(); if (panel.hidden) return;
     const steps = numbers(), bank = ctx.bank, slot = ctx.slot, signature = JSON.stringify([steps, bank.map(f => f.name), orderIndex, slot]);
@@ -3651,11 +3963,13 @@ CDP.modules.sourceSequence = function (ctx, opts) {
     const a = numbers(), bank = ctx.bank;
     return on() && (bank.length < 2 || !a.length || a.some(v => !Number.isInteger(v) || v < 1 || v > bank.length)) ? 'Load at least two sources and enter valid source slot numbers.' : '';
   }
+  // opts.rotate allows for a program that starts reading the sequence at another step than the first.
   function argument(tables) {
     const steps = numbers(), k = (opts.rotate || 0) % Math.max(1, steps.length);
     tables[opts.file] = [...steps.slice(steps.length - k), ...steps.slice(0, steps.length - k)].join('\n') + '\n';
     return opts.file;
   }
+  // When a bank slot moves or disappears, the numbers in the sequence follow it.
   function bankMove(from, to) { $('list').value = numbers().map(v => v === from + 1 ? to + 1 : v === to + 1 ? from + 1 : v).join(' '); }
   function bankDrop(index) { $('list').value = numbers().filter(n => n !== index + 1).map(n => n > index + 1 ? n - 1 : n).join(' '); orderIndex = -1; }
   function save() { return {list: $('list').value}; }
@@ -3668,10 +3982,13 @@ CDP.modules.sourceSequence = function (ctx, opts) {
 // transposition line (rounded to the semitone) and transposes it by the remainder. Inputs are /in1.wav … /in25.wav.
 CDP.modules.transpositionSet = function (ctx, opts = {}) {
   if (opts.generate) return generatedSet(ctx);
+  // set holds the 25 files; shown is the slot in the source display.
   const SET_SIZE = 25, REF_SLOT = 12, set = new Array(SET_SIZE).fill(null);
   let shown = REF_SLOT, request = 0;
   const offsetText = i => { const o = i - REF_SLOT; return (o > 0 ? '+' : o < 0 ? '−' : '±') + Math.abs(o) + ' st'; };
   const wavePeak = w => { let p = 0; for (let i = 0; i < w.low.length; i++) p = Math.max(p, -w.low[i], w.high[i]); return p; };
+  // Reads a file for a slot. All files must share rate and channels; the peak is kept because CDP refuses a silent
+  // file.
   function slotEntry(bytes, name) {
     const wav = parseWave(bytes), other = set.find(Boolean);
     if (other && (other.rate !== wav.rate || other.channels !== wav.channels)) throw Error(name + ': every file in the set must have the same sample rate and channel count (' + other.rate + ' Hz, ' + other.channels + ' ch).');
@@ -3683,6 +4000,7 @@ CDP.modules.transpositionSet = function (ctx, opts = {}) {
     else ctx.clearSource('File ' + (i + 1) + ' (' + offsetText(i) + ') is empty');
     drawSet();
   }
+  // The grid of 25 buttons with name and length, and the summary line.
   function drawSet() {
     $('setGrid').replaceChildren(...set.map((f, i) => {
       const b = el('button', {type: 'button', class: 'slot' + (i === REF_SLOT ? ' ref' : '') + (i === shown ? ' on' : '') + (f ? '' : ' empty'), 'aria-pressed': String(i === shown)},
@@ -3695,6 +4013,7 @@ CDP.modules.transpositionSet = function (ctx, opts = {}) {
     $('replaceLabel').firstChild.textContent = 'Replace file ' + (shown + 1) + ' ';
     $('clearSlot').disabled = !set[shown];
   }
+  // The page's bank is filled only when the set is complete.
   function setChanged() { ctx.setBank(set.every(Boolean) ? set.slice() : []); drawSet(); ctx.markChanged(); ctx.update(); }
   function problem() {
     const missing = set.map((f, i) => f ? 0 : i + 1).filter(Boolean);
@@ -3711,6 +4030,8 @@ CDP.modules.transpositionSet = function (ctx, opts = {}) {
     dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
     new Int16Array(buf, 44).set(data); return new Uint8Array(buf);
   }
+  // File buttons: 25 files fill the set in name order, fewer fill from the selected slot. The names are sorted with
+  // numbers in numeric order.
   function mountSource() {
     const natural = (a, b) => a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: 'base'});
     $('file').onchange = async e => {
@@ -3742,6 +4063,7 @@ CDP.modules.transpositionSet = function (ctx, opts = {}) {
     };
     drawSet();
   }
+  // noSourceProblem gives a message while the page has no source but some slots are filled.
   return {mountSource, earlyProblem: problem, noSourceProblem: () => set.some(Boolean) ? problem() : '',
     inputFiles: () => Object.fromEntries(set.map((f, i) => ['/in' + (i + 1) + '.wav', f.bytes])),
     downloadBase: () => (set[REF_SLOT]?.name || 'set').replace(/\.wav$/i, '').replace(/[^\w.-]+/g, '-')};
@@ -3767,6 +4089,7 @@ const generatedSetHTML =
   '<div class="sourceplot"><input id="sourceSeek" type="range" aria-label="Source playback position" title="Move playback cursor · Space plays or pauses" min="0" max="1" step="any" value="0" disabled><canvas id="source" class="wave canvas" tabindex="-1" aria-label="Source audio display"></canvas><span id="playline" hidden></span></div>' +
   '<div class="axis"><span>0 s</span><span id="playread" aria-label="Source playhead"></span><span id="locread"></span><span id="sourceend"></span></div><audio controls hidden id="sourceAudio"></audio><div role="alert" class="msg" id="filemsg"></div><div id="sourceModules"></div>' +
   '<div id="sourceChoice" hidden><span id="fitdesc"></span> <button id="fitLoc">Fit locations to new source</button> <button id="keepLoc">Keep absolute seconds</button></div>';
+// As above, but the 25 files are made on the page from one source.
 function generatedSet(ctx) {
   const SET_SIZE = 25, REF_SLOT = 12, set = new Array(SET_SIZE).fill(null);
   let shown = REF_SLOT, original = null, genJob = null, genRequest = 0, genState = '', request = 0;
@@ -3791,6 +4114,8 @@ function generatedSet(ctx) {
     if (set.some(f => f.peak === 0)) return 'The source is silent. CDP stops with “No significant level in input sound”.';
     return '';
   }
+  // Makes the set with 25 runs of MODIFY SPEED in one worker. genRequest discards the result when another source was
+  // loaded meanwhile.
   function makeSet(bytes, name) {
     genJob?.cancel(); genJob = null; const n = ++genRequest;
     set.fill(null); original = {bytes, name}; genState = 'Making 25 transpositions with MODIFY SPEED 2 · 0 of 25';
@@ -3850,9 +4175,12 @@ CDP.modules.syllables = function (ctx, opts) {
   const base = m => m > 12 && m < 25 ? m - 12 : m;
   const kind = () => opts.kind ? opts.kind(ctx.mode) : ctx.mode === 25 ? 'gap' : ctx.mode > 12 ? 'cut' : 'env';
   const isCutMode = () => kind() === 'cut', isGapMode = () => kind() === 'gap', isEnvMode = () => kind() === 'env';
+  // markers are the cuts and silences the gap points, in seconds. segCache keeps the last segmentation, because
+  // detection reads the whole source.
   let markers = [], silences = [], segCache = {key: '', seg: null}, dragCut = null, extracted = [];
   // opts.source(ctx): the file the syllables belong to (EXTSPEAK: bank slot 1); drawing and editing only on that file.
   const src = () => opts.source ? opts.source(ctx) : ctx.source, shown = () => !!src() && ctx.source === src();
+  // All channels interleaved, as CDP reads a file.
   function interleaved() {
     const source = src(); if (!source) return null; if (source.channels === 1) return source.samples;
     if (source.inter) return source.inter;
@@ -3860,6 +4188,8 @@ CDP.modules.syllables = function (ctx, opts) {
     for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) out[i * ch + c] = c ? w.pcm[c][i] : w.samples[i];
     source.inter = out; return out;
   }
+  // CDP's own detection: the peak of each window gives an envelope; a boundary is a local minimum of it, if it lies
+  // at least two splices after the previous one.
   function detectSyllables() {
     const source = src(), pcm = interleaved(), ch = source.channels, rate = source.rate, insams = pcm.length;
     const win = Math.round(state.wsize * .001 * rate) * ch, gp = Math.round(state.splice * .001 * rate), minseglen = gp * 2 * ch;
@@ -3894,6 +4224,8 @@ CDP.modules.syllables = function (ctx, opts) {
     while (i < b.length - 1 && b[i] < t - 1e-9) i++; return b[i];
   }
   const snapshotLane = id => ctx.curves?.snapshot()?.parameters?.[id];
+  // Does the lane really change its value? The fault layer needs to know, because some faults appear only with a
+  // varying value.
   const repetVaries = () => { const p = snapshotLane('repet'); return !!(p && p.curve && p.points?.length && new Set(p.points.map(x => Math.round(x[1]))).size > 1); };
   const curveVaries = id => { const p = snapshotLane(id); return !!(p && p.curve && p.points?.length && new Set(p.points.map(x => x[1])).size > 1); };
   const faultEnv = {base, get mode() { return ctx.mode; }, repetVaries, curveVaries};
@@ -3908,6 +4240,7 @@ CDP.modules.syllables = function (ctx, opts) {
     }
     return out;
   }
+  // Draws on each lane the value that every syllable receives.
   function laneOverlay(c, w, h, id, lane) {
     const spans = sylSpans(id, t => { const v = lane.value(t); return lane.integer ? Math.round(v) : v; });
     c.save(); c.font = '10px ui-monospace,monospace'; c.textAlign = 'center';
@@ -3918,9 +4251,11 @@ CDP.modules.syllables = function (ctx, opts) {
     }
     c.restore();
   }
+  // Single values of a curve that the checks need: highest, lowest above zero, and first.
   const curveMax = id => { const p = snapshotLane(id); if (!p) return null; return p.curve && p.points?.length ? Math.max(...p.points.map(x => x[1])) : p.value; };
   const curveMinPositive = id => { const p = snapshotLane(id); if (!p) return null; const vs = p.curve && p.points?.length ? p.points.map(x => x[1]) : [p.value]; const pos = vs.filter(v => v > 0); return pos.length ? Math.min(...pos) : 0; };
   const curveStart = id => { const p = snapshotLane(id); if (!p) return null; return p.curve && p.points?.length ? p.points[0][1] : p.value; };
+  // Stretches of exact digital silence of at least 1 ms.
   function zeroRuns() {
     const source = src(), pcm = interleaved(), ch = source.channels, n = source.samples.length, min = Math.max(1, Math.round(.001 * source.rate)), runs = [];
     let start = -1;
@@ -3930,6 +4265,7 @@ CDP.modules.syllables = function (ctx, opts) {
     }
     return runs;
   }
+  // Conditions under which CDP would stop, hang or give a wrong result, each as a message to the user.
   function problem() {
     const source = src(); if (!source) return '';
     const b = base(ctx.mode), mode = ctx.mode;
@@ -3974,6 +4310,7 @@ CDP.modules.syllables = function (ctx, opts) {
     }
     return '';
   }
+  // Number and lengths of the syllables, for the line under the source.
   function readoutText() {
     const source = src(); if (!source) return '';
     if (isGapMode()) { const runs = zeroRuns(); return silences.length + ' point' + (silences.length === 1 ? '' : 's') + ' · ' + runs.length + ' silent gap' + (runs.length === 1 ? '' : 's') + ' of exact zero longer than 1 ms in the source.'; }
@@ -3981,6 +4318,7 @@ CDP.modules.syllables = function (ctx, opts) {
     const lens = []; let l = 0; for (const t of [...s.trofs, s.frames]) { lens.push((t - l) / source.rate); l = t; }
     return (s.trofs.length + 1) + ' syllables' + (isEnvMode() ? ' detected' : ' from the cut list') + ' · ' + fmt(Math.min(...lens), 3) + '–' + fmt(Math.max(...lens), 3) + ' s long.';
   }
+  // Syllables as alternating bands with numbers, or the silent gaps with their points.
   function drawSource(box) {
     if (!shown()) return;
     const source = src(), {ctx: c, w, h} = box;
@@ -4010,6 +4348,7 @@ CDP.modules.syllables = function (ctx, opts) {
     11: ['seed', 'The syllables are played in random order.'],
     12: ['Nwise', 'The order of the syllables is reversed within groups of Nwise.'],
     25: ['timesfile (points on the waveform)', 'Each marked silent gap is removed.']};
+  // Buttons, hints and mode description for the current mode.
   function syncSegControls() {
     $('copyCuts').hidden = !isEnvMode() || (opts.cutMode && !opts.cutMode(ctx.mode)); $('clearCuts').hidden = !isCutMode(); $('markGaps').hidden = !isGapMode(); $('clearGaps').hidden = !isGapMode();
     $('segHint').textContent = isEnvMode() ? 'Yellow lines: syllable boundaries CDP finds with this window and splice. Drag a line to move it (this switches to the cut-list mode).' : isCutMode() ? 'Click to add a cut, drag a cut to move it, Shift-click to remove the nearest. ' + markers.length + ' cut' + (markers.length === 1 ? '' : 's') + '.' : 'Click inside a silent gap (blue) to mark it for removal, drag a point to move it, Shift-click to remove the nearest.';
@@ -4023,7 +4362,9 @@ CDP.modules.syllables = function (ctx, opts) {
       $('modeParams').textContent = 'Mode ' + ctx.mode + ' uses ' + first + mt[0] + '. ' + mt[1] + note;
     }
   }
+  // After an edit of cuts or points: forget the segmentation and refresh everything.
   function afterEdit() { segCache.key = ''; ctx.markChanged(); ctx.update(); ctx.redrawSource(); syncSegControls(); }
+  // Buttons below the source.
   function mountSource(holder) {
     holder.append(el('div', {class: 'controls segbar', html: '<span id="segHint" class="subtle"></span><button id="copyCuts" title="Switch to the cut-list version of this mode with these boundaries as cuts">Edit these boundaries as cuts</button><button id="clearCuts">Clear cuts</button><button id="markGaps">Mark silent gaps</button><button id="clearGaps">Clear points</button>'}),
       el('div', {id: 'segRead', class: 'subtle'}));
@@ -4043,6 +4384,7 @@ CDP.modules.syllables = function (ctx, opts) {
     const r = $('source').getBoundingClientRect(), x = e.clientX - r.left; let best = -1, bd = px;
     times.forEach((t, i) => { const d = Math.abs(t / src().d * r.width - x); if (d <= bd) { bd = d; best = i; } }); return best;
   }
+  // Pointer: move the cut under it, add one, or remove one with Shift.
   function pointerDown(e) {
     const source = src(); if (!source || !shown() || e.button !== 0) return false;
     if (isEnvMode()) {
@@ -4161,6 +4503,8 @@ CDP.modules.pulseDiagram = function (ctx, opts) {
 // Shared frequency plot: logarithmic frequency axis from 20 Hz to nyquist, a dB scale that can be zoomed, the
 // source spectrum (average over the file, or one frame at the cursor) and a response curve.
 // A view holds the dB range and the spectrum choice: {top, bottom, spec: 'avg' | 'cursor'}.
+// freqPlot: coordinates (x, f, y, db), the source spectrum, and the drawing and zoom functions that all frequency
+// plots share.
 const freqPlot = {
   F_LO: 20, N: 4096, DB_MAX: 100, DB_MIN: -140, SPAN_MIN: 6,
   view: () => ({top: 30, bottom: -70, spec: 'avg'}),
@@ -4197,6 +4541,8 @@ const freqPlot = {
     if (s.frameSpectrum?.start === start) return s.frameSpectrum.acc;
     const acc = freqPlot.frame(s, start, new Float64Array(freqPlot.N / 2), 1); s.frameSpectrum = {start, acc}; return acc;
   },
+  // Background: frequency lines at 1, 2 and 5 per decade, dB lines whose spacing follows the zoom, and the source
+  // spectrum in green.
   backdrop(c, w, h, source, nyq, v, t = 0) {
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
     for (let f = 100; f < nyq; f *= 10) for (const k of [1, 2, 5]) { if (f * k >= nyq) continue; const x = freqPlot.x(f * k, w, nyq); line(c, x, 0, x, h, k === 1 ? '#3c5a5c' : '#26403f'); if (k === 1 || k === 5 && f < 10000) { c.fillStyle = '#7f9b95'; c.fillText(f * k >= 1000 ? f * k / 1000 + ' k' : String(f * k), x + 2, h - 3); } }
@@ -4226,6 +4572,8 @@ const freqPlot = {
       '<label>Level view, top <input id="' + p + 'Top" type="number" step="any"> dB</label><label>bottom <input id="' + p + 'Bottom" type="number" step="any"> dB</label><button id="' + p + 'Reset">Reset view</button></div>';
   },
   wire(p, canvas, v, redraw) {
+    // Keeps the two dB fields, the zoom and the drawing together; the range is limited to −140 … +100 dB and at least
+    // 6 dB high.
     const show = () => { $(p + 'Top').value = Math.round(v.top * 10) / 10; $(p + 'Bottom').value = Math.round(v.bottom * 10) / 10; $(p + 'Spec').value = v.spec; };
     const set = (top, bottom) => {
       if (!Number.isFinite(top) || !Number.isFinite(bottom)) return show();
@@ -4262,6 +4610,7 @@ CDP.modules.responsePlot = function (ctx, opts) {
   const moveOwn = e => { ownCursor = sourceTime(e); ctx.redrawSource(); draw(); };
   const idOf = hd => typeof hd.id === 'function' ? hd.id(ctx) : hd.id;
   const hzOf = hd => hd.toHz ? hd.toHz(ctx.state[idOf(hd)], ctx) : ctx.state[idOf(hd)];
+  // Response, markers and draggable frequency lines. When the settings are not valid only the background is drawn.
   function draw() {
     const box = surface('respPlot'); if (!box) return; const {ctx: c, w, h} = box, nyq = ctx.rate / 2, t = cursorT();
     freqPlot.backdrop(c, w, h, ctx.source, nyq, view, t);
@@ -4278,7 +4627,9 @@ CDP.modules.responsePlot = function (ctx, opts) {
     }
     $('respInfo').textContent = issue ? '' : (opts.info?.(ctx) || '') + (handles.length ? ' Yellow dashed lines: ' + handles.map(hd => hd.name).join(' and ') + '; drag them to change the values.' : '') + ' ' + freqPlot.caption(view, t, opts.gain?.(ctx), opts.gainLabel);
   }
+  // The draggable line within 8 pixels of the pointer.
   const handleAt = (x, w) => { let best = null, d = 8; for (const hd of handles) { const v = hzOf(hd); if (!(v > 0)) continue; const dx = Math.abs(freqPlot.x(clamp(v, 20, ctx.rate / 2), w, ctx.rate / 2) - x); if (dx < d) { d = dx; best = hd; } } return best; };
+  // Moves a line: the frequency goes back to the field in the field's own unit, snapped to semitones when asked.
   function dragTo(hd, x, w) {
     const nyq = ctx.rate / 2, snap = $('respSnap')?.checked; let f = clamp(freqPlot.f(x, w, nyq), .1, nyq);
     if (snap) f = clamp(440 * 2 ** ((Math.round(toMidi(f)) - 69) / 12), .1, nyq);
@@ -4306,6 +4657,7 @@ CDP.modules.responsePlot = function (ctx, opts) {
     new ResizeObserver(draw).observe(plot);
   }
   const gainOf = () => opts.gain?.(ctx) ?? 1;
+  // A page without curves has no timeline cursor, so the plot has one of its own on the source display.
   const own = {
     pointerDown: e => { if (ctx.curves || e.button !== 0 || !ctx.source) return false; ownHold = e.pointerId; $('source').setPointerCapture(e.pointerId); moveOwn(e); return true; },
     pointerMove: e => { if (ownHold === null || e.pointerId !== ownHold) return false; moveOwn(e); return true; },
@@ -4320,6 +4672,8 @@ freqPlot.describe = (m, db) => freqPlot.noteName(m) + ' · ' + fmt(440 * 2 ** ((
 // Magnitude at f of a bank of two-pole resonators [{hz, gain}]: CDP sums amp/g × 1/(1 − a z⁻¹ − b z⁻²) per band and
 // multiplies by the overall gain.
 freqPlot.bankResponse = (bands, f, q, gain, dbl, sr) => {
+  // Each band is a two-pole resonator; its complex response at f is added to the sum. Double filtering squares the
+  // denominator.
   const w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
   let re = 0, im = 0;
   for (const {hz, gain: amp} of bands) {
@@ -4348,11 +4702,13 @@ CDP.chordView = function (a) {
   const KEY = 34, DB_LO = -60, DB_HI = 30, SPAN_MIN = 6, id = a.id;
   let lo = 48, hi = 84, drag = null;
   const pc = n => ((Math.round(n) % 12) + 12) % 12, black = n => [1, 3, 6, 8, 10].includes(pc(n));
+  // Pitch runs up the canvas, level to the right; a pitch-only view gives every note the same length.
   const yOf = (m, h) => h - (m - lo) / (hi - lo) * h, mOf = (y, h) => lo + (h - y) / h * (hi - lo);
   const xOf = (db, w) => a.pitchOnly ? Math.min(KEY + 44, w - 12)
     : KEY + (clamp(db, DB_LO, DB_HI) - DB_LO) / (DB_HI - DB_LO) * (w - KEY - 6);
   const dbOf = (x, w) => DB_LO + (x - KEY) / (w - KEY - 6) * (DB_HI - DB_LO);
   const canvas = () => $(id + 'Plot'), name = i => a.name ? a.name(i) + ': ' : '';
+  // Draws keyboard, grid and notes. Notes outside the view appear as arrows at the edge.
   function draw() {
     const box = surface(canvas()); if (!box) return; const {ctx: c, w, h} = box, px = h / (hi - lo);
     c.fillStyle = '#172e31'; c.fillRect(0, 0, w, h); c.font = '11px ui-monospace,monospace';
@@ -4387,6 +4743,7 @@ CDP.chordView = function (a) {
     }
     $(id + 'Low').value = fmt(lo, 2); $(id + 'High').value = fmt(hi, 2);
   }
+  // The visible pitch range, at least 6 semitones and never beyond the range of the owner.
   function setView(l, u) {
     const [pl, ph] = a.pitchRange();
     if (!Number.isFinite(l) || !Number.isFinite(u)) return draw();
@@ -4407,6 +4764,7 @@ CDP.chordView = function (a) {
       '<div class="controls"><label>Pitch view, low <input id="' + id + 'Low" type="number" step="any"></label><label>high <input id="' + id + 'High" type="number" step="any"> (MIDI)</label>' +
       '<button id="' + id + 'In">Zoom in</button><button id="' + id + 'Out">Zoom out</button><button id="' + id + 'Fit">Fit notes</button></div>';
   }
+  // Connects the fields, buttons, wheel zoom and pointer editing.
   function wire() {
     const cv = canvas();
     $(id + 'Low').onchange = () => setView($(id + 'Low').valueAsNumber, hi);
@@ -4447,6 +4805,8 @@ CDP.modules.chordInput = function (ctx, opts) {
   const number = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i;
   const semitones = {C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11};
   const hzToMidi = hz => 69 + 12 * Math.log2(hz / 440), midiToHz = m => 440 * 2 ** ((m - 69) / 12);
+  // The text of the datafile is the model. config() gives the unit and range of the current mode; the functions below
+  // convert between text, MIDI and names.
   const config = () => opts.files[ctx.mode - 1], file = () => ctx.module(config().key);
   const toMidi = value => config().unit === 'hz' ? hzToMidi(value) : value;
   const toValue = midi => config().unit === 'hz' ? midiToHz(midi) : midi;
@@ -4456,6 +4816,8 @@ CDP.modules.chordInput = function (ctx, opts) {
   let raw, lastMode, selectedChord = 0, selectedNote = -1, chords, separators;
   let edit, message, readout, pick, sequence, addButton, removeChord, removeNote, snap;
 
+  // Finds every number with its position in the text, so that an edit replaces only that number and leaves comments
+  // and layout as they are. A separator value begins the next chord.
   function readTokens(text) {
     chords = [[]]; separators = [];
     for (const line of text.matchAll(/[^\r\n]+/g)) {
@@ -4471,6 +4833,8 @@ CDP.modules.chordInput = function (ctx, opts) {
   const entries = () => chords?.[selectedChord] || [];
   const tokenMidi = token => number.test(token) ? toMidi(Number(token)) : NaN;
   function tokenName(token) { const m = tokenMidi(token); return Number.isFinite(m) ? name(m) : token; }
+  // Turns what the user typed (a number, or a name such as Eb5+20c) into a number in the file's unit; null when it is
+  // outside the range.
   function noteToken(text) {
     const [lo, hi] = config().range;
     let value = Number(text);
@@ -4485,6 +4849,7 @@ CDP.modules.chordInput = function (ctx, opts) {
     }
     return value >= lo && value <= hi && !separatorValue(cdpNumber(value)) ? cdpNumber(value) : null;
   }
+  // Replaces the given pieces of the text and passes the new text to the text-file module.
   function replaceTokens(replacements) {
     let text = '', from = 0;
     for (const {start, end, replacement} of replacements) {
@@ -4493,6 +4858,7 @@ CDP.modules.chordInput = function (ctx, opts) {
     }
     file().setText(text + raw.slice(from));
   }
+  // Writes a new list of notes for the selected chord.
   function writeNotes(tokens) {
     const old = entries();
     selectedNote = Math.min(selectedNote, tokens.length - 1);
@@ -4505,6 +4871,7 @@ CDP.modules.chordInput = function (ctx, opts) {
     if (tokens.length > old.length) replacements.at(-1).replacement += ' ' + tokens.slice(old.length).join(' ');
     replaceTokens(replacements);
   }
+  // Set notes: every word must be a valid note, otherwise nothing changes.
   function applyNotes(event) {
     event.preventDefault();
     const words = edit.value.trim().split(/[\s,]+/).filter(Boolean);
@@ -4516,6 +4883,7 @@ CDP.modules.chordInput = function (ctx, opts) {
     message.textContent = bad < 0 ? '' : '“' + words[bad] + '” is outside the pitch range or is not a note. Try a name such as C4 or Eb5.';
     if (bad < 0) writeNotes(tokens);
   }
+  // Reads the text again when it or the mode has changed.
   function update() {
     const text = file().text();
     if (lastMode === ctx.mode && text === raw) return;
@@ -4546,6 +4914,7 @@ CDP.modules.chordInput = function (ctx, opts) {
     selectedNote = i;
     writeNotes(tokens);
   }
+  // The graphic chord view edits the same numbers.
   const view = CDP.chordView({
     id: 'chordInput', pitchOnly: true, pitchRange, snap: () => snap.checked,
     notes: () => entries().map((entry, i) => ({i, m: tokenMidi(entry.token), db: 0})).filter(note => Number.isFinite(note.m)),
@@ -4561,6 +4930,7 @@ CDP.modules.chordInput = function (ctx, opts) {
     describe: m => freqPlot.noteName(m) + ' · MIDI ' + fmt(m, 3) + ' · ' + fmt(midiToHz(m), 3) + ' Hz',
     readout: text => { readout.textContent = text || ''; }
   });
+  // Controls: chord menu, note names, remove and snap, chord view.
   function mount(holder) {
     pick = el('select', {id: 'chordPick', 'aria-label': 'Chord to edit'});
     pick.onchange = () => { selectedChord = Number(pick.value); selectedNote = -1; refresh(); };
@@ -4608,6 +4978,7 @@ CDP.modules.filterBank = function (ctx, opts) {
   const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const noteName = m => { const r = Math.round(m), c = Math.round((m - r) * 100); return NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1) + (c ? (c > 0 ? ' +' : ' −') + Math.abs(c) + '¢' : ''); };
   const clean = v => Number(v.toFixed(6));
+  // rows are the lines of the datafile: bands {p: pitch, a: level, db: level is in dB} and comment lines.
   let rows = (opts.init || [[220, 1], [440, .5], [660, .3]]).map(([p, a]) => ({p, a, db: false}));
   let selected = 0, lastMode = null, drag = null;
   const bands = () => rows.filter(r => r.comment === undefined);
@@ -4615,6 +4986,7 @@ CDP.modules.filterBank = function (ctx, opts) {
   const hzOf = r => midi() ? toHz(r.p) : r.p;
   const nyquist = () => ctx.rate / 2;
   const pitchRange = () => midi() ? [MIDI_LO, 127] : [.1, nyquist()];
+  // First problem of one band, or ''.
   function rowProblem(r) {
     const [lo, hi] = pitchRange(), g = gainOf(r);
     if (!Number.isFinite(r.p) || r.p < lo || r.p > hi) return 'pitch ' + (midi() ? '−76.23 to 127 MIDI' : '0.1 Hz to ' + fmt(hi, 6) + ' Hz');
@@ -4630,6 +5002,7 @@ CDP.modules.filterBank = function (ctx, opts) {
     return rows.map(r => r.comment !== undefined ? ';' + r.comment.replace(/^;/, '') : clean(r.p) + ' ' + (r.db ? clean(r.a) + 'dB' : clean(r.a))).join('\n') + '\n';
   }
   function argument(tables) { tables[opts.file] = text(); return opts.file; }
+  // Reads a datafile: comments, and pairs of pitch and level, the level as gain or with "dB".
   function parse(src) {
     const out = [];
     for (const raw of src.split(/\r?\n/)) {
@@ -4673,6 +5046,7 @@ CDP.modules.filterBank = function (ctx, opts) {
     name: i => 'Band ' + (bands().indexOf(rows[i]) + 1),
     label: nt => noteName(nt.m) + ' · ' + fmt(toHz(nt.m), 2) + ' Hz', describe, readout});
   const F_LO = freqPlot.F_LO;
+  // Response plot: background, response of the whole bank, one line per band. The chord view is drawn with it.
   function draw() {
     const box = surface('bankPlot'); if (!box) return; const {ctx: c, w, h} = box;
     const s = settings();
@@ -4687,6 +5061,8 @@ CDP.modules.filterBank = function (ctx, opts) {
     $('bankPlotInfo').textContent = 'Orange: response of the bank at ' + seconds(s.t) + ' (Q ' + fmt(s.q, 5) + (s.dbl ? ', double filtering' : '') + '), from the CDP filter equations. Blue: bands at their levels; 0 dB = gain 1. ' + freqPlot.caption(view, s.t, s.gain);
     chord.draw(); if (!drag) readout(null);
   }
+  // The table, one row per line of the file. Editing a cell updates the plots without rebuilding the table, so the
+  // cell keeps the focus.
   function renderTable() {
     const body = $('bankRows'); body.replaceChildren();
     const unit = midi() ? 'MIDI' : 'Hz';
@@ -4725,6 +5101,7 @@ CDP.modules.filterBank = function (ctx, opts) {
     lastMode = ctx.mode; renderTable(); draw();
   }
   function plotPoint(e) { const b = $('bankPlot').getBoundingClientRect(); return {x: e.clientX - b.left, y: e.clientY - b.top, w: b.width, h: b.height}; }
+  // Pitch and level from a position in the plot.
   function setFromPlot(r, pt) {
     let f = fOf(pt.x, pt.w), p = midi() ? toMidi(f) : f;
     if ($('bankSnap').checked) { const m = Math.round(toMidi(f)); p = midi() ? m : toHz(m); }
@@ -4754,6 +5131,7 @@ CDP.modules.filterBank = function (ctx, opts) {
       try { rows = parse(await f.text()); selected = 0; chord.fit(); $('bankMsg').textContent = f.name + ' · pitches read as ' + (midi() ? 'MIDI (mode 2)' : 'Hz (mode 1)'); changed(true); }
       catch (err) { $('bankMsg').textContent = err.message; }
     };
+    // Plot: Shift-click adds a band; a press takes the nearest band within 14 pixels and drags it.
     const plot = $('bankPlot');
     plot.onpointerdown = e => {
       const pt = plotPoint(e);
