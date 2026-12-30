@@ -190,6 +190,17 @@
       $('eventSelect').onchange = () => select($('eventSelect').value);
       $('scorePanel').ontoggle = refreshRows;
       $('pasteScore').onclick = () => run(() => importScore($('scoreText').value)); fileInput('loadScore', importScore);
+      // MIDI file → events. Chords stay chords: every note is one event.
+      $('audition').after(CDP.midi.button('loadMidi', file => CDP.midi.open(file, CDP.midi.events({
+        pitch: {label: 'MIDI note played at 0 semitones', value: 60, title: '60 is middle C (C4). Enter the pitch of the sound to make the result follow the written notes.'},
+        limits: [-48, 48], number: (n, c) => n.p - c.pitch,
+        help: 'Each note becomes one event. SEQUENCE plays the whole source for every event, so note lengths are not used.',
+        apply: c => {
+          const list = c.notes.map(n => ({id: nextId(), t: round(n.t), pitch: clamp(n.p - c.pitch, -48, 48), gain: c.velocity ? round(n.vel / 127) : 1}));
+          if (c.bpm) bpm = c.bpm; span = Math.max(c.existing === 'add' ? span : 0, Number(c.length.toFixed(3)));
+          for (const e of list) axis = [Math.min(axis[0], e.pitch), Math.max(axis[1], e.pitch)];
+          commit(c.existing === 'add' ? [...score, ...list] : list, list[0].id); note(list.length + ' events imported from ' + file.name + '.');
+        }})), note));
       $('saveScore').onclick = () => download('sequence-score.txt', scoreText(), 'text/plain');
       $('unit').onchange = () => { unit = $('unit').value; gridOptions(); sync(); };
       $('bpm').onchange = () => { const n = $('bpm').valueAsNumber; if (positive(n)) bpm = n; sync(); };

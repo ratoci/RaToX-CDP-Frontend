@@ -425,6 +425,139 @@ window.addEventListener('error', e => {
       'Empty the cache (Safari: Develop › Empty Caches, Option-Command-E) and reload, or serve the pages with library/tools/serve.py, which turns caching off.'}));
 });
 
+// ---------------------------------------------------------------- MODULE: MIDI file import
+// Shared by the Monophonic roll (Type 1 curve editor), SEQUENCE, SEQUENCE2 and the Texture editor.
+// readMidi reads a Standard MIDI File (formats 0 and 1): the notes of each track in seconds, tempo changes applied.
+// A track that uses several channels (format 0) gives one entry per channel. Pitch bend, controllers and programs are
+// not read. Returns an array of {name, channel, notes: [{t, p, vel, dur}]} with the extra property bpm: the tempo in
+// quarter notes per minute, or null when the file changes tempo or counts in frames (SMPTE).
+function readMidi(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = p => String.fromCharCode(...bytes.subarray(p, p + 4));
+  if (bytes.length < 14 || tag(0) !== 'MThd') throw Error('not a MIDI file');
+  const division = dv.getUint16(12), smpte = !!(division & 0x8000);
+  // SMPTE time: frames per second in the high byte (negative), ticks per frame in the low byte.
+  const tickRate = smpte ? (256 - (division >> 8)) * (division & 255) : 0;
+  if (!(smpte ? tickRate : division)) throw Error('the MIDI file has no time division');
+  const tracks = [], tempos = [];
+  let p = 8 + dv.getUint32(4), number = 0;
+  // One pass per track: delta times, tempo events, note-ons and note-offs. Other chunks are skipped.
+  while (p + 8 <= bytes.length) {
+    const end = Math.min(bytes.length, p + 8 + dv.getUint32(p + 4)), isTrack = tag(p) === 'MTrk'; let q = p + 8, tick = 0, status = 0, name = '';
+    p = end; if (!isTrack) continue;
+    number++;
+    const notes = [], open = new Map();
+    const vlq = () => { let v = 0, b; do { b = bytes[q++]; v = v * 128 + (b & 127); } while (b & 128 && q < end); return v; };
+    while (q < end) {
+      tick += vlq(); if (q >= end) break;
+      let b = bytes[q]; if (b & 128) { status = b; q++; }
+      if (status === 0xff) {
+        const type = bytes[q++], len = vlq();
+        if (type === 0x51 && q + 3 <= end) tempos.push({tick, us: (bytes[q] << 16) | (bytes[q + 1] << 8) | bytes[q + 2]});
+        if (type === 3 && !name) name = new TextDecoder().decode(bytes.subarray(q, q + len)).replace(/\0/g, '').trim();
+        if (type === 0x2f) break;
+        q += len; continue;
+      }
+      if (status === 0xf0 || status === 0xf7) { const len = vlq(); q += len; continue; }   // system exclusive: skip
+      if (status < 0x80) { q++; continue; }   // a data byte without a status: damaged file, skip it
+      const hi = status >> 4, a = bytes[q++], two = hi !== 0xc && hi !== 0xd, v = two ? bytes[q++] : 0, channel = (status & 15) + 1, id = channel * 128 + a;
+      if (hi === 0x9 && v > 0) { const n = {tick, p: a, vel: v, end: null, channel}; notes.push(n); open.set(id, [...(open.get(id) || []), n]); }
+      else if (hi === 0x8 || (hi === 0x9 && v === 0)) { const l = open.get(id); if (l?.length) l.shift().end = tick; }
+    }
+    const channels = [...new Set(notes.map(n => n.channel))].sort((a, b) => a - b), base = name || 'Track ' + number;
+    for (const channel of channels) tracks.push({name: base + (channels.length > 1 ? ' · channel ' + channel : ''), channel, notes: notes.filter(n => n.channel === channel)});
+  }
+  tempos.sort((a, b) => a.tick - b.tick);
+  // Ticks to seconds, through all tempo changes before them. Without a tempo event the tempo is 120.
+  const steps = [{tick: 0, us: 500000, s: 0}];
+  for (const t of tempos) { const l = steps.at(-1); steps.push({...t, s: l.s + (t.tick - l.tick) * l.us / division / 1e6}); }
+  function seconds(tick) {
+    if (smpte) return tick / tickRate;
+    let lo = 0, hi = steps.length - 1; while (lo < hi) { const m = Math.ceil((lo + hi) / 2); if (steps[m].tick <= tick) lo = m; else hi = m - 1; }
+    return steps[lo].s + (tick - steps[lo].tick) * steps[lo].us / division / 1e6;
+  }
+  const out = tracks.map(t => ({name: t.name, channel: t.channel, notes: t.notes.map(n => ({t: seconds(n.tick), p: n.p, vel: n.vel, dur: n.end === null ? .25 : Math.max(.001, seconds(n.end) - seconds(n.tick))}))}));
+  const rates = new Set((tempos[0]?.tick > 0 ? [500000] : []).concat(tempos.filter((t, i) => tempos[i + 1]?.tick !== t.tick).map(t => t.us)));
+  out.bpm = smpte || rates.size > 1 ? null : Number((60e6 / ([...rates][0] ?? 500000)).toFixed(3));
+  return out;
+}
+// Reduces notes to one line for a roll that plays one pitch at a time. Where notes overlap, pick chooses the one that
+// sounds: 'high', 'low' or 'last' (the most recent). A rest holds the previous pitch. Played chords and legato
+// are cleaned first: onsets within 20 ms of each other count as one chord, and a note that ends up to 30 ms after the
+// next onset ends at that onset.
+function midiLine(notes, pick = 'high') {
+  const list = notes.map(n => ({t: n.t, end: n.t + n.dur, p: n.p})).sort((a, b) => a.t - b.t || a.p - b.p);
+  let start = -Infinity;
+  for (const n of list) { if (n.t - start <= .02) n.t = start; else start = n.t; }
+  const onsets = [...new Set(list.map(n => n.t))];
+  for (const n of list) {
+    let lo = 0, hi = onsets.length; while (lo < hi) { const m = (lo + hi) >> 1; if (onsets[m] < n.end) lo = m + 1; else hi = m; }
+    const before = onsets[lo - 1]; if (before > n.t && n.end - before <= .03) n.end = before;
+  }
+  const times = [...new Set([...onsets, ...list.map(n => n.end)])].sort((a, b) => a - b), line = [];
+  const better = (a, b) => pick === 'low' ? a.p < b.p : pick === 'last' ? a.t > b.t || (a.t === b.t && a.p > b.p) : a.p > b.p;
+  let next = 0, active = [];
+  for (const t of times) {
+    active = active.filter(n => n.end > t); while (next < list.length && list[next].t <= t) { if (list[next].end > t) active.push(list[next]); next++; }
+    if (!active.length) continue;
+    const n = active.reduce((a, b) => better(b, a) ? b : a);
+    if (!line.length || n.p !== line.at(-1).p || n.t === t) line.push({t, p: n.p});
+  }
+  return line;
+}
+// The import dialog. opts: line (true: one pitch at a time, asks which note of a chord to use), pitch {label, title,
+// value} (the number added to or subtracted from the notes), timing [[value, text], …] (what to do with the timeline;
+// left out: no choice), checks [[key, text, on], …] (further yes/no choices), selects [[key, text, options], …],
+// help (text), preview(choice) → text, apply(choice). The choice holds notes [{t, p, vel, dur}] sorted by time (for a line [{t, p}]),
+// length in seconds, bpm, pitch, timing and the checks and selects by key.
+async function midiImport(file, opts) {
+  const tracks = readMidi(new Uint8Array(await file.arrayBuffer())); if (!tracks.length) throw Error('the file has no notes');
+  const drums = t => t.channel === 10, melodic = tracks.filter(t => !drums(t));
+  const lists = tracks.map(t => ({name: t.name + (drums(t) ? ' (channel 10, percussion)' : ''), notes: t.notes}));
+  if (melodic.length > 1) lists.push({name: 'All tracks' + (melodic.length < tracks.length ? ' except percussion' : ''), notes: melodic.flatMap(t => t.notes)});
+  document.getElementById('midiDialog')?.remove();
+  const track = el('select', {id: 'midiTrack'}), pick = el('select', {id: 'midiPick'}), pitch = el('input', {id: 'midiPitch', type: 'number', step: 'any', value: opts.pitch.value, title: opts.pitch.title || null});
+  const timing = el('select', {id: 'midiTiming'}), start = el('input', {id: 'midiStart', type: 'checkbox'}), info = el('p', {id: 'midiInfo', class: 'mono', role: 'status'}), go = el('button', {id: 'midiGo', class: 'primary', text: 'Import'});
+  lists.forEach((t, i) => track.add(new Option(t.name + ' · ' + t.notes.length + ' note' + (t.notes.length === 1 ? '' : 's'), i)));
+  track.value = String(Math.max(0, tracks.findIndex(t => !drums(t)))); start.checked = true;
+  for (const [v, text] of [['high', 'Highest note'], ['low', 'Lowest note'], ['last', 'Most recent note']]) pick.add(new Option(text, v));
+  for (const [v, text] of opts.timing || []) timing.add(new Option(text, v));
+  const checks = (opts.checks || []).map(([key, text, on]) => { const input = el('input', {id: 'midi-' + key, type: 'checkbox'}); input.checked = !!on; return {key, input, row: el('label', {}, input, ' ' + text)}; });
+  const selects = (opts.selects || []).map(([key, text, options]) => { const input = el('select', {id: 'midi-' + key}); for (const [v, t] of options) input.add(new Option(t, v)); return {key, input, row: el('label', {}, text + ' ', input)}; });
+  const row = (...kids) => el('div', {class: 'controls'}, ...kids);
+  const dialog = el('dialog', {id: 'midiDialog', style: 'max-width:640px'}, el('h2', {text: 'Import MIDI file'}), el('p', {class: 'mono', text: file.name + (tracks.bpm ? ' · ' + fmt(tracks.bpm, 2) + ' BPM' : '')}),
+    row(el('label', {}, 'Track ', track)), ...(opts.line ? [row(el('label', {}, 'Where notes overlap, use ', pick))] : []),
+    row(el('label', {title: opts.pitch.title || null}, opts.pitch.label + ' ', pitch)), ...(opts.timing ? [row(el('label', {}, 'Time ', timing))] : []),
+    row(el('label', {}, start, ' Move the first note to 0 s')), ...[...checks, ...selects].map(c => row(c.row)),
+    el('p', {class: 'subtle', text: opts.help}), info, row(go, el('button', {id: 'midiCancel', text: 'Cancel', onclick: () => dialog.close()})));
+  function choice() {
+    const source = lists[Number(track.value)].notes, t0 = start.checked ? source.reduce((m, n) => Math.min(m, n.t), Infinity) : 0;
+    const notes = source.map(n => ({...n, t: Math.max(0, n.t - t0)})).sort((a, b) => a.t - b.t || a.p - b.p);
+    return {notes: opts.line ? midiLine(notes, pick.value) : notes, length: notes.reduce((m, n) => Math.max(m, n.t + n.dur), 0), bpm: tracks.bpm,
+      pitch: pitch.valueAsNumber, timing: timing.value, ...Object.fromEntries(checks.map(c => [c.key, c.input.checked])), ...Object.fromEntries(selects.map(c => [c.key, c.input.value]))};
+  }
+  function refresh() { const c = choice(), ok = Number.isFinite(c.pitch); go.disabled = !ok; info.textContent = ok ? opts.preview(c) : 'Enter a number for the pitch.'; }
+  dialog.oninput = dialog.onchange = refresh;
+  go.onclick = () => { const c = choice(); dialog.close(); opts.apply(c); };
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog); refresh(); dialog.showModal();
+}
+// The button: a file field in a label. pick(file) opens the dialog; fail(text) shows an error.
+function midiButton(id, pick, fail) {
+  const input = el('input', {id, type: 'file', accept: '.mid,.midi,audio/midi'});
+  input.onchange = async () => { const f = input.files[0]; input.value = ''; if (!f) return; try { await pick(f); } catch (e) { fail('MIDI import: ' + e.message + '.'); } };
+  return el('label', {class: 'button', text: 'Import MIDI', title: 'Read the notes of a Standard MIDI File (.mid)'}, input);
+}
+// Dialog options shared by the event editors (SEQUENCE, SEQUENCE2): velocity, note length, present events.
+// o: pitch, help, apply (see midiImport), lengths (true: the event has a duration limit), limits and number(note, choice): the pitch written.
+const MIDI_EVENTS = o => ({pitch: o.pitch, help: o.help + ' Pitch bend and controllers are not read.', apply: o.apply,
+  checks: [['velocity', 'Velocity sets the gain (velocity 127 = gain 1)', true], ...(o.lengths ? [['lengths', 'Note length limits the length of the sound', true]] : [])],
+  selects: [['existing', 'Events already in the editor', [['replace', 'Replace them'], ['add', 'Keep them and add the notes']]]],
+  preview: c => {
+    const v = c.notes.map(n => o.number(n, c)), out = v.filter(x => x < o.limits[0] || x > o.limits[1]).length, low = v.reduce((a, b) => Math.min(a, b)), high = v.reduce((a, b) => Math.max(a, b));
+    return c.notes.length + ' events in ' + fmt(c.length) + ' s · pitch ' + numberText(low) + ' to ' + numberText(high) + (out ? ' · ' + out + ' notes are outside ' + o.limits.map(numberText).join(' to ') + ' and take the limit' : '');
+  }});
+CDP.midi = {events: MIDI_EVENTS, read: readMidi, line: midiLine, open: midiImport, button: midiButton};
+
 // CDP.process builds and runs one editor page from its definition. Everything below lives in one closure: the state
 // of the page, its modules, the source, the presets and the render.
 CDP.process = function (def) {
@@ -1102,7 +1235,7 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
       $(id + 'dist').value = p.distribution?.kind || 'linear';
       $(id + 'dist').disabled = !!stepKind(p) || glissOn(p);
       $(id + 'mode').value = p.curve ? (rollOn(id) ? 'roll' : glissOn(p) ? 'glissando' : 'curve') : 'fixed';
-      if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = !on; $(id).style.height = on && !p.def.glissando ? '320px' : ''; }
+      if (isPitch(id)) { const on = p.curve && rollOn(id); $(hintId(id)).hidden = $(id + 'midiButton').hidden = !on; $(id).style.height = on && !p.def.glissando ? '320px' : ''; }
       if (p.def.glissando) {
         const segment = currentSegment(p);
         $(id + 'glissControls').hidden = !glissOn(p);
@@ -1900,6 +2033,47 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     const [lo, hi] = axisRange(id); p.distribution = $(P + 'curveY').value === 'scale' ? affineScale(s.distribution, ...s.range, lo, hi) : (s.distribution ?? null);
     selected = null; selectedSegment = null; $(P + 'curveDialog').close(); changed();
   };
+  // MIDI file → Monophonic roll. A lane in MIDI or Hz takes the note itself (plus a transposition); an interval lane
+  // (semitones, ratio) takes its distance from a reference note. Each onset becomes a held note that changes by a Step.
+  async function importMidiNotes(id, file) {
+    if (fitPending()) throw Error('resolve the source duration first');
+    const p = params[id], interval = ['st', 'ratio'].includes(p.def.pitch);
+    const value = (n, c) => pitchValue(id, interval ? n.p - c.pitch : n.p + c.pitch);
+    const total = c => c.timing === 'length' ? clamp(Number(c.length.toFixed(6)), durMin || 1e-5, durMax) : duration;
+    // Roll points for the chosen timing. Points closer than 1 ms are merged; the last one stays.
+    function points(c) {
+      const [lo, hi] = bounds(id), k = c.timing === 'scale' ? duration / c.length : 1, end = total(c), out = []; let limited = 0, cut = 0;
+      for (const n of c.notes) {
+        const t = out.length ? Number((n.t * k).toFixed(9)) : 0; if (t >= end) { cut++; continue; }
+        const raw = value(n, c), v = clamp(raw, lo, hi); if (Math.abs(raw - v) > 1e-9) limited++;
+        if (out.length > 1 && t - out.at(-1).t < .001) out.pop();
+        if (out.length && t - out.at(-1).t < .001) out[0].v = v; else out.push({t, v});
+      }
+      return {out, limited, cut, end};
+    }
+    await midiImport(file, {line: true,
+      pitch: interval ? {label: 'MIDI note played at ' + (p.def.pitch === 'ratio' ? 'ratio 1' : '0 semitones'), value: 60, title: '60 is middle C (C4). Enter the pitch of the sound to make the result follow the written notes.'} :
+        {label: 'Transpose (semitones)', value: 0},
+      timing: [...(timeline.sourceClock ? [] : [['length', 'Set the duration to the length of the MIDI part']]), ['keep', 'Keep the duration (' + fmt(duration) + ' s), cut what is longer'], ['scale', 'Fit the notes into the duration (' + fmt(duration) + ' s)']],
+      help: 'The notes replace the ones in ' + p.title + '. The roll has no rests: a pitch holds until the next note. Pitch bend, velocity and note lengths are not read.',
+      preview: c => {
+        const {out, limited, cut, end} = points(c), v = out.map(n => n.v), text = x => pitchReadout(id, x);
+        return out.length + ' note' + (out.length === 1 ? '' : 's') + ' in ' + fmt(end) + ' s · ' + text(Math.min(...v)) + ' to ' + text(Math.max(...v)) +
+          (c.timing === 'keep' && c.length > end ? ' · the part lasts ' + fmt(c.length) + ' s, ' + cut + ' notes after the end are left out' : '') +
+          (limited ? ' · ' + limited + ' notes are outside the range of this parameter and take its limit' : '');
+      },
+      apply: c => {
+        const {out, end} = points(c), was = duration;
+        p.points = out; p.curve = true; rolls[id] = true; if (p.def.glissando) p.glissando = false;
+        p.distribution = null; selected = null; selectedSegment = null;
+        // Show every note: the visible range grows when a note lies outside it.
+        const [a, b] = axisRange(id), lo = Math.min(...out.map(n => n.v)), hi = Math.max(...out.map(n => n.v)), [min, max] = bounds(id);
+        if (lo < a || hi > b) { const wider = (v, d) => clamp(Number(pitchValue(id, pitchNumber(id, v) + d).toPrecision(5)), min, max); p.axis = [lo < a ? wider(lo, -2) : a, hi > b ? wider(hi, 2) : b]; refreshAxes(); }
+        const tempo = c.timing !== 'scale' && c.bpm ? c.bpm : bpm; cursor = 0;
+        commitDuration(end, tempo, false);
+        $('presetmsg').textContent = out.length + ' notes imported from ' + file.name + '.' + (end !== was ? ' The duration is now ' + fmt(end) + ' s.' : '');
+      }});
+  }
   $(P + 'layout').onchange = () => { selected = null; regroup(); sync(); };
   // Graph height: one height for every curve lane of this timeline, set by dragging the grip under each graph
   // (double-click: back to the stylesheet height; arrow keys: 10 px). Saved in the automation snapshot as graphHeight
@@ -1987,6 +2161,8 @@ CDP.curveEditor = function (def, defs, ctx, host, P = '') {   // P: id prefix of
     if (isPitch(id)) {
       const menu = $(id + 'mode'), label = el('label', {for: menu.id, text: 'Pitch editor '}); menu.parentNode.insertBefore(label, menu);
       menu.add(new Option('Monophonic roll', 'roll'));
+      const midi = midiButton(id + 'midi', file => importMidiNotes(id, file), text => { $('presetmsg').textContent = text; });
+      midi.id = id + 'midiButton'; midi.hidden = true; track.querySelector('.lanehead>div').append(midi);
       if (p.def.rollOnly) { menu.querySelector('option[value="curve"]').remove(); rolls[id] = true; }   // a held-step table (FRACTAL shape): Fixed or roll only
       track.insertBefore(el('p', {id: hintId(id), class: 'subtle', hidden: true, text: 'Drag horizontally to draw a held pitch. Click to set the pitch until the next change. Drag a note’s left handle to move its start.' +
         (p.def.rollTransitions ? ' Drag a note’s head (left marker) to move it in time and pitch, its end marker to move where it ends. Option-click a change of note to make it a slide (again: back to a step). Drag the slide’s square end for its length, its round middle for its curve.' : '')}), $(id));
@@ -8366,6 +8542,22 @@ CDP.score = function (def) {
   function run(fn) { try { fn(); } catch (err) { note(err.message); } }
   $('pasteScore').onclick = () => run(() => importScore($('scoreText').value));
   wireTextFile('loadScore', 'saveScore', importScore, scoreText, key + '-score.txt', note);
+  // MIDI file → events of the source chosen under "Draw with". Chords stay chords: every note is one event.
+  $('audition').after(midiButton('loadMidi', file => {
+    const src = slotById(paintId); if (!src) throw Error('add the source WAVs first');
+    const events = c => c.notes.map(n => {
+      const e = {id: nextId(), src: src.id, t: round(n.t), pitch: clamp(n.p + c.pitch, 0, 127), gain: c.velocity ? round(n.vel / 127) : 1, dur: c.lengths ? Math.max(.003, round(n.dur)) : null};
+      return e.dur !== null && src.audio && e.dur >= durationOf({...e, dur: null}) ? {...e, dur: null} : e;
+    });
+    return midiImport(file, MIDI_EVENTS({pitch: {label: 'Transpose (semitones)', value: 0}, lengths: true, limits: [0, 127], number: (n, c) => n.p + c.pitch,
+      help: 'Each note becomes one event of source “' + src.name + '”, chosen under “Draw with”. To give each track its own source, import the tracks one at a time and keep the present events.',
+      apply: c => {
+        const list = events(c), all = c.existing === 'add' ? [...score, ...list] : list;
+        if (c.bpm) bpm = c.bpm; span = Math.max(c.existing === 'add' ? span : 0, Number(c.length.toFixed(3)));
+        for (const e of list) axis = [Math.min(axis[0], e.pitch), Math.max(axis[1], e.pitch)];
+        commit(all, list[0].id); note(list.length + ' events imported from ' + file.name + '.');
+      }}));
+  }, note));
 
   // Time unit, grid, span and pitch range. A change of span or range offers to keep or rescale the events.
   // ------------------------------------------------------------ timeline view settings
