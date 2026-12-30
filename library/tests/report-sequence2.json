@@ -179,7 +179,18 @@
  "controls": [
   {
    "mode": "1",
-   "diffs": []
+   "diffs": [
+    {
+     "control": "loadMidi",
+     "old": "absent",
+     "new": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Import MIDI"
+     }
+    }
+   ]
   }
  ]
 }
