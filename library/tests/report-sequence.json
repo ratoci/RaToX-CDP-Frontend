@@ -108,6 +108,16 @@
      "old": "Overall attenuation (0–1)",
      "new": "Overall attenuation (attenuation, 0–1)",
      "intended": true
+    },
+    {
+     "control": "loadMidi",
+     "old": "absent",
+     "new": {
+      "min": "",
+      "max": "",
+      "value": "",
+      "label": "Import MIDI"
+     }
     }
    ]
   }

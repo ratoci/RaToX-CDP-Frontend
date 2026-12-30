@@ -69,36 +69,7 @@
     }
     return {pitches, lists};
   }
-  // A minimal Standard MIDI File reader: note-ons per track, in seconds (tempo changes applied).
-  function readMidi(bytes) {
-    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = p => String.fromCharCode(...bytes.subarray(p, p + 4));
-    if (tag(0) !== 'MThd') throw Error('not a MIDI file');
-    const ntracks = dv.getUint16(10), division = dv.getUint16(12);
-    if (division & 0x8000) throw Error('SMPTE time in MIDI files is not supported');
-    const tracks = [], tempos = [{tick: 0, us: 500000}];
-    let p = 8 + dv.getUint32(4);
-    // One pass per track: delta times, tempo events, note-ons and note-offs.
-    for (let k = 0; k < ntracks && p + 8 <= bytes.length; k++) {
-      if (tag(p) !== 'MTrk') break;
-      const end = p + 8 + dv.getUint32(p + 4); let q = p + 8, tick = 0, status = 0, name = '';
-      const notes = [], open = new Map();
-      const vlq = () => { let v = 0, b; do { b = bytes[q++]; v = (v << 7) | (b & 127); } while (b & 128); return v; };
-      while (q < end) {
-        tick += vlq(); let b = bytes[q];
-        if (b & 128) { status = b; q++; }
-        if (status === 0xff) { const type = bytes[q++], len = vlq(); if (type === 0x51) tempos.push({tick, us: (bytes[q] << 16) | (bytes[q + 1] << 8) | bytes[q + 2]}); if (type === 3) name = new TextDecoder().decode(bytes.subarray(q, q + len)); q += len; continue; }
-        if (status === 0xf0 || status === 0xf7) { q += vlq(); continue; }
-        const hi = status >> 4, a = bytes[q++], two = hi !== 0xc && hi !== 0xd, v = two ? bytes[q++] : 0;
-        if (hi === 0x9 && v > 0) { const n = {tick, p: a, vel: v, end: null}; notes.push(n); open.set(a, [...(open.get(a) || []), n]); }
-        else if (hi === 0x8 || (hi === 0x9 && v === 0)) { const l = open.get(a); if (l?.length) l.shift().end = tick; }
-      }
-      tracks.push({name: name || 'Track ' + (k + 1), notes}); p = end;
-    }
-    tempos.sort((a, b) => a.tick - b.tick);
-    // Ticks to seconds, through all tempo changes before them.
-    const seconds = tick => { let s = 0, last = 0, us = 500000; for (const t of tempos) { if (t.tick > tick) break; s += (t.tick - last) * us / division / 1e6; last = t.tick; us = t.us; } return s + (tick - last) * us / division / 1e6; };
-    return tracks.filter(t => t.notes.length).map(t => ({name: t.name, notes: t.notes.map(n => ({t: seconds(n.tick), p: n.p, vel: n.vel, dur: n.end === null ? .25 : Math.max(.001, seconds(n.end) - seconds(n.tick))}))}));
-  }
+  const readMidi = CDP.midi.read;   // the shared MIDI file reader (cdp-lib.js)
   CDP.texture = {write, parse, noteName, parsePitch, readMidi, path: PATH};
 
   // ------------------------------------------------------------ shared item library (all texture pages)

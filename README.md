@@ -34,6 +34,7 @@ library/                 the application
   tests/equiv.js         equivalence test: original editor against the library page
   tests/render.js        render test for pages with no original editor: page render
                          against a direct cdp-wasm run, computed response against a noise render
+  tests/midi.js          MIDI import: file reader, Monophonic roll, Sequence, Sequence2
   tests/render/          render-test scenarios per page
   tests/scenarios/       test cases per page
   tests/wav/             test sounds
